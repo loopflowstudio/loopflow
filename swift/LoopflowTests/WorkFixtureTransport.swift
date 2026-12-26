@@ -33,6 +33,7 @@ actor WorkFixtureTransport: WorkTransport {
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
+    private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
     private var shellScript = echoingRelayScript
     private(set) var shellStarts: [String] = []
     var closeFailure: ServerError?
@@ -787,11 +788,12 @@ extension WorkFixtureTransport {
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard sessions[machine]?[session] != nil else { return nil }
         return WorkTerminalAttachment(workingDirectory: terminalTemporaryDirectory().path,
-            executable: "/bin/sh", arguments: ["-c", "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"])
+            executable: "/bin/sh", arguments: ["-c", sessionScript])
     }
 
     func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
 
+    func setSessionScript(_ script: String) { sessionScript = script }
     func setShellScript(_ script: String) { shellScript = script }
 
     func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) -> WorkTerminalAttachment {

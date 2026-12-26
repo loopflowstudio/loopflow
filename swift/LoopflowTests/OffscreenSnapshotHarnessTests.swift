@@ -1,6 +1,8 @@
 #if os(macOS)
 import LoopflowDesign
 import AppKit
+import CoreImage
+import GhosttyKit
 import WebKit
 import SwiftUI
 import Testing
@@ -75,6 +77,10 @@ struct OffscreenSnapshotHarnessTests {
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case pages = "LoopflowMac.WorkWindowView · Pages"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
+        case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
+        case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
+        case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
+        case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
         case shell = "LoopflowMac.WorkWindowView · Shell"
         case disambiguated = "LoopflowMac.WorkWindowView · Projects sharing a name"
         case palette = "LoopflowMac.WorkWindowView · Command Palette"
@@ -104,9 +110,9 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .workArea, .live, .files, .palette, .shell: .live
+            case .work, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
-            case .changes, .workflow, .pages: .review
+            case .changes, .workflow, .pages, .staleChanges: .review
             case .land: .land
             default: nil
             }
@@ -149,7 +155,11 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.pages, "work-pages"),
             desktop(.palette, "work-palette"),
             desktop(.disambiguated, "work-palette-disambiguated"),
-            desktop(.shell, "work-shell")
+            desktop(.shell, "work-shell"),
+            desktop(.staleTUI, "stale-tui"),
+            desktop(.staleShell, "stale-shell"),
+            desktop(.endedShell, "ended-shell"),
+            desktop(.staleChanges, "stale-changes")
         ]
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
@@ -263,6 +273,8 @@ struct OffscreenSnapshotHarnessTests {
                             bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                                 press: nil, visible: "All children", size: size, theme: theme, density: density,
                                 alsoVisible: "No verification commands recorded")
+                        } else if [.staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                            bitmap = try await reconnect(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                         } else if let stage = surface.stage, surface.scene != .workArea {
                             let store = try #require(fixture.page)
                             await fixture.seedTranscripts(in: store)
@@ -338,9 +350,135 @@ struct OffscreenSnapshotHarnessTests {
         return bitmap
     }
 
+    private func reconnect(_ scene: Scene, fixture: WorkWindowSnapshotFixture,
+                           size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let store = try #require(fixture.page)
+        await fixture.seedTranscripts(in: store)
+        let deck = fixture.deck
+        let transport = try #require(store.transport as? WorkFixtureTransport)
+        let checkout = try #require(store.projection.checkouts(for: store.canvas).first)
+        let window = WorkWindowView(store: store, deck: deck)
+        if scene == .staleChanges {
+            let state = try #require(store.machines[checkout.machine]?.state)
+            store.showCompanion(.changes)
+            let line = "    return try await connection.handshake()"
+            let bitmap = try await renderMounted(window, press: nil, visible: line,
+                                                 size: size, theme: theme, density: density, capture: { host in
+                await transport.disconnect(checkout.machine)
+                try await host.waitForAX("Changes unavailable")
+                try #require(host.axElement(line) != nil)
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+            await transport.publishState(.live(value: state), to: checkout.machine)
+            try await awaitWorkChange { store.isLive(checkout.machine) }
+            return bitmap
+        }
+
+        let manager = GhosttyManager.shared
+        _ = NSApplication.shared
+        manager.initialize()
+        let previous = manager.theme
+        try manager.applyTheme(theme)
+        defer { try? manager.applyTheme(previous) }
+        let socket = fixture.directory.appendingPathComponent("socket")
+        let waitForExit = scene == .endedShell
+            ? "while [ -e \(shellEscape(socket.path)) ]; do sleep 0.05; done"
+            : "exec /bin/cat"
+        let output = scene == .staleTUI ? """
+            Checked the reconnect path in Sources/Connection.swift.
+
+            The saved draft stays in the composer until the handshake
+            succeeds. A dropped connection leaves the draft intact.
+
+            Running the reconnect tests…
+            """ : """
+            $ swift test --filter ReconnectTests
+            Build complete! (1.28s)
+            ✔ Handshake resumes after sleep
+            ✔ Failed writes keep the draft
+            ✔ 2 tests passed
+            """
+        let script = """
+            printf '%s' "$LF_SERVER_STATUS" > \(shellEscape(socket.path))
+            printf '\\n\\n%s\\n' \(shellEscape(output))
+            \(waitForExit)
+            """
+        store.showCompanion(.brief)
+        let id: TerminalIdentity
+        if scene == .staleTUI {
+            await transport.setSessionScript(script)
+            let address = try #require(deck.existingPanes(for: store.canvas)?.focused)
+            deck.setMode(.tui, for: address, model: nil)
+            id = .session(address.id, machineId: address.machine)
+        } else {
+            await transport.setShellScript(script)
+            store.companion(for: store.canvas).checkout = checkout
+            if store.shellDock?.isDocked != true { WorkAction.shell.perform(store) }
+            let dock = try #require(store.shellDock)
+            id = dock.terminal(dock.selected)
+        }
+        let view = deck.surfaces.view(for: id)
+        defer { deck.surfaces.release(id) }
+        return try await renderMounted(window, press: nil, visible: scene == .staleTUI ? WorkflowStage.live.brief : "Workspace shell",
+                                       size: size, theme: theme, density: density, capture: { host in
+            let lastLine = try #require(output.components(separatedBy: "\n").last)
+            try await waitForTerminal(view, timeout: .seconds(5)) {
+                host.layoutSubtreeIfNeeded()
+                return terminalViewport(view).contains(lastLine)
+            }
+            let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
+            defer { withExtendedLifetime(relay) {} }
+            try relay.publish(generation: 1, state: "connected")
+            try await waitForTerminal(view) { view.connectionAcceptsInput }
+            if scene == .endedShell {
+                try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
+                    nativeReady: false, message: "Shell ended"))
+                try FileManager.default.removeItem(at: socket)
+                try await waitForTerminal(view) { view.childExited && view.connectionReading?.state == .ended }
+                try #require(!view.retryConnection.isHidden && view.retryConnection.title == "New shell")
+            } else {
+                try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
+                try await waitForTerminal(view) { view.connectionReading?.state == .reconnecting }
+            }
+            host.layoutSubtreeIfNeeded()
+            try #require(!view.connectionBar.isHidden && view.connectionBar.frame.height > 0)
+            let image = try await terminalImage(view)
+            return try composited(image, over: view, in: host, below: view.connectionBar.frame.height)
+        })
+    }
+
+    // An occluded window gets no display callbacks. The first IOSurface can
+    // still be a solid background after the parser has received the last line.
+    private static let renderer = CIContext()
+
+    private func terminalImage(_ view: GhosttyMetalView) async throws -> NSImage {
+        let surface = try #require(view.surface)
+        ghostty_surface_set_occlusion(surface, true)
+        ghostty_surface_refresh(surface)
+        var rendered: CGImage?
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            ghostty_surface_draw(surface)
+            guard let frame = view.layer?.contents as? IOSurface else { return false }
+            let pixels = CIImage(ioSurface: frame)
+            guard let image = Self.renderer.createCGImage(pixels, from: pixels.extent) else { return false }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let background = bitmap.colorAt(x: 0, y: 0)
+            // Look past the cursor column for ink in the body of the fixture.
+            for y in stride(from: 40, to: bitmap.pixelsHigh, by: 3) {
+                for x in stride(from: 50, to: min(bitmap.pixelsWide, 300), by: 5) where bitmap.colorAt(x: x, y: y) != background {
+                    rendered = image
+                    return true
+                }
+            }
+            return false
+        }
+        return NSImage(cgImage: try #require(rendered), size: view.bounds.size)
+    }
+
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
-                               alsoVisible: String? = nil) async throws -> NSBitmapImageRep {
+                               alsoVisible: String? = nil,
+                               capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -356,6 +494,7 @@ struct OffscreenSnapshotHarnessTests {
         if let press { try await host.pressAX(press) }
         try await host.waitForAX(label)
         if let alsoVisible { try await host.waitForAX(alsoVisible) }
+        if let capture { return try await capture(host) }
         guard page else { return try OffscreenSnapshot.bitmap(of: host) }
         // AppKit's cacheDisplay cannot see the WebKit rendering process.
         func webView(in view: NSView) -> WKWebView? {
@@ -369,12 +508,18 @@ struct OffscreenSnapshotHarnessTests {
         }
         let web = try #require(webView(in: host))
         let image = try await web.takeSnapshot(configuration: nil)
+        return try composited(image, over: web, in: host)
+    }
+
+    // cacheDisplay misses WebKit's remote layer and Ghostty's Metal output.
+    private func composited(_ image: NSImage, over view: NSView, in host: NSView, below inset: CGFloat = 0) throws -> NSBitmapImageRep {
         let bitmap = try OffscreenSnapshot.bitmap(of: host)
-        var rect = web.convert(web.bounds, to: host)
+        var rect = view.convert(view.bounds, to: host)
         if host.isFlipped { rect.origin.y = host.bounds.height - rect.maxY }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - inset).clip()
         image.draw(in: rect)
         return bitmap
     }
@@ -650,7 +795,7 @@ enum WorkWindowViewport: String, CaseIterable {
 
 @MainActor
 final class WorkWindowSnapshotFixture {
-    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    fileprivate let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var readers: [Task<Void, Never>] = []
     private(set) var page: WorkStore?
     private(set) var repositories: RepositoriesStore?

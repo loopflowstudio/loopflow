@@ -72,15 +72,7 @@ pub enum PortfolioCommand {
 }
 
 fn absolute(path: &Path, directory: &Path) -> Result<PathBuf> {
-    let path = if let Ok(rest) = path.strip_prefix("~") {
-        dirs::home_dir()
-            .context("Home directory unavailable")?
-            .join(rest)
-    } else if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        directory.join(path)
-    };
+    let path = directory.join(crate::repo::expand_home(path)?);
     Ok(crate::observe::try_canonicalize(&path)
         .ok()
         .flatten()
@@ -628,7 +620,6 @@ mod tests {
             })
             .unwrap();
             let selected = location::ensure_repository(&store, saved).unwrap();
-            let machine = store.saved_local_machine().unwrap().id;
             if manual {
                 change(Manual).unwrap();
                 change(Add {
@@ -637,6 +628,7 @@ mod tests {
                 .unwrap();
                 let earlier = RepositoryId::new();
                 assert!(store.locate_repository(saved, &earlier).unwrap());
+                let machine = store.saved_local_machine().unwrap().id;
                 let locator = location::locator_directory(&source.join(".git"), &machine);
                 location::write_locator(&locator, &earlier).unwrap();
             }
@@ -663,27 +655,11 @@ mod tests {
                 store.repository_path(&selected).unwrap().as_deref(),
                 Some(saved)
             );
-            let reconnect = || {
-                change(Relocate {
-                    repository: selected.clone(),
-                    path: PathBuf::from(&missing.found_at[0]),
-                })
-            };
-
-            // The original may be restored between the reading and the click.
-            fs::rename(&moved, &source).unwrap();
-            let copy = repo(&moved);
-            let locator = location::locator_directory(&copy.join(".git"), &machine);
-            location::write_locator(&locator, &selected).unwrap();
-            assert!(read().found_at.is_empty());
-            assert!(reconnect()
-                .unwrap_err()
-                .to_string()
-                .contains("a copy cannot replace"));
-            fs::remove_dir_all(copy).unwrap();
-            fs::rename(&source, &moved).unwrap();
-
-            let updated = reconnect().unwrap();
+            let updated = change(Relocate {
+                repository: selected.clone(),
+                path: PathBuf::from(&missing.found_at[0]),
+            })
+            .unwrap();
             assert_eq!(updated.repos.len(), 1);
             assert_eq!(updated.repos[0].explicitly_added, manual);
             let current = read();
@@ -710,8 +686,15 @@ mod tests {
             .unwrap()
             .unwrap();
         let machine = store.saved_local_machine().unwrap().id;
-        let locator = crate::repository::location::locator_directory(&copy.join(".git"), &machine);
-        crate::repository::location::write_locator(&locator, &id).unwrap();
+        let locator =
+            |path: &Path| super::location::locator_directory(&path.join(".git"), &machine);
+        super::location::write_locator(&locator(&copy), &id).unwrap();
+        // A restored original can still carry an earlier ID when Reconnect arrives.
+        let earlier = loopflow_model::durable::RepositoryId::new();
+        assert!(store
+            .locate_repository(source.to_str().unwrap(), &earlier)
+            .unwrap());
+        super::location::write_locator(&locator(&source), &earlier).unwrap();
         let config = home.join("config.yaml");
         let before = fs::read(&config).unwrap();
         for command in [

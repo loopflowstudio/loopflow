@@ -104,7 +104,7 @@ impl Error {
         use crate::repository::location::{missing_sentence, removed_sentence};
         let (standing, action, command) = match record.path.as_deref() {
             Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate"),
-            Some(path) => (missing_sentence(path, &[]), "Locate…", "relocate"),
+            Some(path) => (missing_sentence(path), "Locate…", "relocate"),
             None => (
                 "No checkout of this repository on this Machine.".to_owned(),
                 "Add repo",

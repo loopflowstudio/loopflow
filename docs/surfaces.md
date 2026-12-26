@@ -921,9 +921,8 @@ Loopflow checks non-hidden folders directly inside that Machine's
 **Reconnect** to reattach the checkout to its repository ID and Work history.
 If several folders match, choose **Reconnect** beside the path you want.
 
-If the checkout moved outside the portfolio folder, lost its Git locator,
-or isn't listed, choose **Locate…** and select the new folder. On a connected
-peer, enter the path on that Machine and choose **Move**.
+If the new path isn't listed, choose **Locate…** and select the folder.
+On a connected peer, enter the path on that Machine and choose **Move**.
 If the original checkout is still there or another repository owns the
 destination, the row explains the conflict. For an offline Machine, the last
 report stays visible with actions disabled.
@@ -941,9 +940,9 @@ in the error message. Starting a Run never clones a repository.
   a moved checkout with its original Git locator reconnects it, even after
   **Remove**.
 - **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
-  Option-click to change folders. **Add them** registers every untracked
-  checkout listed in the footer; moved checkouts that match a missing
-  registration stay on their missing row for **Reconnect** instead.
+  Option-click to change folders. **Add them** registers all untracked
+  checkouts in the footer. Matches for missing checkouts appear only on
+  their **Reconnect** rows.
 - In **Setup → Checkouts**, use the folder button to reveal the local checkout
   in Finder. **Use a manual list** saves the displayed local checkouts and
   switches off folder discovery. Choose **Remove from this Mac** to drop an

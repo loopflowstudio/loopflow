@@ -760,12 +760,11 @@ can still return it with `explicitly_added: false`. A missing checkout can be
 removed in either mode. Neither `relocate` nor missing-path `remove` creates a
 `portfolio:` section if absent.
 
-When a registration reports `standing: "checkout_missing"`, the Machine scans
-immediate non-hidden main checkouts inside its portfolio folder (`repo_root`,
-default `~/src`, in both folder and manual modes) that are not already
-registered. Any folder whose Git locator names that registration (or an earlier
-ID at the same registered path) is reported as a sorted canonical path in
-`found_at`, and `sentence` appends `Found at …`:
+For `checkout_missing` registrations, `machine.state` checks unregistered main
+checkouts directly under `repo_root` (default `~/src`) in both portfolio modes.
+It skips hidden folders. A Git locator matches if it names the missing ID or
+an earlier ID at the same saved path. The Machine lists matching canonical
+paths in sorted order in `found_at` and includes them in `sentence`.
 
 ```json
 {
@@ -777,12 +776,11 @@ ID at the same registered path) is reported as a sorted canonical path in
 }
 ```
 
-`found_at` is always present (`[]` for other standings, forgotten checkouts, or
-when no matching locator is found in `repo_root`). It is read-only evidence;
-`machine.state` never relocates a checkout automatically. Send a `found_at` path
-to `portfolio.set` with `change.action: "relocate"` to reattach it.
+`found_at` is `[]` for other standings or when the scan finds no match.
+To reconnect, send a matching path to `portfolio.set` with
+`change.action: "relocate"`. Reading Machine state never moves a registration.
 
-In `machine.state`, a forgotten checkout reports `not_selected` with `found_at: []`
+A forgotten checkout reports `not_selected`
 and `Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
 reports `temporary` with `Temporary checkout at <path> is gone.` Neither
 counts as `standing: "checkout_missing"` in `machine.state`, though starting a

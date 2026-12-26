@@ -37,6 +37,7 @@ pub mod ssh;
 pub mod target;
 pub mod tracker;
 
+pub mod survival;
 pub mod task_create;
 pub mod task_diff;
 pub mod task_row;

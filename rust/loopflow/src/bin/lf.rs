@@ -889,6 +889,12 @@ fn dispatch_repository(
         RepoCommand::Path { id: None } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
+        RepoCommand::Survival { since, git_ref } => loopflow::lf::commands::survival::run(
+            &std::env::current_dir()?,
+            git_ref,
+            since.as_deref(),
+            json,
+        ),
         RepoCommand::Ci { since, wave, repo } => {
             loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), json)
         }
@@ -1677,6 +1683,10 @@ fn run() -> anyhow::Result<()> {
             &cli.command,
             Some(
                 Commands::Memory { .. }
+                    | Commands::Repo {
+                        cmd: Some(loopflow::lf::RepoCommand::Survival { .. }),
+                        ..
+                    }
                     | Commands::Task {
                         cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }

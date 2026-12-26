@@ -110,3 +110,48 @@ fn temporary_checkout_does_not_register_in_persistent_store() {
         &["work", "create", "Experiment"],
     ));
 }
+
+#[test]
+fn survival_reads_selected_history_without_initializing_a_store() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let report = |args: &[&str]| success(run(repo.path(), home.path(), args));
+    repo.create_file("src/lib.rs", "fn answer() {}\n");
+    repo.create_file("Cargo.lock", "excluded\n");
+    repo.stage_all();
+    repo.commit("Answer (#42)");
+    let text = String::from_utf8(report(&["repo", "survival"])).unwrap();
+    assert!(text.contains("MEDIAN BY FLOW"));
+    assert!(text.contains("(no Task)"));
+    assert!(text.contains("#42"));
+    assert!(text.contains("1 lockfile"));
+
+    repo.create_file("src/new.rs", "fn new() {}\n");
+    repo.stage_all();
+    assert!(Command::new("git")
+        .current_dir(repo.path())
+        .env("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
+        .args(["commit", "-m", "Another (#43)"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let mature = String::from_utf8(report(&["repo", "survival"])).unwrap();
+    assert!(mature.contains("100% (1)"));
+    assert!(mature.contains("untouched (90d)"));
+    let json: Value = serde_json::from_slice(&report(&[
+        "repo", "survival", "--ref", "HEAD^", "--since", "7d", "--json",
+    ]))
+    .unwrap();
+    assert_eq!(json["commits"]["pull_requests"], 1);
+    assert_eq!(json["pull_requests"][0]["number"], 42);
+    assert_eq!(json["by_flow"][0]["days_7"]["prs"], 0);
+    let empty = report(&["repo", "survival", "--since", "2099-01-01T00:00:00Z"]);
+    assert!(String::from_utf8(empty)
+        .unwrap()
+        .contains("No merged PRs found."));
+    assert!(!run(home.path(), home.path(), &["repo", "survival"])
+        .status
+        .success());
+    assert!(!home.path().join(".lf/loopflow.db").exists());
+}

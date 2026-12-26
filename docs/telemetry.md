@@ -160,7 +160,7 @@ PR     MERGED      TASK     FLOW       ADDED   EXCL    7D   30D   90D  FATE
 #1920  2026-09-18  LOO-04   —             64      0   81%   67%   61%  untouched (90d)
 …
 
-Excluded non-source added lines: 1,420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
+Excluded non-source added lines: 1420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
 ```
 
 `lf repo survival [--since D] [--ref REF] [--json]` is strictly read-only. It
@@ -170,8 +170,9 @@ branch, pass `--ref origin/main` to measure landed history without unmerged
 branch commits.
 
 - **Horizons and `as_of`.** Survival shares at 7, 30, and 90 days are measured
-  from each PR's merge timestamp against `as_of` (the tip commit's timestamp,
-  not the wall clock), so output depends only on the ref. Horizons not yet
+  from each PR's merge timestamp against `as_of` (the tip commit's timestamp).
+  JSON timestamps are Unix seconds. The `days_7`, `days_30`, and `days_90`
+  shares and medians range from 0 to 1. Horizons not yet
   reached print `—` (`null` in JSON) and stay out of that horizon's median. PRs
   with `0` added source lines also report `—` (`null`) for survival and fate
   while remaining in the table with their excluded-line counts.
@@ -180,13 +181,16 @@ branch commits.
   matches `pull_requests.merge_commit` in `~/.lf/loopflow.db` are reported as
   PRs. Other first-parent commits still update line ownership so edits, moves,
   and reverts they introduce stay accurate, and are counted as direct commits
-  in the header.
+  in the header. Machines with different recorded merges can report different
+  PR counts for the same ref.
 - **Moves, reverts, and fates.** Whole-file renames and intra-commit block/line
   moves preserve original PR ownership without inflating the moving PR's added
-  lines. Reverts are detected by file-scoped inverse diffs rather than commit
-  messages, catching silent reverts that never mention "revert". Each PR's fate
+  lines. Within a commit, matching blocks of at least two trimmed lines and
+  single lines of at least 16 bytes count as moves. Repeated text can match
+  even in an inverse patch, so a reverted PR can retain some lines.
+  File-scoped inverse diffs catch silent reverts. Each PR's fate
   is evaluated at its longest reached horizon (`90d` → `30d` → `7d`, reported
-  as `fate_horizon_days`, or `null` if reverted before 7 days):
+  as `fate_horizon_days`, or `null` for a reverted PR under 7 days old):
   - `reverted`: inverse-diff reverted by a later commit up to that horizon (or
     up to the tip if younger than 7 days).
   - `rewritten`: surviving share `< 50%`.

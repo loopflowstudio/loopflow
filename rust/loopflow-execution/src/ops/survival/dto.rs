@@ -83,6 +83,17 @@ pub enum PrFate {
     Untouched,
 }
 
+impl std::fmt::Display for PrFate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Reverted => "reverted",
+            Self::Rewritten => "rewritten",
+            Self::BuiltOn => "built_on",
+            Self::Untouched => "untouched",
+        })
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrSurvival {

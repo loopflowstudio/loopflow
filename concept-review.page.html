@@ -1,0 +1,107 @@
+<h1>LOO-1131 concept review: tapping terminal links on iPhone</h1>
+
+<p>Area: what a touch on the phone's terminal means, for one iPhone watching Tasks that run on one Machine. No code exists on the branch yet, so this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code>. The plan has no <code>## Review targets</code>; the fixes below are already written into it.</p>
+
+<h2>Where the plan's concepts match the code</h2>
+
+<table>
+<tr><th>Domain concept</th><th>Code</th><th>Verdict</th></tr>
+<tr><td>What a terminal link is allowed to be</td><td><code>TerminalHyperlink</code>, moved from <code>LoopflowMac</code> to <code>Loopflow</code></td><td>Matches. One parser for Desktop and Mobile, no alias left behind.</td></tr>
+<tr><td>Where the phone takes a link</td><td><code>HyperlinkDestination</code> (new, <code>LoopflowMobile</code>)</td><td>Matches. It is the phone's version of Desktop's <code>WorkStore.openTerminalLink</code> switch, pulled out so it tests without a Simulator.</td></tr>
+<tr><td>A file is on the Task's Machine, inside its checkout</td><td><code>relativePath(_:checkout:)</code>, one copy shared with Chat</td><td>Matches. Lives on the link router although Chat calls it; fine with two callers.</td></tr>
+<tr><td>Telling someone something, with one action</td><td><code>Notice</code>, reused</td><td>Matches. An event <code>post</code> replaces text and action together, so a second link tapped within six seconds cannot leave the first link's button on screen.</td></tr>
+<tr><td>A touch sends nothing to the program</td><td><code>linkTarget(at:)</code> moves a pretend mouse</td><td><strong>Mismatch.</strong> See below.</td></tr>
+<tr><td>The Notice names where the link goes</td><td><code>.leave(URL, shown: String)</code></td><td>Mismatch, small. The name was a second stored value that could disagree with the URL. Now computed from it.</td></tr>
+<tr><td>Tapping a file path</td><td>Terminal: always the file. Chat: <code>.fileReference</code>, which shows a changed file's diff</td><td>Mismatch, small. A link with no line now opens the page Chat opens.</td></tr>
+</table>
+
+<h2>Biggest mismatch: the probe is input when the program tracks every mouse move</h2>
+
+<p>The terminal controller states the rule the plan relies on:</p>
+
+<lf-file path="swift/LoopflowiOS/SessionTerminal.swift" lines="95-98"></lf-file>
+
+<p>The plan finds the link by calling <code>ghostty_surface_mouse_pos</code> with Super and Shift held, and proved that sends 0 bytes under mode 1002. Mode 1002 drops any move with no button held, so that proof says nothing about mode 1003, where every move is reported. Ghostty's own source (upstream <code data-no-check>0149fd7</code>, which is near the <code data-no-check>a60e9e2</code> pin but is not it) lets Shift suppress reports only while a button is down:</p>
+
+<pre><code>// Shift overrides mouse "grabbing" in the window, taken from Kitty.
+// This only applies if there is a mouse button pressed so that
+// movement reports are not affected.
+if (self.mouse.mods.shift and !self.mouseShiftCapture(false)) {
+    for (self.mouse.click_state) |state| {
+        if (state != .release) break :report;
+    }
+}
+…
+try self.mouseReport(button, .motion, self.mouse.mods, pos);</code></pre>
+
+<p>The probe runs on every tap, link or not. In a program that asked for mode 1003, each tap would send it a hover move at the finger. That is not a click, but it is bytes from a stray touch.</p>
+
+<p>The proof itself was also weak. Ghostty's writes reach <code>onWrite</code> through <code>DispatchQueue.main.async</code>, so a check made right after the call sees nothing whether or not bytes are on the way:</p>
+
+<lf-file path="swift/LoopflowiOS/GhosttySurface.swift" lines="228-233"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as it was</strong></p>
+<p>Every tap probes. The claim is "0 bytes to the program", tested under mode 1002 only, with <code>written.isEmpty</code> read straight after the call.</p>
+<p>In a mode 1003 program a tap on empty space sends one move report.</p>
+</div>
+<div slot="after">
+<p><strong>Plan now</strong></p>
+<p><code>linkTarget(at:)</code> returns <code>nil</code> while <code>ghostty_surface_mode(surface, 1003, false)</code>. The tap behaves as it does today; links in such a program are not tappable.</p>
+<p>Each "sends nothing" test presses a key after the probe, waits for it, and asserts the written bytes are exactly that key. Pass 1 runs the 1003 case once without the guard: if no report arrives at the pin, the guard and its table row are deleted.</p>
+</div>
+</lf-component>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Do not probe under any-motion mouse tracking" recommendation="Fix here">
+<p><em>This work.</em> Written into the plan (outcome table, <code>linkTarget(at:)</code>, security section, pass 1 tests). Cost: one guard and one test. Reversible: question 6 in <code>questions.md</code> holds the alternative of probing anyway and letting the program see a hover.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The Notice's name is computed from the URL it opens" recommendation="Fix here">
+<p><em>This work.</em> <code>.leave(URL, shown:)</code> became <code>.leave(URL)</code> with <code>HyperlinkDestination.shown(_:)</code>. Nothing can now post one destination's name over another's URL.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. A file link with no line opens what Chat opens" recommendation="Fix here">
+<p><em>This work.</em> <code>line == nil</code> presents <code>.fileReference(path:)</code>; a link with <code>#L12</code> still opens the file at line 12, so the demo is unchanged. Question 7 holds the alternative.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. An empty hover target is a miss; invalid bytes are a refusal" recommendation="Fix here">
+<p><em>This work.</em> The plan decoded invalid bytes to <code>""</code> but did not say what a zero-length target is. Ghostty sends zero length when it clears a hover. The plan now follows Desktop's rule:</p>
+<lf-file path="swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift" lines="515-519"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Ask Ghostty for the link directly instead of moving a mouse" recommendation="File Task">
+<p><em>Separate outcome.</em> A <code>ghostty_surface_link_at(x, y)</code> patch in <code>swift/GhosttyKitPatches</code> would remove the modifier trick, the two leave calls, the callback slot and the mode 1003 exception, and make links tappable in every program. Cost: one Ghostty patch and a republished xcframework.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Chat opens agent-written links on one tap, any scheme" recommendation="File Task">
+<p><em>Separate outcome; exists on main today.</em> The terminal will ask twice before leaving the app and refuse app schemes. Chat, on the same Task screen, does neither:</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionChatView.swift" lines="277-289"></lf-file>
+<p>Sending Chat's URLs through <code>TerminalHyperlink</code> would make it one rule. It changes Chat on Desktop too, so it is its own Task. It is also evidence for question 1 below.</p>
+</lf-component>
+
+<p>Notes, not fixes: Chat drops a file reference's line while the terminal keeps it. <code>file://other-host/…</code> under the checkout path opens the Task's file, because the phone has no hostname for the Task's Machine to compare.</p>
+
+<h2>Open questions</h2>
+
+<p>All reversible; the plan proceeds on the first option of each. Full list in <code>.lf/scratch/questions.md</code>.</p>
+
+<div data-choice="q1" data-label="1. Web and mail links">
+<p>1. Tapping a web or mail link in the terminal:</p>
+<button data-value="a">1a. Shows where it goes with Open link; a second tap leaves the app (plan)</button>
+<button data-value="b">1b. Opens on the first tap, as Chat does today</button>
+</div>
+
+<div data-choice="q6" data-label="6. Programs that track every mouse move">
+<p>6. In a program that tracks every mouse move:</p>
+<button data-value="a">6a. Links are not tappable and a touch sends nothing (plan)</button>
+<button data-value="b">6b. Links are tappable and the program sees one hover move per tap</button>
+</div>
+
+<div data-choice="q7" data-label="7. File link without a line">
+<p>7. Tapping a file link that names no line:</p>
+<button data-value="a">7a. Opens what Chat opens: the diff if the file changed, else the file (plan)</button>
+<button data-value="b">7b. Always opens the file</button>
+</div>

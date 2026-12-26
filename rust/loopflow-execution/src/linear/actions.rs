@@ -517,13 +517,16 @@ impl LinearClient {
         } else {
             None
         };
+        use loopflow_storage::sqlite::linear_events::IssueRead;
         crate::ops::tracker::ingest_task_readback(
             store,
             repo,
             &item,
             project.as_ref(),
             observed_at,
-            history.map(|history| (action.id.clone(), history)),
+            history.map_or(IssueRead::Snapshot, |history| {
+                IssueRead::StateHistory(action.id.clone(), history)
+            }),
         )
         .await?;
         let mut observed = observed_task(store, repo, TrackerKind::Linear, &item).await?;

@@ -18,7 +18,7 @@ use std::path::Path;
 
 use crate::graph::runner::{ExecutionCursor, NestedCursor};
 use crate::graph::ConcreteStep;
-use crate::task_graph::WorkflowOutline;
+use crate::task_graph::{GraphDelivery, WorkflowOutline};
 
 pub use loopflow_storage::graph::{
     project_position, CompiledGraph, CompiledGraphPath, GraphNode, GraphNodeKind, GraphPosition,
@@ -114,10 +114,13 @@ pub enum GraphSubject {
 
 /// Every Graph available in `repo`, each read through the shared
 /// loader. A file that does not load stays listed with the reason.
-pub fn graph_catalog(repo: &Path) -> Result<Vec<GraphCatalogEntry>, crate::error::LoadError> {
+pub fn graph_catalog(
+    repo: &Path,
+    command_delivery: fn(&[String]) -> Option<GraphDelivery>,
+) -> Result<Vec<GraphCatalogEntry>, crate::error::LoadError> {
     let mut catalog = crate::graph::available_graph_names(repo)?
         .into_iter()
-        .map(|name| load_catalog_entry(&name, repo))
+        .map(|name| load_catalog_entry(&name, repo, command_delivery))
         .collect::<Result<Vec<_>, _>>()?;
     // A compiled node's sources name the Graphs it came through, outermost first.
     let mut included = BTreeMap::<String, std::collections::BTreeSet<String>>::new();
@@ -150,9 +153,10 @@ pub fn graph_catalog(repo: &Path) -> Result<Vec<GraphCatalogEntry>, crate::error
 pub fn graph_catalog_entry(
     name: &str,
     repo: &Path,
+    command_delivery: fn(&[String]) -> Option<GraphDelivery>,
 ) -> Result<GraphCatalogEntry, crate::error::LoadError> {
-    let entry = load_catalog_entry(name, repo)?;
-    Ok(graph_catalog(repo)?
+    let entry = load_catalog_entry(name, repo, command_delivery)?;
+    Ok(graph_catalog(repo, command_delivery)?
         .into_iter()
         .find(|listed| listed.name == entry.name)
         .unwrap_or(entry))
@@ -162,6 +166,7 @@ pub fn graph_catalog_entry(
 fn load_catalog_entry(
     name: &str,
     repo: &Path,
+    command_delivery: fn(&[String]) -> Option<GraphDelivery>,
 ) -> Result<GraphCatalogEntry, crate::error::LoadError> {
     let compiled = match crate::graph::load_authored_graph(name, repo) {
         Err(error @ crate::error::LoadError::GraphNotFound(_)) => return Err(error),
@@ -177,7 +182,7 @@ fn load_catalog_entry(
             Ok((
                 crate::graph::compiled::compile(&graph.name, &steps),
                 composition,
-                WorkflowOutline::of(&steps),
+                WorkflowOutline::of(&steps, command_delivery),
                 graph.description,
             ))
         }),
@@ -332,7 +337,7 @@ mod tests {
         .unwrap();
         std::fs::write(graphs.join("alone.yaml"), "- implement\n- qa\n").unwrap();
         std::fs::write(graphs.join("broken.yaml"), "- graph: no-such-graph\n").unwrap();
-        let catalog = graph_catalog(repo.path()).unwrap();
+        let catalog = graph_catalog(repo.path(), |_| None).unwrap();
         let outline = |name: &str| {
             let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
             assert_eq!(entry.workflow.is_some(), entry.compiled.is_some());
@@ -351,6 +356,7 @@ mod tests {
             [
                 ("plan", WorkflowStepKind::Stage),
                 ("build", WorkflowStepKind::Stage),
+                ("review-and-publish", WorkflowStepKind::Stage),
                 ("ship-review", WorkflowStepKind::Stage),
                 ("after-ship-review", WorkflowStepKind::Breakpoint),
                 ("deliver", WorkflowStepKind::Stage),
@@ -427,7 +433,7 @@ mod tests {
 "#,
         )
         .unwrap();
-        let entry = graph_catalog(repo.path())
+        let entry = graph_catalog(repo.path(), |_| None)
             .unwrap()
             .into_iter()
             .find(|e| e.name == "study")
@@ -462,7 +468,7 @@ mod tests {
         };
         assert!(matches!(&items[0], GraphCompositionItem::Node { key, .. } if *key == 3));
         assert!(paths["pass"].is_empty());
-        let reread = graph_catalog(repo.path())
+        let reread = graph_catalog(repo.path(), |_| None)
             .unwrap()
             .into_iter()
             .find(|e| e.name == "study")
@@ -472,14 +478,14 @@ mod tests {
             composition.revision
         );
         std::fs::write(skills.join("sample.md"), "Changed content").unwrap();
-        let changed = graph_catalog(repo.path())
+        let changed = graph_catalog(repo.path(), |_| None)
             .unwrap()
             .into_iter()
             .find(|e| e.name == "study")
             .unwrap();
         assert_ne!(changed.composition.unwrap().revision, composition.revision);
         std::fs::write(graphs.join("piece.yaml"), "- graph: study\n").unwrap();
-        let cyclic = graph_catalog(repo.path())
+        let cyclic = graph_catalog(repo.path(), |_| None)
             .unwrap()
             .into_iter()
             .find(|e| e.name == "study")
@@ -487,7 +493,7 @@ mod tests {
         assert!(cyclic.compiled.is_none() && cyclic.composition.is_none());
         assert!(cyclic.unavailable.unwrap().contains("cycle"));
         std::fs::remove_file(graphs.join("piece.yaml")).unwrap();
-        let missing = graph_catalog(repo.path())
+        let missing = graph_catalog(repo.path(), |_| None)
             .unwrap()
             .into_iter()
             .find(|e| e.name == "study")
@@ -509,7 +515,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut flows = BTreeMap::new();
         for name in crate::graph::repo_graph_names(&repo).unwrap() {
-            let entry = super::load_catalog_entry(&name, &repo).unwrap();
+            let entry = super::load_catalog_entry(&name, &repo, |_| None).unwrap();
             let compiled = entry
                 .compiled
                 .unwrap_or_else(|| panic!("{name} failed to compile: {:?}", entry.unavailable));
@@ -625,7 +631,6 @@ mod tests {
                     "concept-review",
                     "compress",
                     "qa",
-                    "review-and-publish",
                 ],
                 &[(4, 3), (5, 3)],
             ),
@@ -687,7 +692,7 @@ mod tests {
     #[test]
     fn the_catalog_names_who_includes_a_graph_and_what_it_runs_for() {
         let repo = tempfile::tempdir().unwrap();
-        let catalog = super::graph_catalog(repo.path()).unwrap();
+        let catalog = super::graph_catalog(repo.path(), |_| None).unwrap();
         let entry = |name: &str| catalog.iter().find(|entry| entry.name == name).unwrap();
         // People start a Task on code; build is a piece of the Graphs that include it.
         assert!(entry("code").included_by.is_empty());
@@ -699,7 +704,7 @@ mod tests {
         assert_eq!(entry("code").runs, super::GraphSubject::Task);
         assert_eq!(entry("vsm-operate").runs, super::GraphSubject::Wave);
         assert_eq!(
-            super::graph_catalog_entry("build", repo.path()).unwrap(),
+            super::graph_catalog_entry("build", repo.path(), |_| None).unwrap(),
             *entry("build")
         );
     }

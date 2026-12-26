@@ -3854,6 +3854,85 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
 }
 
 #[test]
+fn moving_from_an_unregistered_machine_names_the_owner_and_recovery_commands() {
+    use loopflow_execution::store::{machines, ownership};
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.local_task();
+    let here = machines::local_machine(&plan.local).unwrap().id;
+    let away = loopflow_execution::durable::MachineId::new();
+    ownership::move_claim(&plan.local, &task, &away).unwrap();
+    let before = ownership::task_ownership(&plan.local, &task).unwrap();
+    let output = fixture.run(&[
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
+        "work",
+        "move",
+        task.as_str(),
+        "--to",
+        here.as_str(),
+    ]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    for expected in [away.as_str(), "lf machine add", "lf work claim"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(
+        ownership::task_ownership(&plan.local, &task).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn machine_list_resolves_stored_and_local_defaults_and_reports_missing_machines() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let repo = plan.local_path.to_str().unwrap();
+    loopflow_execution::test_support::seed_wave_project(&plan.local, repo, "owners").unwrap();
+    let set = |args: &[&str]| {
+        let mut command = vec!["--cwd", repo, "--work", "owners", "config", "set"];
+        command.extend_from_slice(args);
+        assert_success(&fixture.run(&command));
+    };
+    let list = || {
+        let output = fixture.run(&["machine", "ls"]);
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let missing = loopflow_execution::durable::MachineId::new();
+    set(&["machine.tasks", "mini"]);
+    set(&["machine.session", missing.as_str()]);
+    let text = list();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "Unregistered defaults\n  Wave owners Session  {missing}"
+        )),
+        "{text}"
+    );
+    let listed = fixture.json(&["machine", "ls", "--json"]);
+    let machines = listed.as_array().unwrap();
+    assert_eq!(machines.len(), 2);
+    let mini = machines.iter().find(|m| m["label"] == "mini").unwrap();
+    assert_eq!(mini["defaults"][0]["machine_id"], mini["id"]);
+    assert_eq!(mini["defaults"][0]["setting"], "tasks");
+    assert!(!listed.to_string().contains(missing.as_str()));
+    set(&["--local", "machine.tasks", missing.as_str()]);
+    let text = list();
+    assert!(
+        text.contains(&format!("  Wave owners Tasks  {missing}")),
+        "{text}"
+    );
+    assert_eq!(text.matches("Wave owners Tasks").count(), 1);
+    set(&["--local", "machine.tasks", "mini"]);
+    let filtered = fixture.run(&["machine", "ls", "mini"]);
+    assert_success(&filtered);
+    let text = String::from_utf8(filtered.stdout).unwrap();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(!text.contains("Unregistered defaults"));
+}
+
+#[test]
 fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     use loopflow_execution::durable::MachineSetting;
     let fixture = preview_machines();
@@ -6383,9 +6462,11 @@ fn wait_for_parked_breakpoint(
 #[test]
 fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     use loopflow_execution::ops::work_move::packet::Move;
+    use loopflow_execution::process::os_process::carrier_evidence;
     use loopflow_execution::store::{machines, ownership};
     use loopflow_model::durable::{Author, TaskId, WorkRef};
     use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::records::ProcessIdentityEvidence;
     use loopflow_storage::sqlite::work_moves::MoveStage;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::steer::SteerDeliveryMode::Immediate;
@@ -6396,7 +6477,6 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let local_db = local_home.join("loopflow.db");
     let remote_db_path = remote_home.join("loopflow.db");
     let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
@@ -6499,7 +6579,10 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         "laptop Run outlived its stop during move"
     );
     assert!(!failed_placement.status.success());
-    assert!(live_graph(&local_db, &task).is_none());
+    // The source carrier record can retain its PID until recovery clears it.
+    if let Some((_, carrier)) = plan.local.task_graph_row(&task).unwrap().unwrap().run {
+        assert_eq!(carrier_evidence(&carrier), ProcessIdentityEvidence::Dead);
+    }
 
     let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
     let MoveStage::Sent { packet } = &sent.stage else {
@@ -12910,7 +12993,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "show", id, "--transcript"]);
+    let summary = fixture.run(&["session", "show", id, "--history"]);
+    assert_success(&summary);
+    assert!(String::from_utf8_lossy(&summary.stdout).contains("Count the marbles"));
+    let text = fixture.run(&["session", "transcript", id]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
@@ -13074,9 +13160,13 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
-    assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
-    assert_eq!(transcript["origin_machine_id"], origin.as_str());
+    let transcript = fixture.json(&["session", "transcript", id, "--json"]);
+    assert_eq!(transcript["session_id"], id);
+    let content = &transcript["conversation"]["content"];
+    assert_eq!(content["kind"], "read");
+    assert_eq!(content["turns"].as_array().unwrap().len(), 1);
+    let item = &content["turns"][0]["items"][0]["content"];
+    assert_eq!(item["body"]["text"], request);
 
     // Continuing the provider thread locally re-observes the first turn's
     // transcript. Its dispatch, Work and usage were recorded on the rental.

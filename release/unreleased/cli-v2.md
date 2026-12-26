@@ -60,7 +60,8 @@ Update scripts and habits for the core noun grammar:
   `lf restart [TARGET] [-a <AGENT>] [--on <HARNESS>]` (`lf session restart`)
   replaces `lf session new` and `lf session switch`. `lf session history` is
   retired: use `lf session ls --finished [--limit N] [--since D]`,
-  `lf session show <ID> [--history|--receipts|--final|--input <ID>|--context|--instructions|--transcript]`,
+  `lf session show <ID> [--history|--receipts|--final|--input <ID>|--context|--instructions]`,
+  `lf session transcript <ID>`,
   `lf session search <QUERY>`, `lf session replay`, `lf session export`,
   `lf repo tracker --requests` (was `lf history linear`), and
   `lf machine doctor --retention` (replacing `lf session retention`).

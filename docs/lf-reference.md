@@ -92,7 +92,7 @@ lf skill ls                                          # list repository, personal
 lf skill show qa                                     # inspect resolved source and instructions
 lf skill customize qa [--full]                       # extend (or copy with --full) into .lf/skills/
 lf skill run qa "focus on retries"                   # run a Skill explicitly (bare `lf qa` also works)
-lf flow ls                                           # list repository (.lf/flows/) and builtin Flows
+lf flow ls                                           # list Flows with delivery tags (`publishes`, `lands`)
 lf flow show code                                    # inspect a Flow definition
 lf flow customize feature                            # copy builtin into .lf/flows/feature.yaml
 lf flow run code                                     # run a Flow explicitly (bare `lf code` also works)
@@ -100,7 +100,8 @@ lf flow run code                                     # run a Flow explicitly (ba
 
 `lf skill` and `lf flow` share the exact same four verbs (`ls`, `show`,
 `customize`, `run`); bare `lf <name> [message]` still runs any Skill or Flow
-directly.
+directly. `lf flow ls` marks Flows that publish or land (`workflow.delivery` is
+`"publish"`, `"land"`, or `null` in `--json`).
 
 ## Unified `[TARGET]` and cross-cutting commands
 
@@ -175,7 +176,9 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf session ls --finished [--limit N] [--since D]` pages newest-first
   finished Sessions; `lf session show <id>` prints a plain summary for live,
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
-  `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
+  `--final`, `--input`, `--context`, `--instructions`), and
+  `lf session transcript <id>` reads bounded recent turns for both local and
+  collected Sessions (`--before`, `--more`, `--subscribe`).
 - `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
   `error`, plus the step ID, generation, and recorded answer for each checkpoint.
   With `--json`, read `id`, `stop.generation`, and `stop.answer` on the checkpoint
@@ -217,7 +220,7 @@ ambiguous. Remote replies use `<run-id>@<n>`. Pass `--json` or
 plus the fleet's unfiltered `set_aside` conclusion).
 
 ```bash
-lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
+lf machine ls                                # saved Machines, defaults (including unregistered), held Tasks, and `(this machine)`
 lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
 lf machine update mini                       # install this build on an added Machine
 lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)

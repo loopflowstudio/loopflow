@@ -131,6 +131,77 @@ fn flow_definitions_read_one_directory_and_customize_only_after_migration() {
 }
 
 #[test]
+fn flow_delivery_follows_composition_and_all_paths() {
+    let repo = tempfile::tempdir().unwrap();
+    let flows = repo.path().join(".lf/flows");
+    std::fs::create_dir_all(&flows).unwrap();
+    std::fs::write(
+        flows.join("experiment.yaml"),
+        r#"
+- flow: pursue
+- xor:
+    paths:
+      review:
+        description: Publish for review
+        flow: share
+      stop:
+        description: Keep the result local
+"#,
+    )
+    .unwrap();
+    std::fs::write(flows.join("draft.yaml"), "- cmd: publish --draft\n").unwrap();
+    std::fs::write(flows.join("share.yaml"), "- cmd: submit\n").unwrap();
+    std::fs::write(flows.join("post.yaml"), "- cmd: publish\n").unwrap();
+    let json = command(repo.path(), &["flow", "ls", "--json"]);
+    assert!(json.status.success(), "{json:?}");
+    let catalog: Vec<loopflow_execution::graph::compiled::GraphCatalogEntry> =
+        serde_json::from_slice(&json.stdout).unwrap();
+    let listing = command(repo.path(), &["flow", "ls"]);
+    assert!(listing.status.success());
+    let lines = String::from_utf8(listing.stdout).unwrap();
+    use loopflow_execution::task_graph::GraphDelivery::{Land, Publish};
+    for (name, expected) in [
+        ("plan", None),
+        ("build", None),
+        ("pursue", None),
+        ("refresh", None),
+        ("optimize", None),
+        ("draft", None),
+        ("redesign", Some(Publish)),
+        ("deep-clean", Some(Publish)),
+        ("experiment", Some(Publish)),
+        ("share", Some(Publish)),
+        ("post", Some(Publish)),
+        ("code", Some(Land)),
+        ("feature", Some(Land)),
+        ("quick", Some(Land)),
+        ("deliver", Some(Land)),
+    ] {
+        let entry = catalog.iter().find(|entry| entry.name == name).unwrap();
+        let workflow = entry
+            .workflow
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name} failed to load: {:?}", entry.unavailable));
+        assert_eq!(workflow.delivery, expected, "{name}");
+        if expected.is_none() {
+            assert!(workflow.breakpoints.is_empty(), "{name}");
+        }
+    }
+    let line = |name: &str| {
+        lines
+            .lines()
+            .find(|line| line.split_whitespace().next() == Some(name))
+            .unwrap()
+    };
+    assert_eq!(
+        line("experiment").split_whitespace().collect::<Vec<_>>(),
+        ["experiment", "publishes"]
+    );
+    assert_eq!(line("code").split_whitespace().nth(1), Some("lands"));
+    assert_eq!(line("draft"), "draft");
+}
+
+#[test]
 fn graph_catalog_and_work_selection_read_the_same_graphs() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = tempfile::tempdir().unwrap();

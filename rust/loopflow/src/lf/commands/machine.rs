@@ -352,7 +352,7 @@ async fn existing_store() -> anyhow::Result<Store> {
 pub async fn machines() -> anyhow::Result<Vec<MachineListing>> {
     let store = existing_store().await?;
     let machines = store.machines().await?;
-    listings(&store, machines, true).await
+    Ok(listings(&store, machines, true).await?.0)
 }
 
 /// The Machines a command reads: the one labelled, else every registered
@@ -378,8 +378,8 @@ async fn listings(
     store: &Store,
     mut machines: Vec<Machine>,
     with_local: bool,
-) -> anyhow::Result<Vec<MachineListing>> {
-    let defaults = loopflow_execution::store::placement::machine_defaults(&store.sqlite)?;
+) -> anyhow::Result<(Vec<MachineListing>, Vec<MachineDefault>)> {
+    let mut defaults = loopflow_execution::store::placement::machine_defaults(&store.sqlite)?;
     let hub = plan_hub::hub(&store.sqlite)?;
     let local = store.local_machine().await?;
     if with_local {
@@ -401,15 +401,13 @@ async fn listings(
             rental_ended: rental_ended(store, &machine.id)?,
             hub: hub.id == machine.id,
             defaults: defaults
-                .iter()
-                .filter(|d| d.machine_id == machine.id)
-                .cloned()
+                .extract_if(.., |d| d.machine_id == machine.id)
                 .collect(),
             tasks,
             machine,
         });
     }
-    Ok(listed)
+    Ok((listed, defaults))
 }
 
 async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Result<()> {
@@ -635,7 +633,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             check: false,
         } => {
             let machines = selected(&store, label.as_deref()).await?;
-            let listings = listings(&store, machines, label.is_none()).await?;
+            let (listings, unmatched) = listings(&store, machines, label.is_none()).await?;
             if json {
                 println!("{}", serde_json::to_string(&listings)?);
             } else {
@@ -645,15 +643,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                         println!("  hub");
                     }
                     for default in &listing.defaults {
-                        let scope = match &default.scope {
-                            DefaultScope::Wave(_) => "Wave",
-                            DefaultScope::Repository(_) => "repository",
-                        };
-                        let part = match default.setting {
-                            MachineSetting::Tasks => "Tasks",
-                            MachineSetting::Session => "Session",
-                        };
-                        println!("  {scope} {} {part}", default.name);
+                        println!("  {}", default_description(default));
                     }
                     for task in &listing.tasks {
                         // A move that has not arrived reads as that, as in `lf task status`.
@@ -668,6 +658,20 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                             )
                         });
                         println!("  {} {place}", task.identifier);
+                    }
+                }
+                if label.is_none() && !unmatched.is_empty() {
+                    let registered =
+                        loopflow_execution::store::ownership::machine_names(&store.sqlite)?;
+                    let mut missing = unmatched
+                        .iter()
+                        .filter(|d| !registered.contains_key(&d.machine_id))
+                        .peekable();
+                    if missing.peek().is_some() {
+                        println!("Unregistered defaults");
+                        for default in missing {
+                            println!("  {}  {}", default_description(default), default.machine_id);
+                        }
                     }
                 }
             }
@@ -866,6 +870,18 @@ fn label_of(machine: &Machine) -> String {
         (None, "local") => loopflow_execution::store::ownership::local_label(),
         (None, _) => String::new(),
     }
+}
+
+fn default_description(default: &MachineDefault) -> String {
+    let scope = match default.scope {
+        DefaultScope::Wave(_) => "Wave",
+        DefaultScope::Repository(_) => "repository",
+    };
+    let part = match default.setting {
+        MachineSetting::Tasks => "Tasks",
+        MachineSetting::Session => "Session",
+    };
+    format!("{scope} {} {part}", default.name)
 }
 
 fn print_machine(machine: &Machine, json: bool) -> anyhow::Result<()> {

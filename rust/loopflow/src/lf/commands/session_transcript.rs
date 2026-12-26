@@ -9,7 +9,8 @@ use loopflow_execution::transcript::{self, session_transcript_chunk, session_tra
 use loopflow_harness::transcript::page::CursorExpired;
 use loopflow_model::contract::{
     SessionTranscriptPage, TranscriptContent, TranscriptItemChunk, TranscriptItemContent,
-    TranscriptRequestSource, TranscriptText, TranscriptTurn, TranscriptTurnState,
+    TranscriptRequestSource, TranscriptRetentionPolicy, TranscriptText, TranscriptTurn,
+    TranscriptTurnState,
 };
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -91,7 +92,10 @@ pub(super) fn subscribe(id: String, transport: Transport) -> Result<Option<Subsc
     // through the normal unavailable frame so the stream can recover.
     match read_existing_registry() {
         Ok(None) => return Err(missing(&id).into()),
-        Ok(Some(store)) if matches!(store.sqlite.session(&id), Ok(None)) => {
+        Ok(Some(store))
+            if matches!(store.sqlite.session(&id), Ok(None))
+                && matches!(store.sqlite.copied_session_origins(&id), Ok(origins) if origins.is_empty()) =>
+        {
             return Err(missing(&id).into());
         }
         _ => {}
@@ -116,7 +120,20 @@ fn missing(id: &str) -> Error {
         .with(serde_json::json!({ "id": id }))
 }
 
-fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>) -> Result<()> {
+pub(super) fn with_history(store: &SqliteStore, id: &str, history: String) -> Result<String> {
+    let _snapshot = store.read_snapshot()?;
+    let page = session_transcript_page(store, id, None)?;
+    let mut output = history.into_bytes();
+    output.push(b'\n');
+    render(&mut output, &page, None)?;
+    Ok(String::from_utf8(output)?)
+}
+
+pub(super) fn render(
+    out: &mut impl Write,
+    page: &SessionTranscriptPage,
+    task: Option<&str>,
+) -> Result<()> {
     if !page.session.interactive {
         let session = &page.session;
         if let Some(skill) = session
@@ -142,6 +159,31 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>
         writeln!(out, "{} · {harness} {thread}", page.session_id)?;
     } else {
         writeln!(out, "{} · {thread}", page.session_id)?;
+    }
+    let retention = &conversation.retention;
+    if let Some(path) = &retention.path {
+        writeln!(out, "  {path}")?;
+    }
+    if let TranscriptRetentionPolicy::ClaudeCleanup { days, settings } = &retention.policy {
+        let policy = loopflow_harness::transcript::ExpiryPolicy::ClaudeCleanup {
+            days: *days,
+            settings: settings.clone(),
+        }
+        .describe();
+        match (retention.expires_after, &conversation.content) {
+            (
+                Some(after),
+                TranscriptContent::Read { .. } | TranscriptContent::Unreadable { .. },
+            ) => {
+                writeln!(
+                    out,
+                    "  Kept by {} until after {} · {policy}",
+                    conversation.harness.as_deref().unwrap_or("claude"),
+                    loopflow_harness::transcript::date(after.0)
+                )?;
+            }
+            _ => writeln!(out, "  Retention: {policy}")?,
+        }
     }
     match &conversation.content {
         TranscriptContent::FactsOnly { reason, facts }
@@ -254,6 +296,30 @@ fn render_text(out: &mut impl Write, label: &str, text: &TranscriptText) -> io::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gone_claude_conversation_says_how_to_keep_more() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/dto/session_transcript.json"
+        ))
+        .unwrap();
+        let mut page: SessionTranscriptPage =
+            serde_json::from_value(fixture["pages"][1].clone()).unwrap();
+        let mut bytes = Vec::new();
+        render(&mut bytes, &page, None).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("/tmp/0199a213.jsonl"));
+        assert!(text.contains("Kept by claude until after"));
+        page.conversation.as_mut().unwrap().content = TranscriptContent::FactsOnly {
+            reason: "gone at claude; removed after 1970-01-01".into(),
+            facts: vec![],
+        };
+        let mut bytes = Vec::new();
+        render(&mut bytes, &page, None).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("removed after") && text.contains("cleanupPeriodDays"));
+        assert!(!text.contains("Kept by"));
+    }
 
     #[test]
     fn plain_transcript_shows_the_tool_subject_and_unmodified_input() {

@@ -1930,3 +1930,88 @@ fn connect_binds_the_linear_project_a_lost_create_reply_left() {
         assert_eq!(issue["project"]["id"], id.as_str());
     });
 }
+
+#[test]
+fn connect_and_sync_upgraded_older_lf_store() {
+    use loopflow_storage::planning_sync::TrackerKind::Linear;
+    super::test_fixture::with_upgraded_store(|runtime, fixture| {
+        let repo = fixture.unregistered_repo();
+        super::test_fixture::commit_planning_repo(&repo);
+        runtime.block_on(fixture.seed(now() + 86_400));
+        let revision = "2026-10-10T12:00:00Z";
+        let mut project = planning_project("second");
+        project["updatedAt"] = json!(revision);
+        project["name"] = json!("Current");
+        project["description"] = json!("Summary");
+        project["content"] = json!("Details");
+        let state = Arc::new(tokio::sync::Mutex::new(PlanningState {
+            export_mode: true,
+            extra_projects: vec![project],
+            issues: vec![json!({
+                "id":"issue","identifier":"OPS-1","title":"Retained task",
+                "description":"","url":null,"prioritySortOrder":0.0,
+                "updatedAt":revision,"sortOrder":0.0,
+                "state":{"type":"unstarted"},"team":{"id":"team-1"},
+                "completedAt":null,"dueDate":null,"assignee":null,"parent":null,
+                "project":{"id":"second","name":"Current"}
+            })],
+            ..Default::default()
+        }));
+        let (url, server) = runtime.block_on(serve(state.clone()));
+        LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+            let sqlite = &fixture.store.sqlite;
+            let path = repo.to_str().unwrap();
+            let work = sqlite.work_at(path, "infra").unwrap().unwrap();
+            let parent = || sqlite.work_at(path, "OPS-1").unwrap().unwrap().parent_id;
+            assert_eq!(parent().as_ref(), Some(&work.id));
+            let db = rusqlite::Connection::open(&fixture.database).unwrap();
+            let assert_facts = |name: &str, summary: &str, description: &str| {
+                let facts: (String, String, String, String) = db
+                    .query_row(
+                        "SELECT revision,name,summary,description FROM tracker_projects
+                         WHERE repo=?1 AND tracker='linear' AND id='second'",
+                        [path],
+                        |row| row.try_into(),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    facts,
+                    (
+                        revision.into(),
+                        name.into(),
+                        summary.into(),
+                        description.into()
+                    )
+                );
+            };
+            assert_facts("Second", "", "");
+            let connected = super::connect(
+                &repo,
+                &super::LinearInitOptions {
+                    wave: Some("infra".into()),
+                    project: Some("Current".into()),
+                },
+                &NullProgress,
+            )
+            .unwrap();
+            assert_eq!(connected.project_id.as_deref(), Some("second"));
+            assert_facts("Current", "Summary", "Details");
+            runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Relinked");
+            assert!(runtime
+                .block_on(crate::ops::tracker::link_work_project(
+                    &fixture.store,
+                    &repo,
+                    &work,
+                    Linear,
+                    Some("Relinked")
+                ))
+                .unwrap());
+            assert_facts("Relinked", "Summary", "Details");
+            runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Refreshed");
+            task::task_sync(&repo, work.id.as_str()).unwrap();
+            assert_facts("Refreshed", "Summary", "Details");
+            assert_eq!(parent().as_ref(), Some(&work.id));
+        });
+        server.abort();
+    });
+}

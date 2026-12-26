@@ -244,6 +244,7 @@ pub fn create(
             agent: agent.map(str::to_owned),
             approve,
         },
+        crate::lf::navigation::command_merges,
     );
     let creation::Created {
         receipt,

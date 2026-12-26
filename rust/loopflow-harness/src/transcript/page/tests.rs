@@ -1023,3 +1023,50 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
         );
     }
 }
+
+#[test]
+fn copied_tools_keep_their_subject_and_chunked_output() {
+    let output = "界".repeat(30000);
+    let turns = crate::transcript::read_values(
+        HarnessKind::Claude,
+        &[
+            json!({"type":"user","uuid":"u","message":{"role":"user","content":"go"}}),
+            json!({"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"call","name":"Bash","input":{"command":"cargo test"}}]}}),
+            json!({"type":"user","uuid":"r","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":output}]}}),
+        ],
+    );
+    let page = read_turns(
+        turns.clone(),
+        42,
+        &PageRequest {
+            items: 1,
+            ..PageRequest::default()
+        },
+    )
+    .unwrap();
+    assert!(page.window.older.is_some());
+    let TranscriptItemContent::Tool {
+        effect,
+        subject: Some(subject),
+        output: Some(body),
+        ..
+    } = &items(&page).next().unwrap().content
+    else {
+        panic!("expected a tool")
+    };
+    assert_eq!(*effect, TranscriptToolEffect::Runs);
+    assert_eq!(subject.text, "cargo test");
+    let mut text = body.text.clone();
+    let mut more = body.more.clone();
+    while let Some(token) = more {
+        assert!(read_turns_chunk(turns.clone(), 43, &token)
+            .unwrap_err()
+            .is::<CursorExpired>());
+        let chunk = read_turns_chunk(turns.clone(), 42, &token).unwrap();
+        assert_eq!(chunk.offset, text.len() as u64);
+        assert!(chunk.text.len() <= CHUNK_BYTES);
+        text.push_str(&chunk.text);
+        more = chunk.more;
+    }
+    assert_eq!(text, output);
+}

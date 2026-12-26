@@ -514,6 +514,7 @@ pub(crate) async fn refresh_inventory_locked(
     let Some(inventory) = read_wave_inventory(ctx, wave, store).await? else {
         return Ok(false);
     };
+    super::task_ownership::refresh_linear_viewer(&store.sqlite, Path::new(wave.repo())).await;
     crate::linear::events::accept_linear_inventory(
         store,
         wave.id().clone(),
@@ -831,6 +832,7 @@ pub(crate) async fn inspect_task_planning_async(
                 repository.team_id
             )));
         }
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, repo).await;
         crate::linear::events::accept_linear_issue(
             &store,
             &scope,
@@ -1476,6 +1478,7 @@ pub(super) async fn refresh_work_inventory(
     let ctx = resolve_repository_context(Path::new(repo)).await?;
     let at = super::tracker::now();
     if let Some(inventory) = read_project_inventory(&ctx, &linked, work.as_str()).await? {
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, Path::new(repo)).await;
         crate::store::run_planning_write(&store.sqlite, Some(locks), move |sqlite| {
             loopflow_storage::sqlite::linear_events::accept_linear_inventory_in(
                 &sqlite,

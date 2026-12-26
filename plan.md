@@ -1,5 +1,13 @@
 # LOO-1087 — Remove Done status collision between program exit-0 and completed Tasks
 
+## Compress pass update
+
+The changes below supersede the original implementation targets.
+
+- `ProgramStatusRecords.blockedPrompt` selects and formats the newest blocked report once. The deck reads `snapshot.blockedPrompt`. DTO and owner stream tests inspect raw records.
+- `TaskRowStatus` has three cases. Only pending creation reasons appear below the row. Removed unused Desktop-only row options, the test-only `StatusMark` phrase view and `WorkTone.isQuiet`. Desktop uses `StatusDot.swift`. Palette tests now exercise the actual Task row.
+- Focused tests passed across 26 Desktop tests (two palette assertions corrected and rerun) and three Simulator tests. Checked pending creation screenshots in three themes and accessibility text sizes.
+
 ## Outcome & demo
 
 A terminal program's exit-0 report (`ProgramStatusState.done`) can no longer render a status word, tone, or row state anywhere in Loopflow Desktop or Mobile. Every unreachable Swift display mapping for `ProgramStatusState` is deleted so `"Done"` belongs solely to completed Tasks and Run status (`Waiting / Working / Stopped / Idle`) remains the sole row vocabulary. The only program claim Desktop renders is a blocked prompt in `SessionChatView`'s `"Waiting in terminal"` banner.

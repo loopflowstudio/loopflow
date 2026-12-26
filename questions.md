@@ -23,3 +23,6 @@
 
 
 8. The offscreen catalog contains Work windows. The shared TaskRow fixture lives in mobile-task-rows, and desktop-chat had no prompt. Added a terminal-prompt viewport to exercise the actual permission banner across themes. Whitespace-only messages use the same response hint as empty prompts after filtering.
+
+9. Compress pass. The design plan retained StatusMark, but the adapter removal leaves it with no consumers outside WorkPaletteTests. Remove the unused phrase view and isQuiet, preserve StatusDot, and check the actual TaskRow under focus. Only Mobile draws TaskRow now. Drop unused Desktop row options and keep the opening action for refused creations. All unread rows provide one explanation.
+10. Expose only the latest blocked prompt on the snapshot. Read raw records in transport tests so the wire checks do not depend on display filtering.

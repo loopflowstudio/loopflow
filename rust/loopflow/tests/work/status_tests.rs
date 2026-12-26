@@ -677,7 +677,7 @@ fn ordinary_task_due_date_is_visible_before_checkout() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let mut child = planning.snapshot.items[0].clone();
     child.id = "follow-up-issue".into();
-    child.identifier = "W2-FOLLOW".into();
+    child.identifier = Some("W2-FOLLOW".into());
     child.name = "Verify the installed command".into();
     child.due_date = Some("2026-10-08".into());
     child.completed = false;

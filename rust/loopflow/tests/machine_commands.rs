@@ -1741,7 +1741,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         id: uuid::Uuid::parse_str(task.as_str().trim_start_matches("task_"))
             .unwrap()
             .to_string(),
-        identifier: "LOO-42".into(),
+        identifier: Some("LOO-42".into()),
         branch_name: None,
         url: None,
         name: "A new Task".into(),

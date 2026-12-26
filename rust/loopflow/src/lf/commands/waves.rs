@@ -3241,7 +3241,7 @@ mod tests {
             branch_name: None,
             revision: None,
             id: "removed".into(),
-            identifier: "FIX-1".into(),
+            identifier: Some("FIX-1".into()),
             url: None,
             name: "Untouched backlog".into(),
             description: String::new(),
@@ -3258,7 +3258,7 @@ mod tests {
         };
         let mut items = vec![item.clone()];
         item.id = "started".into();
-        item.identifier = "FIX-2".into();
+        item.identifier = Some("FIX-2".into());
         item.state = Some("started".into());
         items.push(item);
         let snapshot = crate::test_linear_input::InventoryFixture {

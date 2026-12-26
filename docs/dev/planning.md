@@ -104,7 +104,7 @@ group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
 `lf work link sync <WORK>` opens an existing store only. If the store is
-absent, sync reports missing credentials or unavailable Work. If the store
+absent, sync reports missing credentials or a missing Task. If the store
 exists but lacks the Work, sync uses the same `fetch_from_tracker` path as
 `lf run`. Linear registers the repository when it saves the issue. Asana
 requires a locally saved Task.

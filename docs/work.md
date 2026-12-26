@@ -1251,7 +1251,7 @@ Project details at creation and continues to sync membership.
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
 
 On a fresh Machine, sync tells you how to sign in to the configured tracker.
-Without a tracker, it reports that the Work is unavailable. Neither case creates
+Without a tracker, it reports that the Task was not found. Neither case creates
 `~/.lf/loopflow.db`.
 
 Once you sign in to Linear, sync can fetch an issue before you save any Work

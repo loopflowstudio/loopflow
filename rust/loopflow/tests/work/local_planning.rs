@@ -2349,7 +2349,7 @@ fn fresh_home_sync_reports_missing_work_or_login_without_creating_a_store() {
         (
             &["task", "sync", "FIX-1"][..],
             "",
-            "Work FIX-1 is unavailable",
+            "Task \"FIX-1\" not found",
         ),
         (
             &["work", "link", "sync", "FIX-1"],

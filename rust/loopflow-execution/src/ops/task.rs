@@ -1303,6 +1303,10 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
+fn task_not_found(issue: &str) -> OpsError {
+    task_error(format!("Task {issue:?} not found"))
+}
+
 /// Fetch a Task this Machine has not saved from the repository's tracker.
 /// The fetch imports the record once; the stored Task owns every later read
 /// and write, including while the tracker is unavailable.
@@ -1322,7 +1326,7 @@ pub(crate) async fn fetch_from_tracker(
         Some(crate::config::TrackerConfig::Asana { .. }) => Err(task_error(format!(
             "Task {issue:?} not saved on this Machine; Asana Tasks are not fetched yet"
         ))),
-        _ => Err(task_error(format!("Task {issue:?} not found"))),
+        _ => Err(task_not_found(issue)),
     }
 }
 
@@ -2996,11 +3000,10 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
         let repository = crate::repository::discover(repo).map_err(task_error)?;
         let root = repository.as_path();
-        let unavailable = || task_error(format!("Work {issue} is unavailable"));
         let Some(store) = existing_task_store().await? else {
             let tracker = super::tracker::configured_tracker(root)
                 .map_err(task_error)?
-                .ok_or_else(unavailable)?;
+                .ok_or_else(|| task_not_found(issue))?;
             let provider = tracker.as_str().parse().map_err(task_error)?;
             return Err(super::linear::missing_credential(provider));
         };
@@ -3011,7 +3014,7 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
             Some(work) => work,
             None => {
                 fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
-                lookup()?.ok_or_else(unavailable)?
+                lookup()?.ok_or_else(|| task_not_found(issue))?
             }
         };
         let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {

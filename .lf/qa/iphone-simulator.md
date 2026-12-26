@@ -78,8 +78,8 @@ dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
 ## Disposable Tasks on the live Machine
 
 Give the clone a local bare origin and Git identity. New Work lists the
-Machine’s portfolio (`lf config get portfolio --json`). In folder mode, put
-the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
+Machine’s configured Repositories (`lf config get portfolio --json`). In folder
+mode, put the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
 and use a Flow with no agent steps.
 
 ```yaml

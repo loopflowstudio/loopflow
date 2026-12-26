@@ -298,8 +298,8 @@ lf run ls --work <ID>
 
 ## Checkout missing or removed
 
-If a Run reports `Checkout missing at <path>` or `Removed from this Machine's
-portfolio`, reconnect the repository on the Machine that runs the Work.
+If a Run reports `Checkout missing at <path>` or `Removed from Repositories
+(<path>)`, reconnect the repository on the Machine that runs the Work.
 Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
 use the repository ID printed in the error.
 

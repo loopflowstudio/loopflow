@@ -1,0 +1,4 @@
+(lldb) target create "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
+Current executable set to '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper' (arm64).
+(lldb) settings set -- target.run-args  "/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/.build/debug/LoopflowSwiftPackageTests.xctest/Contents/MacOS/LoopflowSwiftPackageTests" "--filter" "OffscreenSnapshotHarnessTests/captureRequestedSnapshots"
+(lldb) run

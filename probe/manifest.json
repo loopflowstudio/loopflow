@@ -1,0 +1,46 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-stale-tui-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stale-tui",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Reconnecting Session",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stale-shell-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stale-shell",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Reconnecting Shell",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-ended-shell-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-ended-shell",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Ended Shell",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stale-changes-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stale-changes",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Cached Changes",
+    "width" : 2880
+  }
+]

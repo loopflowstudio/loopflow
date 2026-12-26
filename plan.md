@@ -118,13 +118,7 @@ Pass 2 complete at `37c3034c9` and `9307c8ad6` — Shell and remote Session tick
 
 Pass 3 complete at `311fc4967`, `c562c1d78`, `dcd04d589`, `5ebe1e5f1` — paused and exited keyboard reading, focused Chat edits, retained Companion panes and cached Runs passed focused Swift tests. Shift–Page Up/Down extends an active selection, so use ⌘Home for scrolling without extending it. Both Kitty modes and block copy passed on this checkout. See `WorkCompanionTests.cachedChangesKeepOneNoticeAndRefreshOnRecovery` for a stale Changes scene.
 
-### Pass 4 — Composed proof, native checks, and visual catalog verification
-- Extend `SessionConnectionProofTests`:
-  - Scroll up into scrollback and select text before `server.stop()`; during the outage `⌘Home`/`⇧PageUp` moves the viewport, `⌘C` fills the pasteboard, typed text is discarded; after server restart the viewport row, selection, surface incarnation, and first responder are unchanged.
-  - Attach a second viewer (`lf session resume`) and verify Desktop stays `connected` while reading continues.
-  - End the provider (`quit\r`) and verify the final screen remains readable and copyable under `"Session ended."` until explicit release.
-- Run `commandBlockClickAndCopy` and `typingAfterKeyboardRestore` (`LOOPFLOW_NATIVE_TESTS=1`) as they are and confirm both pass.
-- Add stale-TUI, stale-Shell, ended-Shell, and stale-Changes scenes to `OffscreenSnapshotHarnessTests`, render with `uv run python scripts/loopflow-dev.py screenshots` and `--catalog`, and inspect every affected PNG across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
+Pass 4 complete at `923ab907d` and `ea05b32c5` — native server replacement, two viewers, sizing handoff, selection, clipboard, focus, discarded input, one provider launch and copy after exit passed, as did block copy and Kitty flags 5 and 7. Inspected all 12 reconnect PNGs in `.lf/scratch/screenshots/` across Loopflow Dark, Loopflow Light and Terracotta. Both screenshot commands passed. AppKit misses Ghostty’s Metal output, and its first IOSurface may be blank even with a populated viewport. Wait for ink and composite below the status bar.
 
 ## Visual Intent
 

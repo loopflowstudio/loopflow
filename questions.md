@@ -17,3 +17,5 @@ Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3,
 7. Pass 2 follows docs/sessions.md for Session exits. Keep the screen and use the existing Chat switch to leave. There is no Session reopen action, and executing a fresh Session open could restart a provider. Shell gets New shell or Reattach. Rust supplies shell-specific status messages. Treat only an owner-specific not-found as ended, since a missing peer route does not establish an exit.
 
 8. With no selection, Shift–Page Up/Down scrolls while input is paused. With a selection it keeps Ghostty's existing adjust_selection binding. Connected key routing stays unchanged.
+
+9. The native reconnect proof uses a second Ghostty surface running lf session resume in the private fixture. Offscreen windows never become key, so the test sends Ghostty the same focus change as AppKit and separately checks the actual first responder throughout.

@@ -26,3 +26,5 @@
 
 
 6. Rebuild the legacy pm_items mirror alongside tracker_items. The live schema's mirror_tracker_items_insert and mirror_tracker_items_update send NEW.identifier to pm_items.identifier, which rejects NULL. Keeping both sides nullable preserves bidirectional mirroring for Asana. No table or trigger retires.
+
+7. Use the derived Task label for a missing issue_title in map_task_columns too. The fresh-store test reproduced InvalidColumnType on an untitled Task. The built-in personal root has no short_name, so named_address selects My Work by WorkId::PERSONAL_ROOT_ID.

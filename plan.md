@@ -134,11 +134,7 @@ Probing `scripts/check_migrations.py` and `rust/loopflow-storage/src/MIGRATIONS.
 ## Passes
 
 1. **Done c35f8bc9c** — migration and upgrade test pass, including the required nullable pm_items mirror, old reader refusal, trigger coverage, check_migrations and schema_page. Upgrade note already in ee713b2b2. Use cargo test --lib -- <filter> <filter> for multiple filters.
-2. **Model & storage write/read cutover**
-   - Change `WorkValue::TaskIdentifier(Option<String>)` (`loopflow-model`) and `TrackerItem.identifier: Option<String>` (`loopflow-storage/src/planning.rs`); delete `planning::local_identifier`.
-   - Update all storage writers (`work_records.rs`, `children.rs`, `planning_write.rs`, `linear_events.rs`) to stop writing synthetic placeholders.
-   - Update all storage readers (`children.rs`, `work_detail.rs`, `work_tree.rs`, `tracker_actions.rs`, `pr_attributions.rs`, `runs.rs`, `sessions.rs`, `session_events.rs`, `machine_records.rs`, `reconcile_repository/checks.rs`) to handle `NULL` and derive display labels at read time.
-   - Migration test already covers `My Work`, repo roots, `'work:' || id` Areas, `'lf-' || hex` Tasks, Asana Tasks, and Linear Tasks (`LOO-1`); asserting afterwards that no row has `issue_identifier IS NOT NULL AND external_issue_id IS NULL` and no Asana row keeps a key; verifying `reader_floor` blocks older builds; verifying `work_list`, `work_detail`, `merged_pr_attributions`, `pending_sync`, and `reconcile_repository` with `NULL` `issue_identifier`.
+2. **Done 77376cb94** — optional model and storage keys, derived labels including work_identities, session resolution, and fresh-store tests passed. Next pass must remove the empty Linear identifier → self.id fallback in linear/mod.rs:1855 as well as the Asana helper. Execution still references the deleted export.
 3. **Execution providers (Asana & Linear) + test & fixture verification**
    - Update `asana/mod.rs`, `linear/mod.rs`, `ops/linear.rs`, `ops/tracker.rs`, and affected tests (`history_tests.rs`, `asana_planning_tests.rs`, `work_tree.rs`, `reconcile_repository/tests.rs`, etc.).
    - Run focused `loopflow-storage`, `loopflow-execution`, and `loopflow` tests covering planning, Asana/Linear sync, session history, survival attribution, and repository reconciliation.

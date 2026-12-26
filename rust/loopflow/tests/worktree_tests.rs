@@ -930,7 +930,9 @@ fn cli_restores_pruned_scratch_with_and_without_a_published_branch() {
         let repo = TestRepo::new();
         let home = tempfile::tempdir().unwrap();
         let create = || create_notes_checkout(home.path(), repo.path());
-        let branch = prune_with_notes(home.path(), &repo, &create(), pushed);
+        // Seed locally so checkout creation cannot push in the background.
+        let initial = new_worktree(repo.path(), "notes", None);
+        let branch = prune_with_notes(home.path(), &repo, &initial.path, pushed);
         let checkout = create();
         assert_eq!(
             fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),

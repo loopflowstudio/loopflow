@@ -98,6 +98,20 @@ fn a_private_machine_publishes_its_id_but_not_its_hostname() {
 }
 
 #[test]
+fn move_claim_back_from_an_unregistered_machine() {
+    use crate::store::ownership::move_claim;
+    let (_dir, store, task) = loopflow_storage::test_fixture::unowned_task();
+    let here = crate::store::machines::local_machine(&store).unwrap().id;
+    let away = MachineId::new();
+    move_claim(&store, &task, &away).unwrap();
+    assert!(move_claim(&store, &task, &away).is_err());
+    assert_eq!(
+        move_claim(&store, &task, &here).unwrap().machine_id,
+        Some(here)
+    );
+}
+
+#[test]
 fn a_move_does_not_publish_the_targets_local_label() {
     let (_dir, store, task) = loopflow_storage::test_fixture::unowned_task();
     crate::store::ownership::claim_task(&store, &task)
@@ -269,7 +283,7 @@ fn a_failed_placement_restores_the_previous_owner_on_both_machines() {
         let mini = machines::local_machine(remote).unwrap().id;
         machines::add_machine(local, &mini, "mini", "mini").unwrap();
         pair.exchange();
-        local.assign_task_owner(task, Some("assignee")).unwrap();
+        loopflow_storage::test_fixture::set_assignee(local, task, Some("assignee"));
         if claimed {
             ownership::claim_task(local, task).unwrap().unwrap();
         }
@@ -485,6 +499,10 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
     );
     assert!(crate::store::ownership::unassign_task(&pair.laptop.store, task).is_err());
     assert!(crate::store::ownership::move_claim(&pair.laptop.store, task, &mini).is_err());
+    let refused =
+        crate::store::ownership::check_execution_ownership(&pair.laptop.store, task).unwrap_err();
+    assert!(refused.to_string().contains(mini.as_str()));
+
     // Claiming writes here; the later claim wins.
     crate::store::ownership::claim_task(&pair.laptop.store, task)
         .unwrap()
@@ -496,6 +514,26 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
         .superseded_by
         .unwrap();
     assert_eq!(later.machine.id, Some(laptop));
+    crate::store::ownership::check_execution_ownership(&pair.laptop.store, task).unwrap();
+    assert!(matches!(
+        crate::store::ownership::check_execution_ownership(&pair.mini.store, task),
+        Err(crate::store::StoreError::TaskHeld { .. })
+    ));
+
+    // When the new holder lets go, Kim can execute again.
+    crate::store::ownership::unassign_task(&pair.laptop.store, task).unwrap();
+    pair.exchange();
+    crate::store::ownership::check_execution_ownership(&pair.mini.store, task).unwrap();
+
+    // A later takeover still lets Kim move her local claim to another Machine.
+    crate::store::ownership::claim_task(&pair.laptop.store, task)
+        .unwrap()
+        .unwrap();
+    pair.to_mini();
+    let target = MachineId::new();
+    let moved = crate::store::ownership::begin_task_move(&pair.mini.store, task, &target).unwrap();
+    assert_eq!(moved.machine_id, Some(target));
+    assert_eq!(moved.person_key.as_deref(), Some("kim@example.com"));
 }
 
 #[test]

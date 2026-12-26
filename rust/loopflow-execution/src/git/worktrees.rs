@@ -1105,6 +1105,27 @@ fn save_unpublished(repo: &Path, target: &WorktreePruneTarget) -> Result<Option<
     Ok(Some(reference))
 }
 
+pub(crate) fn require_no_running_session(path: &Path, closing: &[String]) -> Result<(), GitError> {
+    let ownership = crate::ops::workspace::session_ownership(
+        &crate::store::default_db_path(),
+        &crate::store::production_database_path(),
+        closing,
+    )
+    .map_err(|error| GitError::CommandFailed {
+        command: "inspect worktree Sessions".into(),
+        stderr: format!("{error:#}"),
+    })?;
+    if let Some(session) = ownership.running_session(path) {
+        return Err(GitError::CommandFailed {
+            command: "remove worktree".into(),
+            stderr: format!(
+                "Session {session} is running in this worktree; stop it before removing"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Remove the checkout and its branch, returning the ref that saved its work.
 fn remove_worktree_target(
     repo: &Path,
@@ -1116,6 +1137,7 @@ fn remove_worktree_target(
         command: "inspect running processes".into(),
         stderr: error.to_string(),
     })?;
+    require_no_running_session(&target.path, &[])?;
     if held_by(&target.path, paths.iter().map(|path| (path, ()))).is_some() {
         return Err(GitError::CommandFailed {
             command: "prune worktree".into(),
@@ -2003,6 +2025,102 @@ mod tests {
             classify(Some(&[])),
             super::PruneVerdict::Remove(_)
         ));
+    }
+
+    #[test]
+    fn live_checkout_survives_removal_even_when_reserved_after_listing() {
+        use crate::ops::{wt, NullProgress};
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let store =
+            crate::store::opening::open_ephemeral(&ledger.home().join("loopflow.db")).unwrap();
+        let fixture = loopflow_test_support::TestRepo::new();
+        let repo = fixture.path();
+        let path = fixture.create_named_worktree("topic");
+        git(&path, &["push", "origin", "topic"]);
+        let target = super::WorktreePruneTarget {
+            branch: Some("topic".into()),
+            head: fixture.head_sha(),
+            path: path.clone(),
+            reason: WorktreePruneReason::Merged,
+            source_changes: 0,
+            saved_ref: None,
+        };
+        let deletion = wt::prepare_delete(repo, "topic", true).unwrap();
+        // No process has the checkout open. A live launcher reserved a Session
+        // during remote lookup and has yet to record the agent PID.
+        let nested = path.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let launcher = store.test_lf_process();
+        store.test_session("late", &crate::session_record::new_artifact_key());
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_process_id='agent-late' WHERE id='late'",
+                [],
+            )
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET cwd=?1,agent_started_at=?2,
+             attached_lf_process_id=?3,attached_pid=?4,attached_os_started_at=?2 WHERE id='late'",
+                rusqlite::params![nested.to_str().unwrap(), started, launcher, pid],
+            )
+            .unwrap();
+        let refused = |error: String| assert!(error.contains("Session late"), "{error}");
+        refused(
+            super::remove_worktree_target(repo, &target)
+                .unwrap_err()
+                .to_string(),
+        );
+        refused(
+            wt::apply_delete(deletion, &NullProgress)
+                .unwrap_err()
+                .to_string(),
+        );
+        refused(
+            wt::release_checkout(repo, "topic", &path)
+                .unwrap_err()
+                .to_string(),
+        );
+        for scope in [None, Some("wave"), Some("repository")] {
+            store.conn.lock().unwrap().execute(
+                "UPDATE agent_sessions SET agent_pid=?1,agent_os_started_at=?2,primary_scope=?3 WHERE id='late'",
+                rusqlite::params![pid,started,scope],
+            ).unwrap();
+            for force in [false, true] {
+                refused(
+                    wt::delete_worktree(repo, "topic", force, &NullProgress)
+                        .unwrap_err()
+                        .to_string(),
+                );
+            }
+        }
+        assert!(path.exists());
+        assert_eq!(crate::git::rev_parse(repo, "topic").unwrap(), target.head);
+        assert_eq!(
+            crate::git::rev_parse(fixture.bare_path(), "topic").unwrap(),
+            target.head
+        );
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='late'",
+                [],
+            )
+            .unwrap();
+        wt::release_checkout(repo, "topic", &path).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

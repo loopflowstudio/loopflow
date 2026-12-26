@@ -124,8 +124,7 @@ fn checkout_ownership_releases_only_confirmed_dead_agents() {
         )
         .unwrap();
     }
-    let mut ownership = WorktreeOwnership::default();
-    add_session_checkouts(&mut ownership, &path).unwrap();
+    let ownership = session_ownership(&home.path().join("absent"), &path, &[]).unwrap();
     assert_eq!(
         ownership.running_session_checkouts,
         std::collections::HashMap::from([

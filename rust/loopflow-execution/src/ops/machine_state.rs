@@ -100,7 +100,7 @@ fn repository_registrations(
                 ),
                 None if plan.removed_at.is_some() => (
                     RegistrationStanding::NotSelected,
-                    format!("Removed from this Machine's portfolio ({path})."),
+                    crate::repository::location::removed_sentence(&path),
                 ),
                 None => checkout_standing(&path, manual.as_ref(), &roots),
             };
@@ -135,7 +135,10 @@ fn checkout_standing(
         Ok(None) if temp_roots.contains(raw) => {
             (Temporary, format!("Temporary checkout at {path} is gone."))
         }
-        Ok(None) => (CheckoutMissing, format!("Checkout missing at {path}.")),
+        Ok(None) => (
+            CheckoutMissing,
+            crate::repository::location::missing_sentence(path),
+        ),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
             (Temporary, format!("Temporary checkout at {path}."))

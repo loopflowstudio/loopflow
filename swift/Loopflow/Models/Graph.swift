@@ -103,8 +103,13 @@ public enum GraphSubject: String, Decodable, Sendable, Hashable {
     case task, wave
 }
 
+public enum GraphDelivery: String, Codable, Sendable, CaseIterable {
+    case publish, land
+}
+
 /// A Graph as the workflow line shows it before any Task stands on it.
-public struct WorkflowOutline: Decodable, Sendable, Hashable {
+public struct WorkflowOutline: Codable, Sendable, Hashable {
+    public let delivery: GraphDelivery?
     public let start: WorkflowControl
     /// The Graph's top-level steps in order, as `TaskGraph.steps` carries them.
     public let steps: [TaskGraph.Step]
@@ -112,6 +117,28 @@ public struct WorkflowOutline: Decodable, Sendable, Hashable {
     public let breakpoints: [String]
     /// "You take part at after-explore and after-ship-review." or "Runs on its own."
     public let sentence: String
+
+    private enum CodingKeys: String, CodingKey {
+        case delivery, start, steps, breakpoints, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        delivery = try values.decode(GraphDelivery?.self, forKey: .delivery)
+        start = try values.decode(WorkflowControl.self, forKey: .start)
+        steps = try values.decode([TaskGraph.Step].self, forKey: .steps)
+        breakpoints = try values.decode([String].self, forKey: .breakpoints)
+        sentence = try values.decode(String.self, forKey: .sentence)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(delivery, forKey: .delivery)
+        try values.encode(start, forKey: .start)
+        try values.encode(steps, forKey: .steps)
+        try values.encode(breakpoints, forKey: .breakpoints)
+        try values.encode(sentence, forKey: .sentence)
+    }
 }
 
 /// Formatting only: order and nesting are supplied by Rust's captured definition.

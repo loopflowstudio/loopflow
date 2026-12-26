@@ -3556,6 +3556,147 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 }
 
+#[test]
+fn teammate_held_task_refuses_run_until_claimed() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::RunAdmitRequest;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let repo = &plan._repos[0];
+    repo.create_file(".lf/graphs/demo.yaml", "- cmd: machine id\n");
+    repo.stage_all();
+    repo.commit("Report the executing Machine");
+    repo.push();
+    for (path, name, email) in [
+        (&plan.remote_path, "Ada", "ada@test.com"),
+        (&plan.local_path, "Grace", "grace@test.com"),
+    ] {
+        git(path, &["config", "user.name", name]);
+        git(path, &["config", "user.email", email]);
+    }
+    let home = fixture.root.path().join("local");
+    let mini = fixture.root.path().join("remote/store");
+    let ada = |args: &[&str]| {
+        fixture
+            .command(args)
+            .env("HOME", &mini)
+            .env("LF_HOME", &mini)
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap()
+    };
+    let grace = |args: &[&str]| {
+        fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let task = plan.task();
+    let id = task.as_str();
+    assert_success(&ada(&["work", "claim", id]));
+    plan.exchange();
+    let before = plan.local.saved_task_ownership(&task).unwrap();
+    let work_id = loopflow_model::id::WorkId::parse(id).unwrap();
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    for write in [
+        Write::RunAdmit(RunAdmitRequest {
+            creation_id: "held".into(),
+            work_id: work_id.clone(),
+            machine: None,
+            flow: None,
+            from: None,
+            agent: None,
+            approve: false,
+        }),
+        Write::RunContinue {
+            work_id: work_id.clone(),
+            flow: None,
+            from: None,
+            agent: None,
+            machine: None,
+        },
+        Write::WorkAuto {
+            work_id,
+            auto: true,
+            reason: None,
+            machine: None,
+        },
+    ] {
+        let error = client
+            .request(Operation::Write(write))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict, "{error:?}");
+        let data = error.data.unwrap();
+        assert_eq!(data["reason"], "held_by_another");
+        assert_eq!(data["owner"]["person_key"], "ada@test.com");
+    }
+    let short = &id.trim_start_matches("task_")[..6];
+    let claim = format!("lf work claim {short}");
+    for args in [
+        &["-b", "task", "run", id][..],
+        &["run", id, "--request-id", "held"],
+        &["run", id, "--pool", "lab"],
+        &["run", id, "--rent", "lab"],
+        &["task", "checkout", id],
+        &["work", "update", id, "--auto", "on"],
+    ] {
+        let output = grace(args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("Ada on mini") && stderr.contains(&claim),
+            "{args:?}: {stderr}"
+        );
+    }
+    for action in ["run", "checkout"] {
+        let output = grace(&["task", action, id, "--explain", "--json"]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            report["impediments"].to_string().contains(&claim),
+            "{report}"
+        );
+    }
+    assert_no_launch(&home, &plan.local_path);
+    assert!(plan.local.task_auto(&task).unwrap().is_none());
+    assert_eq!(plan.local.saved_task_ownership(&task).unwrap(), before);
+    assert!(plan
+        .remote
+        .saved_task_ownership(&task)
+        .unwrap()
+        .1
+        .superseded_by
+        .is_none());
+    assert_success(&grace(&["work", "claim", short]));
+    plan.exchange();
+    let output = ada(&["-b", "task", "run", id]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains("Grace on") && stderr.contains(&claim),
+        "{stderr}"
+    );
+    assert!(plan
+        .remote
+        .task_steers(&task)
+        .unwrap()
+        .iter()
+        .any(|s| s.text.contains(&claim)));
+    let ran = grace(&["-b", "task", "run", id, "demo"]);
+    assert_success(&ran);
+    let laptop = plan.local.saved_local_machine().unwrap().id;
+    assert!(String::from_utf8_lossy(&ran.stdout)
+        .lines()
+        .any(|line| line == laptop.as_str()));
+    assert!(plan.local.task(&task).unwrap().unwrap().worktree.is_some());
+    assert_success(&ada(&["work", "unassign", id]));
+}
+
 /// Two people claim one Task before either Machine has seen the other's
 /// claim. The first claim holds on both; the other Machine's run is stopped.
 #[test]
@@ -3710,6 +3851,85 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
         );
     }
     assert!(!fixture.root.path().join("forbidden-effect").exists());
+}
+
+#[test]
+fn moving_from_an_unregistered_machine_names_the_owner_and_recovery_commands() {
+    use loopflow_execution::store::{machines, ownership};
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.local_task();
+    let here = machines::local_machine(&plan.local).unwrap().id;
+    let away = loopflow_execution::durable::MachineId::new();
+    ownership::move_claim(&plan.local, &task, &away).unwrap();
+    let before = ownership::task_ownership(&plan.local, &task).unwrap();
+    let output = fixture.run(&[
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
+        "work",
+        "move",
+        task.as_str(),
+        "--to",
+        here.as_str(),
+    ]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    for expected in [away.as_str(), "lf machine add", "lf work claim"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(
+        ownership::task_ownership(&plan.local, &task).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn machine_list_resolves_stored_and_local_defaults_and_reports_missing_machines() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let repo = plan.local_path.to_str().unwrap();
+    loopflow_execution::test_support::seed_wave_project(&plan.local, repo, "owners").unwrap();
+    let set = |args: &[&str]| {
+        let mut command = vec!["--cwd", repo, "--work", "owners", "config", "set"];
+        command.extend_from_slice(args);
+        assert_success(&fixture.run(&command));
+    };
+    let list = || {
+        let output = fixture.run(&["machine", "ls"]);
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let missing = loopflow_execution::durable::MachineId::new();
+    set(&["machine.tasks", "mini"]);
+    set(&["machine.session", missing.as_str()]);
+    let text = list();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "Unregistered defaults\n  Wave owners Session  {missing}"
+        )),
+        "{text}"
+    );
+    let listed = fixture.json(&["machine", "ls", "--json"]);
+    let machines = listed.as_array().unwrap();
+    assert_eq!(machines.len(), 2);
+    let mini = machines.iter().find(|m| m["label"] == "mini").unwrap();
+    assert_eq!(mini["defaults"][0]["machine_id"], mini["id"]);
+    assert_eq!(mini["defaults"][0]["setting"], "tasks");
+    assert!(!listed.to_string().contains(missing.as_str()));
+    set(&["--local", "machine.tasks", missing.as_str()]);
+    let text = list();
+    assert!(
+        text.contains(&format!("  Wave owners Tasks  {missing}")),
+        "{text}"
+    );
+    assert_eq!(text.matches("Wave owners Tasks").count(), 1);
+    set(&["--local", "machine.tasks", "mini"]);
+    let filtered = fixture.run(&["machine", "ls", "mini"]);
+    assert_success(&filtered);
+    let text = String::from_utf8(filtered.stdout).unwrap();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(!text.contains("Unregistered defaults"));
 }
 
 #[test]
@@ -5508,7 +5728,8 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let fixture = preview_machines();
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
-    let remote_home = fixture.root.path().join("remote/store");
+    let remote_user_home = fixture.root.path().join("remote");
+    let remote_home = remote_user_home.join("store");
     let _laptop = loopflow_test_support::MachineServer::start_with_path(
         lf,
         &local_home,
@@ -5517,7 +5738,13 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
             fixture.root.path().join("bin").display()
         ),
     );
-    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    // The SSH command and the server run as the same Git user on mini.
+    let _mini = loopflow_test_support::MachineServer::start_with_env(
+        lf,
+        &remote_home,
+        "/usr/bin:/bin",
+        &[("HOME", remote_user_home.as_os_str())],
+    );
     let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
     let (repo, task, identifier) = hub_plan_task(&fixture);
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
@@ -6235,9 +6462,11 @@ fn wait_for_parked_breakpoint(
 #[test]
 fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     use loopflow_execution::ops::work_move::packet::Move;
+    use loopflow_execution::process::os_process::carrier_evidence;
     use loopflow_execution::store::{machines, ownership};
     use loopflow_model::durable::{Author, TaskId, WorkRef};
     use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::records::ProcessIdentityEvidence;
     use loopflow_storage::sqlite::work_moves::MoveStage;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::steer::SteerDeliveryMode::Immediate;
@@ -6248,7 +6477,6 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let local_db = local_home.join("loopflow.db");
     let remote_db_path = remote_home.join("loopflow.db");
     let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
@@ -6351,7 +6579,10 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         "laptop Run outlived its stop during move"
     );
     assert!(!failed_placement.status.success());
-    assert!(live_graph(&local_db, &task).is_none());
+    // The source carrier record can retain its PID until recovery clears it.
+    if let Some((_, carrier)) = plan.local.task_graph_row(&task).unwrap().unwrap().run {
+        assert_eq!(carrier_evidence(&carrier), ProcessIdentityEvidence::Dead);
+    }
 
     let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
     let MoveStage::Sent { packet } = &sent.stage else {
@@ -7893,6 +8124,157 @@ fn assert_no_launch(home: &Path, repo: &Path) {
 }
 
 #[test]
+fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::portfolio::PortfolioCommand;
+    use loopflow_model::contract::{FlowSelector, RunAdmitRequest};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let repo = loopflow_test_support::TestRepo::new();
+    let path = repo.path().canonicalize().unwrap();
+    let moved = fixture.root.path().canonicalize().unwrap().join("moved");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let origin = git(&path, &["remote", "get-url", "origin"]);
+    let remote = "git@github.com:acme/payments.git";
+    git(&path, &["remote", "set-url", "origin", remote]);
+    let task = SharedPlan::create_task(&store, &path, loopflow_execution::durable::TaskId::new());
+    git(&path, &["remote", "set-url", "origin", &origin]);
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    let repository = store.task(&task).unwrap().unwrap().repository_id;
+    let task_count = store.list_tasks(None).unwrap().len();
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let admit = |id: &str| {
+        Write::RunAdmit(RunAdmitRequest {
+            creation_id: id.into(),
+            work_id: work_id.clone(),
+            machine: None,
+            flow: Some(FlowSelector::Inline {
+                yaml: "- checkpoint: review\n".into(),
+            }),
+            from: None,
+            agent: None,
+            approve: false,
+        })
+    };
+    let portfolio = |change| {
+        Operation::Write(Write::PortfolioSet {
+            change,
+            machine: None,
+        })
+    };
+    fs::rename(&path, &moved).unwrap();
+    let output = fixture.run(&["run", task.as_str()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("Locate…"), "{stderr}");
+    for removed in [false, true] {
+        if removed {
+            client
+                .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
+                .unwrap();
+            fs::create_dir(&path).unwrap();
+        }
+        for write in [
+            admit("missing"),
+            Write::RunContinue {
+                work_id: work_id.clone(),
+                flow: None,
+                from: None,
+                agent: None,
+                machine: None,
+            },
+            Write::WorkAuto {
+                work_id: work_id.clone(),
+                auto: true,
+                reason: None,
+                machine: None,
+            },
+            Write::WorkCreate {
+                creation_id: "missing-child".into(),
+                parent_id: work_id.clone(),
+                title: Some("Child".into()),
+                request: None,
+                flow: None,
+                session_id: None,
+                run: true,
+            },
+        ] {
+            let error = client
+                .request(Operation::Write(write))
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
+            assert_eq!(
+                error.data,
+                Some(
+                    serde_json::json!({"reason": "checkout_missing", "repository_id": repository})
+                ),
+                "{error:?}"
+            );
+            for part in [
+                path.to_str().unwrap(),
+                if removed { "Add repo" } else { "Locate…" },
+                &format!("lf repo --relocate {repository}"),
+                &format!("git clone {remote}"),
+            ] {
+                assert!(error.message.contains(part), "{error}");
+            }
+        }
+        assert_no_launch(&home, &moved);
+        assert_eq!(store.list_tasks(None).unwrap().len(), task_count);
+        assert!(store.task_auto(&task).unwrap().is_none());
+    }
+    client
+        .request(portfolio(PortfolioCommand::Relocate {
+            repository,
+            path: moved.clone(),
+        }))
+        .unwrap();
+    client.request(Operation::Write(admit("restored"))).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let stop = loop {
+        if let Some(stop) = store.waiting_checkpoints().unwrap().pop() {
+            break stop;
+        }
+        assert!(std::time::Instant::now() < deadline, "Run did not park");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    fs::rename(&moved, path.join("moved-again")).unwrap();
+    let answer = client
+        .request(Operation::Write(Write::RunAnswer {
+            work_id: Some(work_id.clone()),
+            machine: None,
+            reply: loopflow_model::contract::CheckpointReplyRequest {
+                run_step_id: stop.run_step_id.clone(),
+                generation: Some(stop.generation),
+                value: "continue".into(),
+            },
+            session_id: None,
+        }))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(answer.code, ErrorCode::NotFound, "{answer:?}");
+    assert_eq!(answer.data.unwrap()["reason"], "checkout_missing");
+    assert_eq!(
+        store.waiting_checkpoints().unwrap()[0].run_step_id,
+        stop.run_step_id
+    );
+    let replay = client
+        .request(Operation::Write(admit("restored")))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(replay.code, ErrorCode::OutcomeUnknown, "{replay:?}");
+}
+
+#[test]
 fn missing_agent_refusal_precedes_launch_and_admission() {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
@@ -7999,7 +8381,7 @@ fn missing_agent_refusal_precedes_launch_and_admission() {
 }
 
 #[test]
-fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
+fn admission_refusals_survive_gateway_retries_only_while_reachable() {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
@@ -8027,7 +8409,24 @@ fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
     for _ in 0..2 {
         assert_agent_refusal(&mut client, &admit);
     }
-    assert_no_launch(&fixture.root.path().join("remote/store"), &plan.remote_path);
+
+    // The gateway has a saved dispatch, but the owner has no receipt.
+    let moved = fixture.root.path().join("moved");
+    fs::rename(&plan.remote_path, &moved).unwrap();
+    let missing = client
+        .request(&admit)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
+    assert_eq!(
+        missing.data,
+        Some(serde_json::json!({"reason": "checkout_missing", "repository_id": plan.repository}))
+    );
+    assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
+    assert!(missing.message.contains("Locate…"));
+    assert_no_launch(&fixture.root.path().join("remote/store"), &moved);
+
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     let lost = client
@@ -12576,7 +12975,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "show", id, "--transcript"]);
+    let summary = fixture.run(&["session", "show", id, "--history"]);
+    assert_success(&summary);
+    assert!(String::from_utf8_lossy(&summary.stdout).contains("Count the marbles"));
+    let text = fixture.run(&["session", "transcript", id]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
@@ -12740,9 +13142,13 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
-    assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
-    assert_eq!(transcript["origin_machine_id"], origin.as_str());
+    let transcript = fixture.json(&["session", "transcript", id, "--json"]);
+    assert_eq!(transcript["session_id"], id);
+    let content = &transcript["conversation"]["content"];
+    assert_eq!(content["kind"], "read");
+    assert_eq!(content["turns"].as_array().unwrap().len(), 1);
+    let item = &content["turns"][0]["items"][0]["content"];
+    assert_eq!(item["body"]["text"], request);
 
     // Continuing the provider thread locally re-observes the first turn's
     // transcript. Its dispatch, Work and usage were recorded on the rental.

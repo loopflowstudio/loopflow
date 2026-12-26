@@ -331,6 +331,12 @@ struct ServerProtocolTests {
         #expect(saved.sentence == "Saved \(saved.id) · \(delivery.sentence)")
     }
 
+    @Test func graphDeliveryMatchesServerSchema() throws {
+        let definitions = try #require(schema()["$defs"] as? [String: [String: Any]])
+        let values = try #require(definitions["GraphDelivery"]?["enum"] as? [String])
+        #expect(Set(values) == Set(GraphDelivery.allCases.map(\.rawValue)))
+    }
+
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
     private func schema() throws -> [String: Any] {
         let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/dto/server_schema.json"))
@@ -498,6 +504,26 @@ struct ServerProtocolTests {
         #expect(busy.code == .busy && !busy.mayHaveHappened)
         // A newer server's code is still an error this client can show.
         #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
+    }
+
+    @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
+        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
+            Issue.record("Missing checkout refusal")
+            return
+        }
+        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        #expect(id == "run-1")
+        #expect(error.code == .notFound)
+        #expect(!error.notStarted)
+        #expect(!error.mayHaveHappened)
+        #expect(error.localizedDescription == text)
+        #expect(error.revisions == nil)
+        let encoded = try JSONEncoder().encode(error.data)
+        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
+        #expect(fields == [
+            "reason": "checkout_missing",
+            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
+        ])
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {

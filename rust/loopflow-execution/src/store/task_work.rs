@@ -330,6 +330,7 @@ mod tests {
                 name: "proof".into(),
                 steps: Vec::new(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
             step: "implement".into(),
             run: Some((
@@ -422,6 +423,7 @@ mod tests {
                 name: "proof".into(),
                 steps: Vec::new(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
             step: "review".into(),
             run_start: Some(Default::default()),

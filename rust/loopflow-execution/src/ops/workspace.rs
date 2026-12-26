@@ -1829,18 +1829,23 @@ pub(super) fn require_landing_workspace(
     Ok(())
 }
 
-fn add_session_checkouts(ownership: &mut WorktreeOwnership, path: &Path) -> anyhow::Result<()> {
+fn add_session_checkouts(
+    ownership: &mut WorktreeOwnership,
+    path: &Path,
+    closing: &[String],
+) -> anyhow::Result<()> {
     use crate::store;
     use anyhow::Context;
     use loopflow_storage::sqlite::sessions::{read_session_checkouts, CheckoutHolder};
 
     for checkout in read_session_checkouts(path).with_context(|| {
         format!(
-            "cannot verify Session ownership from {} before pruning",
+            "cannot verify Session ownership from {} before worktree removal",
             path.display()
         )
     })? {
         let holds = match checkout.holder {
+            CheckoutHolder::Terminal if closing.contains(&checkout.session) => continue,
             CheckoutHolder::Dormant => &mut ownership.dormant_session_checkouts,
             CheckoutHolder::Agent(agent)
                 if store::session_projection::agent_evidence(&agent)
@@ -1857,6 +1862,22 @@ fn add_session_checkouts(ownership: &mut WorktreeOwnership, path: &Path) -> anyh
     Ok(())
 }
 
+/// Only the selected Home can be closing its own conversation terminals.
+pub(crate) fn session_ownership(
+    selected: &Path,
+    production: &Path,
+    closing: &[String],
+) -> anyhow::Result<WorktreeOwnership> {
+    let mut ownership = WorktreeOwnership::default();
+    if selected.try_exists()? {
+        add_session_checkouts(&mut ownership, selected, closing)?;
+    }
+    if production.try_exists()? && !crate::store::same_database_file(selected, production)? {
+        add_session_checkouts(&mut ownership, production, &[])?;
+    }
+    Ok(ownership)
+}
+
 /// Read both registries without migrating either. Checkout ownership does not
 /// depend on which rows the current schema can present as Tasks.
 pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
@@ -1864,13 +1885,11 @@ pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
     use crate::store;
     use anyhow::Context;
 
-    let mut ownership = WorktreeOwnership {
-        process_paths: crate::git::build_cleanup::running_paths()?,
-        ..WorktreeOwnership::default()
-    };
     let mut named = Vec::new();
     let selected = store::default_db_path();
     let production = store::production_database_path();
+    let mut ownership = session_ownership(&selected, &production, &[])?;
+    ownership.process_paths = crate::git::build_cleanup::running_paths()?;
     let unreadable = |path: &Path| {
         format!(
             "cannot verify Task ownership from {} before pruning",
@@ -1885,7 +1904,6 @@ pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
             .with_context(|| unreadable(&selected))?
             .with_context(|| unreadable(&selected))?;
         named.extend(store::read_task_branches(&selected).with_context(|| unreadable(&selected))?);
-        add_session_checkouts(&mut ownership, &selected)?;
         let local = store.sqlite.saved_local_machine()?.id;
         for (checkout, unfinished) in store
             .sqlite
@@ -1924,7 +1942,6 @@ pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
             .try_exists()
             .with_context(|| unreadable(&production))?
     {
-        add_session_checkouts(&mut ownership, &production)?;
         for path in store::read_nonterminal_task_worktrees(&production)
             .with_context(|| unreadable(&production))?
         {

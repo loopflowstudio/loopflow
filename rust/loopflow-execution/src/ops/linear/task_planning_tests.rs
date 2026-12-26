@@ -31,6 +31,42 @@ fn add_unsaved_issue(provider: &mut PlanningState) -> &'static str {
     "FIX-2"
 }
 
+#[test]
+fn fresh_home_sync_saves_an_unsaved_linear_issue() {
+    let _lock = crate::journal::test_env_lock();
+    let _restore = PlanningEnvironment::isolate();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let fixture = runtime.block_on(Fixture::new());
+    std::env::set_var("LF_HOME", fixture.directory.path());
+    let repo = fixture.unregistered_repo();
+    runtime.block_on(fixture.seed(now() + 86_400));
+    let state = Arc::new(tokio::sync::Mutex::new(PlanningState::default()));
+    runtime.block_on(state.lock()).issues.push(json!({
+        "id":"issue-1","identifier":"FIX-1","title":"First sync",
+        "description":"","url":null,"prioritySortOrder":0.0,
+        "updatedAt":"2026-10-01T00:00:00Z","sortOrder":0.0,
+        "state":{"type":"unstarted"},"team":{"id":"team-1"},
+        "completedAt":null,"dueDate":null,"assignee":null,"parent":null,"project":null
+    }));
+    let (url, server) = runtime.block_on(serve(state));
+    LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+        let path = repo.to_str().unwrap();
+        assert!(fixture.store.sqlite.repository_id(path).unwrap().is_none());
+        assert_eq!(
+            task::task_sync(&repo, "FIX-1").unwrap(),
+            "FIX-1: nothing open"
+        );
+        let saved = fixture
+            .store
+            .sqlite
+            .work_at(path, "FIX-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.identifier, "FIX-1");
+    });
+    server.abort();
+}
+
 fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     RunAdmitRequest {
         creation_id: "import-run".into(),
@@ -1892,5 +1928,90 @@ fn connect_binds_the_linear_project_a_lost_create_reply_left() {
             })
             .expect("the Task reached Linear");
         assert_eq!(issue["project"]["id"], id.as_str());
+    });
+}
+
+#[test]
+fn connect_and_sync_upgraded_older_lf_store() {
+    use loopflow_storage::planning_sync::TrackerKind::Linear;
+    super::test_fixture::with_upgraded_store(|runtime, fixture| {
+        let repo = fixture.unregistered_repo();
+        super::test_fixture::commit_planning_repo(&repo);
+        runtime.block_on(fixture.seed(now() + 86_400));
+        let revision = "2026-10-10T12:00:00Z";
+        let mut project = planning_project("second");
+        project["updatedAt"] = json!(revision);
+        project["name"] = json!("Current");
+        project["description"] = json!("Summary");
+        project["content"] = json!("Details");
+        let state = Arc::new(tokio::sync::Mutex::new(PlanningState {
+            export_mode: true,
+            extra_projects: vec![project],
+            issues: vec![json!({
+                "id":"issue","identifier":"OPS-1","title":"Retained task",
+                "description":"","url":null,"prioritySortOrder":0.0,
+                "updatedAt":revision,"sortOrder":0.0,
+                "state":{"type":"unstarted"},"team":{"id":"team-1"},
+                "completedAt":null,"dueDate":null,"assignee":null,"parent":null,
+                "project":{"id":"second","name":"Current"}
+            })],
+            ..Default::default()
+        }));
+        let (url, server) = runtime.block_on(serve(state.clone()));
+        LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+            let sqlite = &fixture.store.sqlite;
+            let path = repo.to_str().unwrap();
+            let work = sqlite.work_at(path, "infra").unwrap().unwrap();
+            let parent = || sqlite.work_at(path, "OPS-1").unwrap().unwrap().parent_id;
+            assert_eq!(parent().as_ref(), Some(&work.id));
+            let db = rusqlite::Connection::open(&fixture.database).unwrap();
+            let assert_facts = |name: &str, summary: &str, description: &str| {
+                let facts: (String, String, String, String) = db
+                    .query_row(
+                        "SELECT revision,name,summary,description FROM tracker_projects
+                         WHERE repo=?1 AND tracker='linear' AND id='second'",
+                        [path],
+                        |row| row.try_into(),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    facts,
+                    (
+                        revision.into(),
+                        name.into(),
+                        summary.into(),
+                        description.into()
+                    )
+                );
+            };
+            assert_facts("Second", "", "");
+            let connected = super::connect(
+                &repo,
+                &super::LinearInitOptions {
+                    wave: Some("infra".into()),
+                    project: Some("Current".into()),
+                },
+                &NullProgress,
+            )
+            .unwrap();
+            assert_eq!(connected.project_id.as_deref(), Some("second"));
+            assert_facts("Current", "Summary", "Details");
+            runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Relinked");
+            assert!(runtime
+                .block_on(crate::ops::tracker::link_work_project(
+                    &fixture.store,
+                    &repo,
+                    &work,
+                    Linear,
+                    Some("Relinked")
+                ))
+                .unwrap());
+            assert_facts("Relinked", "Summary", "Details");
+            runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Refreshed");
+            task::task_sync(&repo, work.id.as_str()).unwrap();
+            assert_facts("Refreshed", "Summary", "Details");
+            assert_eq!(parent().as_ref(), Some(&work.id));
+        });
+        server.abort();
     });
 }

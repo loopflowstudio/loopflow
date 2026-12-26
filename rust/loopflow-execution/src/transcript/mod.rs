@@ -1,6 +1,6 @@
 //! A Session's conversation: which provider home holds it, what it answered
 //! and how long it is kept. `loopflow_harness::transcript` reads the text;
-//! Loopflow stores none of it.
+//! collected rental transcripts come from machine records.
 
 pub mod answer;
 pub mod facts;
@@ -8,21 +8,17 @@ pub mod live;
 mod page;
 pub mod proof;
 pub mod raw;
-mod session;
 pub mod summary;
 pub mod watch;
 
+pub use loopflow_storage::transcript::{ThreadFacts, TurnFacts};
 pub use page::{session_running_turn, session_transcript_chunk, session_transcript_page};
-pub use session::threads;
-pub use session::{
-    session_transcript, Conversation, Retention, RetentionState, SessionTranscript, ThreadFacts,
-    TurnFacts,
-};
+pub use summary::RetentionState;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use loopflow_harness::transcript::{copy_between, transcript, Source};
 use loopflow_harness::HarnessKind;
 use loopflow_model::id::AgentSessionId;
@@ -166,6 +162,54 @@ pub fn locate(
     cwd: &Path,
 ) -> Result<Located> {
     crate::harness::launcher(harness).locate_transcript(store, id, cwd)
+}
+
+/// One provider conversation a Session used, and where its transcript is.
+pub struct Thread {
+    pub facts: ThreadFacts,
+    pub located: Result<(HarnessKind, Located)>,
+}
+
+/// Every provider conversation `session` used, oldest first.
+pub fn threads(store: &SqliteStore, session: &str) -> Result<Vec<Thread>> {
+    let cwd = store
+        .session(session)?
+        .map(|session| session.cwd)
+        .unwrap_or_default();
+    Ok(store
+        .session_turn_facts(session)?
+        .into_iter()
+        .map(|facts| {
+            let located = locate_thread(store, &facts, &cwd);
+            Thread { facts, located }
+        })
+        .collect())
+}
+
+fn locate_thread(
+    store: &SqliteStore,
+    facts: &ThreadFacts,
+    cwd: &Path,
+) -> Result<(HarnessKind, Located)> {
+    let name = facts.harness.as_deref().unwrap_or_default();
+    let harness = HarnessKind::parse(name).ok_or_else(|| anyhow!("no reader for {name:?}"))?;
+    let located = locate(store, harness, &facts.thread, cwd)?;
+    Ok((harness, located))
+}
+
+/// Why a transcript is gone, claiming expiry only when the policy explains it.
+fn gone(harness: HarnessKind, gap: &Gap, expired_at: Option<i64>) -> String {
+    match gap {
+        Gap::AccountHomeRemoved => "account home removed".into(),
+        Gap::FileMissing { .. } => match expired_at {
+            Some(after) => format!(
+                "gone at {}; removed after {}",
+                harness.as_str(),
+                loopflow_harness::transcript::date(after)
+            ),
+            None => format!("missing at {}", harness.as_str()),
+        },
+    }
 }
 
 #[cfg(test)]

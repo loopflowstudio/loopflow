@@ -188,6 +188,7 @@
       ]
     },
     "workflow": {
+      "delivery": "land",
       "steps": [
         {
           "name": "design",

@@ -3,6 +3,7 @@ pub mod checkpoint;
 mod legacy;
 mod read;
 
+pub(crate) use admission::admission_target;
 pub(super) use admission::admit;
 pub(in crate::ops) use admission::primary_state;
 pub use admission::Admission;

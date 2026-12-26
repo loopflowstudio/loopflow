@@ -3,6 +3,7 @@ use loopflow_execution::error::LoadError;
 use loopflow_execution::skills::listing::{
     definition_invocation, definition_source, format_written_steps,
 };
+use loopflow_execution::task_graph::GraphDelivery;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -534,7 +535,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
         let mut output = String::from(concat!(
             "Usage: lf <name> [message] | <command>\n\n",
             "Run\n",
-            "  lf pursue [message]        build a change through to a published PR\n",
+            "  lf pursue [message]        plan and build on the branch without opening a PR\n",
             "  lf run <work> [flow]       start or continue a Work's Run\n",
             "  lf skill run <name>        run a Skill explicitly\n",
             "  lf flow run <name>         run a Flow in this checkout\n\n",
@@ -751,14 +752,18 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
 
 /// Whether the actual argv names a command that can merge a PR.
 pub fn command_merges(argv: &[String]) -> bool {
-    normalize_args(argv.to_vec())
+    command_delivery(argv) == Some(GraphDelivery::Land)
+}
+
+pub fn command_delivery(argv: &[String]) -> Option<GraphDelivery> {
+    let matches = normalize_args(argv.to_vec())
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
-        .is_ok_and(|matches| {
-            matches
-                .subcommand_matches("ws")
-                .and_then(|ws| ws.subcommand_name())
-                == Some("land")
-        })
+        .ok()?;
+    match matches.subcommand_matches("ws")?.subcommand_name()? {
+        "land" => Some(GraphDelivery::Land),
+        "publish" | "submit" => Some(GraphDelivery::Publish),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

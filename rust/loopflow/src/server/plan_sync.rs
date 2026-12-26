@@ -932,6 +932,7 @@ fn pull(
         seq,
         &store::ownership::machine_names(store)?,
         hub.as_str(),
+        replica_tracker(repo),
     )?)
 }
 
@@ -1003,6 +1004,13 @@ pub(super) fn apply_here(
         protocol_version: PLAN_PROTOCOL_VERSION,
         not_taken,
     })
+}
+
+fn replica_tracker(repo: &str) -> Option<TrackerKind> {
+    if repo == PERSONAL_CHANNEL {
+        return None;
+    }
+    tracker::configured_tracker(Path::new(repo)).ok().flatten()
 }
 
 /// A receipt is final, so distinguish an absent tracker from a failed lookup.
@@ -1117,6 +1125,7 @@ pub(super) fn replica_here(
                     &page,
                     &store::ownership::machine_names(store)?,
                     hub.as_str(),
+                    replica_tracker(&repo),
                 )
                 .map_err(refuse)?;
             PlanReplicaAnswer::Imported { not_taken }

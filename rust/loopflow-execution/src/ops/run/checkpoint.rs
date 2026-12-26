@@ -132,6 +132,7 @@ fn prepare(
     let task = sqlite
         .task(task)?
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "the checkpoint's Work was removed"))?;
+    crate::repository::location::require_checkout(sqlite, &task.repository_id)?;
     let _admission = task::pause::admit_run(sqlite, &task)?;
     let options = TaskProcessOptions {
         at_arrival: Some(arrival),

@@ -470,6 +470,23 @@ fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, Strin
     Ok((checkout, base))
 }
 
+fn check_execution_ownership(
+    store: &SharedStore,
+    task: &Task,
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
+        .map_err(ownership_error)
+}
+
+fn ownership_error(error: crate::store::StoreError) -> OpsError {
+    match error {
+        crate::store::StoreError::TaskHeld { .. } => {
+            crate::engine::Error::written(&error.into()).into()
+        }
+        other => task_error(other),
+    }
+}
+
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
     OpsError::Message(message.to_string())
 }
@@ -480,16 +497,21 @@ pub(super) fn block_on_task<T>(
     crate::runtime::block_on(future)
 }
 
-pub(super) async fn task_store() -> OpsResult<SharedStore> {
+async fn existing_task_store() -> OpsResult<Option<SharedStore>> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(store) = super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.store.clone())
     {
-        return Ok(store);
+        return Ok(Some(store));
     }
-    open_existing_store()
+    Ok(open_existing_store()
         .await
         .map_err(task_error)?
-        .map(Arc::new)
+        .map(Arc::new))
+}
+
+pub(super) async fn task_store() -> OpsResult<SharedStore> {
+    existing_task_store()
+        .await?
         .ok_or_else(|| task_error("no Loopflow registry on this machine; run `lf doctor`"))
 }
 
@@ -854,7 +876,7 @@ pub fn task_place(
         } else {
             pause::admit_run(&store.sqlite, &task)?
         };
-        validate_task_target(&store, &main, &task, &options, fetched).await?;
+        let ownership = validate_task_target(&store, &main, &task, &options, fetched).await?;
         let had_checkout = task
             .worktree
             .as_ref()
@@ -870,6 +892,7 @@ pub fn task_place(
             &store,
             &main,
             task,
+            &ownership,
             placement.as_ref(),
             revision.as_deref(),
             &options,
@@ -1085,7 +1108,7 @@ pub(super) fn select_task_run_at<'a>(
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
-            SelectedGraph::TakeUp(graph, resolved)
+            SelectedGraph::TakeUp(graph.for_admission(merges), resolved)
         }
     };
     let (graph, row) = match &selected {
@@ -1298,6 +1321,10 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
+fn task_not_found(issue: &str) -> OpsError {
+    task_error(format!("Task {issue:?} not found"))
+}
+
 /// Fetch a Task this Machine has not saved from the repository's tracker.
 /// The fetch imports the record once; the stored Task owns every later read
 /// and write, including while the tracker is unavailable.
@@ -1317,7 +1344,7 @@ pub(crate) async fn fetch_from_tracker(
         Some(crate::config::TrackerConfig::Asana { .. }) => Err(task_error(format!(
             "Task {issue:?} not saved on this Machine; Asana Tasks are not fetched yet"
         ))),
-        _ => Err(task_error(format!("Task {issue:?} not found"))),
+        _ => Err(task_not_found(issue)),
     }
 }
 
@@ -1414,7 +1441,8 @@ pub(super) async fn validate_task_target(
     task: &Task,
     options: &TaskProcessOptions,
     fetched: bool,
-) -> OpsResult<()> {
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    let ownership = check_execution_ownership(store, task)?;
     let destination = store
         .task_execution_route(&task.id)
         .await
@@ -1443,7 +1471,8 @@ pub(super) async fn validate_task_target(
     }
     validate_task_preparation(store, task).await?;
     options.validate_directive((!fetched).then_some(task))?;
-    options.validate_workspace_name(task)
+    options.validate_workspace_name(task)?;
+    Ok(ownership)
 }
 
 async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -1868,7 +1897,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(task_error)?;
+        .map_err(ownership_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
@@ -1960,12 +1989,14 @@ pub fn admit_task(
     parent: Option<String>,
     graph: Option<crate::task_graph::CapturedGraph>,
     receipt: loopflow_storage::sqlite::creation::CreationIdentity,
+    merges: fn(&[String]) -> bool,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
     block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
         let admit = Admit {
             graph,
+            merges,
             request: request.clone(),
         };
         let receipt = Receipt {
@@ -2013,6 +2044,7 @@ struct Receipt {
 }
 
 struct Admit {
+    merges: fn(&[String]) -> bool,
     graph: Option<crate::task_graph::CapturedGraph>,
     request: Option<String>,
 }
@@ -2079,7 +2111,7 @@ async fn creation_record(
     };
     let admission = loopflow_storage::sqlite::creation::TaskAdmission {
         graph: graph
-            .map(|graph| serde_json::to_string(&graph))
+            .map(|graph| serde_json::to_string(&graph.for_admission(admit.merges)))
             .transpose()
             .map_err(task_error)?,
         session,
@@ -2989,16 +3021,26 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
-        let store = task_store().await?;
-        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let repo = repository.to_string_lossy();
-        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let work = store
-            .sqlite
-            .work_at(&repo, issue)
-            .map_err(task_error)?
-            .ok_or_else(|| task_error(format!("Work {issue} is unavailable")))?;
-        let Some(tracker) = tracker else {
+        let repository = crate::repository::discover(repo).map_err(task_error)?;
+        let root = repository.as_path();
+        let Some(store) = existing_task_store().await? else {
+            let tracker = super::tracker::configured_tracker(root)
+                .map_err(task_error)?
+                .ok_or_else(|| task_not_found(issue))?;
+            let provider = tracker.as_str().parse().map_err(task_error)?;
+            return Err(super::linear::missing_credential(provider));
+        };
+
+        let repo = root.to_string_lossy();
+        let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
+        let work = match lookup()? {
+            Some(work) => work,
+            None => {
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
+                lookup()?.ok_or_else(|| task_not_found(issue))?
+            }
+        };
+        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
             return Ok(format!("{}: nothing unsent", work.identifier));
         };
         let id = work.id;
@@ -3025,6 +3067,18 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
             }
             if area {
                 return Ok(format!("{}: refreshed planning", task.identifier));
+            }
+        } else if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+            // A held issue can need a new assignee write even with an empty queue.
+            let (local, ownership) = store
+                .sqlite
+                .saved_task_ownership(&task.id)
+                .map_err(task_error)?;
+            if ownership
+                .owner
+                .is_some_and(|holder| holder.machine.id == Some(local))
+            {
+                super::tracker_events::try_check_scope(&store, &repo, 0).await;
             }
         }
         sync_tracked_task(&store, &repo, &task, tracker).await

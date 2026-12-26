@@ -18,6 +18,8 @@ use super::tracker::{drain::Scope, message};
 use super::OpsResult;
 use crate::store::{SharedStore, Store};
 use loopflow_model::durable::TaskId;
+use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::work::task::Task;
 
@@ -33,8 +35,8 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         return Ok(());
     };
     let repository = super::task::repository_for_task(store, &task)?;
-    let planning_connected = super::tracker::local_tracker(&store.sqlite, &repository).is_some();
-    if !planning_connected {
+    let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
+    if tracker.is_none() {
         return Ok(());
     }
     // The Team delta carries this issue's new comments; a current one needs no
@@ -50,6 +52,9 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
             .record_tracker_event(issue.as_str(), None, true)
             .map_err(message)?;
         return Ok(());
+    }
+    if tracker == Some(TrackerKind::Linear) {
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, &repository).await;
     }
     let mut event = client.fetch_issue(issue.as_str()).await.map_err(message)?;
     exclude_asana_echoes(store, &task, &client, &mut event)?;
@@ -73,12 +78,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         }
     }
     store
-        .apply_tracker_event(
-            &task.id,
-            event,
-            OffsetDateTime::now_utc(),
-            planning_connected,
-        )
+        .apply_tracker_event(&task.id, event, OffsetDateTime::now_utc(), tracker)
         .await
         .map_err(message)?;
     Ok(())
@@ -122,12 +122,10 @@ pub(crate) async fn check_repository(store: &Store, repository: &str) -> OpsResu
 
 /// `check_repository` unless a check started within `fresh_for` seconds.
 async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResult<bool> {
-    let planning_connected =
-        super::tracker::local_tracker(&store.sqlite, Path::new(repository)).is_some();
-    if !planning_connected {
+    let repo = Path::new(repository);
+    if super::tracker::local_tracker(&store.sqlite, repo).is_none() {
         return Ok(false);
     }
-    let repo = Path::new(repository);
     let scope = super::tracker::delta_scope(repo)?;
     let key = format!("{:x}", Sha256::digest(scope.as_bytes()));
     let path = store
@@ -159,6 +157,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     let tracker = super::tracker::queued_tracker(repo)
         .ok_or_else(|| message("tracker configuration changed during refresh"))?;
     let mut project_repos = HashMap::new();
+    let mut linear_repos = Vec::new();
     let repositories = store.sqlite.tracked_repositories().map_err(message)?;
     for path in std::iter::once(repository).chain(
         repositories
@@ -167,6 +166,9 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
             .filter(|path| *path != repository),
     ) {
         if same_scope(Path::new(path)) {
+            if tracker == TrackerKind::Linear {
+                linear_repos.push(path);
+            }
             let (open, closed) = store.sqlite.tracked_issue_ids(path).map_err(message)?;
             live.extend(open);
             finished.extend(closed);
@@ -187,6 +189,9 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
         .changes(&scope, since.as_deref(), &through, &live, &finished)
         .await
         .map_err(message)?;
+    if tracker == TrackerKind::Linear {
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, repo).await;
+    }
     let changed = !changes.is_empty();
     for (issue, project, event) in changes {
         // Provider filters limit traffic; the current local decision still wins
@@ -214,26 +219,27 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
                 .unwrap_or(repository)
                 .to_owned()
         };
-        super::tracker::ingest_task(
+        super::tracker::ingest_task_readback(
             store,
-            std::path::Path::new(&owner),
+            Path::new(&owner),
             &issue,
             project.as_ref(),
             now.unix_timestamp(),
+            IssueRead::TeamDelta,
         )
         .await?;
         if let Some(task) = store.get_task_by_issue(&issue.id).await.map_err(message)? {
             let mut event = event;
             exclude_asana_echoes(store, &task, &client, &mut event)?;
             store
-                .apply_tracker_event(&task.id, event, now, planning_connected)
+                .apply_tracker_event(&task.id, event, now, Some(tracker))
                 .await
                 .map_err(message)?;
         }
     }
     store
         .sqlite
-        .finish_scope_check(&scope, &watermark)
+        .finish_scope_check(&scope, &watermark, &linear_repos)
         .map_err(message)?;
     Ok(changed)
 }
@@ -241,9 +247,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
 /// Seconds a finished scope delta answers reads. Linear's stretches as its
 /// shared budget falls; Asana keeps the healthy window.
 fn fresh_for(repository: &str) -> i64 {
-    if crate::ops::tracker::queued_tracker(std::path::Path::new(repository))
-        == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
-    {
+    if super::tracker::queued_tracker(Path::new(repository)) == Some(TrackerKind::Linear) {
         crate::linear::delta_fresh_secs()
     } else {
         crate::linear::HEALTHY_FRESH_SECS
@@ -350,7 +354,7 @@ pub(crate) async fn check_owned_work(
 /// state is current enough to answer in place of a per-item read.
 pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
     if super::tracker::local_tracker(&store.sqlite, Path::new(repository))
-        != Some(loopflow_storage::planning_sync::TrackerKind::Linear)
+        != Some(TrackerKind::Linear)
     {
         return false;
     }
@@ -369,7 +373,7 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
 }
 
 /// A failed scope check leaves the saved plan available.
-async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
+pub(super) async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
     match check_scope(store, repository, fresh_for).await {
         Ok(changed) => changed,
         Err(error) => {

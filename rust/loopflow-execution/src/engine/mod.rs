@@ -97,6 +97,36 @@ impl Error {
         }
     }
 
+    pub fn checkout_missing(
+        id: &loopflow_model::durable::RepositoryId,
+        record: &loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord,
+    ) -> Self {
+        use crate::repository::location::{missing_sentence, removed_sentence};
+        let (standing, action, command) = match record.path.as_deref() {
+            Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate"),
+            Some(path) => (missing_sentence(path), "Locate…", "relocate"),
+            None => (
+                "No checkout of this repository on this Machine.".to_owned(),
+                "Add repo",
+                "bind",
+            ),
+        };
+        let fix = format!("lf repo --{command} {id}");
+        let mut message =
+            format!("{standing} Choose {action} in Repositories or run `{fix}` from the checkout.");
+        if let Some(url) = record
+            .remote_url
+            .as_deref()
+            .and_then(|url| shlex::try_quote(url).ok())
+        {
+            message.push_str(&format!(
+                " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
+            ));
+        }
+        Self::new(ErrorCode::NotFound, message)
+            .with(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
+    }
+
     fn agent_selection() -> Self {
         Self::new(
             ErrorCode::Unavailable,
@@ -168,6 +198,14 @@ impl Error {
             error.downcast_ref::<crate::ops::OpsError>()
         {
             return task::missing(issue);
+        }
+        if let Some(held @ StoreError::TaskHeld { holder, .. }) = error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<StoreError>())
+        {
+            return Self::conflict(held.to_string()).with(serde_json::json!({
+                "reason": "held_by_another", "owner": holder
+            }));
         }
         let code = error.chain().find_map(|cause| {
             if let Some(store) = cause.downcast_ref::<StoreError>() {

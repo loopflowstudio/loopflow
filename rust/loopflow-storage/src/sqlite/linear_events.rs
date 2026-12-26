@@ -305,7 +305,25 @@ pub fn accept_linear_issue_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    accept_issue_readback(store, repo, issue, project, observed_at, tracker, None)
+    accept_issue_readback(
+        store,
+        repo,
+        issue,
+        project,
+        observed_at,
+        tracker,
+        IssueRead::Snapshot,
+    )
+}
+
+/// Team deltas deliver ownership markers with the issue. Reassert only after
+/// the event has imported those comments, so a takeover wins in the same read.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum IssueRead {
+    Snapshot,
+    StateHistory(String, StateHistory),
+    TeamDelta,
 }
 
 /// Accept tracker detail and, for one attempted state change, its history since sending.
@@ -316,7 +334,7 @@ pub fn accept_issue_readback(
     project: Option<&TrackerProject>,
     observed_at: i64,
     tracker: TrackerKind,
-    state_history: Option<(&str, StateHistory)>,
+    read: IssueRead,
 ) -> StoreResult<()> {
     let tracker = tracker.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
@@ -345,7 +363,10 @@ pub fn accept_issue_readback(
         repo,
         std::slice::from_ref(issue),
         tracker,
-        state_history.filter(|_| accepted),
+        match read {
+            IssueRead::StateHistory(..) if !accepted => IssueRead::Snapshot,
+            other => other,
+        },
     )?;
     tx.commit()?;
     Ok(())
@@ -380,7 +401,7 @@ pub fn accept_linear_inventory_in(
         params![work, tracker, observed_at],
     )?;
     accept_project(&tx, &repo, project, observed_at, tracker)?;
-    apply_items(&tx, &repo, items, tracker, None)?;
+    apply_items(&tx, &repo, items, tracker, IssueRead::Snapshot)?;
     // A list can include an issue that just moved. Only members set this Project's order.
     let members = items
         .iter()
@@ -405,7 +426,7 @@ pub fn accept_linear_project_order_in(
     for item in items {
         put_item(&tx, repo, now, item, tracker)?;
     }
-    apply_items(&tx, repo, items, tracker, None)?;
+    apply_items(&tx, repo, items, tracker, IssueRead::Snapshot)?;
     let accepted = observe_order(&tx, repo, project, items.iter(), tracker)?;
     tx.commit()?;
     Ok(accepted)
@@ -726,7 +747,7 @@ fn apply_items(
     repo: &str,
     items: &[TrackerItem],
     tracker: &str,
-    state_history: Option<(&str, StateHistory)>,
+    read: IssueRead,
 ) -> StoreResult<()> {
     for item in items {
         tracker_actions::attach_in(tx, repo, tracker, &item.id)?;
@@ -790,6 +811,11 @@ fn apply_items(
     drop(query);
     let handle = super::work_records::project_handle("?1");
     let mut project_handle = tx.prepare_cached(&format!("SELECT {handle}"))?;
+    let state_history = match &read {
+        IssueRead::StateHistory(id, history) => Some((id.as_str(), *history)),
+        _ => None,
+    };
+    let mut applied = Vec::new();
     for (existing, observed_at, external, revision, project, mut edits, disposition) in observations
     {
         let id = existing.as_ref().map_or_else(
@@ -826,7 +852,11 @@ fn apply_items(
             "UPDATE tasks SET pm_snapshot_synced_at=?2 WHERE id=?1",
             params![id.as_str(), observed_at],
         )?;
+        if existing.is_some() && tracker == "linear" && !matches!(read, IssueRead::TeamDelta) {
+            applied.push(id);
+        }
     }
+    super::task_ownership::reassert_in(tx, &applied, true, Some(TrackerKind::Linear))?;
     observe_placement(tx, repo, tracker, &item_ids)
 }
 

@@ -975,21 +975,23 @@ mod tests {
     fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
-        let mut query = conn
-            .prepare(
-                "EXPLAIN QUERY PLAN
-             SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+        let plan = super::query_plan(
+            &conn,
+            "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
              FROM repository_plans r WHERE r.selected=1",
-            )
-            .unwrap();
-        let plan: Vec<String> = query
-            .query_map([], |row| row.get(3))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
+        );
         assert!(
             plan.iter()
                 .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
+            "{plan:?}"
+        );
+        let plan = super::query_plan(&conn, &crate::sqlite::plan_carriers::BOOTSTRAP_RECORDS);
+        assert!(
+            plan.iter().any(|step| step.contains("plan_changes_repo")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN ")),
             "{plan:?}"
         );
         for (sql, index) in [
@@ -1019,13 +1021,7 @@ mod tests {
                 "PRIMARY KEY",
             ),
         ] {
-            let plan: Vec<String> = conn
-                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-                .unwrap()
-                .query_map([], |row| row.get(3))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
+            let plan = super::query_plan(&conn, sql);
             assert!(
                 plan.iter().all(|step| step.contains(index)) && !plan.is_empty(),
                 "{sql}: {plan:?}"

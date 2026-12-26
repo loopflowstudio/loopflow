@@ -150,7 +150,7 @@ impl std::fmt::Debug for After {
     }
 }
 
-pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
+pub fn create(id: &str, mut input: TaskCreation, merges: fn(&[String]) -> bool) -> Result<Created> {
     let _creation = tracing::info_span!(target: crate::journal::START_TIMING_TARGET, "task_creation", request_id = id).entered();
     // CLI and served callers may spell the same checkout through different paths.
     input.directory = step("resolve_repository", || {
@@ -198,6 +198,7 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
                         input.parent.clone(),
                         graph,
                         identity,
+                        merges,
                     )
                 } else {
                     crate::ops::task::task_create(

@@ -816,13 +816,9 @@ pub(super) fn continue_run(
 ) -> Result<loopflow_execution::engine::task::TaskRun> {
     let store = block_on(super::session::open_shared_store())?;
     let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
-    let saved = store
-        .sqlite
-        .task(&id)?
-        .with_context(|| format!("Work {work} was not found"))?;
-    let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+    let repo = location::task_checkout(&store.sqlite, &id)?;
     Ok(loopflow_execution::engine::task::run(
-        &repo,
+        repo.as_path(),
         work.as_str(),
         &request,
         environment,
@@ -846,11 +842,9 @@ pub(super) fn set_auto(
         .task_auto(&id)?
         .is_some_and(|mark| mark.state == AutoState::On);
     if auto {
-        let missing = || format!("Work {work} was not found");
-        let saved = store.sqlite.task(&id)?.with_context(missing)?;
-        let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+        let repo = location::task_checkout(&store.sqlite, &id)?;
         task::auto_on(
-            &repo,
+            repo.as_path(),
             work.as_str(),
             environment,
             super::super::navigation::command_merges,

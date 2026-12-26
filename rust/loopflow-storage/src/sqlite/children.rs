@@ -935,7 +935,7 @@ impl SqliteStore {
         task_id: &TaskId,
         event: &crate::planning::TrackerEvent,
         observed_at: OffsetDateTime,
-        planning_connected: bool,
+        tracker: Option<crate::planning_sync::TrackerKind>,
         machine_names: &std::collections::HashMap<loopflow_model::durable::MachineId, String>,
     ) -> StoreResult<TrackerEventOutcome> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -994,7 +994,12 @@ impl SqliteStore {
                 follow_ups_created.push(id);
             }
         }
-        super::task_ownership::reassert_in(&transaction, task_id, planning_connected)?;
+        super::task_ownership::reassert_in(
+            &transaction,
+            std::slice::from_ref(task_id),
+            tracker.is_some(),
+            tracker,
+        )?;
 
         let Some((last_revision, last_title, last_description)) = existing else {
             // Baseline the definition; existing comments were imported above.

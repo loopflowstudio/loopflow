@@ -2,6 +2,11 @@ import { mkdtempSync as makeWakeDirectory, rmSync as removeWakeDirectory, statSy
 import { createConnection as connectMachineServer, createServer as listenForControl } from "node:net";
 import { dirname as socketDirectory } from "node:path";
 
+function checkoutMissing() {
+  if (!spec.repo) return false;
+  try { return !markerStamp(spec.repo).isDirectory(); } catch { return true; }
+}
+
 // Every launch reads its own news: its unread steers and what changed on its
 // Tasks. It compares the markers a steer for it touches against its last
 // check, as a Claude tool hook does, and only when one is newer starts
@@ -17,10 +22,13 @@ function ownNews(callback, log, args = [], options = {}) {
   const checked = stamp(seen);
   const quiet = [spec.steers, process.env.LF_STEER_SESSION, process.env.LF_STEER_TASK]
     .every((marker) => { const saved = stamp(marker); return saved === undefined || checked > saved; });
-  if (checked !== undefined && quiet) return "";
+  if (checked !== undefined && quiet) {
+    const reported = stamp(`${seen}.checkout-missing`) !== undefined;
+    if (checkoutMissing() === reported) return "";
+  }
   try {
     const output = execFileSync(spec.executable, ["__context-block", ...args, "--moment", "steer"], {
-      env: process.env, ...options, input: JSON.stringify(callback), encoding: "utf8", timeout: 10000,
+      env: process.env, cwd: spec.home, ...options, input: JSON.stringify(callback), encoding: "utf8", timeout: 10000,
       stdio: ["pipe", "pipe", "pipe"] });
     return output.trim() ? JSON.parse(output).hookSpecificOutput.additionalContext : "";
   } catch (error) {

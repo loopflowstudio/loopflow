@@ -3761,7 +3761,8 @@ mod tests {
                     &scope,
                     &page,
                     &Default::default(),
-                    peer.as_str()
+                    peer.as_str(),
+                    None
                 )
                 .unwrap()
                 .is_empty());

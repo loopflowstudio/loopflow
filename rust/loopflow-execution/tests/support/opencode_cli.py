@@ -142,8 +142,8 @@ def _tool_turn(session):
         return
     for spec, delivery in _plugins():
         lf = {
-            "env": {"LF_HOME": spec["delivery"]["home"]},
-            "cwd": spec["delivery"]["repo"],
+            "env": {"LF_HOME": spec["home"]},
+            "cwd": spec["home"],
             "event": "OpenCodeMessagesTransform",
         }
         block = [spec["executable"], "__context-block", "--delivery", delivery, "--moment"]

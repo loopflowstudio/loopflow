@@ -965,6 +965,7 @@ pub fn place(
             );
         }
     }
+    loopflow_execution::store::ownership::check_execution_ownership(sqlite, &task.id)?;
     let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
     if let Some(owner) = ownership.owner_elsewhere(&local) {
         let name = owner.name();

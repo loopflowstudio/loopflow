@@ -223,12 +223,25 @@ pub fn repository_identity(
 }
 
 pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
-    let path = read_registry()?
-        .map(|store| store.repository_path(id))
-        .transpose()?
-        .flatten()
-        .ok_or_else(|| anyhow!("repository plan {id} has no local checkout; run `lf repo --bind {id}` in its repository on this Machine"))?;
-    Ok(path.into())
+    Ok(registered_directory(read_registry()?.as_ref(), id)?.into())
+}
+
+fn registered_directory(store: Option<&SqliteStore>, id: &RepositoryId) -> Result<String> {
+    let record = match store {
+        Some(store) => store.repository_checkout_record(id)?,
+        None => loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord {
+            path: None,
+            removed: false,
+            remote_url: None,
+        },
+    };
+    // Addressed reads may still enter a removed folder. Launches check standing separately.
+    if let Some(path) = &record.path {
+        if Path::new(path).is_dir() {
+            return Ok(path.clone());
+        }
+    }
+    Err(loopflow_execution::engine::Error::checkout_missing(id, &record).into())
 }
 
 /// A repository Work selector can be resolved after CLI entry set up the cwd.
@@ -1012,20 +1025,17 @@ fn resolve_task(
     selector: &str,
     directory: &Path,
 ) -> Result<Option<TaskExecutionRoute>> {
-    let repo =
-        if let Some(id) = &cli.repository {
-            Some(store.repository_path(id)?.ok_or_else(|| {
-                anyhow!("repository plan {id} has no local checkout on this Machine")
-            })?)
-        } else if cli.remote_repo.is_some() {
-            Some(
-                loopflow_execution::repository::containing(directory)?
-                    .ok_or_else(|| anyhow!("selected repository is unavailable"))?
-                    .to_string(),
-            )
-        } else {
-            None
-        };
+    let repo = if let Some(id) = &cli.repository {
+        Some(registered_directory(Some(store), id)?)
+    } else if cli.remote_repo.is_some() {
+        Some(
+            loopflow_execution::repository::containing(directory)?
+                .ok_or_else(|| anyhow!("selected repository is unavailable"))?
+                .to_string(),
+        )
+    } else {
+        None
+    };
     resolve_task_id(store, selector, repo.as_deref())?
         .map(|task| {
             use loopflow_execution::store::ownership::{task_execution_route, task_pause_route};
@@ -1181,7 +1191,7 @@ mod tests {
         assert!(resolve_task(&store, &cli, first.as_str(), Path::new("/"))
             .unwrap_err()
             .to_string()
-            .contains("no local checkout"));
+            .contains("No checkout of this repository"));
     }
 
     #[test]
@@ -1212,15 +1222,14 @@ mod tests {
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
                 .unwrap();
+        let selected = home.path().join("selected");
+        std::fs::create_dir(&selected).unwrap();
         let id = loopflow_execution::repository::location::ensure_repository(
             &store,
-            "/selected/repository",
+            selected.to_str().unwrap(),
         )
         .unwrap();
-        assert_eq!(
-            repository_path(&id).unwrap(),
-            std::path::Path::new("/selected/repository")
-        );
+        assert_eq!(repository_path(&id).unwrap(), selected);
         let absent = RepositoryId::new();
         assert!(repository_path(&absent).is_err());
         assert!(store.repository_path(&absent).unwrap().is_none());

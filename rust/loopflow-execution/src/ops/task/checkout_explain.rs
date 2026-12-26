@@ -102,7 +102,12 @@ async fn read_checkout(
     options: &TaskProcessOptions,
     report: &mut TaskCheckoutExplanation,
 ) -> anyhow::Result<()> {
-    let task = super::explain::read_local_task(store, &mut report.resolution).await?;
+    let Some(task) =
+        super::explain::read_local_task(store, &mut report.resolution, &mut report.impediments)
+            .await?
+    else {
+        return Ok(());
+    };
     // Preparation has different rules from Graph launch: a missing checkout is
     // precisely what checkout restores, not a reason to refuse this command.
     let status = super::task_work_status(store, &task).await?;

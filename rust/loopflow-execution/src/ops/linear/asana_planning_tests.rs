@@ -363,6 +363,25 @@ fn mirrored(runtime: &tokio::runtime::Runtime, state: &Shared, id: &str) -> Valu
 }
 
 #[test]
+fn fresh_home_sync_reports_unsaved_asana_task() {
+    with_asana(|_, fixture, repo, _| {
+        let error = crate::ops::task::task_sync(repo, "123").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Asana Tasks are not fetched yet"),
+            "{error}"
+        );
+        assert!(fixture
+            .store
+            .sqlite
+            .work_at(repo.to_str().unwrap(), "123")
+            .unwrap()
+            .is_none());
+    });
+}
+
+#[test]
 fn asana_task_create_mirrors_task_under_its_loopflow_identity() {
     with_asana(|runtime, _fixture, repo, state| {
         let saved = crate::ops::task::task_create(
@@ -1398,5 +1417,50 @@ fn distinct_comment_ids_keep_an_incoming_asana_story_separate_from_a_queued_comm
             fixture.assert_thread(&task, &[&id, "7001"], &[&id]);
             assert_eq!(fixture.comment_actions(&task)[0].phase, ActionPhase::Queued);
         });
+    });
+}
+
+#[test]
+fn connect_and_sync_upgraded_older_lf_store() {
+    use loopflow_storage::planning_sync::TrackerKind::Asana;
+    super::test_fixture::with_upgraded_store(|runtime, fixture| {
+        let repo = runtime.block_on(asana_repo(fixture));
+        let state = Shared::default();
+        let gid = "1200000000000099";
+        runtime.block_on(state.lock()).projects.push(json!({
+            "gid":gid,"name":"Original","modified_at":"2026-10-10T12:00:00Z"
+        }));
+        let (url, server) = runtime.block_on(serve(state.clone()));
+        LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+            let path = repo.to_str().unwrap();
+            let sqlite = &fixture.store.sqlite;
+            let work = sqlite.work_at(path, "ops").unwrap().unwrap();
+            for name in ["Original", "Updated"] {
+                runtime.block_on(state.lock()).projects[0]["name"] = json!(name);
+                assert!(runtime
+                    .block_on(crate::ops::tracker::link_work_project(
+                        &fixture.store,
+                        &repo,
+                        &work,
+                        Asana,
+                        Some(gid)
+                    ))
+                    .unwrap());
+                assert_eq!(
+                    sqlite
+                        .tracker_project_name(path, Asana, gid)
+                        .unwrap()
+                        .as_deref(),
+                    Some(name)
+                );
+            }
+            let status = crate::ops::task::task_sync(&repo, work.id.as_str()).unwrap();
+            assert!(status.contains("refreshed planning"), "{status}");
+            assert_eq!(
+                sqlite.work_project(&work.id, Asana).unwrap().as_deref(),
+                Some(gid)
+            );
+        });
+        server.abort();
     });
 }

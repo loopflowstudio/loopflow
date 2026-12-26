@@ -138,9 +138,11 @@ delivery state. Each reader still has its own ID and sentence in
 until it has a Session.
 Read the thread with `lf work show LOO-12 --json`.
 
-`lf work claim LOO-12` takes ownership without starting a Run; `lf run`
-claims and starts. To jump into the conversation directly, run
-`lf resume LOO-12` ([Sessions](sessions.md)).
+`lf work claim LOO-12` takes ownership without starting a Run. `lf run`
+claims an unowned Task or continues a Task you already hold. If a teammate
+holds the Task, you need to
+[take it over explicitly](#take-over-a-teammates-task). To jump into the
+conversation directly, run `lf resume LOO-12` ([Sessions](sessions.md)).
 
 ### Pause a Task
 
@@ -425,9 +427,10 @@ lf work complete LOO-12                # mark a leaf Task done (reads GitHub fre
 lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
-A Task whose Flow reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land or merge a PR outside its Flow,
-`lf work complete` checks the PR fresh from GitHub and marks the Task done
+At `end`, a named primary Flow requests Work completion if it includes
+`land` or ends at a checkpoint. Completion waits for any PR to merge.
+Other Flows, including `pursue` and `redesign`, leave the Work open.
+`lf work complete` checks any PR fresh from GitHub and marks the Task done
 (failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
 
@@ -524,6 +527,30 @@ lf machine hub sync                # ask the local server to exchange the plan w
 lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
 lf work unassign LOO-12            # push branch, remove checkout, clear ownership; history stays intact
 ```
+
+### Take over a teammate's Task
+
+If a teammate has claimed the Task in Loopflow, `lf run` stops before
+creating a checkout, enabling Auto, or allocating a pool or rental Machine.
+To take over, claim the Task and retry.
+
+```console
+$ lf run LOO-12
+Error: LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over
+$ lf work claim LOO-12
+$ lf run LOO-12
+```
+
+The previous owner's Sessions receive a steer. Their live Run continues
+and their work stays in their checkout. They can move or unassign their
+local claim, but must reclaim the Task before starting or continuing a Run.
+If you later run `lf work unassign LOO-12` and the previous owner's claim
+is still open, their Machine reclaims the Task on the next sync.
+
+Checkout, `lf session bind`, and `lf work update --auto on` also require
+an explicit takeover. You can still read and steer the Task. Work you hold
+on another Machine still routes there over SSH. A Linear or Asana assignment
+alone doesn't count as a Loopflow claim.
 
 ### Through a hub Machine
 
@@ -1015,14 +1042,27 @@ tracker:
 | Leaves a comment | Delivers it to the Task's agents as a steer |
 | Completes, cancels, or reopens it | Updates the Task to match |
 | Makes it a sub-issue of another (Linear) | Lists it as that Task's child |
+| Clears or changes the assignee on an open Linear Task you hold | Restores your assignment on sync if Loopflow knows your Linear identity |
 
 | You in Loopflow… | Coworkers see… |
 |---|---|
 | Create, edit, steer, complete, reorder, or delete | The same change |
 | File a follow-up from a Task | A sub-issue of that Task's issue (Linear) or a subtask (Asana) |
+| Claim an open Linear Task (`lf work claim`, `lf run`) | Issue assigned to you in Linear (for claims made on, or moved from, the hub) |
 | Start work on the Task | Issue moves to In Progress |
 | Unassign the Task (`lf work unassign`) | Assignee clears; issue moves to unstarted (Linear) while keeping its branch and PR |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
+
+To let someone else assign the issue in Linear, first [release your claim](#unassign-a-task)
+with `lf work unassign LOO-12`. This stops the Run and removes the local
+checkout. Loopflow also stops restoring your Linear assignment when someone
+takes over or the Task is completed, abandoned, or deleted.
+
+The hub learns your Linear identity when it connects to Linear. A claim moved
+from the hub to a spoke keeps that identity. The spoke queues the correction
+when it receives the change and uploads it on the next `lf machine hub sync`
+or background exchange. A claim made directly on a spoke with only a local
+identity leaves the Linear assignee alone.
 
 Link a [tracker Project](#tracker-links) to place descendant Work there. A
 Work's own issue belongs to the closest Project linked on a strict ancestor,
@@ -1249,6 +1289,15 @@ Clearing the Work's short name leaves the Project name intact. Asana copies
 Project details at creation and continues to sync membership.
 
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+
+On a fresh Machine, sync tells you how to sign in to the configured tracker.
+Without a tracker, it reports that the Task was not found. Neither case creates
+`~/.lf/loopflow.db`.
+
+Once you sign in to Linear, sync can fetch an issue before you save any Work
+locally. If no Work links its Project, sync shows the `lf work link add`
+command to run first. Asana Tasks must already be saved on this Machine.
+
 `lf work link rm <WORK> <provider>:project` removes the link and retires queued
 Project edits. The remote Project and its issues stay intact.
 
@@ -1277,7 +1326,7 @@ Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
 The background sweep also retries cleanup. If `gh` is unavailable or the
 tracker links an unrecorded open PR, resolve that first. If a PR merged
 outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
-checkout check.
+checkout check. A running Session or held terminal keeps the checkout until it ends.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1449,9 +1498,12 @@ if setup fails, `lf resume <ID>` retries it). See
 **Tracker and hub sync notes.** `lf machine hub sync` asks the local Machine
 server to exchange the repository's plan and [work memory](#memory) with a
 remote hub now. A Machine that is its own hub already holds its plan.
-`lf work link sync <WORK>` (for a Task, named area, or dual issue+Project Work)
-also asks the hub to exchange that Work's issue and Project actions with Linear
-or Asana. The local server exchanges plan edits before the hub checks the Work.
+On a fresh Machine with no store, this command prints `nothing unsent` and
+leaves the store absent.
+
+`lf work link sync <WORK>` asks the hub to exchange that Work's issue and
+Project actions with Linear or Asana. The local server exchanges plan edits
+before the hub checks the Work.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive

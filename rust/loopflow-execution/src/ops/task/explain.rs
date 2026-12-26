@@ -108,7 +108,11 @@ async fn read_task_run(
     report: &mut TaskRunExplanation,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<()> {
-    let task = read_local_task(store, &mut report.resolution).await?;
+    let Some(task) =
+        read_local_task(store, &mut report.resolution, &mut report.impediments).await?
+    else {
+        return Ok(());
+    };
     // The launch owner's read-only check includes planning validity, current
     // project, completion and cancellation, rather than a status approximation.
     if let Err(error) = store.sqlite.require_task_run(&task.id) {
@@ -198,7 +202,8 @@ async fn read_task_run(
 pub(super) async fn read_local_task(
     store: &SharedStore,
     resolution: &mut ContextExplanation,
-) -> anyhow::Result<loopflow_storage::work::task::Task> {
+    impediments: &mut Vec<String>,
+) -> anyhow::Result<Option<loopflow_storage::work::task::Task>> {
     let id = match &resolution.task {
         ContextFact::Bound { value, .. } => loopflow_model::durable::TaskId::parse(value)?,
         ContextFact::Unbound => {
@@ -210,6 +215,14 @@ pub(super) async fn read_local_task(
         .get_task(&id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Task {id} is missing"))?;
+    match crate::store::ownership::check_execution_ownership(&store.sqlite, &id) {
+        Ok(_) => {}
+        Err(error @ crate::store::StoreError::TaskHeld { .. }) => {
+            impediments.push(error.to_string());
+            return Ok(None);
+        }
+        Err(error) => return Err(error.into()),
+    }
     let route = crate::ops::task_location::explain(&store.sqlite, &id, resolution)?;
     let local_machine = store.local_machine().await?.id;
     if route.machine_id != local_machine {
@@ -218,7 +231,7 @@ pub(super) async fn read_local_task(
             route.machine_id
         );
     }
-    Ok(task)
+    Ok(Some(task))
 }
 
 #[cfg(test)]

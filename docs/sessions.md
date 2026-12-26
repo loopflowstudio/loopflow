@@ -35,7 +35,7 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Missing for this scope | Starts a new one |
 | Running in a held terminal (shown or hidden) | Attaches another view here; existing views stay open |
 | Ended or crashed | Continues the provider thread it saved (paints last screen while reopening), or starts again from its first request |
-| Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
+| Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
 While the server prepares a work session—creating a checkout, taking over an
@@ -288,7 +288,7 @@ lf session ls --finished --since 1d        # newest-first finished conversations
 lf session ls --all                        # across every repository on this Machine
 lf session show <session>                  # summary for a live, dormant, finished, or copied Session (--json for SessionCard)
 lf session search "retry budget" --since 30d  # search recorded and collected conversations
-lf session transcript <session>            # recent bounded turns; --subscribe --json streams live
+lf session transcript <session>            # recent bounded turns (local or collected); --subscribe --json streams live
 ```
 
 ```text
@@ -299,9 +299,10 @@ session_675c…   detached  LOO-472     CI under five          last turn ended 3
 ```
 
 `detached` means a held conversation is running with no terminal currently
-showing it; `lf resume` reattaches.
+showing it; `lf resume` reattaches. If you see `running · checkout missing`,
+see [A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout).
 
-This works for raw conversations too. Loopflow reads the tail of each provider's
+Turn status also covers raw conversations. Loopflow reads the tail of each provider's
 own transcript read-only (`~/.claude/projects`, `~/.codex/sessions`,
 `~/.pi/agent/sessions`, `~/.local/share/opencode/opencode.db`), so even plain
 `claude`, `codex`, `pi`, or `opencode` sessions you started outside `lf` appear
@@ -658,11 +659,11 @@ See [Native authentication](subscriptions.md).
 - **History and transcripts.** `lf session ls --finished [--limit N] [--since D] [--work W]`
   pages newest-first finished Sessions. `lf session show <session>` prints a
   summary for live, dormant, finished, and copied Sessions, and supports
-  `--final`, `--input`, `--context`, `--instructions`, and `--transcript`.
+  `--final`, `--input`, `--context`, and `--instructions`.
   `lf session search "retry budget" --work platform/sync` searches
   conversations on that Work and its descendants.
-  `lf session transcript <session>` reads bounded recent turns (and streams live
-  updates with `--subscribe --json`); see
+  `lf session transcript <session>` reads bounded recent turns for local and
+  collected Sessions (and streams live updates with `--subscribe --json`); see
   [Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 Every flag: [`lf session`](lf-reference.md#lf-session).

@@ -155,3 +155,87 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         );
     }
 }
+
+#[test]
+fn deleted_checkout_hooks_report_once_and_never_recreate_the_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let main = TestRepo::new();
+    let repo = home.path().join("gone");
+    fs::create_dir(&repo).unwrap();
+    let skill = home.path().join("skill");
+    fs::write(&skill, "Surviving skill").unwrap();
+    let delivery = ContextDelivery {
+        capture_key: None,
+        identity: None,
+        repository: Some((
+            loopflow_model::durable::RepositoryId::new(),
+            main.path().to_owned(),
+        )),
+        repo: repo.clone(),
+        home: home.path().join("machine"),
+        wave: None,
+        skill_file: Some(skill),
+        submitted_docs: None,
+        references: vec![repo.join("lost.md")],
+    };
+    let path = delivery.save_for_launch().unwrap();
+    let run = |moment: &str, delete: bool| {
+        let mut command = Command::new("/bin/sh");
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home.path())
+            .env("LF_HOME", &delivery.home)
+            .env("LF_STEER_SEEN", home.path().join("seen"))
+            .args([
+                "-c",
+                if delete {
+                    "rmdir \"$1\" && shift && exec \"$@\""
+                } else {
+                    "shift && exec \"$@\""
+                },
+                "hook",
+            ])
+            .arg(&repo)
+            .arg(env!("CARGO_BIN_EXE_lf"))
+            .args(["__context-block", "--delivery"])
+            .arg(&path)
+            .args(["--moment", moment]);
+        if delete {
+            command.current_dir(&repo);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if output.stdout.is_empty() {
+            return String::new();
+        }
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for moment in ["steer", "tool", "start", "compact"] {
+        let text = run(moment, moment == "steer");
+        assert_eq!(
+            text.matches("Checkout is missing on disk").count(),
+            1,
+            "{text}"
+        );
+        assert!(
+            text.contains(repo.to_str().unwrap()) && text.contains(main.path().to_str().unwrap())
+        );
+        if moment == "compact" {
+            assert!(text.contains("Surviving skill"));
+        }
+        assert!(!repo.exists());
+        assert_eq!(run("steer", false), "");
+    }
+    fs::create_dir(&repo).unwrap();
+    assert_eq!(run("steer", false), "");
+    assert!(run("steer", true).contains("Checkout is missing"));
+}

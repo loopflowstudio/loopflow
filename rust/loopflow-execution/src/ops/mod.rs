@@ -22,6 +22,7 @@ mod read_retry;
 pub mod recovery;
 pub mod run;
 pub mod session;
+pub mod survival;
 pub use run::WORK_DECLARATION_ENV;
 mod sync;
 pub(crate) mod sync_execution;

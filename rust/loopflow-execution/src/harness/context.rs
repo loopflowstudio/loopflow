@@ -158,14 +158,9 @@ pub(crate) fn add_opencode_context(
     // The configuration's model picks a new conversation's; the plugin sets it
     // on a reopened one.
     let model = config.get("model").cloned();
-    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "delivery":context, "instructions":instructions, "turns":kind.reports_turns(), "wake":wake, "model":model,
+    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "home":context.home, "repo":context.repo, "instructions":instructions, "turns":kind.reports_turns(), "wake":wake, "model":model,
         "steers":loopflow_storage::steer_markers::latest_marker(&context.home), "server":server_spec("lf opencode plugin")});
-    let delivery = write_prompt_log(
-        &context.repo,
-        &serde_json::to_string(context)?,
-        "context-delivery",
-        None,
-    )?;
+    let delivery = context.save_for_launch()?;
     let source = format!(
         "const spec = {};\nconst delivery = {};\n{}\n{}",
         spec,
@@ -203,7 +198,7 @@ pub(crate) fn pi_args(
     let source = format!(
         "const spec = {};\n{}\n{}",
         json!({"native":native, "turns":kind.reports_turns(), "wake":native && kind.mode() == crate::harness::Mode::Interactive, "executable":crate::os_process::resolve_lf_binary()?,
-            "log":home.join("logs").join("pi-extension.log"), "server":server_spec("lf pi extension"),
+            "home":home, "repo":context.map(|context| &context.repo), "log":home.join("logs").join("pi-extension.log"), "server":server_spec("lf pi extension"),
             "steers":loopflow_storage::steer_markers::latest_marker(&home),
             "bashGuard":pi_bash_guard()}),
         include_str!("context_pi.mjs"),
@@ -499,7 +494,7 @@ mod tests {
         std::fs::write(
             &lf,
             format!(
-                "#!/bin/sh\necho \"$*\" >> '{}'\ncat > /dev/null\ntext=BLOCK\ncase \"$*\" in *steer) touch \"$LF_STEER_SEEN\"; text='STEER ';; esac\necho \"{{\\\"hookSpecificOutput\\\":{{\\\"additionalContext\\\":\\\"$text\\\"}}}}\"\n",
+                "#!/bin/sh\n[ . -ef \"$LF_HOME\" ] || exit 1\nif [ \"$2\" = --delivery ]; then [ -f \"$3\" ] || exit 2; fi\nif [ ! -d \"$LF_HOME/checkout\" ]; then touch \"$LF_STEER_SEEN.checkout-missing\"; fi\necho \"$*\" >> '{}'\ncat > /dev/null\ntext=BLOCK\ncase \"$*\" in *steer) touch \"$LF_STEER_SEEN\"; text='STEER ';; esac\necho \"{{\\\"hookSpecificOutput\\\":{{\\\"additionalContext\\\":\\\"$text\\\"}}}}\"\n",
                 directory.join("calls").display()
             ),
         )
@@ -624,6 +619,21 @@ const selectModel = (thread, model) => send(process.env.TEST_MODEL_SOCKET, { thr
             .collect()
     }
 
+    fn probe_delivery(home: &std::path::Path) -> ContextDelivery {
+        std::fs::create_dir(home.join("checkout")).unwrap();
+        ContextDelivery {
+            capture_key: None,
+            identity: None,
+            repository: None,
+            repo: home.join("checkout"),
+            home: home.to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        }
+    }
+
     /// One conversation through the OpenCode plugin: a prompt, three model
     /// requests with a compaction before the third, then the turn's end.
     fn opencode_turn(kind: LaunchKind) -> Probe {
@@ -634,17 +644,7 @@ const selectModel = (thread, model) => send(process.env.TEST_MODEL_SOCKET, { thr
         std::fs::create_dir(repo.path().join("machine")).unwrap();
         std::env::set_var("LF_HOME", repo.path().join("machine"));
         std::env::set_var("LF_BIN", recording_lf(repo.path()));
-        let context = ContextDelivery {
-            capture_key: None,
-            identity: None,
-            repository: None,
-            repo: repo.path().to_owned(),
-            home: repo.path().join("machine"),
-            wave: None,
-            skill_file: None,
-            submitted_docs: None,
-            references: Vec::new(),
-        };
+        let context = probe_delivery(&repo.path().join("machine"));
         let mut config = serde_json::json!({"model":"opencode/gemini-4-carbon"});
         add_opencode_context(&mut config, &context, "Fixed instructions", kind, "native").unwrap();
         let plugin = config["plugins"][0].as_str().unwrap();
@@ -712,8 +712,18 @@ if (inbox) {{
   assert.deepEqual(woken, [{{ sessionID: 'native', text: 'saved while closed' }},
     {{ sessionID: 'native', text: 'use the other table' }}]);
 }}
+if (!{turns}) {{
+  const {{ rmSync }} = await import('node:fs');
+  rmSync({checkout}, {{ recursive: true }});
+  for (let i = 0; i < 2; i++) {{
+    const request = {{ sessionID: 'native', system: [] }};
+    await hooks.context(request);
+    assert.equal(request.system[1].text, 'STEER BLOCK');
+  }}
+}}
 await close();
 "#,
+                checkout = serde_json::to_string(&context.repo).unwrap(),
                 wakes = kind.mode() == crate::harness::Mode::Interactive,
                 plugin = serde_json::to_string(&format!("{plugin}/index.js")).unwrap(),
             ),
@@ -790,7 +800,12 @@ await close();
             .lines()
             .map(|call| call.rsplit(' ').next().unwrap())
             .collect();
-        assert_eq!(calls, ["start", "steer", "compact"], "{}", bare.calls);
+        assert_eq!(
+            calls,
+            ["start", "steer", "compact", "start"],
+            "{}",
+            bare.calls
+        );
         assert!(moments(&bare).is_empty(), "{}", bare.server);
         assert!(bare.server["hellos"].as_array().unwrap().is_empty());
     }
@@ -804,7 +819,8 @@ await close();
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("LF_HOME", home.path());
         std::env::set_var("LF_BIN", recording_lf(home.path()));
-        let args = super::pi_args(None, native, kind).unwrap();
+        let context = probe_delivery(home.path());
+        let args = super::pi_args(Some(&context), native, kind).unwrap();
         let package = home
             .path()
             .join("hook-settings/node_modules/@earendil-works/pi-coding-agent");
@@ -890,8 +906,19 @@ if (inbox) {{
   assert.deepEqual(steers[1], ["use the other table", {{ triggerTurn: true }}]);
   assert.equal(steers.length, 2);
 }}
+if (!{turns}) {{
+  const {{ rmSync }} = await import('node:fs');
+  await fire('agent_start', {{ type: 'agent_start' }});
+  rmSync({checkout}, {{ recursive: true }});
+  await fire('tool_execution_start', {{ type: 'tool_execution_start', toolCallId: 'lost' }});
+  await fire('tool_execution_end', {{ type: 'tool_execution_end', toolCallId: 'lost' }});
+  assert.equal(steers.length, 2);
+  await fire('session_compact', {{}});
+  await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }});
+}}
 await fire('session_shutdown', {{}});
 "#,
+                checkout = serde_json::to_string(&context.repo).unwrap(),
                 wakes = native && kind.mode() == crate::harness::Mode::Interactive && !frozen,
                 extension = serde_json::to_string(&args[1]).unwrap(),
                 ran =
@@ -943,7 +970,10 @@ await fire('session_shutdown', {{}});
         assert_eq!(driven.calls, checks);
         assert_eq!(moments(&driven), ["start", "stop"]);
         let bare = pi_turn(false, LaunchKind::Batch, false);
-        assert_eq!(bare.calls, checks);
+        assert_eq!(
+            bare.calls,
+            format!("{checks}__context-block --moment steer\n__context-block --moment compact\n")
+        );
         assert!(moments(&bare).is_empty(), "{}", bare.server);
     }
 

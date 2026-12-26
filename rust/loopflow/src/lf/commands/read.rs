@@ -1237,12 +1237,14 @@ impl Read {
             Self::FlowList { directory } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog(
                     &loopflow_execution::repo::working_directory_in(directory)?,
+                    crate::lf::navigation::command_delivery,
                 )?)
             }
             Self::FlowShow { directory, name } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog_entry(
                     name,
                     &loopflow_execution::repo::working_directory_in(directory)?,
+                    crate::lf::navigation::command_delivery,
                 )?)
             }
             Self::MemoryBudget { directory, work_id } => value(&super::context::report(

@@ -97,6 +97,34 @@ impl Error {
         }
     }
 
+    fn agent_selection() -> Self {
+        Self::new(
+            ErrorCode::Unavailable,
+            crate::error::LoadError::AgentSelection.to_string(),
+        )
+        .with(serde_json::json!({"reason": "agent_selection"}))
+    }
+
+    pub fn is_agent_selection(&self) -> bool {
+        self.code == ErrorCode::Unavailable
+            && self
+                .data
+                .as_ref()
+                .and_then(|data| data.get("reason"))
+                .is_some_and(|reason| reason == "agent_selection")
+    }
+
+    pub fn preflight(error: impl Into<anyhow::Error>) -> Self {
+        let error = error.into();
+        if matches!(
+            error.downcast_ref::<crate::error::LoadError>(),
+            Some(crate::error::LoadError::AgentSelection)
+        ) {
+            return Self::agent_selection();
+        }
+        Self::refused(&error, ErrorCode::Invalid)
+    }
+
     pub(crate) fn conflict(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Conflict, message)
     }
@@ -165,6 +193,15 @@ impl Error {
         Self::named(error).is_some_and(|error| error.code == ErrorCode::OutcomeUnknown)
     }
 
+    /// A nested launch can refuse even though its caller already wrote state.
+    fn after_write(self) -> Self {
+        if self.code == ErrorCode::OutcomeUnknown {
+            self
+        } else {
+            Self::outcome_unknown(&self.into())
+        }
+    }
+
     pub fn outcome_unknown(error: &anyhow::Error) -> Self {
         Self::new(
             ErrorCode::OutcomeUnknown,
@@ -177,6 +214,19 @@ impl Error {
 mod tests {
     use super::{Error, ErrorCode};
     use crate::ops::OpsError;
+
+    #[test]
+    fn missing_agent_is_definite_only_before_writing() {
+        let missing = crate::error::LoadError::AgentSelection;
+        let refusal = Error::preflight(missing);
+        assert!(refusal.is_agent_selection());
+        assert!(!Error::new(ErrorCode::Unavailable, "offline").is_agent_selection());
+        assert_eq!(refusal.after_write().code, ErrorCode::OutcomeUnknown);
+        assert_eq!(
+            Error::written(&crate::error::LoadError::AgentSelection.into()).code,
+            ErrorCode::OutcomeUnknown
+        );
+    }
 
     #[test]
     fn a_refused_write_keeps_its_code_and_words() {

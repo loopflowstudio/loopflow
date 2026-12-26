@@ -169,7 +169,7 @@ async fn read_task_run(
         }
     };
     let (graph, take_up) = match &choice.graph {
-        SelectedGraph::TakeUp(graph) => (graph, true),
+        SelectedGraph::TakeUp(graph, _) => (graph, true),
         SelectedGraph::Continue(row) => (&row.graph, false),
     };
     let name = graph.name.clone();

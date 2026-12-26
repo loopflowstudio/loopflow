@@ -1170,8 +1170,8 @@ impl Write {
             remote.forward(context, save)
         };
         send().map_err(|error: anyhow::Error| {
-            if recovering
-                && Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::Unavailable
+            let refusal = Error::refused(&error, ErrorCode::Unavailable);
+            if recovering && refusal.code == ErrorCode::Unavailable && !refusal.is_agent_selection()
             {
                 super::work_route::creation_outcome_unknown(&dispatch.destination, &error).into()
             } else {

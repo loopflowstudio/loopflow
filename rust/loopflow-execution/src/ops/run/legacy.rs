@@ -36,7 +36,7 @@ pub(in crate::ops) async fn continue_run(
     let definitions = || DefinitionRoot::for_task(main, &task, placement, revision);
     let selection = task::select_task_run_at(store, &task, definitions, opts, merges, row)?;
     let (take_up, converted, arrival) = match &selection.graph {
-        SelectedGraph::TakeUp(_) => (true, false, None),
+        SelectedGraph::TakeUp(..) => (true, false, None),
         SelectedGraph::Continue(row) => (
             false,
             row.converted,
@@ -47,10 +47,12 @@ pub(in crate::ops) async fn continue_run(
         .task_auto(&task.id)
         .map_err(task::task_error)?
         .map(|mark| mark.state);
-    let mark = selection.configured_auto.clone().map(|mark| (mark, true));
-    let auto = saved_auto.or(mark.as_ref().map(|(auto, _)| auto.state));
+    let mark = selection.graph.configured_auto();
+    let auto = saved_auto.or(mark.as_ref().map(|mark| mark.state));
     let initial =
         super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
+    super::admission::validate_agents(&selection, &initial, main, &task, placement, revision)
+        .map_err(OpsError::Refused)?;
     let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
     // Continuing a parked checkpoint answers it; `--from` jumps instead.
     let answerer = if arrival.is_some() && opts.from.is_none() {
@@ -90,7 +92,7 @@ pub(in crate::ops) async fn continue_run(
             graph: &graph,
             initial: &initial,
             expected_auto: saved_auto,
-            auto: mark.as_ref().map(|(mark, unset)| (mark, *unset)),
+            auto: mark.as_ref().map(|mark| (mark, true)),
         })
         .map_err(|error| crate::engine::Error::written(&error.into()))?;
 

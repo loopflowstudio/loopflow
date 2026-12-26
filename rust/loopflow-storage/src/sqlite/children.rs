@@ -1624,7 +1624,7 @@ fn shortenable_hex(id: &str) -> Option<String> {
 
 /// The local hex prefix, six characters or more, that tells `hex` apart from
 /// every other Task sharing its first six.
-fn shortest_unique_prefix(hex: &str, others: &[String]) -> String {
+fn shortest_unique_prefix<'a>(hex: &str, others: impl IntoIterator<Item = &'a String>) -> String {
     // Distinguish every collision with one character beyond its shared prefix.
     let mut length = 6;
     for other in others {
@@ -1649,19 +1649,17 @@ impl TaskIdentifiers {
     pub(super) fn read(conn: &Connection) -> StoreResult<Self> {
         let mut statement =
             conn.prepare_cached("SELECT id,issue_identifier FROM tasks WHERE id<>repository_id")?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let issue_identifiers = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<HashMap<String, _>>>()?;
         let mut by_prefix = HashMap::<String, Vec<String>>::new();
-        for (id, _) in &rows {
+        for id in issue_identifiers.keys() {
             if let Some(hex) = shortenable_hex(id) {
                 by_prefix.entry(hex[..6].to_string()).or_default().push(hex);
             }
         }
         Ok(Self {
-            issue_identifiers: rows.into_iter().collect(),
+            issue_identifiers,
             by_prefix,
         })
     }
@@ -1674,15 +1672,10 @@ impl TaskIdentifiers {
         let Some(hex) = shortenable_hex(id.as_str()) else {
             return Some(id.to_string());
         };
-        let others: Vec<String> = self
-            .by_prefix
-            .get(&hex[..6])
-            .into_iter()
-            .flatten()
-            .filter(|other| **other != hex)
-            .cloned()
-            .collect();
-        Some(shortest_unique_prefix(&hex, &others))
+        let others = self.by_prefix[&hex[..6]]
+            .iter()
+            .filter(|other| **other != hex);
+        Some(shortest_unique_prefix(&hex, others))
     }
 }
 

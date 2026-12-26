@@ -80,7 +80,7 @@ jobs:
       - name: Fetch canonical migration history
         run: git fetch --no-tags origin main:refs/remotes/origin/main
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      # Migrations need SQLite >= 3.47 (RAISE expressions); the runner's system Python is older.
+      # Migrations need SQLite >= 3.53 (ALTER COLUMN DROP NOT NULL); the runner's system Python is older.
       - name: Verify the architecture map
         run: uv run --managed-python python scripts/check_architecture.py
       - name: Verify repository rules
@@ -339,8 +339,7 @@ jobs:
       - name: Verify migration namespaces
         env:
           LOOPFLOW_REQUIRE_ORIGIN_MAIN: "1"
-          # The replay needs the SQLite the bundled runtime speaks (RAISE with an
-          # expression is 3.48+); the runner's system Python links an older one.
+          # Replay needs SQLite >= 3.53 for ALTER COLUMN DROP NOT NULL.
           UV_PYTHON_PREFERENCE: only-managed
         run: uv run python scripts/check_migrations.py
       - name: Verify the generated schema page

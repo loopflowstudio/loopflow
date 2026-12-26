@@ -171,13 +171,13 @@ impl super::SqliteStore {
              ORDER BY s.depth,w.planning_rank,w.id",
         ))?;
         let entities = query
-            .query_map(
+            .query_and_then(
                 params![
                     root.cloned().unwrap_or_else(WorkId::personal_root),
                     depth.unwrap_or(64).min(64),
                     include_ended
                 ],
-                WorkEntity::read,
+                |row| WorkEntity::read(&snapshot, row),
             )?
             .collect::<Result<_, _>>()?;
         let works = project_works(&snapshot, entities)?;
@@ -192,7 +192,7 @@ struct WorkEntity {
     id: WorkId,
     parent_id: Option<WorkId>,
     short_name: Option<String>,
-    title: Option<String>,
+    title: String,
     repository: Option<Repository>,
     ended: Option<WorkEnd>,
     rank: u32,
@@ -200,7 +200,8 @@ struct WorkEntity {
 }
 
 impl WorkEntity {
-    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+    fn read(conn: &Connection, row: &Row<'_>) -> StoreResult<Self> {
+        let id: WorkId = row.get(0)?;
         let is_repository: bool = row.get(4)?;
         let remote_url = row.get(5)?;
         let at = row.get(7)?;
@@ -213,10 +214,15 @@ impl WorkEntity {
             },
         });
         Ok(Self {
-            id: row.get(0)?,
+            title: match row.get(3)? {
+                Some(title) => title,
+                None => {
+                    super::children::shorten_task_label(conn, &TaskId::from_raw(id.as_str()), None)?
+                }
+            },
+            id,
             parent_id: row.get(1)?,
             short_name: row.get(2)?,
-            title: row.get(3)?,
             repository: is_repository.then_some(Repository { remote_url }),
             ended,
             rank: row.get(8)?,
@@ -225,17 +231,12 @@ impl WorkEntity {
     }
 }
 
-fn project_work(
-    entity: WorkEntity,
-    title: String,
-    links: Vec<WorkLink>,
-    owner: Option<TaskOwner>,
-) -> Work {
+fn project_work(entity: WorkEntity, links: Vec<WorkLink>, owner: Option<TaskOwner>) -> Work {
     let mut work = Work {
         id: entity.id,
         parent_id: entity.parent_id,
         short_name: entity.short_name,
-        title,
+        title: entity.title,
         repository: entity.repository,
         tracker: None,
         doc: None,
@@ -302,18 +303,14 @@ fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Ve
         .map(|entity| TaskId::from_raw(entity.id.as_str()))
         .collect();
     let mut owners = super::task_ownership::planning_owners(conn, &task_ids)?;
-    entities
+    Ok(entities
         .into_iter()
         .zip(task_ids)
-        .map(|(mut entity, task_id)| {
-            let title = match entity.title.take() {
-                Some(title) => title,
-                None => super::children::shorten_task_label(conn, &task_id, None)?,
-            };
+        .map(|(entity, task_id)| {
             let links = links.remove(&entity.id).unwrap_or_default();
-            Ok(project_work(entity, title, links, owners.remove(&task_id)))
+            project_work(entity, links, owners.remove(&task_id))
         })
-        .collect()
+        .collect())
 }
 
 fn direct_modalities(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<WorkLink>>> {
@@ -346,7 +343,7 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
         full_lineage("?1"),
     ))?;
     let mut entities = query
-        .query_map([id], WorkEntity::read)?
+        .query_and_then([id], |row| WorkEntity::read(conn, row))?
         .collect::<Result<Vec<_>, _>>()?;
     let brief = entities
         .last_mut()

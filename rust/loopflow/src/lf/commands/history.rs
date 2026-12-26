@@ -159,7 +159,6 @@ pub fn show_view(id: &str, json: bool, views: &ShowViews) -> anyhow::Result<()> 
         (views.final_answer, SessionView::Final),
         (views.context, SessionView::Context),
         (views.instructions, SessionView::Instructions),
-        (views.transcript, SessionView::Transcript),
     ]
     .into_iter()
     .find_map(|(asked, view)| asked.then_some(view))
@@ -174,7 +173,7 @@ pub struct ShowViews {
     #[arg(long)]
     pub history: bool,
     /// Print the Session's turns and observed receipts: start, usage, completion
-    #[arg(long, conflicts_with_all = ["history", "final_answer", "input", "context", "instructions", "transcript"])]
+    #[arg(long, conflicts_with_all = ["history", "final_answer", "input", "context", "instructions"])]
     pub receipts: bool,
     /// With --receipts: continue after an observed event sequence
     #[arg(long, default_value_t = 0, requires = "receipts")]
@@ -194,9 +193,6 @@ pub struct ShowViews {
     /// Explain recorded instruction inclusion and omission
     #[arg(long, conflicts_with_all = ["final_answer", "context"])]
     pub instructions: bool,
-    /// Print only the Session's conversation, as its providers kept it
-    #[arg(long, conflicts_with_all = ["final_answer", "context", "instructions", "input"])]
-    pub transcript: bool,
 }
 
 impl ShowViews {
@@ -208,7 +204,6 @@ impl ShowViews {
             || self.input.is_some()
             || self.context
             || self.instructions
-            || self.transcript
     }
 }
 
@@ -240,21 +235,17 @@ pub(crate) fn render(
     let origin = copied.session.origin_name();
     match (view, input) {
         (SessionView::Final, _) => anyhow::bail!(
-            "The copy of {id} from {origin} keeps no final answer here; `--transcript` shows how it ended"
+            "The copy of {id} from {origin} keeps no final answer here; `lf session transcript {id}` shows how it ended"
         ),
-        (SessionView::Transcript, _) => {
-            super::history_transcript::copied(&store.sqlite, &copied, json)
-        }
         (SessionView::Summary, None) if json => {
             Ok(format!("{}\n", serde_json::to_string(&copied)?))
         }
-        (SessionView::Summary, None) => Ok(format!(
-            "{}\n",
-            loopflow_execution::machine_records::render(
-                &copied,
-                &loopflow_execution::store::lf_home_dir()
-            )
-        )),
+        (SessionView::Summary, None) => {
+            let history = loopflow_execution::machine_records::render(
+                &copied, &loopflow_execution::store::lf_home_dir(),
+            );
+            super::session_transcript::with_history(&store.sqlite, id, format!("{history}\n"))
+        }
         // An input's own views read its copied capture.
         (SessionView::Summary | SessionView::Context | SessionView::Instructions, input) => {
             let mut captures = copied

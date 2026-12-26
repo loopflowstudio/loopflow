@@ -8,11 +8,24 @@ use std::path::PathBuf;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{conversation_home, RetentionState};
+use super::conversation_home;
 use crate::store::ProviderAccountId;
 use loopflow_harness::transcript::{scan, ExpiryPolicy, Indexed};
 use loopflow_harness::HarnessKind;
 use loopflow_storage::sqlite::SqliteStore;
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RetentionState {
+    /// The provider still has the transcript.
+    Provider,
+    /// Only the facts Loopflow recorded remain.
+    Facts,
+    /// Presence is not checked without running the provider.
+    Unknown,
+}
 
 const WEEK: i64 = 7 * 86_400;
 const NEXT_EXPIRIES: usize = 20;
@@ -218,7 +231,8 @@ pub fn summarize(store: &SqliteStore, now: i64) -> Result<RetentionSummary> {
 mod tests {
     use super::*;
     use crate::provider_auth::Provider;
-    use crate::transcript::session_transcript;
+    use crate::transcript::session_transcript_page;
+    use loopflow_model::contract::{TranscriptContent, TranscriptItemContent};
     use std::fs;
     use std::time::{Duration, SystemTime};
 
@@ -282,7 +296,7 @@ mod tests {
 
     fn written(path: &std::path::Path, body: &str, at: i64) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, body).unwrap();
+        fs::write(path, format!("{body}\n")).unwrap();
         fs::File::options()
             .write(true)
             .open(path)
@@ -344,24 +358,27 @@ mod tests {
         assert_eq!(summary.expiring_within_week, 0);
         assert_eq!(summary.sessions, 4);
 
-        let read = session_transcript(&store, "readable", NOW).unwrap();
-        let conversation = &read.conversations[0];
-        assert_eq!(conversation.retention.state, RetentionState::Provider);
-        assert_eq!(
-            conversation.account.as_ref().map(ProviderAccountId::as_str),
-            Some("claude")
-        );
-        assert_eq!(
-            conversation.turns[0].requests().next().unwrap().text,
-            "Fix the parser"
+        let conversation = |id| {
+            session_transcript_page(&store, id, None)
+                .unwrap()
+                .conversation
+                .unwrap()
+        };
+        let read = conversation("readable");
+        assert_eq!(read.retention.expires_after.unwrap().0, NOW + 20 * DAY);
+        let TranscriptContent::Read { turns } = read.content else {
+            panic!("expected transcript text")
+        };
+        assert!(
+            matches!(&turns[0].items[0].content, TranscriptItemContent::Request {body, ..} if body.text == "Fix the parser")
         );
 
-        let gone = session_transcript(&store, "gone", NOW).unwrap();
-        let conversation = &gone.conversations[0];
-        assert_eq!(conversation.retention.state, RetentionState::Facts);
-        assert_eq!(conversation.retention.after, Some(NOW - 10 * DAY));
-        let note = conversation.retention.note.as_deref().unwrap();
-        assert!(note.contains("gone at claude; removed after"), "{note}");
-        assert_eq!(conversation.facts[0].status.as_deref(), Some("completed"));
+        let gone = conversation("gone");
+        assert_eq!(gone.retention.expires_after.unwrap().0, NOW - 10 * DAY);
+        let TranscriptContent::FactsOnly { reason, facts } = gone.content else {
+            panic!("expected recorded facts")
+        };
+        assert!(reason.contains("gone at claude; removed after"), "{reason}");
+        assert_eq!(facts[0].status.as_deref(), Some("completed"));
     }
 }

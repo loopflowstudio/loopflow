@@ -308,7 +308,7 @@ fn read_values(harness: HarnessKind, rows: &[Value]) -> Vec<Turn> {
     turns
         .finish()
         .into_iter()
-        .map(|built| built.turn.into_turn())
+        .map(|built| built.turn.filter_map_items(|item| item.item))
         .collect()
 }
 
@@ -865,8 +865,8 @@ fn elapsed_ms(from: &Option<String>, to: &Option<String>) -> Option<u64> {
     u64::try_from((parse(to)? - parse(from)?).whole_milliseconds()).ok()
 }
 
-impl Turn<LocatedItem> {
-    fn into_turn(self) -> Turn {
+impl<I> Turn<I> {
+    fn filter_map_items<J>(self, map: impl FnMut(I) -> Option<J>) -> Turn<J> {
         let Self {
             id,
             state,
@@ -887,7 +887,7 @@ impl Turn<LocatedItem> {
             usage,
             continuation,
             receipt,
-            items: items.into_iter().filter_map(|item| item.item).collect(),
+            items: items.into_iter().filter_map(map).collect(),
         }
     }
 }

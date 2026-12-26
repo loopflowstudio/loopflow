@@ -208,10 +208,9 @@ read-only and never creates one.
 
 ```bash
 lf session ls --finished --work LOO-12                        # newest-first finished Sessions (`--limit N`, `--since D`)
-lf session transcript <id>                                    # recent bounded turns; --subscribe --json streams live
+lf session transcript <id>                                    # recent bounded turns (local or collected); --subscribe --json streams live
 lf session show <id> --final                                  # the agent's final answer
 lf session show <id> --context                                # what input was assembled
-lf session show <id> --transcript                             # full conversation from the provider's files
 lf session show <id> --instructions                           # which skills/guidance were included and why
 lf session search "cleanupPeriodDays" --since 30d             # search recent and collected conversations
 lf machine doctor --retention                                 # what providers still keep and what expires next
@@ -232,6 +231,7 @@ OpenCode, and Pi keep everything.
 ### Live bounded transcripts
 
 ```bash
+lf session transcript session_21fe…                                # newest bounded page in plain text
 lf session transcript session_21fe… --json                         # newest bounded page (≤64 items, ≤256 KiB)
 lf session transcript session_21fe… --before <older> --json        # previous page (crosses earlier provider threads)
 lf session transcript session_21fe… --more <token> --json          # next 64 KiB chunk of a cut body or tool output
@@ -239,11 +239,29 @@ lf session transcript session_21fe… --subscribe --json             # stream li
 lf --work LOO-12 session transcript session_21fe… --subscribe --json  # route to whichever Machine runs LOO-12
 ```
 
+```text
+$ lf session transcript session_21fe…
+session_21fe… · claude 0199a213
+  ~/.claude/projects/…/0199a213.jsonl
+  Kept by claude until after 2027-01-25 · Claude removes conversations idle 30 days (default); set cleanupPeriodDays in its settings.json to keep more
+
+Turn · ended
+Request: Keep the retry budget at 3
+Tool Read rust/loopflow-harness/src/transcript/mod.rs · completed
+Input: rust/loopflow-harness/src/transcript/mod.rs
+Reply: Updated the retry cap to 3 and added a unit test.
+
+Older · lf session transcript session_21fe… --before s1:…
+```
+
 Use the Loopflow Session ID on the Machine that recorded it, or pass
 `--work <TASK>` to route through the Machine running that Task. Pages hold up
 to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity
 without resizing held terminals.
-For collected copies, use `lf session show <id> --transcript`.
+The same command reads collected rental copies after a rental disappears, using
+the same bounded page and chunk limits. If a Session has both a local record
+and a collected copy (for example, a rental Session continued locally), the
+local record wins.
 
 Each JSON page contains `session_id`, `session`, and `conversation`. Before a
 provider thread exists, `conversation` is `null`. An empty provider page for a
@@ -345,8 +363,27 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.
   An unknown provider or an open, query, or parse failure yields `unreadable`.
-  Both fallback kinds carry a `reason` and recorded turn `facts`.
+  Both fallback kinds carry a `reason` and recorded turn `facts`. Without
+  `--json`, pages print the provider file path when present, the keep-until
+  date and policy when `expires_after` is set, and Claude's
+  `cleanupPeriodDays` guidance when an expired Claude conversation falls back
+  to `facts_only`. Plain-text `lf session show <id> --history` renders the
+  newest bounded transcript page with the same `--before` hint when older turns
+  exist.
   [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
+- **Collected rental copies.** A copy collected from a disappeared rental uses
+  the same `SessionTranscriptPage` shape (`retention.path` is `null`,
+  `retention.policy` is `{"kind": "kept"}`, `window.last_written_at` is the
+  collection timestamp, and `session.model_switch` is `null`). `--before` walks
+  earlier pages and earlier collected threads, and `--more` expands cut text.
+  If turns were collected without transcript text, `conversation.content` is
+  `facts_only` (`No transcript text was collected from <origin>`); if neither
+  turns nor transcript text were collected, `conversation` is `null`. A newer
+  rental collection expires earlier cursors with `cursor_expired`. For a
+  collected copy's origin Machine and collection time, read `session.origin`
+  and `copied_at` from `lf session show <id> --history --json`, or
+  `origin_machine_id` and `collected_at` from `lf usage <id> --json`.
+  Search hits include the origin Machine only.
 
 Loopflow permanently records provider turns in `~/.lf/history.db`. Session
 history (retries, failures, provider switches) and request captures share the
@@ -394,8 +431,8 @@ for the files and worktrees covered by `--prune`.
 | `lf memory budget [--work SELECTOR]` | Active memory and scratch against authoring budgets |
 | `lf repo survival [--since D] [--ref REF]` | Merged-PR source line survival at 7, 30, and 90 days, fates, and per-Flow medians |
 | `lf session ls --finished [--work SELECTOR] [--since D] [--limit N]` | Newest-first finished Sessions |
-| `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
-| `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |
+| `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns (local or collected), backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
+| `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--instructions`) |
 | `lf session search TEXT [--since D] [--work SELECTOR]` | Search recorded and collected conversations |
 | `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
 | `lf machine doctor [--plan\|--retention\|--disk\|--prune]` | Health audit, provider transcript retention, read-only Loopflow disk accounting, or reclaim expired history, Home files, and abandoned worktrees |

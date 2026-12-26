@@ -7893,6 +7893,157 @@ fn assert_no_launch(home: &Path, repo: &Path) {
 }
 
 #[test]
+fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::portfolio::PortfolioCommand;
+    use loopflow_model::contract::{FlowSelector, RunAdmitRequest};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let repo = loopflow_test_support::TestRepo::new();
+    let path = repo.path().canonicalize().unwrap();
+    let moved = fixture.root.path().canonicalize().unwrap().join("moved");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let origin = git(&path, &["remote", "get-url", "origin"]);
+    let remote = "git@github.com:acme/payments.git";
+    git(&path, &["remote", "set-url", "origin", remote]);
+    let task = SharedPlan::create_task(&store, &path, loopflow_execution::durable::TaskId::new());
+    git(&path, &["remote", "set-url", "origin", &origin]);
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    let repository = store.task(&task).unwrap().unwrap().repository_id;
+    let task_count = store.list_tasks(None).unwrap().len();
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let admit = |id: &str| {
+        Write::RunAdmit(RunAdmitRequest {
+            creation_id: id.into(),
+            work_id: work_id.clone(),
+            machine: None,
+            flow: Some(FlowSelector::Inline {
+                yaml: "- checkpoint: review\n".into(),
+            }),
+            from: None,
+            agent: None,
+            approve: false,
+        })
+    };
+    let portfolio = |change| {
+        Operation::Write(Write::PortfolioSet {
+            change,
+            machine: None,
+        })
+    };
+    fs::rename(&path, &moved).unwrap();
+    let output = fixture.run(&["run", task.as_str()]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("Locate…"), "{stderr}");
+    for removed in [false, true] {
+        if removed {
+            client
+                .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
+                .unwrap();
+            fs::create_dir(&path).unwrap();
+        }
+        for write in [
+            admit("missing"),
+            Write::RunContinue {
+                work_id: work_id.clone(),
+                flow: None,
+                from: None,
+                agent: None,
+                machine: None,
+            },
+            Write::WorkAuto {
+                work_id: work_id.clone(),
+                auto: true,
+                reason: None,
+                machine: None,
+            },
+            Write::WorkCreate {
+                creation_id: "missing-child".into(),
+                parent_id: work_id.clone(),
+                title: Some("Child".into()),
+                request: None,
+                flow: None,
+                session_id: None,
+                run: true,
+            },
+        ] {
+            let error = client
+                .request(Operation::Write(write))
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
+            assert_eq!(
+                error.data,
+                Some(
+                    serde_json::json!({"reason": "checkout_missing", "repository_id": repository})
+                ),
+                "{error:?}"
+            );
+            for part in [
+                path.to_str().unwrap(),
+                if removed { "Add repo" } else { "Locate…" },
+                &format!("lf repo --relocate {repository}"),
+                &format!("git clone {remote}"),
+            ] {
+                assert!(error.message.contains(part), "{error}");
+            }
+        }
+        assert_no_launch(&home, &moved);
+        assert_eq!(store.list_tasks(None).unwrap().len(), task_count);
+        assert!(store.task_auto(&task).unwrap().is_none());
+    }
+    client
+        .request(portfolio(PortfolioCommand::Relocate {
+            repository,
+            path: moved.clone(),
+        }))
+        .unwrap();
+    client.request(Operation::Write(admit("restored"))).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let stop = loop {
+        if let Some(stop) = store.waiting_checkpoints().unwrap().pop() {
+            break stop;
+        }
+        assert!(std::time::Instant::now() < deadline, "Run did not park");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    fs::rename(&moved, path.join("moved-again")).unwrap();
+    let answer = client
+        .request(Operation::Write(Write::RunAnswer {
+            work_id: Some(work_id.clone()),
+            machine: None,
+            reply: loopflow_model::contract::CheckpointReplyRequest {
+                run_step_id: stop.run_step_id.clone(),
+                generation: Some(stop.generation),
+                value: "continue".into(),
+            },
+            session_id: None,
+        }))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(answer.code, ErrorCode::NotFound, "{answer:?}");
+    assert_eq!(answer.data.unwrap()["reason"], "checkout_missing");
+    assert_eq!(
+        store.waiting_checkpoints().unwrap()[0].run_step_id,
+        stop.run_step_id
+    );
+    let replay = client
+        .request(Operation::Write(admit("restored")))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(replay.code, ErrorCode::OutcomeUnknown, "{replay:?}");
+}
+
+#[test]
 fn missing_agent_refusal_precedes_launch_and_admission() {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
@@ -7999,7 +8150,7 @@ fn missing_agent_refusal_precedes_launch_and_admission() {
 }
 
 #[test]
-fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
+fn admission_refusals_survive_gateway_retries_only_while_reachable() {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
@@ -8027,7 +8178,24 @@ fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
     for _ in 0..2 {
         assert_agent_refusal(&mut client, &admit);
     }
-    assert_no_launch(&fixture.root.path().join("remote/store"), &plan.remote_path);
+
+    // The gateway has a saved dispatch, but the owner has no receipt.
+    let moved = fixture.root.path().join("moved");
+    fs::rename(&plan.remote_path, &moved).unwrap();
+    let missing = client
+        .request(&admit)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
+    assert_eq!(
+        missing.data,
+        Some(serde_json::json!({"reason": "checkout_missing", "repository_id": plan.repository}))
+    );
+    assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
+    assert!(missing.message.contains("Locate…"));
+    assert_no_launch(&fixture.root.path().join("remote/store"), &moved);
+
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     let lost = client

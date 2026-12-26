@@ -56,31 +56,18 @@ fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
     Ok(carrier)
 }
 
-/// Admit a Run for retained Work, or recover the one this exact request committed.
-/// Unlike the legacy continue command, admission never advances a primary Run.
-pub(in crate::ops) async fn admit(
-    store: &crate::store::SharedStore,
+/// Resolve the same target before launching a carrier and under its creation lock.
+/// Without the checkout we cannot verify the fingerprint of a saved request.
+pub(crate) fn admission_target(
+    sqlite: &SqliteStore,
     request: &RunAdmitRequest,
-    merges: fn(&[String]) -> bool,
-) -> Result<Admission> {
-    let RunAdmitRequest {
-        creation_id: request_id,
-        work_id,
-        flow,
-        from,
-        agent,
-        approve,
-        ..
-    } = request;
-    let (graph, yaml) = match flow {
-        Some(FlowSelector::Named { name }) => (Some(name), None),
-        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
-        None => (None, None),
-        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
-    };
-    creation::validate_id(request_id)?;
-    let lock = creation::lock(request_id)?;
-    let sqlite = &store.sqlite;
+) -> Result<(
+    Task,
+    crate::repository::CanonicalRepo,
+    Option<CreationReceipt>,
+)> {
+    let request_id = &request.creation_id;
+    let work_id = &request.work_id;
     let receipt = sqlite.creation_receipt(request_id)?;
     if receipt.as_ref().is_some_and(|r| r.kind != KIND) {
         return Err(Error::conflict(format!(
@@ -106,16 +93,40 @@ pub(in crate::ops) async fn admit(
             );
         }
     };
-    // The checkout is this Machine's own for the Work's repository.
-    let checkout = sqlite
-        .repository_path(&task.repository_id)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                format!("Work {work_id} has no checkout on this Machine"),
-            )
+    let checkout = crate::repository::location::require_checkout(sqlite, &task.repository_id)
+        .map_err(|error| match &receipt {
+            Some(receipt) => Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into(),
+            None => error,
         })?;
-    let repo = &crate::git::worktrees::main_repo_root(Path::new(&checkout))?.canonicalize()?;
+    Ok((task, checkout, receipt))
+}
+
+/// Admit a Run for retained Work, or recover the one this exact request committed.
+/// Unlike the legacy continue command, admission never advances a primary Run.
+pub(in crate::ops) async fn admit(
+    store: &crate::store::SharedStore,
+    request: &RunAdmitRequest,
+    merges: fn(&[String]) -> bool,
+) -> Result<Admission> {
+    let RunAdmitRequest {
+        creation_id: request_id,
+        flow,
+        from,
+        agent,
+        approve,
+        ..
+    } = request;
+    let (graph, yaml) = match flow {
+        Some(FlowSelector::Named { name }) => (Some(name), None),
+        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
+        None => (None, None),
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
+    };
+    creation::validate_id(request_id)?;
+    let lock = creation::lock(request_id)?;
+    let sqlite = &store.sqlite;
+    let (task, checkout, receipt) = admission_target(sqlite, request)?;
+    let repo = checkout.as_path();
     // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,

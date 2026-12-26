@@ -154,7 +154,7 @@ impl Fixture {
     }
 
     /// The same repository with Wave `product`'s Project linked to nothing yet.
-    pub(crate) async fn local_planning_repo(&self) -> (PathBuf, Wave) {
+    pub(crate) fn unregistered_repo(&self) -> PathBuf {
         let repo = self.directory.path().join("repo");
         std::fs::create_dir_all(repo.join(".lf")).unwrap();
         // Local fixture history only; no installed Machine or remote is touched.
@@ -179,9 +179,13 @@ impl Fixture {
             "planning:\n  provider: linear\n  team: team-1\n",
         )
         .unwrap();
+        std::fs::canonicalize(repo).unwrap()
+    }
+
+    pub(crate) async fn local_planning_repo(&self) -> (PathBuf, Wave) {
+        let repo = self.unregistered_repo();
         std::fs::create_dir_all(repo.join(".lf/wave/product")).unwrap();
         std::fs::write(repo.join(".lf/wave/product/GOAL.md"), "Keep working.\n").unwrap();
-        let repo = std::fs::canonicalize(repo).unwrap();
         let wave = Wave::new(
             WaveId::new(),
             "product".into(),

@@ -2341,6 +2341,71 @@ fn work_link_makes_only_its_own_project() {
 }
 
 #[test]
+fn fresh_home_sync_reports_missing_work_or_login_without_creating_a_store() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("loopflow.db");
+    for (config, expected) in [
+        ("", "Work FIX-1 is unavailable"),
+        (
+            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}",
+            "No Linear credential found. Run `doppler run -- lf machine auth login linear`.",
+        ),
+        (
+            "tracker: {asana: {team: '1100000000000001'}}",
+            "No Asana credential found. Run `doppler run -- lf machine auth login asana`.",
+        ),
+    ] {
+        repo.create_file(".lf/config.yaml", config);
+        for args in [
+            &["task", "sync", "FIX-1"][..],
+            &["work", "sync", "FIX-1"],
+            &["work", "link", "sync", "FIX-1"],
+        ] {
+            let output = command(repo.path(), home.path(), args).output().unwrap();
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success());
+            assert!(error.contains(expected), "{args:?}: {error}");
+            assert!(!db.exists());
+        }
+    }
+}
+
+#[test]
+fn fresh_home_sync_preserves_an_unreadable_store() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("loopflow.db");
+    std::fs::write(&db, "not a database").unwrap();
+    let output = command(repo.path(), home.path(), &["task", "sync", "FIX-1"])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("not a database"), "{error}");
+    assert_eq!(std::fs::read(db).unwrap(), b"not a database");
+}
+
+#[test]
+fn fresh_home_sync_with_no_hub_leaves_the_store_absent() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let output = command(repo.path(), home.path(), &["machine", "hub", "sync"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "nothing unsent"
+    );
+    assert!(!home.path().join("loopflow.db").exists());
+}
+
+#[test]
 fn work_reads_distinguish_missing_registry_from_unreadable() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

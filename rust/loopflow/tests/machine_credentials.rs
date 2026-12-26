@@ -246,7 +246,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn tracker_claim_uses_the_hub_and_leaves_repository_config_to_git() {
+async fn tracker_connect_linear_uses_the_hub_and_leaves_repository_config_to_git() {
     use loopflow_execution::ops::plan_hub;
     use loopflow_model::durable::MachineId;
 
@@ -292,7 +292,7 @@ async fn tracker_claim_uses_the_hub_and_leaves_repository_config_to_git() {
     success(receive_linear(cli()));
     let run = |args: &[&str]| {
         cli()
-            .args(["repo", "tracker", "claim"])
+            .args(["repo", "tracker", "connect"])
             .args(args)
             .output()
             .unwrap()
@@ -303,7 +303,7 @@ async fn tracker_claim_uses_the_hub_and_leaves_repository_config_to_git() {
         assert!(message.contains(expected), "{message}");
     };
     refuses(&["--create", "App", "--key", "APP"], "already bound");
-    refuses(&["BAD"], "already bound");
+    refuses(&["linear", "BAD"], "already bound");
     assert_eq!(
         success(run(&[])),
         "Claimed Linear Team FIX (team-1) for loopflowstudio/fixture.\n"
@@ -313,17 +313,111 @@ async fn tracker_claim_uses_the_hub_and_leaves_repository_config_to_git() {
         "Keep this.\n\n<!-- loopflow-repository: loopflowstudio/fixture -->"
     );
     fs::remove_file(&config).unwrap();
-    refuses(&["BAD"], "no Linear Team");
-    let result: Value = serde_json::from_str(&success(run(&["fix", "--json"]))).unwrap();
+    refuses(&[], "connect asana");
+    refuses(&["linear", "BAD"], "no Linear Team");
+    let result: Value = serde_json::from_str(&success(run(&["linear", "fix", "--json"]))).unwrap();
     assert_eq!(result["configured"], false);
     assert_eq!(result["team_id"], "team-1");
-    assert!(success(run(&["team-1"])).contains(result["config_yaml"].as_str().unwrap()));
+    assert!(success(run(&["linear", "team-1"])).contains(result["config_yaml"].as_str().unwrap()));
     assert!(!config.exists());
 
     fs::write(&config, "tracker: {asana: {team: '123'}}").unwrap();
-    refuses(&["FIX"], "Asana teams do not require claiming");
+    refuses(&["linear", "FIX"], "already bound to Asana");
     fs::remove_file(&config).unwrap();
     plan_hub::set_hub(&fixture.store.sqlite, Some(&MachineId::from_raw("peer"))).unwrap();
-    refuses(&["FIX"], "plan hub");
+    refuses(&["linear", "FIX"], "plan hub");
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tracker_connect_asana_reads_only_the_selected_team() {
+    use loopflow_execution::ops::{linear::test_fixture::token, plan_hub};
+    use loopflow_model::durable::MachineId;
+    let fixture = Fixture::new().await;
+    let home = fixture.directory.path();
+    let (repo, _) = planning_repo(&fixture).await;
+    let config = repo.join(".lf/config.yaml");
+    fs::remove_file(&config).unwrap();
+    success(
+        Command::new("git")
+            .current_dir(&repo)
+            .args(["remote", "remove", "origin"])
+            .output()
+            .unwrap(),
+    );
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let app =
+        Router::new()
+            .fallback(
+                |State(requests): State<Arc<Mutex<Vec<String>>>>,
+                 request: axum::extract::Request| async move {
+                    let path = format!("{} {}", request.method(), request.uri());
+                    requests.lock().await.push(path);
+                    if request.uri().path() == "/teams/1200123" {
+                        Json(json!({"data":{"gid":"1200123","name":"Design"}})).into_response()
+                    } else {
+                        StatusCode::NOT_FOUND.into_response()
+                    }
+                },
+            )
+            .with_state(requests.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let run = |args: &[&str]| {
+        command(home)
+            .current_dir(&repo)
+            .env("LF_TEST_MACHINE_ASANA_URL", &url)
+            .args(["repo", "tracker", "connect"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let refuses = |args: &[&str], expected: &str| {
+        let message = failure(run(args));
+        assert!(message.contains(expected), "{message}");
+    };
+    refuses(&["asana", "1200123"], "lf machine auth login asana");
+    {
+        let _env = crate::support::EnvGuard::with_lf_home(&[], home);
+        let mut credential = token("fixture-asana", "fixture-refresh", 4_000_000_000);
+        credential.provider = "asana".into();
+        fixture
+            .store
+            .sqlite
+            .upsert_provider_token(&credential)
+            .unwrap();
+    }
+    let team_url = "https://app.asana.com/0/team/1200123/overview";
+    refuses(&["asana", "--create", "App", "--key", "APP"], "Linear-only");
+    refuses(&["asana", "Design"], "numeric");
+    refuses(&["asana", "https://app.asana.com/0/team/Design"], "numeric");
+    let result: Value =
+        serde_json::from_str(&success(run(&["asana", team_url, "--json"]))).unwrap();
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/tracker_connect.json"
+    ))
+    .unwrap();
+    assert_eq!(result, expected["asana"]);
+    let text = success(run(&["asana", "1200123"]));
+    assert!(text.contains("Found Asana team Design (1200123)."));
+    assert!(text.contains(result["config_yaml"].as_str().unwrap()));
+    assert!(!config.exists());
+    let yaml = format!("repo: {{tracker: {{asana: {{team: '{team_url}'}}}}}}");
+    fs::write(&config, &yaml).unwrap();
+    refuses(&["asana", "456"], "already bound");
+    let verified = success(run(&[]));
+    assert!(!verified.contains("config.yaml"));
+    let configured: Value =
+        serde_json::from_str(&success(run(&["asana", "1200123", "--json"]))).unwrap();
+    assert_eq!(configured["configured"], true);
+    assert_eq!(fs::read_to_string(&config).unwrap(), yaml);
+    fs::remove_file(config).unwrap();
+    refuses(&["asana", "456"], "no Asana team with GID 456");
+    plan_hub::set_hub(&fixture.store.sqlite, Some(&MachineId::from_raw("peer"))).unwrap();
+    refuses(&["asana", "1200123"], "plan hub");
+    let mut expected = vec!["GET /teams/1200123?opt_fields=gid,name"; 4];
+    expected.push("GET /teams/456?opt_fields=gid,name");
+    assert_eq!(*requests.lock().await, expected);
     server.abort();
 }

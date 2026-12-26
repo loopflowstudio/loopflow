@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::tracker::{repository_tracker, team_config, TeamConnect};
 use crate::linear::{LinearClient, LinearError, MISSING_TEAM};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::progress::Progress;
@@ -24,6 +25,7 @@ use crate::store::{
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
 use loopflow_storage::planning::{ProjectInventory, TrackerProject};
+use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::work::task::Task;
 use loopflow_storage::work::wave::normalize_wave_name;
 use serde::{Deserialize, Serialize};
@@ -144,18 +146,6 @@ pub(crate) fn resolve_wave(wave: Option<&str>) -> OpsResult<String> {
         .ok_or_else(|| OpsError::Message("cannot determine wave; pass --wave <name>".to_string()))
 }
 
-fn repository_tracker(repo: &Path) -> OpsResult<Option<crate::config::TrackerConfig>> {
-    // The team is repository identity even when a personal preference selects
-    // another synchronization transport. Connecting must retain that binding.
-    let transport = crate::config::load_repo_config(repo)
-        .map_err(|error| {
-            OpsError::Message(format!("failed to read planning configuration: {error}"))
-        })?
-        .unwrap_or_default()
-        .planning_transport();
-    Ok(transport)
-}
-
 pub fn selected_linear_team(repo: &Path) -> OpsResult<Option<String>> {
     Ok(match repository_tracker(repo)? {
         Some(crate::config::TrackerConfig::Linear { team }) => {
@@ -180,7 +170,7 @@ async fn build_client(repo: &Path, team: Option<String>) -> OpsResult<LinearClie
     Ok(LinearClient::new(token, team))
 }
 
-fn repository_id(repo: &Path) -> OpsResult<RepoId> {
+pub(super) fn repository_id(repo: &Path) -> OpsResult<RepoId> {
     RepoId::discover(repo).map_err(|error| {
         OpsError::Message(format!(
             "cannot establish repository Linear identity from Git origin: {error}. \
@@ -529,53 +519,24 @@ pub(crate) async fn refresh_inventory_locked(
 
 // ── init ────────────────────────────────────────────────────────────
 
-#[derive(Debug)]
-pub enum TeamClaim<'a> {
-    Existing(Option<&'a str>),
-    Create { name: &'a str, key: &'a str },
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LinearTeamClaimResult {
-    pub team_id: String,
-    pub key: String,
-    pub repository: String,
-    pub configured: bool,
-    pub config_yaml: String,
-}
-
-pub fn claim_team(repo: &Path, claim: TeamClaim<'_>) -> OpsResult<LinearTeamClaimResult> {
-    let repo_id = repository_id(repo)?;
-    block_on_linear(claim_team_async(repo, &repo_id, claim)).map(|(result, _)| result)
-}
-
-async fn claim_team_async(
+pub(super) async fn claim_team_async(
     repo: &Path,
     repo_id: &RepoId,
-    claim: TeamClaim<'_>,
-) -> OpsResult<(LinearTeamClaimResult, LinearClient)> {
-    use crate::config::TrackerConfig;
-    let configured = match repository_tracker(repo)? {
-        Some(TrackerConfig::Asana { .. }) => return Err(OpsError::Message(
-            "Asana teams do not require claiming. Commit tracker.asana.team in .lf/config.yaml."
-                .into(),
-        )),
-        Some(TrackerConfig::Linear { team }) => team.filter(|id| !id.trim().is_empty()),
-        _ => None,
-    };
+    configured: Option<String>,
+    claim: TeamConnect<'_>,
+) -> OpsResult<(crate::linear::TeamBinding, LinearClient)> {
     match (&claim, &configured) {
-        (TeamClaim::Create { .. }, Some(id)) => return Err(OpsError::Message(format!(
-            "This repository is already bound to Linear Team {id}. Run `lf repo tracker claim` to claim it."))),
-        (TeamClaim::Existing(None), None) => return Err(OpsError::Message(MISSING_TEAM.into())),
+        (TeamConnect::Create { .. }, Some(id)) => return Err(OpsError::Message(format!(
+            "This repository is already bound to Linear Team {id}. Run `lf repo tracker connect linear` to claim it."))),
+        (TeamConnect::Existing(None), None) => return Err(OpsError::Message(MISSING_TEAM.into())),
         _ => {}
     }
     let client = build_client(repo, configured.clone())
         .await?
         .for_repository(repo);
     let team = match claim {
-        TeamClaim::Create { name, key } => client.create_team(name, key, repo_id.as_str()).await,
-        TeamClaim::Existing(selector) => {
+        TeamConnect::Create { name, key } => client.create_team(name, key, repo_id.as_str()).await,
+        TeamConnect::Existing(selector) => {
             client
                 .claim_team(
                     selector
@@ -587,16 +548,7 @@ async fn claim_team_async(
         }
     }
     .map_err(linear_error)?;
-    Ok((
-        LinearTeamClaimResult {
-            config_yaml: team_config(&team.id),
-            team_id: team.id,
-            key: team.key,
-            repository: repo_id.to_string(),
-            configured: configured.is_some(),
-        },
-        client,
-    ))
+    Ok((team, client))
 }
 
 pub fn connect(
@@ -625,19 +577,25 @@ async fn connect_async(
     let locator = crate::work::wave::discover(repo, &wave)
         .map_err(|error| OpsError::Message(error.to_string()))?;
     let repo_id = repository_id(repo)?;
-    let (team, client) = claim_team_async(repo, &repo_id, TeamClaim::Existing(None)).await?;
+    let (team, client) = claim_team_async(
+        repo,
+        &repo_id,
+        selected_linear_team(repo)?,
+        TeamConnect::Existing(None),
+    )
+    .await?;
     // The claim can take several requests. Do not link a Project if the
     // checkout changed Teams while they were in flight.
-    if selected_linear_team(repo)?.as_deref() != Some(&team.team_id) {
+    if selected_linear_team(repo)?.as_deref() != Some(&team.id) {
         return Err(OpsError::Message(format!(
             "The Linear Team in .lf/config.yaml changed during connect. Check the binding for {} ({}) before retrying.\n\n{}",
-            team.key, team.team_id, team.config_yaml
+            team.key, team.id, team_config(TrackerKind::Linear, &team.id)
         )));
     }
     let ctx = LinearRepository {
         client,
         repo_id,
-        team_id: team.team_id.clone(),
+        team_id: team.id.clone(),
     };
     // Find the named Project before adding a Wave: a Wave added for a connect
     // that then fails would be left holding a Project of its own.
@@ -729,7 +687,7 @@ async fn connect_async(
         project_id,
         project_name,
         created,
-        team_id: team.team_id,
+        team_id: team.id,
         team_key: team.key,
     })
 }
@@ -1446,10 +1404,6 @@ pub fn list_local_waves(repo: &Path) -> OpsResult<Vec<String>> {
 
 // ── helpers ─────────────────────────────────────────────────────────
 
-fn team_config(team_id: &str) -> String {
-    format!("repo:\n  tracker:\n    linear:\n      team: {team_id:?}")
-}
-
 /// The linked Project and its issues, when the Project belongs to this Team.
 async fn read_wave_inventory(
     ctx: &LinearRepository,
@@ -1865,31 +1819,23 @@ mod tests {
                         assert!(error.contains("repo.tracker.linear.team"), "{error}");
                         assert!(requests.lock().await.is_empty());
 
-                        let id = repository_id(&repo).unwrap();
-                        let (first, _) = claim_team_async(
-                            &repo,
-                            &id,
-                            TeamClaim::Create {
-                                name: "Fixture",
-                                key: "FIX",
-                            },
-                        )
+                        use crate::ops::tracker::connect_team_async;
+                        let connect =
+                            |claim| connect_team_async(&repo, Some(TrackerKind::Linear), claim);
+                        let first = connect(TeamConnect::Create {
+                            name: "Fixture",
+                            key: "FIX",
+                        })
                         .await
                         .unwrap();
                         let yaml = first.config_yaml.as_str();
                         let expected: Value = serde_json::from_str(include_str!(
-                            "../../../../tests/fixtures/dto/linear_team_claim.json"
+                            "../../../../tests/fixtures/dto/tracker_connect.json"
                         ))
                         .unwrap();
-                        assert_eq!(serde_json::to_value(&first).unwrap(), expected);
-                        let decoded: LinearTeamClaimResult =
-                            serde_json::from_value(expected.clone()).unwrap();
-                        assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
-                        let (again, _) =
-                            claim_team_async(&repo, &id, TeamClaim::Existing(Some("fix")))
-                                .await
-                                .unwrap();
-                        assert_eq!(serde_json::to_value(again).unwrap(), expected);
+                        assert_eq!(serde_json::to_value(&first).unwrap(), expected["linear"]);
+                        let again = connect(TeamConnect::Existing(Some("fix"))).await.unwrap();
+                        assert_eq!(serde_json::to_value(again).unwrap(), expected["linear"]);
                         assert!(!path.exists());
                         assert_eq!(fixture.store.list_waves(None).await.unwrap().len(), 1);
                         assert!(

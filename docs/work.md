@@ -1026,9 +1026,10 @@ and commit it in Git. Nothing syncs until that binding is committed. If you
 already use `tracker.<provider>.team` or `planning: {provider: …, team: …}`,
 keep that spelling.
 
-- **One binding per repository:** if `.lf/config.yaml` already names a
-  different tracker or team, `lf repo tracker connect` refuses before calling
-  the tracker. Edit `.lf/config.yaml` in Git to switch.
+- **One binding per repository.** To switch trackers or teams, edit
+  `.lf/config.yaml` in Git. Connect rejects a different tracker or Asana team
+  locally. For Linear it reads the team list to check a key against the
+  configured ID before writing a marker.
 - **Linear:** each repository claims one Linear Team (1:1) by writing a
   `<!-- loopflow-repository: owner/repo -->` marker in that Team's description
   (using the repository's Git `origin`). Connecting an existing Team never

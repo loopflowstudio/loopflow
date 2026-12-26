@@ -23,6 +23,128 @@ use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
 
 use super::{OpsError, OpsResult};
+use serde::{Deserialize, Serialize};
+
+pub(super) fn repository_tracker(repo: &Path) -> OpsResult<Option<crate::config::TrackerConfig>> {
+    // The team is repository identity even when a personal preference selects
+    // another synchronization transport. Connecting must retain that binding.
+    let transport = crate::config::load_repo_config(repo)
+        .map_err(|error| {
+            OpsError::Message(format!("failed to read planning configuration: {error}"))
+        })?
+        .unwrap_or_default()
+        .planning_transport();
+    Ok(transport)
+}
+
+#[derive(Debug)]
+pub enum TeamConnect<'a> {
+    Existing(Option<&'a str>),
+    Create { name: &'a str, key: &'a str },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerConnectResult {
+    pub tracker: TrackerKind,
+    pub team_id: String,
+    pub team_name: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub key: Option<String>,
+    pub repository: String,
+    pub configured: bool,
+    pub config_yaml: String,
+}
+
+pub(super) fn team_config(tracker: TrackerKind, team_id: &str) -> String {
+    format!(
+        "repo:\n  tracker:\n    {}:\n      team: {team_id:?}",
+        tracker.as_str()
+    )
+}
+
+pub fn connect_team(
+    repo: &Path,
+    provider: Option<TrackerKind>,
+    request: TeamConnect<'_>,
+) -> OpsResult<TrackerConnectResult> {
+    crate::runtime::block_on(connect_team_async(repo, provider, request))
+}
+
+pub(super) async fn connect_team_async(
+    repo: &Path,
+    provider: Option<TrackerKind>,
+    request: TeamConnect<'_>,
+) -> OpsResult<TrackerConnectResult> {
+    let (bound, team) = match repository_tracker(repo)? {
+        Some(TrackerConfig::Linear { team }) => (Some(TrackerKind::Linear), team),
+        Some(TrackerConfig::Asana { team }) => (Some(TrackerKind::Asana), Some(team)),
+        _ => (None, None),
+    };
+    let tracker = provider.or(bound).ok_or_else(|| message(
+        "Run `lf repo tracker connect linear LOO` or `lf repo tracker connect asana <team-url-or-gid>`."
+    ))?;
+    if let Some(other) = bound.filter(|kind| *kind != tracker) {
+        return Err(message(format!(
+            "This repository is already bound to {}. Edit .lf/config.yaml in Git to switch.",
+            other.display_name()
+        )));
+    }
+    let team = team.filter(|id| !id.trim().is_empty());
+    let configured = team.is_some();
+    let (team_id, team_name, key, repository) = match tracker {
+        TrackerKind::Linear => {
+            let repository = super::linear::repository_id(repo)?;
+            let (binding, _) =
+                super::linear::claim_team_async(repo, &repository, team, request).await?;
+            (
+                binding.id,
+                binding.name,
+                Some(binding.key),
+                repository.to_string(),
+            )
+        }
+        TrackerKind::Asana => {
+            let TeamConnect::Existing(selector) = request else {
+                return Err(message(
+                    "--create is Linear-only. Create the team in Asana and pass its URL or GID.",
+                ));
+            };
+            let gid = crate::asana::team_gid(selector.or(team.as_deref()).unwrap_or_default());
+            if gid.is_empty() || !gid.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(message(
+                    "Pass a numeric Asana team GID or open the team in Asana and copy its URL.",
+                ));
+            }
+            if let Some(bound) = team
+                .map(|id| crate::asana::team_gid(&id))
+                .filter(|id| *id != gid)
+            {
+                return Err(message(format!("This repository is already bound to Asana team {bound}. Edit .lf/config.yaml in Git to switch.")));
+            }
+            let store = super::planning_sync::planning_store().await?;
+            require_authority(&store, repo)?;
+            let token =
+                super::linear::resolve_planning_token(crate::provider_auth::Provider::Asana)
+                    .await?;
+            let repository = repository_name(repo);
+            let binding = AsanaClient::new(token, &gid, repository.clone())
+                .read_team()
+                .await?;
+            (binding.gid, binding.name, None, repository)
+        }
+        _ => return Err(message("Unsupported tracker")),
+    };
+    Ok(TrackerConnectResult {
+        tracker,
+        config_yaml: team_config(tracker, &team_id),
+        team_id,
+        team_name,
+        key,
+        repository,
+        configured,
+    })
+}
 
 /// What one send did.
 #[derive(Debug, Clone, PartialEq)]

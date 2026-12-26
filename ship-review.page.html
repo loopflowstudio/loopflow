@@ -1,0 +1,221 @@
+<h1>LOO-796 ship review · Keep Desktop panes readable through reconnects</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2269">#2269</a> at <code>4f5cdd4d7</code> (one PR across Desktop Swift and the shared Rust relay reconnect path; zero SQLite migrations, zero wire DTO changes, zero CLI command changes). Reading order in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>One rule now governs every Desktop pane: <strong>what is on screen is decided by what was chosen and what has been read; staleness only changes what can be started or sent.</strong> A server stop, restart, or process exit no longer blanks a pane, clears a selection, drops a Chat draft, or steals focus.</p>
+
+<ul>
+  <li><strong>Session TUI &amp; Shell dock</strong> keep the Ghostty screen, scrollback row, text selection, and focus under one status line on the terminal background:
+    <ul>
+      <li>Outage: <code>Reconnecting… Input paused; last screen may be stale.</code> (clears automatically when the terminal returns; buffered output catches up in place).</li>
+      <li>Retries exhausted: <code>Session unavailable. Input paused; last screen may be stale.</code> + <strong>Retry connection</strong> (shown only when the live relay supports it; the old <em>Refresh session</em> menu item is gone).</li>
+      <li>Confirmed exit: <code>Session ended.</code> (leave via Chat switch) or <code>Shell ended</code> + <strong>New shell</strong>.</li>
+      <li>Unreported relay loss: <code>Terminal disconnected.</code> (plus <strong>Reattach</strong> on Shell, which reconnects to the running shell without starting a new one).</li>
+    </ul>
+  </li>
+  <li><strong>Keyboard reading while paused or ended:</strong> typing, paste, and IME input are discarded (never replayed). <code>⌘C</code>, <code>⌘A</code>, <code>⌘F</code>, <code>⌘E</code>, <code>⌘Home</code>/<code>⌘End</code>, <code>⌘-click</code>, and <code>⇧PageUp</code>/<code>⇧PageDown</code> (scroll without selection, extend selection when one is active) continue to work.</li>
+  <li><strong>Session Chat &amp; continuity:</strong> keeps transcript position, unsent draft, quotes, and <code>@file</code> attachments under an <code>As of …</code> marker while offline; steering pauses and resumes automatically on reconnect.</li>
+  <li><strong>Companion panes (Changes, Source, Files, Pages, Workflow):</strong> retain their last loaded content under one <code>InlineCallout</code> with <strong>Retry</strong> instead of blanking to a loading or error view. Cached Runs remain visible until the Machine drops them.</li>
+  <li><strong>Multi-viewer handoff:</strong> a second viewer attaching via <code>lf session resume</code> keeps Desktop connected and readable; <code>Sized by … · N views</code> updates in the pane options menu, and focusing Desktop's terminal retakes size ownership via Ghostty focus reports.</li>
+</ul>
+
+<p>Try the native end-to-end proof (private fixture server replacement, two viewers, sizing handoff, selection, copy, discarded input, exit) and the Rust relay reconnect suite:</p>
+
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LOOPFLOW_NATIVE_TESTS=1 \
+  swift test --package-path swift --filter SessionConnectionProofTests &lt; /dev/null
+
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  cargo test -p loopflow --test transport_tests --test integration -- \
+  shell_reconnect a_resumed_relay_keeps_focus open_remote_workspace &lt; /dev/null</code></pre>
+
+<h3>Rendered UI verification (Dark, Light, Terracotta)</h3>
+
+<p>Inspected all 12 rendered QA PNGs in <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+
+<ul>
+  <li><strong>Pane alignment &amp; chrome budget:</strong> sidebar first control and top workspace pane header align on one baseline across all three themes; healthy panes render zero status chrome; TUI/Shell status lines sit inside the terminal top edge without resizing the PTY or shifting headers.</li>
+  <li><strong>Control styling from <code>LoopflowDesign</code>:</strong> zero leading accent bars, zero <code>Capsule()</code> pills, zero nested cards. <strong>New shell</strong> and <strong>Retry</strong> use standard <code>LoopflowButtonStyle</code>; <code>InlineCallout</code> wraps the stale Changes notice cleanly with legible contrast in all three themes.</li>
+  <li><strong>Hierarchy &amp; leakage:</strong> retained terminal scrollback, Chat transcript, and diff hunks dominate over single-line metadata; no internal IDs (<code>session_…</code>, <code>ws_…</code>, <code>home_…</code>) or raw filesystem paths leak into headers, tabs, or status bars.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Loopflow Dark</h4>
+  <figure>
+    <a href="screenshots/desktop-stale-tui-wide-loopflow-dark.png"><img src="screenshots/desktop-stale-tui-wide-loopflow-dark.png" alt="Stale TUI in Loopflow Dark" loading="lazy"></a>
+    <figcaption>Stale TUI · retained Ghostty output under <code>Reconnecting… Input paused; last screen may be stale.</code></figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-shell-wide-loopflow-dark.png"><img src="screenshots/desktop-stale-shell-wide-loopflow-dark.png" alt="Stale Shell in Loopflow Dark" loading="lazy"></a>
+    <figcaption>Stale Shell · retained test output in the Shell dock while Chat stays usable above it.</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-ended-shell-wide-loopflow-dark.png"><img src="screenshots/desktop-ended-shell-wide-loopflow-dark.png" alt="Ended Shell in Loopflow Dark" loading="lazy"></a>
+    <figcaption>Ended Shell · final output retained under <code>Shell ended</code> + <strong>New shell</strong>.</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-changes-wide-loopflow-dark.png"><img src="screenshots/desktop-stale-changes-wide-loopflow-dark.png" alt="Stale Changes in Loopflow Dark" loading="lazy"></a>
+    <figcaption>Stale Changes · <code>InlineCallout</code> with timestamp and <strong>Retry</strong> above retained diff hunks.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <h4>Loopflow Light</h4>
+  <figure>
+    <a href="screenshots/desktop-stale-tui-wide-loopflow-light.png"><img src="screenshots/desktop-stale-tui-wide-loopflow-light.png" alt="Stale TUI in Loopflow Light" loading="lazy"></a>
+    <figcaption>Stale TUI · Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-shell-wide-loopflow-light.png"><img src="screenshots/desktop-stale-shell-wide-loopflow-light.png" alt="Stale Shell in Loopflow Light" loading="lazy"></a>
+    <figcaption>Stale Shell · Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-ended-shell-wide-loopflow-light.png"><img src="screenshots/desktop-ended-shell-wide-loopflow-light.png" alt="Ended Shell in Loopflow Light" loading="lazy"></a>
+    <figcaption>Ended Shell · Loopflow Light</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-changes-wide-loopflow-light.png"><img src="screenshots/desktop-stale-changes-wide-loopflow-light.png" alt="Stale Changes in Loopflow Light" loading="lazy"></a>
+    <figcaption>Stale Changes · Loopflow Light</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Terracotta</h4>
+  <figure>
+    <a href="screenshots/desktop-stale-tui-wide-terracotta.png"><img src="screenshots/desktop-stale-tui-wide-terracotta.png" alt="Stale TUI in Terracotta" loading="lazy"></a>
+    <figcaption>Stale TUI · Terracotta</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-shell-wide-terracotta.png"><img src="screenshots/desktop-stale-shell-wide-terracotta.png" alt="Stale Shell in Terracotta" loading="lazy"></a>
+    <figcaption>Stale Shell · Terracotta</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-ended-shell-wide-terracotta.png"><img src="screenshots/desktop-ended-shell-wide-terracotta.png" alt="Ended Shell in Terracotta" loading="lazy"></a>
+    <figcaption>Ended Shell · Terracotta</figcaption>
+  </figure>
+  <figure>
+    <a href="screenshots/desktop-stale-changes-wide-terracotta.png"><img src="screenshots/desktop-stale-changes-wide-terracotta.png" alt="Stale Changes in Terracotta" loading="lazy"></a>
+    <figcaption>Stale Changes · Terracotta</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="relay" title="Rust relay &amp; tickets" kicker="loopflow-execution · lf" delta="Connector + TicketView" diff="changed">One reconnect loop pinned to the original terminal owner across local Sessions, remote Sessions, and Desktop Shells.</lf-node>
+      <lf-node key="watches" title="Persistent watches &amp; deck" kicker="LoopflowMac · Loopflow" delta="All 5 Desktop streams" diff="changed">In-band outage frames keep Sessions, Chat, continuity, and Work projections mounted across server restarts.</lf-node>
+      <lf-node key="terminal" title="Ghostty lifetime &amp; gate" kicker="GhosttyTerminalView" delta="Surface kept until release" diff="changed">One ServerConnection per view; toggle_readonly blocks PTY writes while keeping scrollback, selection, and copy live.</lf-node>
+      <lf-node key="companion" title="Companion ReadingView" kicker="Loopflow/Views" delta="New shared presenter" diff="added">Retains last good value under one InlineCallout across Changes, Source, Files, Pages, and Workflow.</lf-node>
+      <lf-tier label="Transport &amp; Streams">relay watches</lf-tier>
+      <lf-tier label="Desktop Panes">terminal companion</lf-tier>
+      <lf-edge from="relay" to="terminal" diff="changed"/>
+      <lf-edge from="watches" to="terminal" diff="changed"/>
+      <lf-edge from="watches" to="companion" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:relay">
+      <h3>Rust relay &amp; exact-owner reconnect</h3>
+      <p>Local Sessions, remote Sessions (<code>conversation.rs</code>), and Desktop Shells (<code>server.rs</code>) now share <code>connection::Status::connect</code> via <code>connection::Connector</code>. <code>transport::relay_socket</code> takes a caller-facing <code>TicketView</code> (<code>Shell</code> or <code>Session(returns)</code>) and a reconnect closure that re-attaches only the original <code>terminal_id</code>. Shells mark themselves ready on <code>Reply::Attached</code>; Sessions still wait for native readiness. Only an owner-specific <code>NotFound</code> (<code>missing_resource</code>) confirms exit.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/connection.rs" lines="17-45">
+        <lf-note line="22">Connector unifies local Session, remote Session, and Shell behind one bounded 8-attempt backoff loop.</lf-note>
+        <lf-note line="41">Shells never emit Event::Return; shell() marks them ready on Reply::Attached and picks shell copy.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/lf/commands/server.rs" lines="240-266">
+        <lf-note line="253">Only a NotFound naming this exact shell_id confirms exit; a missing server or peer route keeps retrying.</lf-note>
+        <lf-note line="259">If the server started a different terminal_id, refuse to attach it and report ended instead.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:terminal">
+      <h3>Ghostty surface lifetime &amp; read-only gate</h3>
+      <p>Every <code>GhosttyMetalView</code> (both <code>.session</code> and <code>.shell</code>) owns one <code>ServerConnection</code>. A surface now lives until deliberate release (Chat switch, leave page, Close/New shell, or detach). Child exit sets <code>childExited = true</code> and leaves the screen scrollable and copyable under <code>connectionBar</code>; <code>.ghosttySurfaceClosed</code>, the 16 KB screen text snapshot, and <code>GhosttySurfacePool.discard</code> are deleted. <code>ServerConnection.relayExited()</code> orders child exit against the status socket so a relay that dies unreported shows <code>Terminal disconnected.</code> and offers the pane's <code>recoveryAction</code>.</p>
+      <lf-diff path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="545-575">
+        <lf-note line="559">Retry connection appears only when the live relay socket advertises retry capability; otherwise the pane supplies its recoveryAction (Reattach / New shell for Shell, none for Session).</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="874-890">
+        <lf-note line="884">Keeping the exited Ghostty surface preserves scrollback, selection, and ⌘C without copying terminal text into Swift.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:watches">
+      <h3>Persistent Desktop watches &amp; Session deck</h3>
+      <p>All five Desktop watches in <code>LiveWorkTransport</code> (<code>observeWorkTree</code>, <code>observeFleet</code>, <code>observeFiles</code>, <code>observeSession</code>, <code>observeSteer</code>) and <code>ServerClient.subscribe</code> now use <code>ServerWatchRetry.persistent()</code>. Outages arrive in-band as an <code>unavailable</code> reading ahead of the next baseline, so <code>SessionTranscriptStore.reconnecting</code> and its checkpoint reconnect hook were deleted. In <code>WorkSessionDeckView</code>, <code>showsTerminal</code> stays true while a surface is held (<code>canOpenTerminal || holdsTerminal</code>), <code>retain(_:)</code> stops wiping <code>terminalModes</code> on staleness, and <code>WorkPage</code> keeps its last <code>Session</code> reading on error.</p>
+      <lf-diff path="swift/LoopflowMac/Work/LiveWorkTransport.swift" lines="316-349">
+        <lf-note line="329">Filtering unavailable frames before bufferingNewest(1) ensures a transient disconnect never displaces the last Session or Steer value.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="130-150">
+        <lf-note line="144">Splitting canOpenTerminal (entry gate) from showsTerminal (keep showing an already-held surface) prevents staleness from unmounting a live TUI.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:companion">
+      <h3>Companion ReadingView &amp; cached Runs</h3>
+      <p><code>ReadingView&lt;Value, Content&gt;</code> centralizes the rule for Changes, Source, Files, Pages, and Workflow: once <code>reading.value</code> exists, refresh failure renders one <code>InlineCallout</code> above mounted content (suppressing duplicate nested callouts via <code>showingReadFailure</code>), falling back to <code>StateView</code> only when nothing has loaded yet. <code>WorkStore.rebuildProjection</code> keeps <code>runReads</code> while a Machine is cached (evicting only when a Run disappears from <code>reportedRunPositions</code>).</p>
+      <lf-file path="swift/Loopflow/Views/ReadingView.swift" lines="1-40">
+        <lf-note line="27">Parent failure propagates through showingReadFailure so nested previews do not stack duplicate Retry banners.</lf-note>
+      </lf-file>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Exact-owner reconnect, never auto-restart:</strong> Retry and Reattach never run <code>session_open</code> or <code>WorkspaceShellStart</code> and never follow a replacement terminal. Input typed while paused is discarded rather than buffered so a late keystroke cannot land on a changed screen.</li>
+  <li><strong>Ended Session keeps its surface until released:</strong> Rather than auto-swapping to Chat on exit (which would jump focus away from final output), an ended TUI pane stays readable under <code>Session ended.</code> until switching to Chat or leaving the pane.</li>
+  <li><strong>In-memory Chat drafts across server restart:</strong> Drafts survive server replacement in <code>SessionChatModel</code>. On-disk draft persistence across Desktop quit/relaunch is deliberately out of scope here because it requires confirmed draft revision + flush-on-submit to prevent duplicate sends when another seat already claimed the draft.</li>
+  <li><strong>Mobile watch policy untouched:</strong> <code>ServerLink.lines</code> keeps <code>.afterBaseline</code> as its default so <code>RemoteMobileClient.observe</code> and Mobile's renderer keep their existing behavior.</li>
+  <li><strong>Security &amp; boundary review:</strong> <code>ServerConnection</code> retains its <code>0700</code> temp directory, <code>0600</code> Unix socket, and <code>getpeereid</code> same-UID check. Runtime probing against <code>GhosttyKit</code> confirmed <code>toggle_readonly</code> emits 0 PTY bytes for bindings and plain keys while paused. No changes to Modal/Daytona credential forwarding, telemetry, outbound data, mobile/Tailscale auth, or release publishing, so <code>lf security-review</code> is not needed; no core schema or wire DTO changed, so <code>lf tech-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><strong>Restart terminated Session watches on fleet Retry (<code>4f5cdd4d7</code>):</strong> exposed <code>WorkStore.observationGeneration</code> as <code>private(set)</code>, keyed <code>WorkPage</code>'s Session watch <code>.task</code> on it so clicking fleet Retry restarts any Session watch that ended on a non-retryable error without disturbing live watches on ordinary restarts, added <code>WorkDesktopTests.retryFleetRestartsTerminatedSessionWatch</code> (verified narrowly alongside the existing <code>WorkDesktopTests</code> terminal cases), removed the settled entry from <code>plan.md</code>, refreshed <code>tour.yaml</code>, and updated PR #2269 via <code>lf publish</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1 · Unify Swift persistent watches and drop hand-encoded outage frames" recommendation="File Task">
+  <p><code>ServerWatchRetry.afterBaseline</code> and <code>LineSubscription.onReconnect</code> now only serve Mobile (<code>RemoteMobileClient.observe</code>, <code>RegistryQuery.served</code>). Meanwhile <code>ServerLink.lines</code> hand-encodes an outage JSON object for Desktop's six line-watch consumers instead of sharing <code>SubscriptionFrame(unavailable:)</code> with <code>watchReadings</code>, so adding a required key to <code>SubscriptionFrame</code> would break Desktop line watches only during outages. Bundling both into one follow-up Task moves Desktop line consumers onto <code>watchReadings</code> and evaluates collapsing Mobile onto the same persistent watch policy (and checking the speculative 8-slot buffer drop on outage if reproducible).</p>
+  <button data-lf='{"kind":"work.create","title":"Unify Swift persistent watches and remove hand-encoded outage frames"}'>File Task now</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2 · Persist Desktop Chat drafts across app quit and relaunch" recommendation="File Task">
+  <p>This PR keeps drafts alive across local server restart or replacement while Desktop stays open (<code>questions.md</code> #1). Surviving a full Desktop quit/relaunch on Mac needs confirmed draft revision tracking and flush-on-submit so a relaunched client cannot re-send a draft that another seat already claimed while offline.</p>
+  <button data-lf='{"kind":"work.create","title":"Persist Desktop Chat drafts across relaunch with revision fencing"}'>File Task now</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3 · Keep multi-viewer status (“Sized by … · N views”) in the pane options menu" recommendation="Drop">
+  <p>When a second viewer attaches via <code>lf session resume</code>, Desktop stays connected, every viewer can type, and focusing Desktop retakes size ownership automatically. Showing <code>Sized by … · N views</code> in the pane options menu avoids adding permanent chrome to healthy panes; elevate it to the pane header only if silent sizing handoff surprises people in practice.</p>
+</lf-component>
+
+<h3>Dropped (one line each)</h3>
+
+<ul>
+  <li><strong><code>WorkPage.readings</code> holds bare <code>Session</code> rather than <code>Reading&lt;Session&gt;</code>:</strong> rename only; Session-pane staleness already comes from the fleet report's <code>cachedAt</code>.</li>
+  <li><strong>Unreported Session relay exit has no bar button:</strong> matches <code>docs/sessions.md</code> and <code>questions.md</code> #7 (leave via Chat switch so Desktop never restarts a provider); revisit only if missed in daily use.</li>
+  <li><strong><code>TicketView</code> and <code>Connector</code> both carry the Shell/Session split:</strong> small and explicit; folding further hides the one semantic difference (shells are ready on attach).</li>
+  <li><strong><code>InlineCallout</code> title uses failure ink above a retained diff:</strong> shared <code>LoopflowDesign</code> primitive where the <code>as of …</code> line carries the stale meaning; changing it affects every caller.</li>
+  <li><strong>Combined Swift acceptance filter under heavy local load:</strong> shifted failures at host load 15–28 while every suite passed alone; leave verification on an idle host to CI (<code>macos / swift-test</code>).</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<ol>
+  <li><strong>Choice 1 (<code>f1</code>):</strong> File one follow-up Task to move Desktop line watches onto <code>watchReadings</code> and unify Mobile's <code>.afterBaseline</code> policy, or Drop? <em>(Recommended: File Task)</em></li>
+  <li><strong>Choice 2 (<code>f2</code>):</strong> File a follow-up Task for revision-fenced Mac draft persistence across Desktop quit/relaunch, or Drop? <em>(Recommended: File Task)</em></li>
+  <li><strong>Choice 3 (<code>f3</code>):</strong> Keep <code>Sized by … · N views</code> inside the pane options menu, or promote it to visible pane chrome? <em>(Recommended: Drop / keep in menu)</em></li>
+  <li><strong>Live Dev-build check (not runnable headless):</strong> On a Dev build against a fixture server or rental Machine, run <code>lf server stop</code> and restart while a TUI pane is scrolled up with an active selection and a Chat pane holds a draft, and confirm scrollback, selection, focus, and bar recovery match <code>SessionConnectionProofTests</code>.</li>
+</ol>

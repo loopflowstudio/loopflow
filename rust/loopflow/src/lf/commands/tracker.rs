@@ -39,15 +39,22 @@ pub fn connect(directory: &Path, command: &crate::lf::TrackerCommand, json: bool
     if json {
         println!("{}", serde_json::to_string(&result)?);
     } else {
-        match result.key {
-            Some(key) => println!(
-                "Claimed Linear Team {key} ({}) for {}.",
-                result.team_id, result.repository
-            ),
-            None => println!(
+        match result.tracker {
+            TrackerKind::Linear => {
+                let key = result
+                    .key
+                    .as_deref()
+                    .expect("Linear connect result carries a team key");
+                println!(
+                    "Claimed Linear Team {key} ({}) for {}.",
+                    result.team_id, result.repository
+                );
+            }
+            TrackerKind::Asana => println!(
                 "Found Asana team {} ({}).\nTasks sync to its project {:?}.",
                 result.team_name, result.team_id, result.repository
             ),
+            other => anyhow::bail!("unsupported tracker: {}", other.display_name()),
         }
         if !result.configured {
             println!(

@@ -150,8 +150,15 @@ fn survival_reads_selected_history_without_initializing_a_store() {
     assert!(String::from_utf8(empty)
         .unwrap()
         .contains("No merged PRs found."));
-    assert!(!run(home.path(), home.path(), &["repo", "survival"])
-        .status
-        .success());
+    let non_git = run(home.path(), home.path(), &["repo", "survival"]);
+    assert!(!non_git.status.success());
+    assert!(String::from_utf8_lossy(&non_git.stderr).contains("not a Git repository"));
+    let bad_ref = run(
+        repo.path(),
+        home.path(),
+        &["repo", "survival", "--ref", "no-such-ref"],
+    );
+    assert!(!bad_ref.status.success());
+    assert!(String::from_utf8_lossy(&bad_ref.stderr).contains("unknown Git ref"));
     assert!(!home.path().join(".lf/loopflow.db").exists());
 }

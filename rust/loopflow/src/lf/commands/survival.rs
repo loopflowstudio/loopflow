@@ -66,7 +66,7 @@ fn render(out: &mut impl Write, report: &SurvivalReport) -> Result<()> {
     write!(
         out,
         "Flow known for {} of {} PRs",
-        coverage.with_flow, coverage.prs
+        coverage.with_flow, counts.pull_requests
     )?;
     if let Some(t) = coverage.runs_since {
         write!(out, " (Runs recorded here since {})", date(t)?)?;

@@ -25,7 +25,6 @@ pub struct CommitCounts {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FlowCoverage {
-    pub prs: usize,
     pub with_task: usize,
     pub with_flow: usize,
     #[serde(deserialize_with = "Option::deserialize")]

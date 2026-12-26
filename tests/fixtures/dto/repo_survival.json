@@ -4,7 +4,7 @@
   "as_of": 1700864000,
   "shallow_clone": false,
   "commits": {"first_parent": 2, "pull_requests": 1, "direct": 1},
-  "flow_coverage": {"prs": 1, "with_task": 1, "with_flow": 1, "runs_since": 1699999999},
+  "flow_coverage": {"with_task": 1, "with_flow": 1, "runs_since": 1699999999},
   "excluded": {"lockfile": 4, "generated": 0, "golden": 0, "fixture": 0},
   "by_flow": [{
     "flow": "code",

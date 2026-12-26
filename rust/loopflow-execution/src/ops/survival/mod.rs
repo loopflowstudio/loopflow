@@ -5,7 +5,7 @@ mod history;
 mod tracker;
 pub use dto::*;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use loopflow_storage::sqlite::{pr_attributions::MergedPrAttributions, SqliteStore};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,7 +26,8 @@ fn report_with_database(
     since: Option<&str>,
     database: &Path,
 ) -> Result<SurvivalReport> {
-    let root = history::git(repo, &["rev-parse", "--show-toplevel"])?;
+    let root = history::git(repo, &["rev-parse", "--show-toplevel"])
+        .with_context(|| format!("not a Git repository: {}", repo.display()))?;
     let repo = Path::new(&root);
     let tip = history::git(
         repo,
@@ -36,7 +37,8 @@ fn report_with_database(
             "--end-of-options",
             &format!("{git_ref}^{{commit}}"),
         ],
-    )?;
+    )
+    .with_context(|| format!("unknown Git ref `{git_ref}`"))?;
     let as_of = history::git(repo, &["show", "-s", "--format=%ct", &tip, "--"])?.parse()?;
     let shallow_clone = history::git(repo, &["rev-parse", "--is-shallow-repository"])? == "true";
     let now = OffsetDateTime::from_unix_timestamp(as_of)?;
@@ -82,7 +84,6 @@ fn report_with_database(
             direct: first_parent - prs,
         },
         flow_coverage: FlowCoverage {
-            prs,
             with_task: pull_requests.iter().filter(|pr| pr.task.is_some()).count(),
             with_flow: pull_requests.iter().filter(|pr| pr.flow.is_some()).count(),
             runs_since: attribution.runs_since,
@@ -96,14 +97,15 @@ fn report_with_database(
 fn summaries(rows: &[PrSurvival]) -> Vec<FlowSurvivalSummary> {
     let mut groups = BTreeMap::new();
     for pr in rows {
+        // Named Flows first, then (no Run on this Machine), then (no Task).
         groups
-            .entry((pr.flow.as_deref(), pr.task.is_some()))
+            .entry((pr.flow.is_none(), pr.flow.as_deref(), pr.task.is_none()))
             .or_insert_with(Vec::new)
             .push(pr);
     }
     groups
         .into_iter()
-        .map(|((flow, has_task), rows)| {
+        .map(|((_, flow, no_task), rows)| {
             let horizon = |share: fn(&PrSurvival) -> Option<f64>| {
                 let mut values: Vec<_> = rows.iter().filter_map(|pr| share(pr)).collect();
                 values.sort_unstable_by(f64::total_cmp);
@@ -113,7 +115,7 @@ fn summaries(rows: &[PrSurvival]) -> Vec<FlowSurvivalSummary> {
             };
             FlowSurvivalSummary {
                 flow: flow.map(str::to_owned),
-                has_task,
+                has_task: !no_task,
                 prs: rows.len(),
                 days_7: horizon(|pr| pr.days_7),
                 days_30: horizon(|pr| pr.days_30),

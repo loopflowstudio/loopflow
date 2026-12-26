@@ -277,7 +277,15 @@ fn sha_only_merge_owns_lines_and_counts_toward_its_flow() {
     assert_eq!(result.flow_coverage.runs_since, Some(42));
     assert_eq!(result.flow_coverage.with_task, 2);
     assert_eq!(result.flow_coverage.with_flow, 1);
-    assert_eq!(result.by_flow.len(), 3);
+    let order: Vec<_> = result
+        .by_flow
+        .iter()
+        .map(|f| (f.flow.as_deref(), f.has_task))
+        .collect();
+    assert_eq!(
+        order,
+        vec![(Some("code"), true), (None, true), (None, false)]
+    );
     assert_eq!(
         result.by_flow.iter().map(|f| f.prs).sum::<usize>(),
         result.pull_requests.len()

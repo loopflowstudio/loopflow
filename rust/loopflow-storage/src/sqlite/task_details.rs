@@ -241,28 +241,14 @@ pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> Stor
 /// Read only the auto marks on the Tasks in this reading.
 fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, Auto>> {
     let mut statement = conn.prepare(
-        "SELECT task_id,state,set_at,set_by FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
+        "SELECT task_id,state AS auto_state,set_at,set_by FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = statement.query_map([ids], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get(2)?,
-            row.get::<_, String>(3)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (id, state, at, by) = row?;
-        Ok((
-            TaskId::from_raw(id),
-            Auto {
-                state: AutoState::parse(&state)?,
-                at,
-                by: serde_json::from_str(&by)?,
-            },
-        ))
-    })
-    .collect()
+    let mut rows = statement.query([ids])?;
+    let mut marks = HashMap::new();
+    while let Some(row) = rows.next()? {
+        marks.insert(TaskId::from_raw(row.get::<_, String>(0)?), Auto::read(row)?);
+    }
+    Ok(marks)
 }
 
 fn keyed<K: std::hash::Hash + Eq, V>(

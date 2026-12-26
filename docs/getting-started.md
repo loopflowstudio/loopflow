@@ -153,15 +153,15 @@ lf work update <ID> --auto off   # require taking the next checkpoint before mer
 then continues the Flow through the remaining checkpoints, runs `reflect` (folds
 your feedback into skill improvements), and runs `lf land` (syncs, pushes, and
 repairs failing CI until the PR merges). `lf run` returns once the Run starts
-(`-b` waits until merge). Setting `--auto off` stops at the next checkpoint for
-you to review and disarms any auto-merge Loopflow armed on GitHub: once you take
-a checkpoint yourself (`lf run <ID>`, Desktop, or Mobile), the Run proceeds to
-`land` while `auto` stays off. If no checkpoint is taken after `--auto off` (for
-example, in a checkpoint-free Flow like `quick`, after a stood-in checkpoint, or
-when you hold a PR after reviewing), the Run waits before `land` until you turn
-Auto on or jump back with `lf run <ID> --from <checkpoint>` and take it
-yourself. The Task completes when its PR merges, and `lf worktree prune` cleans
-up finished Workspaces later.
+(`-b` waits until merge).
+
+To review before merging, set `--auto off`. This disarms any auto-merge
+Loopflow armed on GitHub. At the next checkpoint, review the work and continue
+with `lf run <ID>`, Desktop, or Mobile. Auto stays off. If there’s no checkpoint
+left, the Run [waits at landing](orchestration.md#auto).
+
+The Task completes when its PR merges, and `lf worktree prune` cleans up
+finished Workspaces later.
 
 The same delivery verbs work on any branch outside a Task:
 

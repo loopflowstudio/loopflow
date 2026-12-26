@@ -192,7 +192,7 @@ pub struct SavedTaskGraphRecord {
 pub(super) const SAVED_GRAPH_COLUMNS: &str =
     "p.graph,p.step,p.run_start,p.lf_process_id AS carrier_id,p.run_pid,p.run_os_started_at,p.run_died_at,
      p.checkpoint,p.run_id,CASE WHEN l.paused_at IS NOT NULL THEN l.stopping_sessions IS NOT NULL END AS stopping,
-     a.state AS auto_state,a.set_at AS auto_at,a.set_by AS auto_set_by";
+     a.task_id IS NOT NULL AS has_auto,a.state AS auto_state,a.set_at,a.set_by";
 
 pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
@@ -221,26 +221,16 @@ pub(super) fn read_saved_graph(row: &rusqlite::Row<'_>) -> StoreResult<SavedTask
             })
         })
         .transpose()?;
-    let auto = row
-        .get::<_, Option<String>>("auto_state")?
-        .map(|state| -> StoreResult<_> {
-            let state = AutoState::parse(&state)?;
-            let by: crate::process::Starter =
-                serde_json::from_str(&row.get::<_, String>("auto_set_by")?)?;
-            Ok(Auto {
-                state,
-                by,
-                at: row.get("auto_at")?,
-            })
-        })
-        .transpose()?;
     Ok(SavedTaskGraphRow {
         run_id: loopflow_model::id::RunId::from_raw(row.get::<_, String>("run_id")?),
         breakpoint: row.get("checkpoint")?,
         graph: row.get("graph")?,
         step: row.get("step")?,
         run: row.get::<_, Option<String>>("run_start")?.zip(carrier),
-        auto,
+        auto: row
+            .get::<_, bool>("has_auto")?
+            .then(|| Auto::read(row))
+            .transpose()?,
         pause: row.get::<_, Option<bool>>("stopping")?.map(|stopping| {
             if stopping {
                 PauseStage::Stopping
@@ -374,18 +364,19 @@ pub struct Auto {
     pub by: crate::process::Starter,
 }
 
-/// Write the Task's mark, replacing or keeping (`on_conflict`) one it holds.
-/// Returns how many rows changed.
-fn write_auto_in(
-    conn: &rusqlite::Connection,
-    task: &TaskId,
-    mark: &Auto,
-    on_conflict: &str,
-) -> StoreResult<usize> {
+impl Auto {
+    pub(super) fn read(row: &rusqlite::Row<'_>) -> StoreResult<Self> {
+        Ok(Self {
+            state: AutoState::parse(&row.get::<_, String>("auto_state")?)?,
+            at: row.get("set_at")?,
+            by: serde_json::from_str(&row.get::<_, String>("set_by")?)?,
+        })
+    }
+}
+
+fn write_auto_in(conn: &rusqlite::Connection, task: &TaskId, mark: &Auto) -> StoreResult<usize> {
     Ok(conn.execute(
-        &format!(
-            "INSERT OR {on_conflict} INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,?2,?3,?4)"
-        ),
+        "INSERT OR REPLACE INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,?2,?3,?4)",
         rusqlite::params![
             task.as_str(),
             mark.state.as_str(),
@@ -396,25 +387,11 @@ fn write_auto_in(
 }
 
 pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<Option<Auto>> {
-    let mut query =
-        conn.prepare_cached("SELECT state,set_at,set_by FROM task_auto WHERE task_id=?1")?;
-    let Some((state, at, by)) = query
-        .query_row([task.as_str()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    Ok(Some(Auto {
-        state: AutoState::parse(&state)?,
-        at,
-        by: serde_json::from_str(&by)?,
-    }))
+    let mut query = conn.prepare_cached(
+        "SELECT state AS auto_state,set_at,set_by FROM task_auto WHERE task_id=?1",
+    )?;
+    let mut rows = query.query([task.as_str()])?;
+    rows.next()?.map(Auto::read).transpose()
 }
 
 pub(super) fn set_task_auto_in(
@@ -432,7 +409,7 @@ pub(super) fn set_task_auto_in(
     if let Some(previous) = &before {
         mark.at = mark.at.max(previous.at.saturating_add(1));
     }
-    write_auto_in(conn, task, &mark, "REPLACE")?;
+    write_auto_in(conn, task, &mark)?;
     if before.as_ref().map(|before| before.state) != Some(mark.state) {
         let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
         super::children::insert_task_event_in(
@@ -703,7 +680,7 @@ pub(super) fn place_moved_auto_in(
     mark: Option<&Auto>,
 ) -> StoreResult<()> {
     match mark {
-        Some(mark) => write_auto_in(conn, task, mark, "REPLACE")?,
+        Some(mark) => write_auto_in(conn, task, mark)?,
         None => conn.execute("DELETE FROM task_auto WHERE task_id=?1", [task.as_str()])?,
     };
     Ok(())
@@ -1609,7 +1586,13 @@ mod tests {
         }
         drop(store);
         let store = crate::test_fixture::open(&path).unwrap();
-        assert_eq!(store.task_auto(&task.id).unwrap(), Some(stopped.clone()));
+        let graph = store.task_graph_row(&task.id).unwrap().unwrap();
+        let (_, details) = store
+            .saved_task_detail_facts(&[&task], &mut |_| Ok(false))
+            .unwrap();
+        assert_eq!(graph.auto.as_ref(), Some(&stopped));
+        assert_eq!(details.auto.get(&task.id), Some(&stopped));
+        assert_eq!(store.task_auto(&task.id).unwrap(), graph.auto);
         store.set_task_auto(&task.id, &stopped, false).unwrap();
         assert!(store.task_auto(&task.id).unwrap().unwrap().at > stopped.at);
         // `lf work update --auto on` lifts it.

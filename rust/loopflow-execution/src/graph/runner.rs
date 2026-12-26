@@ -11,7 +11,7 @@ use crate::graph::{ConcreteCommand, ConcreteSkill, ConcreteStep, ConcreteXor};
 pub struct ExecutionCursor {
     pub index: usize,
     /// The off mark satisfied by the last checkpoint on this path (root only).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reviewed_off_at: Option<i64>,
     /// The last successful step process, including a corrected provider turn.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -229,18 +229,13 @@ impl ExecutionCursor {
         // An iteration carries the reply through the whole pass. A reply
         // accompanying advance goes to the first step, even across an XOR exit.
         let mut handoff = reply;
-        if let Some(iteration) = verdict
+        self.reviewed_off_at = if let Some(iteration) = verdict
             .as_mut()
             .filter(|verdict| verdict.decision == GraphDecision::Iterate)
         {
             if let Some(reply) = handoff.take() {
                 iteration.summary = reply.to_owned();
             }
-        }
-        self.reviewed_off_at = if verdict
-            .as_ref()
-            .is_some_and(|v| v.decision == GraphDecision::Iterate)
-        {
             None
         } else {
             reviewed_off_at

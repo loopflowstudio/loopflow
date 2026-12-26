@@ -119,3 +119,7 @@ Treat `lf server restart` under a hold as a replacement in the same mode. The ne
 ## Sync onto 804718aae
 
 Use the planned server fence as the reader-floor report source. Probe live binaries before taking the server install lock, and retain a verification hold through advancement without restarting a prior build. Run the new recovery watcher only on normal starts.
+
+## Sync onto 252b3a047
+
+A settled dev or pinned build can skip the download and still honor an explicit hold. Use the same store path to check the active selection and drain the server before returning success.

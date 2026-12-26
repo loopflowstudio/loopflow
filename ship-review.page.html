@@ -1,0 +1,136 @@
+<h1>Ship review: connect Linear and Asana through <code>lf repo tracker connect</code></h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2268">#2268</a> (<code>LOO-956</code>) replaces the unreleased, Linear-only <code>lf repo tracker claim</code> with <code>lf repo tracker connect</code> so both Linear and Asana share one hub-verified repository setup path. Commit under review: <code>a41e3d877</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Both trackers now follow the same three-step setup on the repository's plan hub, with <code>.lf/config.yaml</code> staying read-only to <code>lf</code>:</p>
+
+<pre><code># Linear (Team key or ID; --create &lt;NAME&gt; --key &lt;KEY&gt; stays Linear-only)
+lf machine auth login linear
+lf repo tracker connect linear LOO
+
+# Asana (team URL or numeric GID)
+lf machine auth login asana
+lf repo tracker connect asana https://app.asana.com/0/team/1200123/overview
+
+# Merge the printed repo.tracker.&lt;provider&gt;.team block into .lf/config.yaml and commit
+# Re-run bare to verify the committed binding:
+lf repo tracker connect</code></pre>
+
+<p>Real output from the binary integration tests (first-time Asana connect and first-time Linear connect):</p>
+
+<pre><code>$ lf repo tracker connect asana https://app.asana.com/0/team/1200123/overview
+Found Asana team Design (1200123).
+Tasks sync to its project "repo".
+Add to .lf/config.yaml and commit in Git:
+
+repo:
+  tracker:
+    asana:
+      team: "1200123"</code></pre>
+
+<pre><code>$ lf repo tracker connect linear FIX
+Claimed Linear Team FIX (team-1) for loopflowstudio/fixture.
+Add to .lf/config.yaml and commit in Git:
+
+repo:
+  tracker:
+    linear:
+      team: "team-1"</code></pre>
+
+<p>Try it locally against the loopback stand-ins (no live workspace required):</p>
+
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration machine_credentials::tracker_connect &lt; /dev/null</code></pre>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Linear</th><th>Asana</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Selector</td><td>Team key or ID</td><td>Team URL (<code>…/team/&lt;gid&gt;/…</code>) or numeric GID</td></tr>
+    <tr><td>Remote effect</td><td>Writes <code>&lt;!-- loopflow-repository: owner/repo --&gt;</code> marker</td><td>Read-only: one <code>GET /teams/{gid}?opt_fields=gid,name</code></td></tr>
+    <tr><td><code>--create</code></td><td><code>--create &lt;NAME&gt; --key &lt;KEY&gt;</code></td><td>Refused locally before any network call</td></tr>
+    <tr><td><code>repository</code> field</td><td>Git <code>origin</code> (<code>owner/repo</code>)</td><td>Team project name from <code>repository_name(repo)</code> (no <code>origin</code> required)</td></tr>
+    <tr><td>Re-run when configured</td><td>Verifies binding; omits YAML snippet</td><td>Verifies binding (URL normalized to GID); omits YAML snippet</td></tr>
+  </tbody>
+</table>
+
+<h2>How it works</h2>
+
+<p><code>ops::tracker::connect_team</code> replaces <code>ops::linear::claim_team</code> as the single entry point and wire contract. Conflicts with an already-committed tracker or Asana team, <code>--create</code> on Asana, non-numeric Asana selectors, and non-hub Machines are refused before any tracker request.</p>
+
+<lf-diff path="rust/loopflow-execution/src/ops/tracker.rs" lines="40-144">
+  <lf-note line="47"><code>TrackerConnectResult</code> uses <code>deny_unknown_fields</code> and a required-nullable <code>key</code> (<code>null</code> for Asana) so both Rust and Swift parsers reject missing fields.</lf-note>
+  <lf-note line="72">Provider resolution falls back to the bound tracker in <code>.lf/config.yaml</code>; switching trackers is always refused locally until changed in Git.</lf-note>
+  <lf-note line="105">Asana validates the selector via <code>numeric_team_gid</code> and compares against the bound team after normalizing URLs to GIDs, then checks hub authority and sends one <code>read_team()</code> call.</lf-note>
+</lf-diff>
+
+<p>Asana's client gains <code>read_team</code> (with dedicated <code>opt_fields=gid,name</code> so it does not send task fields) and <code>numeric_team_gid</code>, which requires ASCII digits either directly or immediately after <code>/team/</code>:</p>
+
+<lf-diff path="rust/loopflow-execution/src/asana/mod.rs" lines="158-173">
+  <lf-note line="168">Maps <code>AsanaFailure::NotFound</code> to <code>no Asana team with GID …</code> instead of the client's default <code>Asana task is unavailable</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/asana/mod.rs" lines="649-669">
+  <lf-note line="660">Drops the old last-numeric-segment fallback so a URL like <code>…/0/team/Design</code> is refused instead of resolving to <code>0</code>.</lf-note>
+</lf-diff>
+
+<p>The CLI handler dispatches <code>lf repo tracker connect</code> and formats each tracker's sentence explicitly from <code>result.tracker</code>:</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/tracker.rs" lines="21-65">
+  <lf-note line="42">Fixed in this step: branches on <code>result.tracker</code> instead of <code>result.key.is_some()</code>, and bails on unknown trackers.</lf-note>
+</lf-diff>
+
+<p>The shared JSON wire shape is pinned in <code>tests/fixtures/dto/tracker_connect.json</code> (replacing <code>linear_team_claim.json</code>) and verified for round-trip and required keys in both Rust (<code>rust/loopflow/tests/dto_fixtures.rs</code>) and Swift (<code>swift/LoopflowTests/DTOFixtureTests.swift</code>). No SQLite tables, columns, migrations, or storage public functions change.</p>
+
+<lf-file path="tests/fixtures/dto/tracker_connect.json" lines="1-20"></lf-file>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Renamed without an alias:</strong> <code>lf repo tracker claim</code> was unreleased after <code>v0.16.1</code> and had no server route or Swift caller, so collapsing it directly into <code>connect</code> avoids carrying a dead alias. Any internal script still calling <code>claim</code> will fail cleanly.</li>
+  <li><strong><code>.lf/config.yaml</code> stays read-only:</strong> The original <code>LOO-956</code> brief predated #2238 and asked for the hand-edit to disappear. Keeping <code>.lf/config.yaml</code> strictly read-only to <code>lf</code> means both trackers now share one path and end with committing a printed YAML block, and neither says "Connected" until that line is committed.</li>
+  <li><strong>Asana takes URL or numeric GID only (no name lookup, no <code>--create</code>):</strong> Name lookup and creation would require listing workspaces, filtering to organizations, and paginating every team across each org, plus ambiguity and multi-org error paths. Linear already matches key or ID only, never name.</li>
+  <li><strong>No Asana team marker, no pre-creation of the team project:</strong> Asana scopes a repository by its repository-named team project (created on first sync), not by owning the team. Connect verifies credentials and team existence without mutating Asana.</li>
+  <li><strong>Stricter <code>asana::team_gid</code> parsing:</strong> Removing the last-numeric-segment fallback prevents malformed team URLs from silently picking up workspace ID <code>0</code>. Sync shares this parser, so any non-standard URL lacking <code>/team/</code> would stop extracting a GID; both Asana URL shapes carry <code>/team/&lt;gid&gt;</code>.</li>
+  <li><strong>Security:</strong> Asana connect sends one read-only <code>GET</code> with ASCII-digit-validated GIDs only. Credentials come from <code>resolve_planning_token</code> and never reach stdout, stderr, or JSON. <code>LF_TEST_MACHINE_ASANA_URL</code> is gated behind <code>#[cfg(feature = "test-support")]</code>, matching <code>LF_TEST_MACHINE_LINEAR_URL</code>. No <code>lf security-review</code> or <code>lf tech-review</code> is warranted: no new credential store, auth flow, server route, or storage schema is introduced, and the wire DTO is unreleased.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><code>rust/loopflow/src/lf/commands/tracker.rs</code> (<code>a41e3d877</code>): match CLI text output on <code>result.tracker</code> (<code>TrackerKind::Linear</code> / <code>TrackerKind::Asana</code>) instead of <code>result.key</code> presence, bailing on unsupported trackers rather than printing Asana's sentence. Verified with <code>cargo fmt --check</code>, <code>machine_credentials::tracker_connect</code>, and <code>dto_fixtures::tracker_connect</code>; updated <code>.lf/scratch/tour.yaml</code> and re-published PR #2268.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Retire test-only ops::linear::connect beside ops::tracker::connect_team" recommendation="File Task">
+  <p>The retired Wave connect (<code>pub fn connect</code> and <code>LinearInitOptions</code> in <code>rust/loopflow-execution/src/ops/linear.rs</code>) is now called only by tests in <code>ops/linear.rs</code> and <code>ops/linear/task_planning_tests.rs</code>, sitting beside the new <code>ops::tracker::connect_team</code>. Folding it into test code removes a second public "connect".</p>
+  <lf-file path="rust/loopflow-execution/src/ops/linear.rs" lines="554-561"></lf-file>
+  <p><button data-lf='{"kind":"work.create","title":"Retire test-only ops::linear::connect and LinearInitOptions"}'>File Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Add Asana team lookup by name and --create" recommendation="Drop">
+  <p>Supporting <code>lf repo tracker connect asana Engineering</code> or <code>--create</code> is roughly this change again in size (workspace listing, org filtering, paginated team walks, ambiguity and multi-org errors). Linear already matches key or ID only. Revisit only if people ask for name lookup.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Revisit read-only .lf/config.yaml so connect writes the binding" recommendation="Drop">
+  <p><code>LOO-956</code> originally asked for the hand-edit to vanish; #2238 made <code>.lf/config.yaml</code> strictly read-only to <code>lf</code>. Delivered here: one hub-verified path for both trackers ending in a printed YAML block. Removing the paste requires reopening that repo-wide invariant as its own Task.</p>
+</lf-component>
+
+<h3>Clear drops</h3>
+
+<ul>
+  <li><strong>Pre-checking duplicate Asana team projects at connect:</strong> listing <code>/teams/{gid}/projects</code> to catch duplicate repository-named projects before first sync is speculative and unasked.</li>
+  <li><strong>Restoring the <code>asana::team_gid</code> numeric fallback:</strong> both Asana URL shapes include <code>/team/&lt;gid&gt;</code>, and the old fallback silently turned <code>…/0/team/Design</code> into team <code data-no-check>0</code>.</li>
+  <li><strong>Customizing <code>unknown tracker LOO</code> when provider is omitted:</strong> clap already prints usage right underneath; naming <code>linear</code> and <code>asana</code> in the parse error is minor polish nobody has hit.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<ol>
+  <li><strong>Test-only <code>ops::linear::connect</code> cleanup:</strong> <code>1a</code> File Task (recommended) · <code>1b</code> Drop</li>
+  <li><strong>Asana team lookup by name / <code>--create</code>:</strong> <code>2a</code> Drop until requested (recommended) · <code>2b</code> File Task</li>
+  <li><strong>Read-only <code>.lf/config.yaml</code> paste on connect:</strong> <code>3a</code> Keep read-only — Drop (recommended) · <code>3b</code> Reopen rule in a separate Task</li>
+</ol>

@@ -288,7 +288,7 @@ lf session ls --finished --since 1d        # newest-first finished conversations
 lf session ls --all                        # across every repository on this Machine
 lf session show <session>                  # summary for a live, dormant, finished, or copied Session (--json for SessionCard)
 lf session search "retry budget" --since 30d  # search recorded and collected conversations
-lf session transcript <session>            # recent bounded turns; --subscribe --json streams live
+lf session transcript <session>            # recent bounded turns (local or collected); --subscribe --json streams live
 ```
 
 ```text
@@ -659,11 +659,11 @@ See [Native authentication](subscriptions.md).
 - **History and transcripts.** `lf session ls --finished [--limit N] [--since D] [--work W]`
   pages newest-first finished Sessions. `lf session show <session>` prints a
   summary for live, dormant, finished, and copied Sessions, and supports
-  `--final`, `--input`, `--context`, `--instructions`, and `--transcript`.
+  `--final`, `--input`, `--context`, and `--instructions`.
   `lf session search "retry budget" --work platform/sync` searches
   conversations on that Work and its descendants.
-  `lf session transcript <session>` reads bounded recent turns (and streams live
-  updates with `--subscribe --json`); see
+  `lf session transcript <session>` reads bounded recent turns for local and
+  collected Sessions (and streams live updates with `--subscribe --json`); see
   [Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 Every flag: [`lf session`](lf-reference.md#lf-session).

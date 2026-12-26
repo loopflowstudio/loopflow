@@ -592,7 +592,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   sandbox disappears, `lf session ls` names the origin (`from modal-1`) and
   says why the rental could not start a Session, when it could not.
   Search the collected text with `lf session search <text> --work <id>`.
-  Read the last collected transcript with `lf session show <id> --transcript`
+  Read the last collected transcript with `lf session transcript <id>`
   and its token and cost totals with `lf usage <id>`.
 - A Task sent directly to a rental brings its checkout notes. A rental
   requested through a hub starts from the hub's checkout of the repository.

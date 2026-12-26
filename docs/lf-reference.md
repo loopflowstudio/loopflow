@@ -176,7 +176,9 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf session ls --finished [--limit N] [--since D]` pages newest-first
   finished Sessions; `lf session show <id>` prints a plain summary for live,
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
-  `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
+  `--final`, `--input`, `--context`, `--instructions`), and
+  `lf session transcript <id>` reads bounded recent turns for both local and
+  collected Sessions (`--before`, `--more`, `--subscribe`).
 - `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
   `error`, plus the step ID, generation, and recorded answer for each checkpoint.
   With `--json`, read `id`, `stop.generation`, and `stop.answer` on the checkpoint

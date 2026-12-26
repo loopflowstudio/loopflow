@@ -1601,10 +1601,7 @@ fn comments_arrived(
             touched.push(task);
         }
     }
-    for task in &touched {
-        super::task_ownership::reassert_in(tx, task, tracker_connected)?;
-    }
-    Ok(())
+    super::task_ownership::reassert_in(tx, &touched, tracker_connected, None)
 }
 
 #[cfg(test)]

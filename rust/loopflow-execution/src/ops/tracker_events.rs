@@ -33,8 +33,8 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         return Ok(());
     };
     let repository = super::task::repository_for_task(store, &task)?;
-    let planning_connected = super::tracker::local_tracker(&store.sqlite, &repository).is_some();
-    if !planning_connected {
+    let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
+    if tracker.is_none() {
         return Ok(());
     }
     // The Team delta carries this issue's new comments; a current one needs no
@@ -50,6 +50,9 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
             .record_tracker_event(issue.as_str(), None, true)
             .map_err(message)?;
         return Ok(());
+    }
+    if tracker == Some(loopflow_storage::planning_sync::TrackerKind::Linear) {
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, &repository).await;
     }
     let mut event = client.fetch_issue(issue.as_str()).await.map_err(message)?;
     exclude_asana_echoes(store, &task, &client, &mut event)?;
@@ -73,12 +76,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         }
     }
     store
-        .apply_tracker_event(
-            &task.id,
-            event,
-            OffsetDateTime::now_utc(),
-            planning_connected,
-        )
+        .apply_tracker_event(&task.id, event, OffsetDateTime::now_utc(), tracker)
         .await
         .map_err(message)?;
     Ok(())
@@ -187,6 +185,9 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
         .changes(&scope, since.as_deref(), &through, &live, &finished)
         .await
         .map_err(message)?;
+    if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+        super::task_ownership::refresh_linear_viewer(&store.sqlite, repo).await;
+    }
     let changed = !changes.is_empty();
     for (issue, project, event) in changes {
         // Provider filters limit traffic; the current local decision still wins
@@ -214,19 +215,20 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
                 .unwrap_or(repository)
                 .to_owned()
         };
-        super::tracker::ingest_task(
+        super::tracker::ingest_task_readback(
             store,
             std::path::Path::new(&owner),
             &issue,
             project.as_ref(),
             now.unix_timestamp(),
+            loopflow_storage::sqlite::linear_events::IssueRead::TeamDelta,
         )
         .await?;
         if let Some(task) = store.get_task_by_issue(&issue.id).await.map_err(message)? {
             let mut event = event;
             exclude_asana_echoes(store, &task, &client, &mut event)?;
             store
-                .apply_tracker_event(&task.id, event, now, planning_connected)
+                .apply_tracker_event(&task.id, event, now, Some(tracker))
                 .await
                 .map_err(message)?;
         }
@@ -369,7 +371,7 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
 }
 
 /// A failed scope check leaves the saved plan available.
-async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
+pub(super) async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
     match check_scope(store, repository, fresh_for).await {
         Ok(changed) => changed,
         Err(error) => {

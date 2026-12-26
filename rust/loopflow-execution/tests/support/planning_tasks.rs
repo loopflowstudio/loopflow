@@ -213,7 +213,9 @@ pub async fn planning_response(
         }
         issue
     };
-    let data = if query.contains("query TeamChanges") {
+    let data = if query.contains("query Viewer") {
+        json!({"viewer":{"id":"lee"}})
+    } else if query.contains("query TeamChanges") {
         let eligible = |issue: &serde_json::Value| {
             let filter = &vars["issues"];
             let finished = filter["id"]["nin"].as_array().unwrap();

@@ -347,9 +347,9 @@ older build) while a Session is still running:
 
 - **You see why in the CLI and JSON.** `lf session show <id>`,
   `lf session ls`, and their `--json` output populate `workspace.unavailable`
-  (`Checkout is missing on disk`) and `status_line`
-  (`running · checkout missing`) for every affected Session, including
-  standalone and default-agent Sessions.
+  (`Checkout is missing on disk`) and append ` · checkout missing` to the running
+  Session’s `status_line`. Any restart time and attempt count stay visible.
+  This includes standalone and default-agent Sessions.
 - **The agent sees why instead of hitting hook errors.** Across `claude`,
   `codex`, `agy`, `pi`, and `opencode`, context hooks exit cleanly instead of
   failing with `No such file or directory`. The agent receives a single notice

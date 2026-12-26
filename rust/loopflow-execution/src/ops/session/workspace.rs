@@ -121,7 +121,11 @@ pub async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> R
             resolver.resolve(cwd, session.task_ids.first())
         };
         if missing && super::is_running(session.state) {
-            session.status_line = Some("running · checkout missing".into());
+            // Non-interactive Sessions have no status line until the checkout disappears.
+            session
+                .status_line
+                .get_or_insert_with(|| "running".into())
+                .push_str(" · checkout missing");
         }
     }
     Ok(())

@@ -802,7 +802,7 @@ pub(super) fn session_state_from_evidence(
     }
 }
 
-fn is_running(state: SessionState) -> bool {
+pub fn is_running(state: SessionState) -> bool {
     matches!(state, SessionState::Active | SessionState::Detached)
 }
 

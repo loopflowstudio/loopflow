@@ -2846,3 +2846,38 @@ fn live_session_reports_missing_checkout() {
         }
     }
 }
+
+#[test]
+fn missing_checkout_leaves_closed_session_list_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let path = repo
+        .create_named_worktree("retired")
+        .canonicalize()
+        .unwrap();
+    let (id, ..) = prepare_conversation(home.path(), &path, "claude", "Retired");
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET agent_process_id=?2, agent_started_at=1 WHERE id=?1",
+        rusqlite::params![id, loopflow_model::id::AgentProcessId::new()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET idle_stopped_at=2, agent_ended_at=2, agent_exit_code=0 WHERE id=?1",
+        [&id],
+    )
+    .unwrap();
+    let list = || {
+        lf_in(
+            home.path(),
+            repo.path(),
+            &["session", "ls", "--all", "--no-raw"],
+            None,
+        )
+    };
+    let before = list();
+    assert!(before.contains(&format!("{id}  closed")), "{before}");
+    assert!(!before.contains("lf resume"), "{before}");
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(list(), before);
+}

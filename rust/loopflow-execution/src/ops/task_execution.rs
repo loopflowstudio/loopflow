@@ -501,7 +501,7 @@ pub(super) fn work_to_unassign(db: &SqliteStore, task: &Task) -> OpsResult<Vec<O
     }
     if let Some(checkout) = task.worktree.as_deref() {
         let all = db
-            .task_and_checkout_open_work(id, Some(checkout))
+            .task_and_checkout_open_work(Some(id), Some(checkout))
             .map_err(error)?;
         let unrelated = all.iter().filter(|item| !work.contains(item));
         if let Some((item, _)) = unresolved(db, unrelated).first() {

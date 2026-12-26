@@ -67,7 +67,7 @@ No SQLite tables, columns, migrations, wire DTOs, CLI flags, config keys or file
 
 - **Target revision:** `gh run list … --json databaseId,headSha` (`--commit <sha>` for `--revision`), as today.
 - **Installed revision:** `installation::read_state(root)` → `Settled(active)` → `active.selection.artifact_set.source_revision`, accepted only when the selection is published, on `store::production_database_path()`, has a settled receipt, and is still activated (entry gate present, public `lf` link names the selected CLI or the app's helper, record's `app` role presence equals `app_destination(..).is_some()`, no `Concerto.app` beside the app target).
-- **Absent / error states:** `Legacy`, `Switching`, unreadable or invalid record, or any failed activation check → `None` → download and promote as today. `recover_switch(None)?` still runs first.
+- **Absent / error states:** The initial `recover_switch(None)?` still handles a pending switch and propagates invalid-record errors. At the post-resolution check, a missing, unreadable, switching or inactive selection falls through to download.
 - **Install paths:**
   - `dev` stream and `--revision` on a main Machine (macOS with app, macOS CLI-only, Linux): gain the pre-download check.
   - Private Homes: unchanged (`private == true` never reads the Machine's record).
@@ -89,17 +89,9 @@ No SQLite tables, columns, migrations, wire DTOs, CLI flags, config keys or file
 
 ## Passes
 
-**1 pass.**
-
-1. In `rust/loopflow/src/lf/commands/install.rs`: extract the byte-free half of `active_install_matches_candidate` into a helper it calls, and add `pub(super) fn settled_published_revision(artifacts: &PromotionArtifacts<'_>) -> Result<Option<String>>` (or equivalent shape) on the same helper. Tests beside the existing `published_set` fixtures cover each `None` cause.
-2. In `published.rs`: `main_build` returns `Result<bool>`; when `!private`, after `main_run` it compares `settled_published_revision` with `revision`, prints `main: <sha> is already installed.` and returns `Ok(false)`. Thread the bool through `Selection::Revision` and `Stream::Dev` in `install` so a no-op skips `schedule(None)`, as `install_release` already does when it keeps a build.
-3. Stub-`gh` tests in `published::tests` for acceptance items 1–3.
-4. `release/README.md` dev section (done in `write-docs`).
-5. Focused Cargo tests and `cargo fmt --check`.
+1. Built in `05c9952da` (docs `46b87e061`). `published_revision_is_active` compares the full SHA before scanning receipts and shares `published_selection_is_active` with promotion. The tests pass a temporary installation root because HOME cannot redirect OS account authority.
 
 ## Review targets
-
-Plan review, no code yet. For the built review:
 
 - A no-op dev tick spawns no subprocess other than `gh run list` (stub `gh` fails on `run download`; no `install promote`, no `install preflight`).
 - "Already installed" is decided in one place: `published.rs` contains no reader of `active.json`, receipts, gates, `Info.plist` revision keys, or the migration ledger.

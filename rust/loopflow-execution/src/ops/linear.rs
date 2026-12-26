@@ -785,7 +785,7 @@ pub(crate) async fn inspect_task_planning_async(
         if item.team_id.as_deref() != Some(repository.team_id.as_str()) {
             return Err(OpsError::Message(format!(
                 "Linear task {} belongs to Team {}, expected repository Team {}",
-                item.identifier,
+                linear_identifier(&item)?,
                 item.team_id.as_deref().unwrap_or("unmapped"),
                 repository.team_id
             )));
@@ -1000,6 +1000,12 @@ async fn accept_reteam_project(
     .map_err(|error| OpsError::Message(error.to_string()))
 }
 
+fn linear_identifier(item: &loopflow_storage::planning::TrackerItem) -> OpsResult<&str> {
+    item.identifier
+        .as_deref()
+        .ok_or_else(|| OpsError::Message(format!("Linear issue {} has no identifier", item.id)))
+}
+
 async fn accept_reteam_task(
     resolved: &ResolvedReteamContext,
     linked: &LockedWave,
@@ -1020,7 +1026,7 @@ async fn accept_reteam_task(
             "Task {issue} ownership changed during reteam"
         )));
     }
-    let identifier = item.identifier.clone();
+    let identifier = linear_identifier(&item)?.to_owned();
     let changed = resolved
         .store
         .task_issue_identifier(issue)
@@ -1109,10 +1115,11 @@ async fn apply_or_plan_repository_reteam(
             .await
             .map_err(linear_error)?;
         for item in items {
+            let key = linear_identifier(&item)?;
             if item.project_id.as_deref() != Some(project.id.as_str()) {
                 return Err(OpsError::Message(format!(
                     "Linear task {} resolves to Project {:?}, expected {}",
-                    item.identifier, item.project_id, project.id
+                    key, item.project_id, project.id
                 )));
             }
             if !project
@@ -1122,7 +1129,7 @@ async fn apply_or_plan_repository_reteam(
             {
                 return Err(OpsError::Message(format!(
                     "Linear task {} belongs to Team {}, but Project {} carries teams [{}]",
-                    item.identifier,
+                    key,
                     item.team_id.as_deref().unwrap_or("unmapped"),
                     project.id,
                     project.team_ids.join(", ")
@@ -1137,7 +1144,7 @@ async fn apply_or_plan_repository_reteam(
                         .map_err(|error| {
                             OpsError::Message(format!("failed to read task registry: {error}"))
                         })?;
-                if registered_identifier.is_some_and(|identifier| identifier != item.identifier) {
+                if registered_identifier.is_some_and(|identifier| identifier != key) {
                     identifier_updates.push((entry, item.id));
                 }
             } else {
@@ -1146,8 +1153,8 @@ async fn apply_or_plan_repository_reteam(
                     LinearReteamMove {
                         wave: name.to_owned(),
                         project_id: project.id.clone(),
+                        old_identifier: key.to_owned(),
                         id: item.id,
-                        old_identifier: item.identifier,
                         title: item.name,
                         new_identifier: None,
                     },
@@ -1347,17 +1354,18 @@ async fn refresh_async(
             ));
         }
         for item in items {
+            let key = linear_identifier(&item)?;
             if item.project_id.as_deref() != Some(project.id.as_str()) {
                 diagnostics.push(format!(
                     "Linear task {} resolves to Project {:?}, expected {}",
-                    item.identifier, item.project_id, project.id
+                    key, item.project_id, project.id
                 ));
             }
             if let Some(team_id) = &team_id {
                 if item.team_id.as_deref() != Some(team_id.as_str()) {
                     diagnostics.push(format!(
                         "Linear task {} belongs to Team {}, expected repository Team {team_id}. Correct the team assignment in Linear and run `lf machine hub sync`.",
-                        item.identifier,
+                        key,
                         item.team_id.as_deref().unwrap_or("unmapped")
                     ));
                 }

@@ -248,29 +248,36 @@ fn sha_only_merge_owns_lines_and_counts_toward_its_flow() {
     let id = loopflow_storage::test_fixture::repository(&store, &address.to_string());
     drop(store);
     let conn = rusqlite::Connection::open(&database).unwrap();
+    let local = "abcdef12-3456-4000-8000-000000000001";
     conn.execute(
         "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_pull_request)
-         VALUES('local',?1,'T-1',1,NULL),('synced',?1,'T-2',1,'{\"number\":2,\"phase\":\"merged\"}')",
-        [id.as_str()],
-    ).unwrap();
+         VALUES(?2,?1,NULL,1,NULL),('synced',?1,'T-2',1,'{\"number\":2,\"phase\":\"merged\"}')",
+        [id.as_str(), local],
+    )
+    .unwrap();
     conn.execute(
-        "INSERT INTO workspaces(id,work_id,repo_id,path) VALUES('ws','local',?1,'/work')",
-        [id.as_str()],
+        "INSERT INTO workspaces(id,work_id,repo_id,path) VALUES('ws',?2,?1,'/work')",
+        [id.as_str(), local],
     )
     .unwrap();
     conn.execute(
         "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,
          publication_requested_at,github_number,github_url,merge_commit,created_at,updated_at)
-         VALUES('pr','ws','local',1,'slug','','',1,1,'https://example.org/pull/1',?1,1,1)",
-        [sha],
+         VALUES('pr','ws',?2,1,'slug','','',1,1,'https://example.org/pull/1',?1,1,1)",
+        [sha.as_str(), local],
     )
     .unwrap();
-    conn.execute("INSERT INTO runs(task_id,graph,step,updated_at) VALUES('local','{\"name\":\"code\"}','end',42)",[]).unwrap();
+    conn.execute(
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,'{\"name\":\"code\"}','end',42)",
+        [local],
+    )
+    .unwrap();
     drop(conn);
 
     let result = read();
     assert_eq!(result.commits.direct, 0);
     assert_eq!(result.pr(1).added_lines, 1);
+    assert_eq!(result.pr(1).task.as_deref(), Some("abcdef"));
     assert_eq!(result.pr(1).flow.as_deref(), Some("code"));
     assert_eq!(result.pr(2).task.as_deref(), Some("T-2"));
     assert_eq!(result.pr(2).flow, None);

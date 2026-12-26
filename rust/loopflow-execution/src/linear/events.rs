@@ -330,7 +330,7 @@ mod tests {
         store.seed_inventory(&row).unwrap();
         assert_eq!(store.task_by_issue(&item.id).unwrap().unwrap().id, task.id);
         row.synced_at = 43;
-        row.snapshot.items[0].identifier = "MOVED-42".into();
+        row.snapshot.items[0].identifier = Some("MOVED-42".into());
         row.snapshot.items[0].revision = Some("2099-01-01T00:00:00Z".into());
         store.seed_inventory(&row).unwrap();
         assert_eq!(

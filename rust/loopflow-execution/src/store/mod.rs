@@ -961,7 +961,7 @@ mod tests {
         snapshot.project.id = project.tracker_id.as_ref().unwrap().as_str().to_string();
         snapshot.project.revision = Some("2026-10-05T12:00:00Z".into());
         snapshot.items[0].id = task.tracker_id.as_ref().unwrap().as_str().to_string();
-        snapshot.items[0].identifier = task.identifier.clone();
+        snapshot.items[0].identifier = Some(task.identifier.clone());
         snapshot.items[0].project_id = Some(snapshot.project.id.clone());
         snapshot.items[0].revision = Some("2026-10-05T12:00:00Z".into());
         InventoryFixture {
@@ -1009,7 +1009,7 @@ mod tests {
             snapshot.snapshot.items[0].completed = false;
             snapshot.snapshot.items[0].completed_at = None;
             snapshot.snapshot.items[0].state = Some("unstarted".into());
-            snapshot.snapshot.items[0].identifier = "NEXT-9".into();
+            snapshot.snapshot.items[0].identifier = Some("NEXT-9".into());
             snapshot.snapshot.items[0].name = "Accepted title".into();
             snapshot.snapshot.items[0].description = "Accepted direction".into();
             store.seed_inventory(snapshot, None).await.unwrap();
@@ -1519,7 +1519,7 @@ mod tests {
         store.seed_inventory(snapshot.clone(), None).await.unwrap();
 
         let mut confirmed = snapshot.snapshot.items[0].clone();
-        confirmed.identifier = "NEXT-8".into();
+        confirmed.identifier = Some("NEXT-8".into());
         confirmed.revision = Some("2026-10-05T13:00:00Z".into());
         store
             .seed_issue(

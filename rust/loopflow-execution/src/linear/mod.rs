@@ -20,7 +20,6 @@ use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 
 use thiserror::Error;
 
-pub use loopflow_storage::planning::local_identifier;
 pub use loopflow_storage::planning::{project_slug, terminal_reason};
 pub use loopflow_storage::planning::{LinearBindingError, LinearIssueId, LinearProjectId};
 use loopflow_storage::planning::{
@@ -1654,9 +1653,19 @@ struct IssueIdentifierPayload {
     issue: IssueIdentifierNode,
 }
 
+fn deserialize_linear_identifier<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let key = loopflow_model::id::deserialize_task_identifier(deserializer)?;
+    if key.trim().is_empty() {
+        return Err(serde::de::Error::custom("missing Linear issue identifier"));
+    }
+    Ok(key)
+}
+
 #[derive(Deserialize)]
 struct IssueIdentifierNode {
-    #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
+    #[serde(deserialize_with = "deserialize_linear_identifier")]
     identifier: String,
 }
 
@@ -1802,7 +1811,7 @@ struct IssueFields {
     updated_at: String,
     #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid")]
     id: String,
-    #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
+    #[serde(deserialize_with = "deserialize_linear_identifier")]
     identifier: String,
     #[serde(rename = "branchName")]
     branch_name: Option<String>,
@@ -1852,11 +1861,7 @@ impl IssueFields {
             .as_ref()
             .is_some_and(|state| state.r#type.eq_ignore_ascii_case(COMPLETED_STATE_TYPE));
 
-        let identifier = if self.identifier.is_empty() {
-            self.id.clone()
-        } else {
-            self.identifier
-        };
+        let identifier = self.identifier;
         let team = self.team.ok_or_else(|| {
             LinearError::Message(format!("Linear issue {identifier} has no Team"))
         })?;
@@ -1869,7 +1874,7 @@ impl IssueFields {
         Ok(TrackerItem {
             revision: Some(self.updated_at),
             id: self.id,
-            identifier,
+            identifier: Some(identifier),
             branch_name: self.branch_name,
             url: self.url,
             name: self.title,
@@ -2257,6 +2262,16 @@ mod tests {
     }
 
     #[test]
+    fn linear_rejects_blank_issue_keys() {
+        for key in ["", "  "] {
+            assert!(serde_json::from_value::<super::IssueIdentifierNode>(
+                json!({"identifier": key})
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
     fn issue_due_date_survives_reads_without_changing_completion() {
         let mut wire = json!({
             "id":"issue", "identifier":"LOO-1", "updatedAt":"2026-10-07T00:00:00Z",
@@ -2269,6 +2284,7 @@ mod tests {
             .unwrap()
             .into_issue(0, None)
             .unwrap();
+        assert_eq!(item.identifier.as_deref(), Some("LOO-1"));
         assert_eq!(item.due_date.as_deref(), Some("2026-10-08"));
         assert!(!item.completed);
         wire["dueDate"] = json!("2026-02-30");

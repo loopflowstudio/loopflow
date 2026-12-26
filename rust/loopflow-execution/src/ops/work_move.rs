@@ -201,10 +201,9 @@ async fn relay_task(
                 );
             }
         }
-        if route.machine_id == to {
-            bail!("{name} already runs on {place}");
-        }
     }
+    // Already claimed for `to` here: a move that did not arrive. The Machine
+    // it leaves carries on leaving, or delivers it again as it was sent.
     let resending = route.machine_id == to;
     let source = if resending {
         let source = sender(&store.sqlite, &task.id, &to)?

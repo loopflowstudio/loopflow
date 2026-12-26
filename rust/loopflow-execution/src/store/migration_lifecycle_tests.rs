@@ -190,7 +190,7 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     let id = PrLandingId::from_raw("home_taskless");
     let landing = store.get_pr_landing(&id).await.unwrap().unwrap();
     let unexpected_repair: crate::ops::pr_landing::RepairCi =
-        std::sync::Arc::new(|_, _, _| panic!("a merged PR cannot start a repair"));
+        std::sync::Arc::new(|_, _, _, _| panic!("a merged PR cannot start a repair"));
     let merged = reconcile_pr_landing(
         store.clone(),
         landing,

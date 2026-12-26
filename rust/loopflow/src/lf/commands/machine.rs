@@ -144,7 +144,16 @@ fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> 
     if let Some(disk) = state.disk {
         println!("  {}", disk.sentence);
     }
-    if state.works.is_empty() {
+    let mut printed_landing = false;
+    if !ready {
+        for workspace in state.unbound_workspaces {
+            if let Some(landing) = workspace.landing.filter(|l| !l.state.is_terminal()) {
+                println!("  {}: {}", workspace.path, landing.sentence);
+                printed_landing = true;
+            }
+        }
+    }
+    if state.works.is_empty() && !printed_landing {
         println!(
             "{}",
             if ready {

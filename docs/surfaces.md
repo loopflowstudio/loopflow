@@ -178,10 +178,11 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name, tracker identifier or Work ID. **⌘K** and
-  Work pickers search the same fields. In **Portfolio** and pickers, a title
-  or short name match also includes descendants. When space is tight, the
-  filters share one menu.
+  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  title, short name, or tracker identifier and only the start of a Work ID,
+  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+  and pickers, a title or short name match also includes descendants.
+  When space is tight, the filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -1008,13 +1009,25 @@ inherit **Squash** again.
   values arrive.
   Settings and the CLI share the same [configuration files](config.md).
 
-**Appearance** selects themes, sets **Interface density** (**Compact** by
-default, or **Comfortable** for roomier strips, padding, and controls at the
-same text size; also in the **View** menu), adjusts **Content size**
-(`11–20 pt`, default `13 pt`) and **Code size** (`11–18 pt`, default `12 pt`)
-independently across transcripts, Work pages, Markdown blocks, and code views
-(keeping pane headings larger than content text and chrome sized to density),
-or opens the color editor.
+**Appearance** selects built-in or personal themes, imports Ghostty themes, sets
+**Interface density** (**Compact** by default, or **Comfortable** for roomier
+strips, padding, and controls at the same text size; also in the **View** menu),
+adjusts **Content size** (`11–20 pt`, default `13 pt`) and **Code size**
+(`11–18 pt`, default `12 pt`) independently across transcripts, Work pages,
+Markdown blocks, and code views (keeping pane headings larger than content text
+and chrome sized to density), or opens the color editor.
+
+Under **Yours**, choose **Import file…** to preview a Ghostty theme. Try
+`/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`.
+The window changes color immediately. Under the theme name, the editor lists
+any text colors it adjusted for contrast. **Apply** saves the complete theme to
+`~/.lf/themes/<name>`. **Cancel** restores the previous theme.
+
+Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
+automatically. Selecting a card applies the same repairs silently. See the
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
+and color mapping rules.
+
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
 saved by action name so they survive default-key updates. When two actions

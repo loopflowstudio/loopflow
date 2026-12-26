@@ -9,7 +9,7 @@ use crate::pr_landing::{PrLanding, PrLandingId};
 use crate::records::CiIncidentReportRow;
 use crate::work::task::{CiIncident, TaskId, TaskPrId};
 use crate::{StoreError, StoreResult};
-use loopflow_model::id::LfProcessId;
+use loopflow_model::id::{LfProcessId, LfSessionId};
 
 fn timestamp(value: OffsetDateTime) -> i64 {
     value.unix_timestamp_nanos() as i64
@@ -61,6 +61,27 @@ fn map_incident_report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CiIncide
         task_started_at: optional_datetime(22, row.get(22)?)?,
         human_assisted: row.get::<_, i64>(23)? != 0,
     })
+}
+
+fn require_repair_ownership(
+    tx: &rusqlite::Transaction<'_>,
+    landing: &PrLanding,
+) -> StoreResult<()> {
+    if let Some(task) = &landing.task_id {
+        if !super::task_ownership::owned_in(tx, task)? {
+            return Err(StoreError::InvalidAuthority(
+                "Task is unassigned; CI repair waits for `lf task claim`".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+pub struct SessionRepair {
+    pub identity: String,
+    pub session: LfSessionId,
+    pub agent: Option<loopflow_model::id::AgentProcessId>,
 }
 
 impl super::SqliteStore {
@@ -238,19 +259,29 @@ impl super::SqliteStore {
             .map_err(StoreError::from)
     }
 
-    /// Each repair's run for this PR. Only an incident's latest attempt is
-    /// retained.
-    pub fn pr_repair_lifetimes(&self, repo: &str, pr_number: u32) -> StoreResult<Vec<Execution>> {
+    /// Only the latest attempt of each incident is retained.
+    pub fn pr_repair_lifetimes(
+        &self,
+        repo: &str,
+        pr_number: u32,
+    ) -> StoreResult<Vec<RepairLifetime>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare(&format!(
-            "SELECT {REPAIR_RUN} FROM ci_incidents
-             WHERE repo=?1 AND pr_number=?2 AND repair_lf_process_id IS NOT NULL"
+            "SELECT {REPAIR_RUN},COALESCE(repair_finished_at,green_at/1000000000,merged_at/1000000000)
+             FROM ci_incidents WHERE repo=?1 AND pr_number=?2
+               AND (repair_lf_process_id IS NOT NULL OR repair_session_id IS NOT NULL)"
         ))?;
         let rows = statement.query_map(params![repo, i64::from(pr_number)], |row| {
-            read_repair_run(row, 0)
+            if row.get_ref(0)?.data_type() == Type::Null {
+                Ok(RepairLifetime::Session {
+                    started_at: row.get(1)?,
+                    ended_at: row.get(6)?,
+                })
+            } else {
+                read_repair_run(row, 0).map(RepairLifetime::Process)
+            }
         })?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(StoreError::from)
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn ci_incidents_since(
@@ -346,11 +377,23 @@ fn read_repair_run(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Execu
     })
 }
 
+#[derive(Debug)]
+pub enum RepairLifetime {
+    Process(Execution),
+    Session {
+        started_at: i64,
+        ended_at: Option<i64>,
+    },
+}
+
 /// One repair attempt for a CI incident, as its row records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepairAttempt {
     /// No repair responded yet, or one is still starting or running.
     Open,
+    HandedOff,
+    /// Keep the old steer and its owner, but allow immediate reassignment.
+    Released,
     /// The attempt concluded, or its startup exhausted its retries.
     Finished {
         /// Unix seconds.
@@ -369,15 +412,23 @@ impl super::SqliteStore {
         Ok(conn
             .query_row(
                 "SELECT repair_conclusion IS NOT NULL
-                     OR (responded_at IS NOT NULL AND repair_lf_process_id IS NULL)
-                     OR (repair_finished_at IS NOT NULL AND repair_retries >= ?2),
-                     COALESCE(repair_finished_at, responded_at / 1000000000, updated_at / 1000000000)
+                     OR (responded_at IS NOT NULL AND repair_lf_process_id IS NULL AND repair_session_id IS NULL)
+                     OR (repair_lf_process_id IS NOT NULL AND repair_finished_at IS NOT NULL AND repair_retries >= ?2),
+                     COALESCE(repair_finished_at, responded_at / 1000000000, updated_at / 1000000000),
+                     repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL,
+                     repair_finished_at IS NOT NULL OR green_at IS NOT NULL OR merged_at IS NOT NULL
                  FROM ci_incidents WHERE identity=?1",
                 params![identity, startup_retries],
                 |row| {
                     Ok(if row.get::<_, bool>(0)? {
                         RepairAttempt::Finished {
                             ended_at: row.get(1)?,
+                        }
+                    } else if row.get::<_, bool>(2)? {
+                        if row.get::<_, bool>(3)? {
+                            RepairAttempt::Released
+                        } else {
+                            RepairAttempt::HandedOff
                         }
                     } else {
                         RepairAttempt::Open
@@ -403,6 +454,144 @@ impl super::SqliteStore {
         )?)
     }
 
+    /// Claim and enqueue together. A failed marker write or conflicting steer
+    /// must leave the incident available for the next check.
+    pub fn record_session_repair(
+        &self,
+        identity: &str,
+        landing: &PrLanding,
+        session: &LfSessionId,
+        text: &str,
+        now: OffsetDateTime,
+    ) -> StoreResult<bool> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        require_repair_ownership(&tx, landing)?;
+        let live_workspace = super::pr_landings::LANDING_WORKSPACE_LIVE;
+        let changed = tx.execute(
+            &format!(
+                "UPDATE ci_incidents SET repair_session_id=?3,repair_lf_process_id=NULL,
+                repair_started_at=?4,repair_finished_at=NULL,repair_error=NULL,
+                repair_pid=NULL,repair_os_started_at=NULL,claimed_landing_generation=?5,
+                responded_at=COALESCE(responded_at,?6),updated_at=MAX(updated_at,?6)
+              WHERE identity=?1 AND landing_id=?2 AND repair_conclusion IS NULL
+                AND repair_session_id IS NULL
+                AND (repair_lf_process_id IS NULL OR repair_finished_at IS NOT NULL)
+                AND EXISTS (SELECT 1 FROM pr_landings WHERE id=?2 AND generation=?5
+                    AND supervisor_process_id=?7 AND superseded_at IS NULL
+                    AND state IN ('watching','repairing') AND {live_workspace})"
+            ),
+            params![
+                identity,
+                landing.id.as_str(),
+                session.as_str(),
+                now.unix_timestamp(),
+                landing.generation as i64,
+                timestamp(now),
+                landing.supervisor.as_ref().map(|s| s.process_id)
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(false);
+        }
+        super::steers::save_in(
+            &tx,
+            ("session", session.as_str()),
+            &format!("ci-fix:{}", landing.id),
+            identity,
+            &loopflow_model::durable::Author::Named("lf land".into()),
+            text,
+            crate::steer::SteerDeliveryMode::AfterTurn,
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn session_repair_checks(
+        &self,
+        landing: &PrLanding,
+        session: &LfSessionId,
+    ) -> StoreResult<Option<Vec<String>>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let checks: Option<String> = conn
+            .query_row(
+                "SELECT failure_set_json FROM ci_incidents
+             WHERE landing_id=?1 AND failed_head_sha=?2 AND repair_session_id=?3
+               AND repair_lf_process_id IS NULL AND repair_finished_at IS NULL
+               AND green_at IS NULL AND merged_at IS NULL
+             ORDER BY created_at DESC LIMIT 1",
+                params![landing.id.as_str(), landing.observed_head_sha, session],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(checks.map(|json| serde_json::from_str(&json)).transpose()?)
+    }
+
+    pub fn pr_session_repairs(
+        &self,
+        repo: &str,
+        pr_number: u32,
+    ) -> StoreResult<Vec<SessionRepair>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement = conn.prepare(
+            "SELECT i.identity,i.repair_session_id,a.agent_process_id FROM ci_incidents i
+             LEFT JOIN agent_sessions a ON a.id=i.repair_session_id
+               AND a.completed_at IS NULL AND a.agent_ended_at IS NULL
+             WHERE i.repo=?1 AND i.pr_number=?2
+             AND repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL
+             AND repair_finished_at IS NULL AND green_at IS NULL AND merged_at IS NULL",
+        )?;
+        let rows = statement.query_map(params![repo, pr_number], |row| {
+            Ok(SessionRepair {
+                identity: row.get(0)?,
+                session: row.get(1)?,
+                agent: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn close_session_repair(
+        &self,
+        identity: &str,
+        session: &LfSessionId,
+        now: OffsetDateTime,
+    ) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            "UPDATE ci_incidents SET repair_finished_at=?3,repair_error='Session closed before publishing',
+                updated_at=MAX(updated_at,?4)
+             WHERE identity=?1 AND repair_session_id=?2 AND repair_lf_process_id IS NULL
+               AND repair_finished_at IS NULL",
+            params![identity,session.as_str(),now.unix_timestamp(),timestamp(now)],
+        )?;
+        Ok(())
+    }
+
+    pub fn settle_session_repairs_for_new_head(
+        &self,
+        landing: &PrLanding,
+        head: &str,
+        now: OffsetDateTime,
+    ) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            "UPDATE ci_incidents SET repair_finished_at=?3,repair_conclusion='published',
+                repaired_head_sha=?2,updated_at=MAX(updated_at,?4)
+             WHERE landing_id=?1 AND failed_head_sha<>?2 AND repair_session_id IS NOT NULL
+               AND repair_lf_process_id IS NULL AND repair_finished_at IS NULL
+               AND EXISTS (SELECT 1 FROM pr_landings WHERE id=?1 AND generation=?5
+                   AND supervisor_process_id=?6 AND superseded_at IS NULL)",
+            params![
+                landing.id.as_str(),
+                head,
+                now.unix_timestamp(),
+                timestamp(now),
+                landing.generation as i64,
+                landing.supervisor.as_ref().map(|s| s.process_id)
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Reserve an incident's repair for the running `process`; the run it
     /// launches takes the reservation over, and settlement records the
     /// Session it opened.
@@ -416,23 +605,19 @@ impl super::SqliteStore {
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if let Some(task) = &landing.task_id {
-            if !super::task_ownership::owned_in(&tx, task)? {
-                return Err(StoreError::InvalidAuthority(
-                    "Task is unassigned; CI repair waits for `lf task claim`".into(),
-                ));
-            }
-        }
+        require_repair_ownership(&tx, landing)?;
         let live_workspace = super::pr_landings::LANDING_WORKSPACE_LIVE;
         let changed = tx.execute(
             &format!("UPDATE ci_incidents SET repair_lf_process_id=?3,repair_session_id=NULL,
                  repair_retries=repair_retries+?4,repair_finished_at=NULL,repair_error=NULL,
                  claimed_landing_generation=?2,repair_started_at=?5,repair_pid=?6,repair_os_started_at=?7
-                 WHERE identity=?1 AND landing_id=?8 AND EXISTS (
-                     SELECT 1 FROM pr_landings WHERE id=?8 AND generation=?2 AND superseded_at IS NULL
+                 WHERE identity=?1 AND landing_id=?8
+                   AND (repair_session_id IS NULL OR repair_lf_process_id IS NOT NULL)
+                   AND EXISTS (
+                     SELECT 1 FROM pr_landings WHERE id=?8 AND generation=?2 AND supervisor_process_id IS ?9 AND superseded_at IS NULL
                      AND state IN ('watching','repairing','blocked') AND {live_workspace}
                  )"),
-            params![identity,landing.generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at,landing.id.as_str()],
+            params![identity,landing.generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at,landing.id.as_str(),landing.supervisor.as_ref().map(|s| s.process_id)],
         )? == 1;
         if changed {
             tx.commit()?;

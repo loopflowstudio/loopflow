@@ -239,11 +239,15 @@ lf work diff LOO-12 --files                    # changed paths so far (`--stat` 
 lf work wait LOO-13                            # block until done or abandoned
 ```
 
-Filter the Work inventory:
+To filter the Work inventory, enter any part of a title, short name, or
+tracker identifier (`60` finds `LOO-60`). Work IDs match only from the start.
+Search ignores case and, for IDs, dashes and an optional `task_`, `repo_`,
+`proj_`, or `lf-` prefix. For example, `c537` and `lf-c537` match the ID
+`c537a0…`, while `37a0` misses it.
 
 ```bash
-lf work ls                                     # open Tasks in this repository
-lf work ls loo-60                              # filter by identifier or title
+lf work ls c537a0                              # match the start of a Work ID
+lf work ls loo-60                              # match part of a tracker identifier
 lf work ls --work platform --depth 2           # limit tree depth under platform
 lf work ls --work platform --state working     # filter by Run state across descendants of platform
 lf work ls --attended                          # Work attended on this Machine

@@ -10,3 +10,18 @@
 
 3. **Stale stored Project revisions (`pm_projects` / `tracker_projects`)**
    - Verified: PR #1898 (`5fa278608`, LOO-857) already replaced `acceptance.rs`'s conflict rejection with `(revision, observed_at)` ordering in `sqlite::linear_events::put_project`, and `remove_chapters.sql` retired `krs`/`metric_targets`. No production change is needed for Issue 1; Pass 2 pins end-to-end regression coverage over an upgraded `0.12.29` store so it cannot regress.
+
+# Concept review (headless, 2026-12-26)
+
+4. **Does any store still hold placeholder rows?** (not blocking; reversible)
+   - The live store on this Machine holds none (kata and hootro were repaired by hand on 2026-10-27, before `work_links` existed). The always-on Machine was not read.
+   - Check there: `sqlite3 ~/.lf/loopflow.db "SELECT count(*) FROM projects WHERE id LIKE 'project_adoption_%'; SELECT count(*) FROM work_links WHERE id LIKE 'link_project_adoption_%'"`.
+   - Assumed: stores that have not upgraded yet may hold them, so the migration ships. If Pass 1's failing-before test cannot make the exchange fail without the migration, stop instead of shipping a repair nobody can observe.
+
+5. **Convert `projects.id`, or only the link IDs?**
+   - Chosen: convert both, in place (foreign keys are off during a migration). `save_project_link` derives a link ID from the Project ID, so leaving the placeholder leaves a producer of invalid link IDs.
+   - Passed over: rewriting only `work_links` and the Hub queue (3 tables). Smaller, but needs a runtime rule to stop deriving link IDs from Project IDs.
+
+6. **Erase a frozen upload page?**
+   - Chosen: erase only a page whose JSON names a placeholder link; the Hub cannot decode such a page, so it applied none of it.
+   - Passed over: erasing every frozen page for an affected repository. `check_pending_plan_sync` refuses upgrades for exactly that hazard (a resend under a new sequence can overwrite a newer Hub edit).

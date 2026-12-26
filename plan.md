@@ -2,22 +2,26 @@
 
 ## Outcome & demo
 
-A repository whose store was last planned by an older `lf` (including `0.12.29`-era `project_adoption_<wave>_<linear_id>` Project rows and stale `pm_projects` rows whose revision matches Linear's while their content, KRs, or targets differ) upgrades cleanly and succeeds through tracker connection, linking, inventory refresh, and Hub sync — for both Linear and Asana — with no Linear edits or manual SQLite rewrites.
+A repository whose store was last planned by an older `lf` (`0.12.29`-era `project_adoption_<wave>_<linear_id>` Project rows; stale `pm_projects` rows whose revision matches Linear's while content differs) upgrades cleanly and succeeds through tracker connection, linking, inventory refresh, and Hub sync — for both Linear and Asana — with no Linear edits or manual SQLite rewrites.
 
-### Current state vs. original report
+### What is broken at `HEAD` (`b84678e4f`)
 
-Tracing earlier PRs and current `HEAD` (`b84678e4f`) splits the two reported blockers cleanly:
+Both reported errors came from `acceptance.rs`, which PR #1898 (`5fa278608`, 2026-11-14) removed. Neither error message can be produced today.
 
-1. **Stale stored Project revisions — already fixed in `put_project`, needs end-to-end regression proof.**
-   PR #1898 (`5fa278608`, LOO-857) removed `acceptance.rs`'s `"unordered or conflicting Project facts; refresh planning"` rejection and ordered `tracker_projects` / `tracker_items` reads by `(revision, observed_at)`. `pm_projects` migrated to `tracker_projects` (`tracker_tables.sql`, PR #1969), and `krs`/`metric_targets` were marked leaving (`remove_chapters.sql`, LOO-995). In `rust/loopflow-storage/src/sqlite/linear_events.rs:455-492`, a fresh read at the same revision with `observed_at >= previous.observed_at` replaces `slug`, `name`, `summary`, `status`, `team_ids`, `url`, and (when present) `description` + `description_revision`. No conflict rejection remains in Linear or Asana ingestion.
-2. **Placeholder Project IDs (`project_adoption_<wave>_<linear_id>`) — still broken at `HEAD`, and now also poisons `work_links` and Hub sync.**
-   Probing a real `0.12.29.001_release.sql` → `HEAD` upgrade shows `project_adoption_<wave>_<linear_id>` survives every subsequent migration untouched (`canonical_projects` only normalizes `proj_*` strings; `remove_chapters` only mints `proj_<wave_hex>` when a Wave has no `projects` row), and `unify_work_tree.sql` propagates it into:
-   - `projects.id` (`project_adoption_<wave>_<linear_id>`) — rejected by `ProjectId::parse` (`"invalid durable id: expected proj_ id"`).
-   - `tasks.project_id` (and potentially `task_creation_intents`, `steers`, `waves.current_project_id`, `tracker_actions`, `project_changes`, `project_events`, `plan_stamps`, `work_memories`, `tool_responses`, `work_pane_layouts`, `project_transitions`, `project_transition_items`).
-   - `work_links.id` (`link_project_adoption_<wave>_<linear_id>`) — rejected by `WorkLinkId::parse` (`"invalid durable id: expected a Work link ID"`), which fails Hub plan exchange (`not_taken`) and is re-emitted by `save_project_link` whenever `accept_project` runs.
-   - `plan_changes.owner_id` / `plan_unsent.owner_id` (`link_project_adoption_...`).
+1. **Stale stored Project revisions — fixed, needs regression proof.** `sqlite::linear_events::put_project` orders reads by `(revision, observed_at)`; a fresh read at the same revision replaces the stored row. No conflict rejection remains for Linear or Asana.
+2. **Placeholder Project IDs — the reported rejection is gone; a different one replaced it.**
+   - Nothing rejects `projects.id` any more. No production code calls `ProjectId::parse`; store reads use `ProjectId::from_raw`, and the `canonical_projects_insert/update` triggers pass any string that lacks the `proj_` prefix.
+   - What breaks: `unify_work_tree.sql` (2026-12-05) minted `work_links.id = 'link_' || projects.id`, so a held placeholder Project produced `link_project_adoption_<wave>_<linear_id>`. `WorkLinkId::parse` (PR #2107, 2026-12-06) rejects it, and `plan_carriers::decode_page` fails **the whole page**, not one record. One such link stops that repository's Hub exchange in both directions: the spoke's upload page is refused before the Hub records anything, and a Hub holding the link serves a change page no spoke can decode. This shows as a carrier `error`, never as `not_taken`.
+   - The same derivation is live at runtime: `planning_write::save_project_link` mints `'link_' || <project id>` for a Project's first link. A placeholder `projects.id` therefore keeps producing invalid link IDs.
 
-Also note CLI evolution: `lf wave connect` was replaced by `lf repo tracker claim` + `lf work link add <work> <provider>:project [<project>]` + `lf work link sync <work>` (PR #2238 / LOO-1266), while `loopflow_execution::ops::linear::connect` remains tested in `loopflow-execution`. The fix repairs the store at migration time so all of those paths — plus Asana linking and Hub sync — succeed with zero runtime special cases.
+**The rule the fix restores:** a link ID is derived from its owner's ID, so every owner ID is `WorkId`-shaped (`proj_<32hex>`, `task_<32hex>`, bare UUID). The migration converts the owner IDs and the link IDs derived from them. No parser widens and no runtime path special-cases the old spelling.
+
+CLI: `lf wave connect` was replaced by `lf repo tracker claim` + `lf work link add` + `lf work link sync` (LOO-1266). It stays retired.
+
+### Real cases
+
+- kata and hootro (the reported stores) were repaired by hand on 2026-10-27, before `work_links` existed. The live store on this Machine has 0 placeholder Projects, 0 placeholder links, 0 non-`proj_` Project IDs, and 0 Waves holding two Projects (read-only query, 2026-12-26).
+- The population this migration serves is stores that have not upgraded past `0.12.29` data yet, and any Hub that upgraded without a hand repair. Whether the always-on Machine holds any is unknown from this checkout (see `questions.md` #4).
 
 ### Headless acceptance check
 
@@ -29,77 +33,85 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow-execution --lib connect_and_sync_upgraded_older_lf_store < /dev/null
 ```
 
-The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a Wave, `pm_snapshots` (so `0.12.29.001_release.sql` itself inserts `project_adoption_<wave>_<linear_id>`), Tasks under it, and a stale `0.12.30` `pm_projects` row at Linear's exact `updatedAt` with differing name/summary/description/KRs/targets; upgrades through `HEAD`; verifies `PRAGMA foreign_key_check` is empty, every `projects.id` parses as `ProjectId`, and every `work_links.id` parses as `WorkLinkId`; then runs `ops::linear::connect`, `ops::tracker::link_work_project` (Linear and Asana), `ops::task::task_sync` (`lf work link sync`), and Hub `plan_carriers` exchange — all succeeding with fresh provider facts replacing the stale row and zero `not_taken` rejections.
+The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a Wave, `pm_snapshots` (so `0.12.29.001_release.sql` itself inserts the placeholder), Tasks under it, and a stale `pm_projects` row at Linear's exact `updatedAt` with differing name/summary/description; upgrades through `HEAD`; then runs `ops::linear::connect`, `ops::tracker::link_work_project` (Linear and Asana), `ops::task::task_sync`, and a spoke↔Hub exchange. It passes when the exchange returns `Ok` with the carrier's `error` null and the link present on the Hub under its new ID. "Zero `not_taken`" alone proves nothing here: the failure never reaches `not_taken`.
+
+## Review targets
+
+- [ ] **Failing-before proof.** A test upgrades the seeded store with the new migration withheld and shows the spoke↔Hub exchange fails on the placeholder link ID; the same exchange succeeds with the migration applied.
+- [ ] **Held Project keeps its place.** For every Wave, `held_wave_project_in` returns the same row (by `external_project_id`) before and after the migration.
+- [ ] **Two Machines converge.** Two stores seeded identically and migrated independently hold the same `work_links.id` for the Wave's Project link.
+- [ ] **A frozen upload without the placeholder is untouched.** `plan_outgoing.page` is byte-identical after the migration when it names no placeholder ID.
+- [ ] **No placeholder string survives.** A scan of every TEXT column of every table finds no `project_adoption_`. The scan walks `sqlite_master`; it is not a hand-kept table list.
 
 ## Noun inventory
 
 | Noun | Disposition | Reason / target |
 |---|---|---|
-| `project_adoption_<wave>_<linear_id>` (`projects.id`) | **deleted** (converted by migration) | Replaced in-place by canonical `proj_<wave_hex>` (matching `ProjectId::for_wave`) or `proj_<random_32hex>` on collision. No runtime code ever writes it. |
-| `link_project_adoption_<wave>_<linear_id>` (`work_links.id`) | **deleted** (converted by migration) | Replaced in-place by canonical `link_<new_proj_id>` (or `link_proj_<wave_hex>` / `link_proj_<random_32hex>` if already unlinked or colliding) so `WorkLinkId::parse` and Hub sync accept it. |
-| `pm_projects` conflict error (`"unordered or conflicting Project facts"`) | **deleted** (already removed in PR #1898) | Collapsed into `(revision, observed_at)` ordering in `sqlite::linear_events::put_project`. |
-| `ProjectId` (`proj_<32hex>`) | **survives** | Canonical durable identity for legacy `projects` rows; unchanged format and parser. |
-| `WorkLinkId` (`link_<WorkId>[_initiative]`) | **survives** | Canonical wire/store identity for `work_links` exchanged across Machines via `plan_carriers`; unchanged parser. |
-| `tracker_projects` | **survives** | Canonical cache of Linear and Asana Project facts ordered by `(revision, observed_at)`. |
-| `lf wave connect --all` | **deleted** (already superseded by LOO-1266) | Replaced by `lf repo tracker claim`, `lf work link add`, and `lf work link sync`; do not reintroduce a retired CLI subcommand. |
+| `project_adoption_<wave>_<linear_id>` (`projects.id`) | **deleted** (converted by migration) | The Wave's held Project becomes `proj_<wave_hex>` (`ProjectId::for_wave`); any other placeholder on that Wave gets a random `proj_<32hex>`. Converted because it is the source of derived link IDs, not because any reader rejects it. |
+| `link_project_adoption_<wave>_<linear_id>` (`work_links.id`) | **deleted** (converted by migration) | Becomes `link_proj_<wave_hex>`, the ID a store without the placeholder would have minted. The Wave is read from the old ID itself, so every Machine computes the same value. |
+| `pm_projects` conflict error | **deleted** (PR #1898) | Collapsed into `(revision, observed_at)` ordering in `put_project`. |
+| `ProjectId::parse` rejection of stored rows | **deleted** (PR #1898) | No production caller remains. Do not reintroduce a strict read. |
+| `ProjectId`, `WorkLinkId`, `tracker_projects` | **survive** | Unchanged format and parsers. |
+| `plan_received.not_taken` reset | **deleted from the plan** | The Hub refuses a placeholder page in `decode_page`, before it writes `plan_received`. There is nothing to reset. |
+| `lf wave connect --all` | **deleted** (LOO-1266) | Do not reintroduce. |
 
-**Migration-only pieces (temp tables dropped before migration ends):**
-- `adoption_project_rewrites(old_id, new_id, external_project_id)` — maps every `projects.id LIKE 'project_adoption_%'` row to its deterministic `proj_<wave_hex>` (or random `proj_<32hex>` fallback if non-UUID wave or already taken in `projects` / `work_links`).
-- `adoption_link_rewrites(old_id, new_id, repo_id, repo)` — maps every `work_links.id LIKE 'link_project_adoption_%'` row (including orphaned ones where `projects.id` was previously hand-edited, or tombstones left by a mixed-version Hub sync) to a collision-free canonical `WorkLinkId`.
+**Migration-only temp tables (dropped before the migration ends):**
+- `adoption_project_rewrites(old_id, new_id)`
+- `adoption_link_rewrites(old_id, new_id)`
 
 ## Source of truth & affected surfaces
 
-- **Canonical records:** `projects.id` (`proj_<32hex>`), `work_links.id` (`WorkLinkId`), and `tracker_projects` (`(repo, tracker, id)` ordered by `(revision, observed_at)`).
-- **Schema / migration surface:** One new forward migration created via `uv run python scripts/new_migration.py rewrite_adoption_project_ids` (`rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql`). Pure data repair — zero DDL changes, zero `-- breaks:` needed, compatible with running older binaries.
-- **Exact tables updated by the migration:**
-  - `projects`: temporarily clear `external_project_id = NULL` on matched `old_id` rows (avoiding `UNIQUE(external_project_id)` collision), `INSERT` the `new_id` rows copying all active columns (plus `external_project_id`), update every referencing table, then `DELETE` the `old_id` rows. Works with `PRAGMA foreign_keys = ON` and satisfies `canonical_projects_insert`, `validate_task_repository_update`, and `selected_project_wave_update`.
-  - Direct FK tables pointing to `projects(id)`: `tasks.project_id`, `task_creation_intents.project_id`, `steers.project_id`, `waves.current_project_id`, `tracker_actions.project_id`, `project_changes.project_id`, `project_events.project_id`.
-  - Non-FK references to `projects.id`: `plan_stamps.owner_id`, `work_memories.owner_id` (where `owner_kind = 'project'`), `tool_responses.work_id` (where `work_kind = 'project'`), `work_pane_layouts.work_id` (where `kind = 'project'`), `project_transitions` (`successor_id`, `predecessor_id`), `project_transition_items.successor_id`, `tracker_actions` JSON (`value_json`, `base_json`, `conflict_json` where `task_project` or `sent_project` still names `old_id`), and any lingering `plan_changes`/`plan_unsent` rows with `owner_table = 'projects'`.
-  - `work_links` & Hub exchange tables: rewrite `work_links.id` (`link_project_adoption_%` → canonical `link_proj_...`); delete old `('work_links', old_id)` from `plan_changes` and `INSERT OR REPLACE` `('work_links', new_id)` to allocate a fresh `seq`; rewrite `plan_unsent` (`old_id` → `new_id`) and seed `(repo, 'work_links', new_id, '')` when a `hub` carrier exists for that repo; clear `plan_outgoing.page = NULL` and `plan_received.not_taken = '[]'` **only** for repositories in `adoption_link_rewrites`.
-- **Sibling providers (Linear & Asana):** Both read/write `projects`, `work_links`, `tracker_projects`, `put_project`, and `accept_project`. No provider-specific divergence in the migration; tests exercise both Linear (`ops::linear::connect`, `ops::tracker::link_work_project`, `ops::task::task_sync`) and Asana (`ops::tracker::link_work_project`, `accept_linear_project_in` with `TrackerKind::Asana`).
-- **Absent / error states:**
-  - Stores with zero `project_adoption_%` / `link_project_adoption_%` rows: migration is a pure no-op (does not touch `plan_outgoing`, `plan_received`, `plan_changes`, or `store_revisions`).
-  - Mixed-version Hub/Spoke upgrade: deterministic `proj_<wave_hex>` / `link_proj_<wave_hex>` ensures both Machines converge on the exact same ID when both upgrade; if one Machine upgraded and synced first (creating `link_proj_<wave_hex>` and displacing the peer's `link_project_adoption_...` tombstone), the collision check assigns a fresh `link_proj_<random_32hex>` to the tombstone so the peer's migration never fails with a PK collision.
-  - Lost upload reply before retry: clearing `plan_outgoing.page` only clears the cached JSON batch while preserving `plan_unsent` and the newer table values, so an edit made after a lost reply rebuilds the upload with the newer value and both Machines converge on it.
+- **Migration:** one forward migration via `uv run python scripts/new_migration.py rewrite_adoption_project_ids`. Data repair only: no DDL, no `-- breaks:`.
+- **Foreign keys are off while a migration runs** (`migration_runner::_migration_transaction` sets `PRAGMA foreign_keys=OFF` and `validate_foreign_keys` checks the result). So the migration updates IDs in place:
+  1. Fill `adoption_project_rewrites`. Per Wave, the held placeholder — the row `held_wave_project_in` picks today (`ORDER BY created_at, id LIMIT 1` among that Wave's Projects) — takes `proj_<wave_hex>` when the Wave is a UUID and no row already holds that ID. Every other placeholder takes `'proj_' || lower(hex(randomblob(16)))`. `projects` rows are not exchanged between Machines (`PlanRecordKind` has no Project), so a random ID is safe there.
+  2. `UPDATE projects SET id=new_id`, then the same for each referencing column. No insert-copy-delete, no clearing `external_project_id`.
+  3. Fill `adoption_link_rewrites` from `work_links.id LIKE 'link_project_adoption_%'`: `'link_proj_' || replace(substr(id, 23, 36), '-', '')`, falling back to `'link_' || lower(hex(randomblob(16)))` when that ID is taken or the Wave segment is not a UUID. `UPDATE work_links SET id=new_id`.
+  4. Hub queue: delete each old `('work_links', old_id)` row from `plan_changes` and insert `new_id` at a fresh `seq`; rewrite `plan_unsent.owner_id`, adding the whole-record row `(repo, 'work_links', new_id, '')` where a `hub` carrier exists; drop any leftover `plan_changes`/`plan_unsent` rows with `owner_table='projects'` naming a placeholder.
+  5. `UPDATE plan_outgoing SET page=NULL WHERE page LIKE '%link_project_adoption_%'`. Only a page that names a placeholder is erased: the Hub could not decode it, so it applied none of it, and resending under the next sequence overwrites nothing. Every other frozen page stays as it is — `check_pending_plan_sync` already records why erasing an unacknowledged page is unsafe.
+- **Columns holding a Project ID** (FK): `tasks.project_id`, `task_creation_intents.project_id`, `steers.project_id`, `waves.current_project_id`, `tracker_actions.project_id`, `project_changes.project_id`, `project_events.project_id`. (Not FK): `plan_stamps.owner_id`, `work_memories.owner_id` (`owner_kind='project'`), `tool_responses.work_id` (`work_kind='project'`), `work_pane_layouts.work_id` (`kind='project'`), `project_transitions.successor_id`/`predecessor_id`, `project_transition_items.successor_id`, `tracker_actions` JSON (`value_json`, `base_json`, `conflict_json`). Session and process rows also carry a Project ID (`sessions.rs`, `machine_records.rs`, `session_events.rs` canonicalize one with `canonical_prefixed(_, "proj_")`); find those columns with the `sqlite_master` scan before writing the updates. The scan in the test owns completeness of this list.
+- **Sibling providers:** Linear and Asana share `projects`, `work_links`, `tracker_projects`, `put_project`, `accept_project`. The migration has no provider branch.
+- **Absent state:** a store with no placeholder rows is untouched — no write to `plan_outgoing`, `plan_changes`, `plan_unsent`, or `store_revisions`.
 
 ## Boundaries & security
 
-- **Latency / scale:** Single SQLite transaction; all `WHERE id LIKE 'project_adoption_%'` / `'link_project_adoption_%'` predicates scan small tables (`projects`, `work_links`), and child updates only execute when temp tables are non-empty (`WHERE EXISTS(SELECT 1 FROM adoption_project_rewrites)` / `IN (SELECT old_id ...)`). Sub-millisecond on empty matches, tens of milliseconds on thousands of rows.
-- **Recovery / atomicity:** Runs inside `migration_runner`'s transaction; any failure rolls back completely. No `-- breaks:` header required because every rewritten ID is already canonical for older and newer binaries.
-- **Security & privacy:** No auth, secrets, credentials, network, or untrusted external input changes; `lf security-review` is not required.
+- **Scale:** one transaction; predicates scan `projects` and `work_links`; child updates run `WHERE … IN (SELECT old_id …)`.
+- **Atomicity:** inside the runner's transaction; any failure rolls back.
+- **Security:** no auth, secrets, network, or untrusted input. `security-review` not required.
 
 ## What goes
 
-- No files, production symbols, or existing tests are deleted (`ops::linear::connect` and `put_project` tests stay).
+- No files, production symbols, or existing tests are deleted.
 - **Exclusions:**
-  - Do not modify any merged migration on `origin/main` (including `0.12.29.001_release.sql`).
-  - Do not add runtime conversion code or widen `ProjectId::parse` / `WorkLinkId::parse` to accept `project_adoption_...` strings.
-  - Do not reintroduce the retired `lf wave connect` CLI command.
-  - Do not convert unrelated synthetic test IDs (e.g., `'proj_test'`, `'retained'`) used in pre-`0.14` migration tests — match only `'project_adoption_%'` and `'link_project_adoption_%'`.
+  - Do not modify any migration merged on `origin/main`.
+  - Do not add runtime conversion or widen `ProjectId::parse` / `WorkLinkId::parse`.
+  - Do not reintroduce `lf wave connect`.
+  - Match only `'project_adoption_%'` and `'link_project_adoption_%'`. Other non-`proj_` test IDs (`'proj_test'`, `'retained'`) stay; the store tolerates them and no link derives from them in those tests.
 
 ## Passes
 
 ### Pass 1 — Forward migration and storage/Hub proof (risk-first)
 
-Create `rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql` via `uv run python scripts/new_migration.py rewrite_adoption_project_ids` implementing the full conversion above.
+Start with the failing-before test (Review target 1): it is the only evidence that the placeholder still blocks anything at `HEAD`. If the exchange succeeds without the migration, stop and record that in `questions.md` — the migration would then repair nothing a person can observe.
 
-Verify with focused tests in `rust/loopflow-storage`:
-1. `scripts/check_migrations.py` passes (additive check, clean replay over `origin/main`).
-2. `migration_runner` test seeding a store just before `0.12.29.001_release.sql` (multiple Waves with `pm_snapshots` + `wave_chapters`, Tasks, steers, `tracker_actions`, `project_changes`, `project_events`, `waves.current_project_id`, and a stale `0.12.30` `pm_projects` row at matching revision) and upgrading to `HEAD`:
-   - Zero FK violations (`validate_foreign_keys`).
-   - Zero `%project_adoption_%` strings remaining anywhere in the DB.
-   - Every `projects.id` parses via `ProjectId::parse` and matches `ProjectId::for_wave` for UUID Waves.
-   - Every `work_links.id` parses via `WorkLinkId::parse`.
-   - Mixed-version collision case: a Wave whose `work_links` already has active `link_proj_<wave_hex>` alongside a displaced tombstone `link_project_adoption_...` upgrades cleanly without PK collision.
-   - Hand-edited `projects.id` case (Hootro-style): a store where `projects.id` was already fixed by hand while `work_links.id` is still `link_project_adoption_...` still rewrites `work_links` and `plan_changes`.
-3. `plan_carriers` test:
-   - Upgraded store with rewritten `link_proj_...` round-trips cleanly between Spoke and Hub with zero `not_taken` rejections.
-   - Lost-reply test: lose the reply to a saved edit on the link/Work, edit the same field before retry, and verify both Machines converge on the newer value.
+Then write `rewrite_adoption_project_ids.sql` as above and verify in `rust/loopflow-storage`:
+1. `scripts/check_migrations.py` passes.
+2. `migration_runner` test seeding a store just before `0.12.29.001_release.sql` (two Waves; one with two placeholder Projects; `pm_snapshots` + `wave_chapters`, Tasks, steers, `tracker_actions`, `project_changes`, `project_events`, `waves.current_project_id`) and upgrading to `HEAD`: no FK violations; Review targets 2 and 5 hold; every `work_links.id` parses via `WorkLinkId::parse`; the held Project's ID equals `ProjectId::for_wave`.
+3. `plan_carriers` tests: Review targets 1, 3, and 4; a frozen page that names the placeholder is cleared and the next staged page carries the new link ID.
 
 ### Pass 2 — End-to-end Linear & Asana connect/link/sync regression proof
 
-Add focused integration tests in `rust/loopflow-execution/src/ops/linear/`:
-1. Upgrade a `0.12.29` adoption store containing BOTH `project_adoption_<wave>_<linear_id>` rows (with Tasks) AND stale `pm_projects` rows whose `revision` equals Linear's `updatedAt` while name, summary, description, KRs, and metric targets differ:
-   - `ops::linear::connect` succeeds with no Linear edit and no SQLite surgery; fresh Linear Project facts replace the stale stored row; Tasks remain linked to the canonical `proj_<wave_hex>`.
-   - `ops::tracker::link_work_project` (both Linear and Asana) and `ops::task::task_sync` (`lf work link sync`) succeed on the upgraded store and refresh the stale Project row at the same revision.
-2. Run `cargo fmt --check`, `uv run python scripts/check_migrations.py`, `uv run python scripts/check_repo_rules.py`, and focused `cargo test` targets in `loopflow-storage` and `loopflow-execution`.
+In `rust/loopflow-execution/src/ops/linear/`, upgrade a `0.12.29` store holding both a placeholder Project (with Tasks) and a stale `pm_projects` row at Linear's `updatedAt` with differing name, summary, and description:
+- `ops::linear::connect` succeeds; fresh Project facts replace the stale row; Tasks stay under the same parent Work.
+- `ops::tracker::link_work_project` (Linear and Asana) and `ops::task::task_sync` succeed and refresh the stale row at the same revision.
+
+Then `cargo fmt --check`, `uv run python scripts/check_migrations.py`, `uv run python scripts/check_repo_rules.py`, and the focused `cargo test` targets.
+
+## Deferred findings
+
+For `ship-review`. None blocks the outcome.
+
+- **Speculative: a Hub built between PR #2101 and PR #2107 (one day) could have accepted a placeholder link.** Its own upgrade computes the same `link_proj_<wave_hex>`, so the spoke and Hub still converge. The earlier plan's "displaced tombstone" and "hand-edited `projects.id` with a stale link" tests were dropped: no store is known to be in either state, and the collision fallback in step 3 already keeps the migration from aborting.
+- **Speculative: non-UUID Wave IDs.** SQL cannot compute `ProjectId::for_wave`'s UUIDv5, so such a Wave's Project and link take random IDs and two Machines would diverge on the link ID. Converting in Rust through `convert_released_data` would fix it. No store with a non-UUID Wave and a placeholder is known.
+- **Challenge to a kept constraint: convert `projects.id` at all?** Rewriting only `work_links` and the Hub queue would touch 3 tables instead of ~15, but `save_project_link` would keep minting `link_<placeholder>` for a Project's first link. Kept: convert both. The alternative is a separate outcome — stop deriving link IDs from `projects.id` — and belongs with retiring the `projects` mirror.
+- **`decode_page` fails a whole page on one bad ID.** One malformed record from any source stops a repository's sync with a carrier error. Refusing the single record as `not_taken` would bound the damage. Separate outcome; it changes Hub protocol behavior.
+- **Task brief wording.** The brief's outcome names `lf wave connect --all` and two error messages that no longer exist. The PR message should state the outcome in current terms.

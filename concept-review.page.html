@@ -1,0 +1,115 @@
+<h1>Concept review: LOO-663, older-lf planning records</h1>
+
+<p><strong>Area:</strong> tracker connection and Hub plan sync for a repository whose store was last planned by <code>lf 0.12.29</code>. <strong>Setup:</strong> one laptop spoke and one always-on Hub Machine, Linear or Asana.</p>
+
+<p>This is a plan review. No code exists on the branch yet. <code>.lf/scratch/plan.md</code> was rewritten in place with the fixes below; the page shows what changed in the plan and why.</p>
+
+<h2>Verdict</h2>
+
+<p>The plan fixed the right rows for a reason that no longer exists. Both error messages in the Task brief came from <code>acceptance.rs</code>, which PR #1898 removed on 2026-11-14. Nothing rejects <code>projects.id</code> at <code>HEAD</code>. What the placeholder breaks today is Hub sync, through a link ID derived from it, and it breaks the whole repository's exchange rather than one record.</p>
+
+<p>The migration still ships. Its shape is simpler, and its proof changed.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code</th><th>Match</th></tr></thead>
+<tbody>
+<tr><td>A Wave has one Project; its ID comes from the Wave</td><td><code>ProjectId::for_wave</code>, <code>held_wave_project_in</code></td><td>Matches. The placeholder is a second spelling of that one Project.</td></tr>
+<tr><td>A stored Project ID is an opaque handle</td><td>Reads use <code>ProjectId::from_raw</code>; the <code>canonical_projects_*</code> triggers pass any string without the <code>proj_</code> prefix</td><td>Matches. The plan said <code>ProjectId::parse</code> rejects stored rows. No production code calls it.</td></tr>
+<tr><td>A link ID is derived from its owner's ID</td><td><code>'link_' || projects.id</code> in <code>unify_work_tree.sql</code> and <code>save_project_link</code></td><td><strong>Mismatch.</strong> The derivation assumes a <code>WorkId</code>-shaped owner. The placeholder is not one, so the derived link ID fails <code>WorkLinkId::parse</code>.</td></tr>
+<tr><td>The Hub refuses a record it cannot take and keeps the rest</td><td><code>decode_page</code> returns on the first bad ID</td><td><strong>Mismatch.</strong> One bad link ID fails the whole page as a carrier <code>error</code>. It never becomes <code>not_taken</code>.</td></tr>
+<tr><td>A frozen upload page is only erased when the Hub cannot have applied it</td><td><code>check_pending_plan_sync</code> refuses upgrades with a pending page</td><td>The plan erased every frozen page for an affected repository. Now it erases only a page that names a placeholder.</td></tr>
+<tr><td>A fresh provider read at the same revision replaces the stored row</td><td><code>put_project</code> orders by <code>(revision, observed_at)</code></td><td>Matches. Issue 1 is fixed; Pass 2 pins it.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: where the placeholder actually fails</h2>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan before review.</strong> <code>projects.id</code> is rejected by <code>ProjectId::parse</code>; the link ID is refused by the Hub as <code>not_taken</code>. Acceptance: "zero <code>not_taken</code> rejections".</p>
+<lf-file path="rust/loopflow-model/src/id.rs" lines="210-214"></lf-file>
+<p>Stored IDs come in through <code>from_raw</code>, which keeps a string it cannot canonicalize.</p>
+</div>
+<div slot="after">
+<p><strong>Plan after review.</strong> The link ID fails to decode, and the Hub drops the whole page before it writes anything. Acceptance: the exchange returns <code>Ok</code>, the carrier's <code>error</code> is null, and the link is on the Hub under its new ID.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="1127-1136"></lf-file>
+<p>"Zero <code>not_taken</code>" passes on a store whose sync is completely stopped.</p>
+</div>
+</lf-component>
+
+<p>The link ID that fails, and the two places that mint it:</p>
+<lf-file path="rust/loopflow-model/src/plan.rs" lines="139-146"></lf-file>
+<lf-file path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="325-330"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="589-596"></lf-file>
+
+<p>The second site is why the migration still converts <code>projects.id</code>: a placeholder Project keeps producing <code>link_project_adoption_…</code> for its first link.</p>
+
+<h2>What changed in the plan</h2>
+
+<h3>1. In-place update instead of insert, repoint, delete <em>(this work)</em></h3>
+<p>The plan cleared <code>external_project_id</code>, inserted a copy of each Project under the new ID, repointed about 15 tables, and deleted the old row, "to work with <code>PRAGMA foreign_keys = ON</code>". Migrations run with foreign keys off and are validated afterwards:</p>
+<lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="375-382"></lf-file>
+<p>So the migration runs <code>UPDATE projects SET id=new_id</code> and the same on each referencing column. No column list to copy, including the columns marked leaving.</p>
+
+<h3>2. Which row becomes <code>proj_&lt;wave_hex&gt;</code> <em>(this work)</em></h3>
+<p><code>0.12.29.001_release.sql</code> can insert several placeholders for one Wave, one per Project in its snapshot:</p>
+<lf-file path="rust/loopflow-storage/src/migrations/0.12.29.001_release.sql" lines="12-19"></lf-file>
+<p>The plan gave <code>proj_&lt;wave_hex&gt;</code> to an unspecified one and random IDs to the rest. <code>held_wave_project_in</code> prefers the row whose ID equals <code>ProjectId::for_wave</code>, so giving that ID to the wrong row changes which Project supplies the Wave's link and text. The plan now names the winner: the row that is held today (oldest by <code>created_at, id</code>).</p>
+
+<h3>3. Link ID read from the old ID <em>(this work)</em></h3>
+<p>Links are exchanged between Machines; Projects are not (<code>PlanRecordKind</code> has no Project). The new link ID is <code>link_proj_&lt;wave_hex&gt;</code>, with the Wave taken from the old ID string. Two Machines that upgrade separately compute the same value, and it is the ID a store without the placeholder would have minted.</p>
+
+<h3>4. Erase only the page that cannot have been applied <em>(this work)</em></h3>
+<p>The plan set <code>plan_outgoing.page = NULL</code> for every affected repository and reset <code>plan_received.not_taken</code>. An existing check refuses whole upgrades to avoid the first:</p>
+<lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="882-885"></lf-file>
+<p>Now the migration erases a page only when its JSON names a placeholder link. The Hub could not decode that page, so it applied none of it. The <code>not_taken</code> reset is gone: the Hub fails before it writes <code>plan_received</code>.</p>
+
+<h3>5. Two test cases dropped <em>(notes)</em></h3>
+<p>"Hand-edited <code>projects.id</code> with a stale link" described hootro. Hootro was repaired on 2026-10-27; <code>work_links</code> arrived on 2026-12-05, so its links were minted from the repaired IDs. "Displaced tombstone from a mixed-version Hub" needs a Hub built in the one day between PR #2101 and PR #2107. Neither state is known to exist. The collision fallback stays, so the migration cannot abort on a taken ID.</p>
+
+<h2>Real cases</h2>
+<p>Read-only query against the live store on this Machine, 2026-12-26:</p>
+<pre>projects with id LIKE 'project_adoption_%'        0
+projects with a non-proj_ id                      0
+work_links with id LIKE 'link_project_adoption_%' 0
+plan_changes / plan_unsent naming a placeholder   0
+Waves holding two Projects                        0</pre>
+<p>The reported stores are clean. The migration serves stores that have not upgraded yet and a Hub that upgraded without a hand repair. The always-on Machine was not read.</p>
+
+<h2>Review targets (new, for the implement pass)</h2>
+<ol>
+<li><strong>Failing-before proof.</strong> With the migration withheld, the spoke and Hub exchange fails on the placeholder link ID; with it applied, the exchange succeeds. Pass 1 starts here. If the exchange cannot be made to fail, the pass stops.</li>
+<li><strong>Held Project keeps its place.</strong> <code>held_wave_project_in</code> returns the same row before and after.</li>
+<li><strong>Two Machines converge</strong> on the same <code>work_links.id</code>.</li>
+<li><strong>A frozen page without the placeholder is byte-identical</strong> after the migration.</li>
+<li><strong>No placeholder string survives</strong> in any TEXT column, found by walking <code>sqlite_master</code>.</li>
+</ol>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Convert projects.id, or only the link IDs?" recommendation="Fix here">
+<p><em>This work. Reversible.</em> Kept: convert both. Rewriting only <code>work_links</code> and the Hub queue touches 3 tables instead of about 15, but <code>save_project_link</code> would keep deriving invalid link IDs from the placeholder. The smaller option needs a runtime rule that stops deriving link IDs from Project IDs, which belongs with retiring the <code>projects</code> mirror.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. decode_page fails a whole page on one bad ID" recommendation="File Task">
+<p><em>Separate outcome. About a day; changes Hub protocol behavior.</em> One malformed record from any source stops a repository's sync in both directions with a carrier error. Refusing that record as <code>not_taken</code> would let the rest of the page through and name the record in <code>lf repo tracker</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Does any store still hold placeholder rows?" recommendation="Drop">
+<p><em>Open question, not blocking.</em> If the always-on Machine holds none either, the migration protects only stores that have not upgraded. To check there:</p>
+<pre>sqlite3 ~/.lf/loopflow.db "SELECT count(*) FROM work_links WHERE id LIKE 'link_project_adoption_%'"</pre>
+<p>Assumed: the migration ships either way, gated on review target 1.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Non-UUID Wave IDs take random link IDs" recommendation="Drop">
+<p><em>Note, speculative.</em> SQL cannot compute <code>ProjectId::for_wave</code>'s UUIDv5, so two Machines would diverge on that link's ID. Converting in Rust through <code>convert_released_data</code> would fix it. No store with a non-UUID Wave and a placeholder is known.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Task brief names a retired command and two retired errors" recommendation="Fix here">
+<p><em>This work, in the PR message.</em> The brief's outcome is "<code>lf wave connect --all</code> succeeds". The command was replaced by <code>lf repo tracker claim</code>, <code>lf work link add</code>, and <code>lf work link sync</code>. The PR should state the outcome as: an upgraded store links and syncs with its Hub.</p>
+</lf-component>
+
+<h2>Irreversible choices</h2>
+<p>None in this plan. A released migration cannot be edited after merge, but its effect is a rename to IDs every current reader already accepts. Link IDs that reach a Hub are permanent there; review target 3 covers that both Machines pick the same one.</p>

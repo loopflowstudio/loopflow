@@ -25,3 +25,7 @@
 6. **Erase a frozen upload page?**
    - Chosen: erase only a page whose JSON names a placeholder link; the Hub cannot decode such a page, so it applied none of it.
    - Passed over: erasing every frozen page for an affected repository. `check_pending_plan_sync` refuses upgrades for exactly that hazard (a resend under a new sequence can overwrite a newer Hub edit).
+
+7. **Which of two snapshot Projects survives the upgrade?**
+   - The released remove_chapters migration collapses them before this repair, retaining the second in the fixture and moving the first's Task there. The test checks that choice before and after repair. It seeds pm_snapshots because 0.12.30 creates pm_projects from them.
+   - Link IDs reuse the owner rewrite directly. Absent owners and collisions use a fresh link_proj_ ID, so independent convergence is only asserted for intact UUID Wave/Project pairs. Frozen uploads are checked by record kind and ID to keep ordinary text untouched.

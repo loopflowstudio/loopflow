@@ -37,11 +37,11 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 
 ## Review targets
 
-- [ ] **Failing-before proof.** A test upgrades the seeded store with the new migration withheld and shows the spoke↔Hub exchange fails on the placeholder link ID; the same exchange succeeds with the migration applied.
-- [ ] **Held Project keeps its place.** For every Wave, `held_wave_project_in` returns the same row (by `external_project_id`) before and after the migration.
-- [ ] **Two Machines converge.** Two stores seeded identically and migrated independently hold the same `work_links.id` for the Wave's Project link.
-- [ ] **A frozen upload without the placeholder is untouched.** `plan_outgoing.page` is byte-identical after the migration when it names no placeholder ID.
-- [ ] **No placeholder string survives.** A scan of every TEXT column of every table finds no `project_adoption_`. The scan walks `sqlite_master`; it is not a hand-kept table list.
+- [x] **Failing-before proof.** A test upgrades the seeded store with the new migration withheld and shows the spoke↔Hub exchange fails on the placeholder link ID; the same exchange succeeds with the migration applied.
+- [x] **Held Project keeps its place.** For every Wave, `held_wave_project_in` returns the same row (by `external_project_id`) before and after the migration.
+- [x] **Two Machines converge.** Two stores seeded identically and migrated independently hold the same `work_links.id` for the Wave's Project link.
+- [x] **A frozen upload without the placeholder is untouched.** `plan_outgoing.page` is byte-identical after the migration when it names no placeholder ID.
+- [x] **No placeholder string survives.** A scan of every TEXT column of every table finds no `project_adoption_`. The scan walks `sqlite_master`; it is not a hand-kept table list.
 
 ## Noun inventory
 
@@ -89,14 +89,7 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 
 ## Passes
 
-### Pass 1 — Forward migration and storage/Hub proof (risk-first)
-
-Start with the failing-before test (Review target 1): it is the only evidence that the placeholder still blocks anything at `HEAD`. If the exchange succeeds without the migration, stop and record that in `questions.md` — the migration would then repair nothing a person can observe.
-
-Then write `rewrite_adoption_project_ids.sql` as above and verify in `rust/loopflow-storage`:
-1. `scripts/check_migrations.py` passes.
-2. `migration_runner` test seeding a store just before `0.12.29.001_release.sql` (two Waves; one with two placeholder Projects; `pm_snapshots` + `wave_chapters`, Tasks, steers, `tracker_actions`, `project_changes`, `project_events`, `waves.current_project_id`) and upgrading to `HEAD`: no FK violations; Review targets 2 and 5 hold; every `work_links.id` parses via `WorkLinkId::parse`; the held Project's ID equals `ProjectId::for_wave`.
-3. `plan_carriers` tests: Review targets 1, 3, and 4; a frozen page that names the placeholder is cleared and the next staged page carries the new link ID.
+Pass 1 complete in `179528f57`. Storage test and migration checker passed. Reuse `loopflow_storage::test_fixture::seed_adoption_projects` in Pass 2. The fixture seeds /repo and 0.12.30 builds pm_projects from snapshots. remove_chapters moves OPS-1 to second before repair.
 
 ### Pass 2 — End-to-end Linear & Asana connect/link/sync regression proof
 

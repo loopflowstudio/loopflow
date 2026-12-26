@@ -1,0 +1,8 @@
+at: e0f4e03080c3880f854af8bf0eec9ffa1c33b766
+first:
+  - path: release/README.md
+    why: Documents the no-op install behavior
+  - path: rust/loopflow/src/lf/commands/install/published.rs
+    why: Already-installed check and its tests
+  - path: rust/loopflow/src/lf/commands/install.rs
+    why: Wires the check before downloads

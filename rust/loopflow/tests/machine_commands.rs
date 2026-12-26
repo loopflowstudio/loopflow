@@ -3686,7 +3686,7 @@ fn teammate_held_task_refuses_run_until_claimed() {
         .task_steers(&task)
         .unwrap()
         .iter()
-        .any(|s| s.text.contains("lf work claim ") && !s.text.contains("Keep going")));
+        .any(|s| s.text.contains(&claim)));
     let ran = grace(&["-b", "task", "run", id, "demo"]);
     assert_success(&ran);
     let laptop = plan.local.saved_local_machine().unwrap().id;

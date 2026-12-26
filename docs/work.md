@@ -529,42 +529,25 @@ lf work unassign LOO-12            # push branch, remove checkout, clear ownersh
 
 ### Take over a teammate's Task
 
-When a teammate holds a Task, `lf run` names the holder and stops. It
-leaves ownership and Auto unchanged, creates no checkout, and allocates
-no pool or rental Machine.
-Use `lf work claim` to take over, then retry the Run.
+If a teammate has claimed the Task in Loopflow, `lf run` stops before
+creating a checkout, enabling Auto, or allocating a pool or rental Machine.
+To take over, claim the Task and retry.
 
 ```console
 $ lf run LOO-12
 Error: LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over
-
 $ lf work claim LOO-12
-Owner: Grace on laptop
-  Nov 18 14:02  claim  Ada on mini
-  Nov 18 14:15  claim  Grace on laptop
-
 $ lf run LOO-12
 ```
 
-The refusal names the holder (display name or Git `user.email`, plus their
-Machine's [`machine.public`](config.md#remote-work) name or ID) and applies to
-`lf run` (including `--pool` and `--rent`), `lf work checkout`,
-`lf worktree create --work`, `lf session bind`, and
-`lf work update --auto on`. Reading (`lf work ls`, `lf work show`) and
-steering (`lf steer`) remain available without claiming.
+The previous owner's Sessions receive a steer. Their live Run continues
+and their work stays in their checkout. They can move or unassign their
+local claim, but must reclaim the Task before starting or continuing a Run.
 
-- **Your own Machines:** running a Task you already hold on another of your
-  own Machines (matched by `people` ID or Git `user.email`) still routes there
-  over SSH as usual. If `git user.email` is unset locally, a teammate's Task
-  is still refused.
-- **On the previous owner's Machine:** `lf work claim` notifies their
-  Sessions with a steer. Their live Run is not cancelled and its work stays in
-  their checkout, and they need to run `lf work claim LOO-12` again before
-  starting or continuing a Run there. `lf work unassign LOO-12`
-  and `lf work move LOO-12 --to <machine>` still work there to end that
-  Machine's claim.
-- **Scope:** this guard checks Loopflow ownership claims, not issues assigned
-  only in Linear or Asana without a Loopflow claim.
+Checkout, `lf session bind`, and `lf work update --auto on` also require
+an explicit takeover. You can still read and steer the Task. Work you hold
+on another Machine still routes there over SSH. A Linear or Asana assignment
+alone doesn't count as a Loopflow claim.
 
 ### Through a hub Machine
 

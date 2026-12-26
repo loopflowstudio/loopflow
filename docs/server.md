@@ -480,30 +480,9 @@ restore a removed registration. See [moving Work](ops.md#ssh-machines-pools-and-
 ### Task held by a teammate
 
 `run.admit`, `run.continue`, `work.auto` (`auto: true`), and `session.bind`
-refuse when another person holds the Task's Loopflow ownership claim, before
-writing a claim, Workspace, Run, receipt, or Auto mark.
-
-```json
-{
-  "type": "error",
-  "id": "run-1",
-  "code": "conflict",
-  "message": "LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over",
-  "data": {
-    "reason": "held_by_another",
-    "owner": {
-      "person": "Ada",
-      "person_key": "ada@example.com",
-      "person_id": null,
-      "machine": {
-        "id": "home_00000000000000000000000000000001",
-        "label": "mini"
-      }
-    }
-  },
-  "revisions": null
-}
-```
+return `conflict` when a teammate holds the Task. The message names the
+holder and gives the claim command. Clients can identify this case by
+`data.reason = "held_by_another"`. `data.owner` carries the Task owner.
 
 Call `work.claim` to take over ownership, then retry. A refused admission
 leaves its `creation_id` available for reuse. Replaying a completed

@@ -287,7 +287,7 @@ pub(super) fn place_task_in(
     require_task_planning(conn, &task)?;
     // Allocating a checkout is the actual work reservation: it claims an
     // unowned Task, and refuses one owned on another Machine.
-    super::task_ownership::claim_in(conn, task_id, me, false)?;
+    super::task_ownership::claim_in(conn, task_id, me)?;
     record_task_branch_in(conn, task_id, &pr.branch, me.planning_connected())?;
     task.worktree = Some(worktree.to_path_buf());
     task.workspace_slug = workspace_slug.to_string();
@@ -439,7 +439,7 @@ impl SqliteStore {
         }
         let admission = receipt.and_then(|receipt| receipt.admission.as_ref());
         if session.is_some() || admission.is_some() {
-            super::task_ownership::claim_in(&tx, task_id, me, false)?;
+            super::task_ownership::claim_in(&tx, task_id, me)?;
         }
         if let Some(session) = session {
             // Transfer only the selected conversation out of its shared primary
@@ -2370,7 +2370,7 @@ impl SqliteStore {
         insert_task_pr(&tx, pr)?;
         // A seeded checkout is placed work, which claims the Task like `place_task`.
         if let Some(me) = me {
-            super::task_ownership::claim_in(&tx, &task.id, me, false)?;
+            super::task_ownership::claim_in(&tx, &task.id, me)?;
         }
         seed_task_tracker_cursor(&tx, task)?;
         let saved = task_on(&tx, &task.id)?.ok_or(StoreError::NotFound)?;

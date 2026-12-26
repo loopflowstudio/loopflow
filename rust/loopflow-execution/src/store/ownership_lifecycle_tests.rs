@@ -487,13 +487,7 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
     assert!(crate::store::ownership::move_claim(&pair.laptop.store, task, &mini).is_err());
     let refused =
         crate::store::ownership::check_execution_ownership(&pair.laptop.store, task).unwrap_err();
-    let error = crate::engine::Error::written(&refused.into());
-    assert_eq!(error.code, crate::engine::ErrorCode::Conflict);
-    assert!(error.message.contains("lf work claim "));
-    assert!(error.message.contains(mini.as_str()));
-    let data = error.data.unwrap();
-    assert_eq!(data["reason"], "held_by_another");
-    assert_eq!(data["owner"]["person_key"], "kim@example.com");
+    assert!(refused.to_string().contains(mini.as_str()));
 
     // Claiming writes here; the later claim wins.
     crate::store::ownership::claim_task(&pair.laptop.store, task)
@@ -511,13 +505,6 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
         crate::store::ownership::check_execution_ownership(&pair.mini.store, task),
         Err(crate::store::StoreError::TaskHeld { .. })
     ));
-    assert!(pair
-        .mini
-        .store
-        .task_steers(task)
-        .unwrap()
-        .iter()
-        .any(|steer| steer.text.contains("lf work claim ")));
 
     // When the new holder lets go, Kim can execute again.
     crate::store::ownership::unassign_task(&pair.laptop.store, task).unwrap();

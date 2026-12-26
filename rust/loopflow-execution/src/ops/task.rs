@@ -479,7 +479,12 @@ fn check_execution_ownership(
 }
 
 fn ownership_error(error: crate::store::StoreError) -> OpsError {
-    crate::engine::Error::written(&error.into()).into()
+    match error {
+        crate::store::StoreError::TaskHeld { .. } => {
+            crate::engine::Error::written(&error.into()).into()
+        }
+        other => task_error(other),
+    }
 }
 
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {

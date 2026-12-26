@@ -223,7 +223,7 @@ impl SqliteStore {
             |row| row.get(0),
         )?;
         if placed {
-            super::task_ownership::claim_in(&tx, task, ownership, false)?;
+            super::task_ownership::claim_in(&tx, task, ownership)?;
         } else {
             let (path, pr) = placement.ok_or(StoreError::NotFound)?;
             super::children::place_task_in(&tx, task, path, &pr.slug, &pr, ownership)?;

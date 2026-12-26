@@ -1,0 +1,80 @@
+<h1>Concept review: auto off (LOO-1010), plan pass</h1>
+<p>Area: a Task's auto setting, its checkpoints, and the wait before a merging step, for one person running Tasks on a laptop with operator Sessions and Desktop or Mobile alongside. No code exists on this branch yet; this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code> and has already rewritten the plan. Three choices below are reversible and were made without asking.</p>
+
+<h2>Domain and code</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Auto: on, off, or never set, with who and when</td><td><code>task_auto</code> row: <code>Auto { state, at, by }</code></td><td>Matches. <code>at</code> has no reader yet; the new rule gives it one.</td></tr>
+<tr><td>A checkpoint, who it is for, who answered it</td><td><code>run_steps</code> stop row; <code>CheckpointParty { Person, Session }</code> as derived addressee and stored answerer</td><td>Matches, but only for checkpoints that parked.</td></tr>
+<tr><td>Auto standing in at a checkpoint</td><td><code>continue_at_breakpoint</code> returns <code>true</code>; nothing is written</td><td>No record. This is the gap the Task has to fill.</td></tr>
+<tr><td>Off: "you take the interactive steps"</td><td>Two readers: not standing in at checkpoints, and <code>stopped_landing</code> waiting at every merging step regardless of what a person did</td><td>The mismatch the Task names.</td></tr>
+<tr><td>Config <code>auto: on</code></td><td><code>config::AutoDefault</code>, written once at take-up as <code>Starter::Config</code></td><td>Code says default; the brief wants it to track the config line. Undecided, see finding 3.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: a second "who took it"</h2>
+<p>The plan added <code>BreakpointTaker { Person, StandIn }</code> to the cursor. Continuing a parked checkpoint already writes who answered, in the same transaction:</p>
+<lf-file path="rust/loopflow-execution/src/ops/run/legacy.rs" lines="58-74"></lf-file>
+<p>So <code>lf -b run</code> on a parked checkpoint would store "answered by person" in <code>run_steps</code> and <code>StandIn</code> on the cursor. And the plan's only reader was <code>last_breakpoint != Some(Person)</code>: <code>None</code> and <code>StandIn</code> behave the same, so the enum carried one bit.</p>
+<p>It also dropped a case. Take <code>review</code> yourself, then say <code>lf work update X --auto off --reason "hold PR"</code> while <code>reflect</code> runs. Off disarms the GitHub merge; under the plan the Run reaches <code>land</code>, sees a person-taken checkpoint, and arms it again.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written</strong></p>
+<pre>enum BreakpointTaker { Person, StandIn }
+cursor.last_breakpoint: Option&lt;BreakpointTaker&gt;
+
+stops_at_landing(auto) =
+    auto == Off &amp;&amp; last_breakpoint != Some(Person)
+
+continue_run: StandIn if -b || auto == On, else Person
+              (an agent Session's `lf run` is Person)</pre>
+<p>Took review, then off: lands.<br>Operator Session runs <code>lf run X</code> at your parked review, auto off: lands.</p>
+</div>
+<div slot="after">
+<p><strong>Plan now (proposed, not built)</strong></p>
+<pre>cursor.checkpoint_taken_at: Option&lt;i64&gt;
+
+stops_at_landing(auto: Option&lt;&amp;Auto&gt;) =
+    off &amp;&amp; taken_at.is_none_or(|at| at &lt; off.at)
+
+taken = answered without -b, by a person
+        or by the Session it was addressed to</pre>
+<p>One sentence: off asks a person to take the next checkpoint before anything merges. Stood-in-then-off, no-checkpoint, and took-then-off all wait for the same reason: nothing taken since.</p>
+</div>
+</lf-component>
+
+<p>The cursor is still the right home for the time. A stand-in writes no <code>run_steps</code> row, and a moved Task carries its cursor but not its steps:</p>
+<lf-file path="rust/loopflow/src/lf/commands/graph.rs" lines="1725-1740"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Off said after your own review: hold the merge, or let it land?" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> The brief's sketch says landing waits "only when the last interactive step was stood in for", which lets it land. The plan now holds, because that is what <code>--auto off --reason "hold PR"</code> in <code>docs/orchestration.md</code> promises and a merge cannot be taken back.</p>
+<p><strong>1a (in plan):</strong> it waits at <code>land</code>; <code>--auto on</code> or <code>--from review</code> gets out. <strong>1b:</strong> it lands; holding a PR after your own review becomes <code>lf run pause</code>, and the docs example changes.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Does an agent Session's plain lf run count as you taking the checkpoint?" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> Today off holds <code>land</code> whoever continues. With the plan as written, an operator Session running <code>lf run X</code> on a Task parked at ship-review would merge under off; only this line of skill prose stands in the way:</p>
+<lf-file path="rust/loopflow-definitions/src/builtins/wave/skill/wave_operate.md" lines="21-21"></lf-file>
+<p><strong>2a (in plan):</strong> taken means a person, or the Session the checkpoint is addressed to. If you tell the Task's own conversation "continue it" under off, the Run goes on and then waits at <code>land</code> with a sentence naming both exits. <strong>2b:</strong> any non-<code>-b</code> continue counts; conversational continue lands, and so does an operator's.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Config auto: on that outlives its config line" recommendation="File Task">
+<p><em>Separate outcome, roughly the size of the old Pass 2. Cut from the plan.</em> The plan cached a live binding: refreshed at admit, continue, and every breakpoint; checked read-only in <code>lf work show</code>; left stale in the board reads. <code>lf work show</code> would say no auto while Desktop says on for the same Task, and each breakpoint would gain a config read that can fail.</p>
+<p>What needs deciding first: <strong>3a</strong> it is a default applied when a Task takes up its Flow (what <code>AutoDefault</code> already says; removing the line affects new Tasks only; fix is one doc sentence), or <strong>3b</strong> it follows the config line (then no config row is stored and the Run reads config where it decides).</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Five places state the old promise; the plan listed one" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> <code>docs/work.md</code> ("At a landing stop with Auto off, turn on Auto…"), <code>docs/getting-started.md</code> ("that hold stands until you run --auto on"), <code>docs/lf-reference.md</code>, <code>docs/orchestration.md</code>, and the agent-facing <code>LOOPFLOW.md</code> line with its goldens. The wait sentence <code>landing_wait</code> also gains the second exit.</p>
+</lf-component>
+
+<h2>Notes</h2>
+<ul>
+<li><code>taken_at</code> and <code>off.at</code> can come from different Machines after a move. Skew matters only when both happened within it. No real case found.</li>
+<li>Equal seconds land, so <code>--auto off</code> followed at once by <code>lf run</code> behaves the same every time.</li>
+<li>Checked and unchanged: deleting <code>running_graph</code> and <code>TaskRunStart::Live</code> (one caller, which discards the result; the variant is never built), removing <code>TaskExecutionSnapshot.outlook</code>, leaving the 0.16.0 backfill alone.</li>
+</ul>
+
+<div data-question="q1" data-label="Anything to reverse (for example 1b, 2b, 3a)?"><textarea></textarea></div>

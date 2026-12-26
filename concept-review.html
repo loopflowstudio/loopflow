@@ -1078,87 +1078,208 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review: a moved checkout, found by its Machine</h1>
 
-<p>Area: how a Machine tracks where a repository's checkout lives, from <code>mv</code> to reattached Work. Setup: one laptop running Desktop and one always-on peer (<code>mini</code>) that nobody types on. This is a plan review. The branch has no code yet, so everything below is judged against <code>.lf/scratch/plan.md</code> and the code on <code>main</code>.</p>
+<p>Area: how a Machine tracks where a repository's checkout lives, from <code>mv</code> to reattached Work. Setup: one laptop running Desktop and one always-on peer (<code>mini</code>) that nobody types on. This is a built review of the branch at <code>HEAD</code>, judged against <code>.lf/scratch/plan.md</code>.</p>
 
-<p><strong>Verdict: the plan's model holds.</strong> One new fact rides on the registration it concerns, there is no new standing, no new write, and no store change. Three things were corrected in the plan: the wire name, the cost claim, and the acceptance demo. Nothing blocks implementation.</p>
+<p><strong>Verdict: advance.</strong> The built code carries the plan's model without adding to it: one new fact on the registration it concerns, no new standing, no new write, no store change. <code>plan.md</code> has no <code>## Review targets</code> section, so there are none to mark. Nothing below blocks the outcome.</p>
+
+<h2>What a person sees</h2>
+
+<p>Run at <code>HEAD</code> in a temporary <code>LF_HOME</code> (<code>.lf/scratch/check-reconnect.py</code>): register <code>~/src/payments</code>, rename it, read <code>lf machine state --json</code>, then <code>lf repo --relocate</code> from the new folder.</p>
+
+<pre><code>current           Checkout at ~/src/payments.
+checkout_missing  Checkout missing at ~/src/payments. Found at ~/src/payments-api.
+current           Checkout at ~/src/payments-api.</code></pre>
+
+<p>The repository ID is the same on all three lines. In Desktop the peer row reads the same sentence with <strong>Reconnect</strong>, <strong>Locate…</strong>, <strong>Remove</strong>; with two matches each path gets its own <strong>Reconnect</strong> (renders in <code>.lf/scratch/inspect/</code>, Dark, Light and Terracotta).</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code</th><th>Match?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr></thead>
 <tbody>
-<tr><td>A checkout's identity is the locator inside its Git directory, never its folder name.</td><td><code>.git/loopflow/&lt;machine&gt;/loopflow-repository</code>, read by <code>location::read_locator</code></td><td>Matches. The plan's scan reads the same file and nothing else.</td></tr>
-<tr><td>A registration is missing, and the Machine can see where it went.</td><td>Planned: <code>standing: checkout_missing</code> plus a list of paths on the same row</td><td>Matches. "Moved" stays derived (missing and a non-empty list). No new enum case.</td></tr>
-<tr><td>Reattaching is one write.</td><td><code>portfolio.set</code> <code>relocate</code>, used by <strong>Locate…</strong> and now <strong>Reconnect</strong></td><td>Matches. Two buttons, one write.</td></tr>
-<tr><td>A folder in the portfolio folder that Loopflow isn't tracking.</td><td>Desktop <code>RepositoryStage.untracked</code> (this Mac only) and the planned found paths (every Machine)</td><td><strong>Split.</strong> See the biggest mismatch.</td></tr>
-<tr><td>The locator is proof that a checkout moved.</td><td><code>reconnect_current</code> acts on it silently from the CLI; the plan makes the server wait for a click</td><td><strong>Two treatments of one fact.</strong> Held open as finding 4.</td></tr>
-<tr><td>"Missing"</td><td><code>checkout_standing</code>: the path does not exist. <code>require_checkout</code>: the path is not a main checkout.</td><td><strong>Two definitions.</strong> Finding 5, separate outcome.</td></tr>
+<tr><td>A checkout's identity is the locator inside its Git directory, never its folder name.</td><td><code>location::observed_locator</code> reads the same file <code>read_locator</code> does, capped at 128 bytes, main checkouts only</td><td>Matches.</td></tr>
+<tr><td>A registration is missing, and the Machine can see where it went.</td><td><code>found_at: Vec&lt;String&gt;</code> beside <code>standing: checkout_missing</code></td><td>Matches. "Moved" is derived. No new enum case.</td></tr>
+<tr><td>Reattaching is one write.</td><td><strong>Reconnect</strong> and <strong>Locate…</strong> both call <code>relocate(_:)</code> → <code>portfolio.set</code></td><td>Matches. Two buttons, one function.</td></tr>
+<tr><td>One folder gets one noun.</td><td><code>RepositoryStage.untracked</code> excludes local <code>found_at</code></td><td>Matches. The plan review's biggest mismatch is closed.</td></tr>
+<tr><td>A saved address, which several IDs can share.</td><td><code>find_moved_checkouts</code> matches by <code>repository_plans.repo</code>; <code>reconcile_locked</code> now compares by address too</td><td>Matches, and this was the real fix. See below.</td></tr>
+<tr><td>The sentence a person reads.</td><td><code>location::missing_sentence</code> writes the first half; <code>machine_state</code> appends <code>Found at …</code></td><td>Two writers of one sentence. Recorded choice (question 9); finding 2.</td></tr>
+<tr><td>The locator is proof that a checkout moved.</td><td>CLI acts on it silently (<code>reconnect_current</code>); the server reports it and waits for a click</td><td>Two treatments of one fact. Still held open; finding 3.</td></tr>
+<tr><td>"Missing"</td><td><code>checkout_standing</code>: path does not exist. <code>require_checkout</code>: path is not a main checkout.</td><td>Two definitions, untouched here. Finding 4.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: one folder, two nouns</h2>
+<h2>Biggest mismatch, now fixed: identity was compared by ID where the domain means address</h2>
 
-<p>Rename <code>~/src/payments</code> to <code>~/src/payments-api</code> on this Mac today and the footer of <strong>Go → Repositories</strong> describes that one folder twice: <em>1 checkout is missing on this Mac</em> with <strong>Locate…</strong>, and <em>1 checkout in ~/src is not tracked: payments-api</em> with <strong>Add them</strong>. <strong>Add them</strong> does reconnect it, because <code>add</code> follows the locator. It also pins the folder as an explicit entry, which a rename never asked for.</p>
+<p>A saved path can hold a selected ID and earlier IDs (14 <code>earlier_id</code> rows on the live fleet, four on <code>~/src/loopflow</code>). Before this branch, relocation asked "does the Git locator name <em>this ID</em>?" The scan would have advertised a path that the button then refused, and a restored original carrying an earlier ID would not have counted as live.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today.</strong> Desktop decides what "untracked" means, from the local portfolio alone. A peer has no equivalent, so a peer row gets a typed path field.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Repositories/RepositoriesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Repositories/RepositoriesStore.swift</span><span class="lf-codeblock-range">:79-86</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        if let local, let portfolio, portfolio.mode == .folder {</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            let known = Set(local.map(\.path))</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            untracked = portfolio.repos.filter {</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                !$0.explicitlyAdded &amp;&amp; $0.error == nil &amp;&amp; !known.contains($0.path)</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            }.map(\.path)</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            untracked = []</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/machine_state.rs</span><span class="lf-codeblock-range">:43-50</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>pub struct RepositoryRegistration {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    pub repository_id: WorkId,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    pub path: String,</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    pub standing: RegistrationStanding,</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    pub sentence: String,</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>}</td></tr>
+<p><strong>Base.</strong> One ID or refuse.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:430-456 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="430"><td class="lf-ln lf-ln-single">430</td><td>        });</td></tr>
+<tr class="lf-code-row" data-old-line="431"><td class="lf-ln lf-ln-single">431</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="432"><td class="lf-ln lf-ln-single">432</td><td>    if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {</td></tr>
+<tr class="lf-code-row" data-old-line="433"><td class="lf-ln lf-ln-single">433</td><td>        if relocate.is_some() &amp;&amp; locator.as_ref().is_some_and(|other| other != id) {</td></tr>
+<tr class="lf-code-row" data-old-line="434"><td class="lf-ln lf-ln-single">434</td><td>            return Err(anyhow!(</td></tr>
+<tr class="lf-code-row" data-old-line="435"><td class="lf-ln lf-ln-single">435</td><td>                &quot;this Git directory already retains {}; no Work was moved&quot;,</td></tr>
+<tr class="lf-code-row" data-old-line="436"><td class="lf-ln lf-ln-single">436</td><td>                locator.expect(&quot;checked locator&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="437"><td class="lf-ln lf-ln-single">437</td><td>            ));</td></tr>
+<tr class="lf-code-row" data-old-line="438"><td class="lf-ln lf-ln-single">438</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="439"><td class="lf-ln lf-ln-single">439</td><td>        if let Some(source) = store.repository_path(id)? {</td></tr>
+<tr class="lf-code-row" data-old-line="440"><td class="lf-ln lf-ln-single">440</td><td>            if source != destination {</td></tr>
+<tr class="lf-code-row" data-old-line="441"><td class="lf-ln lf-ln-single">441</td><td>                if let Ok(current) = crate::repository::discover(Path::new(&amp;source)) {</td></tr>
+<tr class="lf-code-row" data-old-line="442"><td class="lf-ln lf-ln-single">442</td><td>                    if current != *repo {</td></tr>
+<tr class="lf-code-row" data-old-line="443"><td class="lf-ln lf-ln-single">443</td><td>                        let source_locator =</td></tr>
+<tr class="lf-code-row" data-old-line="444"><td class="lf-ln lf-ln-single">444</td><td>                            crate::git::worktrees::git_common_dir(current.as_path())</td></tr>
+<tr class="lf-code-row" data-old-line="445"><td class="lf-ln lf-ln-single">445</td><td>                                .ok()</td></tr>
+<tr class="lf-code-row" data-old-line="446"><td class="lf-ln lf-ln-single">446</td><td>                                .map(|common| read_locator(&amp;locator_directory(&amp;common, machine)))</td></tr>
+<tr class="lf-code-row" data-old-line="447"><td class="lf-ln lf-ln-single">447</td><td>                                .transpose()?</td></tr>
+<tr class="lf-code-row" data-old-line="448"><td class="lf-ln lf-ln-single">448</td><td>                                .flatten();</td></tr>
+<tr class="lf-code-row" data-old-line="449"><td class="lf-ln lf-ln-single">449</td><td>                        if source_locator.as_ref() == Some(id) {</td></tr>
+<tr class="lf-code-row" data-old-line="450"><td class="lf-ln lf-ln-single">450</td><td>                            return Err(anyhow!(&quot;repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work&quot;));</td></tr>
+<tr class="lf-code-row" data-old-line="451"><td class="lf-ln lf-ln-single">451</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="452"><td class="lf-ln lf-ln-single">452</td><td>                        if source_locator.is_none() &amp;&amp; relocate.is_none() {</td></tr>
+<tr class="lf-code-row" data-old-line="453"><td class="lf-ln lf-ln-single">453</td><td>                            return Err(anyhow!(&quot;the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location&quot;));</td></tr>
+<tr class="lf-code-row" data-old-line="454"><td class="lf-ln lf-ln-single">454</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-old-line="455"><td class="lf-ln lf-ln-single">455</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-old-line="456"><td class="lf-ln lf-ln-single">456</td><td>                }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed (not written yet).</strong> The Machine that owns the disk decides. A folder whose locator names a missing registration belongs to that registration. Everything else stays untracked.</p>
-<pre><code>pub struct RepositoryRegistration {
-    pub repository_id: WorkId,
-    pub path: String,
-    pub standing: RegistrationStanding,
-    pub sentence: String,   // "Checkout missing at P. Found at N."
-    pub found_at: Vec&lt;String&gt;,
-}</code></pre>
-<pre><code>// RepositoryStage: a found folder is not also untracked
-let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))</code></pre>
-<p>Local row and peer row then read the same and offer the same <strong>Reconnect</strong>.</p>
+<p><strong>HEAD.</strong> Any ID registered at the same saved address counts, in both directions.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:448-474</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="448"><td class="lf-ln lf-ln-single">448</td><td>    if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        if relocate.is_some() &amp;&amp; locator.as_ref().is_some_and(|other| other != id) {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            return Err(anyhow!(</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                &quot;this Git directory already retains {}; no Work was moved&quot;,</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                locator.expect(&quot;checked locator&quot;)</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>            ));</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>        if let Some(source) = store.repository_path(id)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            let at_source = |other: &amp;RepositoryId| -&gt; Result&lt;bool&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>                Ok(other == id || store.repository_path(other)?.as_ref() == Some(&amp;source))</td></tr>
+<tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>            if let Some(other) = &amp;locator {</td></tr>
+<tr class="lf-add lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>                anyhow::ensure!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>                    at_source(other)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>                    &quot;this Git directory already retains {other}; no Work was moved&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>                );</td></tr>
+<tr class="lf-add lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>            if source != destination {</td></tr>
+<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>                if let Ok(current) = crate::repository::discover(Path::new(&amp;source)) {</td></tr>
+<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>                    if current != *repo {</td></tr>
+<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>                        let source_locator =</td></tr>
+<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>                            crate::git::worktrees::git_common_dir(current.as_path())</td></tr>
+<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>                                .ok()</td></tr>
+<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>                                .map(|common| read_locator(&amp;locator_directory(&amp;common, machine)))</td></tr>
+<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>                                .transpose()?</td></tr>
+<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>                                .flatten();</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                        if source_locator.as_ref() == Some(id) {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                            return Err(anyhow!(&quot;repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work&quot;));</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                        }</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                        if source_locator.is_none() &amp;&amp; relocate.is_none() {</td></tr>
+<tr class="lf-del lf-code-row"><td class="lf-ln lf-ln-single"></td><td>                            return Err(anyhow!(&quot;the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>                        match source_locator {</td></tr>
+<tr class="lf-add lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>                            Some(other) if at_source(&amp;other)? =&gt; return Err(anyhow!(&quot;repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>                            None if relocate.is_none() =&gt; return Err(anyhow!(&quot;the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>                            _ =&gt; {}</td></tr>
+<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>                }</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>The plan already had this shape. The one change is the field's name. The plan called it <code>candidates</code> while the sentence beside it says <code>Found at</code>. A candidate is a guess, and this is a locator match, the same proof the CLI accepts without asking. The plan now uses <code>found_at</code> everywhere. A wire name is cheapest to change before revision 38 ships.</p>
+<p>The read side uses the same rule, so what the Machine reports and what the write accepts cannot drift on this point:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:140-195</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -82,46 +84,125 @@ pub fn machine_state(store: &amp;SqliteStore) -&gt; anyhow::Result&lt;MachineState&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>fn find_moved_checkouts(</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>    rows: &amp;mut [RepositoryRegistration],</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>    mut seen: BTreeSet&lt;PathBuf&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>    entries: impl Iterator&lt;Item = PathBuf&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>    machine: &amp;MachineId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    // The Git locator may still name an earlier ID at the same saved path.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">ID → saved address for every row, including earlier and forgotten IDs. A locator naming any of them points at the address.</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    let mut addresses = HashMap::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>    for row in rows.iter() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>        addresses.insert(row.repository_id.as_str(), row.path.as_str());</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        // Forgotten registrations skipped the standing check.</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        if seen.insert(PathBuf::from(&amp;row.path)) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            seen.extend(</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>                observe::try_canonicalize(Path::new(&amp;row.path))</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>                    .ok()</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>                    .flatten(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>            );</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>    let mut found = HashMap::&lt;String, Vec&lt;String&gt;&gt;::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    for entry in entries {</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        if seen.contains(&amp;entry) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        let Ok(Some(path)) = observe::try_canonicalize(&amp;entry) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        if !seen.insert(path.clone()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>        let Some(&amp;source) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>            location::observed_locator(&amp;path, machine).and_then(|id| addresses.get(id.as_str()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        if let Ok(path) = path.into_os_string().into_string() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>            found.entry(source.to_owned()).or_default().push(path);</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>    for row in rows</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>        .iter_mut()</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Only <code>checkout_missing</code> rows receive paths. A forgotten registration stays quiet; <strong>Add repo</strong> still reconnects it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>        .filter(|row| row.standing == RegistrationStanding::CheckoutMissing)</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>        let Some(paths) = found.get(&amp;row.path) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>        row.found_at.clone_from(paths);</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>        row.found_at.sort_unstable();</td></tr>
+<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>        match row.found_at.as_slice() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>            [] =&gt; {}</td></tr>
+<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td>            [only] =&gt; row.sentence.push_str(&amp;format!(&quot; Found at {only}.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>            [others @ .., last] =&gt; row</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>                .sentence</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>                .push_str(&amp;format!(&quot; Found at {} and {last}.&quot;, others.join(&quot;, &quot;))),</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="195"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -135,10 +216,7 @@ fn checkout_standing(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            crate::repository::location::missing_sentence(path),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="220"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>        Err(_) =&gt; (Current, format!(&quot;Checkout unreadable at {path}.&quot;)),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="221"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign"> </td><td>        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&amp;canonical) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="222"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign"> </td><td>            (Temporary, format!(&quot;Temporary checkout at {path}.&quot;))</td></tr>
+</tbody></table></div></div>
+
+<p>Both halves are pinned by <code>portfolio::tests::reconnect_uses_the_reported_path_and_preserves_the_selected_identity</code> (the manual-mode arm writes an earlier ID into the locator, then relocates with the path the read reported) and by the earlier-ID original added to <code>a_live_source_refuses_both_a_copied_locator_and_an_explicit_move</code>.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Wire field renamed candidates → found_at</span>
+    <span class="lf-decision-title">1. &#39;candidate&#39; survives in the release note and in Swift locals</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The field, the Swift mirror (<code>foundAt</code>), the fixtures and the release note use one word that matches the sentence. Reversible until revision 38 is released.</p>
+<p><em>This work, at ship-review. One word in <code>release/unreleased/moved-checkout-found-at.md</code> ("`found_at` candidate paths") and the loop variable in <code>RepositoryCheckout.swift</code>.</em> The plan review renamed the field because a locator match is proof, and a candidate is a guess. The wire, the docs and the sentence all say <code>found_at</code>. The release note is the one place a reader meets the old noun. Below the bar for another implement pass.</p>
 </div>
-  <div data-choice="f1" data-label="1. Wire field renamed candidates → found_at">
+  <div data-choice="f1" data-label="1. &#39;candidate&#39; survives in the release note and in Swift locals">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1168,17 +1289,13 @@ let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))</code></pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. The plan&#39;s &#39;healthy Machine scans nothing&#39; describes neither real Machine</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The sentence has two writers</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The plan's latency case rested on skipping the scan when no registration is missing. Read from <code>lf machine state --json</code> on this fleet today:</p>
-<pre><code>checkout_missing 11    current 22    earlier_id 14    temporary 49
-Jacks-MacBook-Pro-2 repos=80    mini repos=16
-~/src: 71 folders, 13 with a .git directory</code></pre>
-<p>Missing rows are permanent here: deleted QA repos, removed <code>etude.*</code> worktrees, old demos. So the scan runs on every recompute, and every create or rename in <code>~/src</code> invalidates <code>machine.state</code>. That is affordable: one directory read and a few dozen stats, no Git subprocess. The plan now states the scan as the normal path and bounds it. The skip stays as a one-line guard, without the test that tried to prove zero reads.</p>
+<p><em>Note. Recorded choice (questions.md 9).</em> The plan had <code>location::missing_sentence(path, &amp;found_at)</code>. The code keeps <code>missing_sentence(path)</code> for Run-start refusals and appends the suffix in <code>machine_state</code>. That is right while refusals stay plain. When the follow-up names the found path in a Run-start refusal, the suffix should move into <code>location</code> so there is one writer again. The plan's noun inventory now names the functions that exist.</p>
 </div>
-  <div data-choice="f2" data-label="2. The plan&#39;s &#39;healthy Machine scans nothing&#39; describes neither real Machine">
+  <div data-choice="f2" data-label="2. The sentence has two writers">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1188,17 +1305,13 @@ Jacks-MacBook-Pro-2 repos=80    mini repos=16
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The only real rename on this Machine gets no Reconnect, correctly</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">3. The CLI reconnects silently; the server waits for a click</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note. No change.</em> <code>~/src/cadenza</code> was renamed to <code>~/src/kata</code> before locators existed. Followed through:</p>
-<pre><code>checkout_missing  repo_f837a94a…  /Users/jack/src/cadenza
-current           repo_a6496fc1…  /Users/jack/src/kata
-kata locator →    repo_a6496fc1…</code></pre>
-<p>The renamed folder took a new identity, so its locator names <code>kata</code>, and the plan's rule skips folders that are already registered. <strong>Remove</strong> is the right action for that row. None of today's 11 missing rows would show <strong>Found at</strong>. The feature helps moves from now on, and the plan's demo now says to make a fresh rename.</p>
+<p><em>Separate outcome, only if wanted. Cost: a server-side writer that does not exist today.</em> Unchanged from the plan review. If a Machine ever reconciles on its own, <code>found_at</code> and <strong>Reconnect</strong> can both be deleted. The built code makes that cheaper, since the proof is now computed in one place.</p>
 </div>
-  <div data-choice="f3" data-label="3. The only real rename on this Machine gets no Reconnect, correctly">
+  <div data-choice="f3" data-label="3. The CLI reconnects silently; the server waits for a click">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1208,19 +1321,13 @@ kata locator →    repo_a6496fc1…</code></pre>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The CLI reconnects silently; the server will wait for a click</span>
+    <span class="lf-decision-title">4. &#39;Missing&#39; has two definitions</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, only if wanted. Cost: a server-side writer that does not exist today.</em> Running a Work command inside the moved folder already reattaches it with no prompt:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:511-513</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="511"><td class="lf-ln lf-ln-single">511</td><td>/// Ordinary reads reconnect enrolled directories and enroll retained identities</td></tr>
-<tr class="lf-code-row" data-line="512"><td class="lf-ln lf-ln-single">512</td><td>/// witnessed by linked Task checkouts. They never invent an identity.</td></tr>
-<tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>pub fn reconnect_current() -&gt; Result&lt;()&gt; {</td></tr>
-</tbody></table></div></div>
-<p>The same proof seen by the server becomes a button. The plan keeps the click for two recorded reasons: a served read must not write, and relocation repairs Git worktrees and can edit the portfolio list, which is a lot to do unasked on a Machine nobody is watching. If the server ever reconciles on its own, <code>found_at</code> and <strong>Reconnect</strong> can both be deleted. Left open on purpose.</p>
+<p><em>Separate outcome. Cost: small, but it touches <strong>Remove</strong> as well as the standing.</em> If something recreates the old folder after a move, the row reads <code>Checkout at …/payments.</code> with no <code>found_at</code>, and Runs still refuse. The new test ends on exactly this (<code>fs::create_dir(&amp;old)</code> → every <code>found_at</code> empty), so the behavior is now pinned as well as known. Not seen on a real Machine.</p>
 </div>
-  <div data-choice="f4" data-label="4. The CLI reconnects silently; the server will wait for a click">
+  <div data-choice="f4" data-label="4. &#39;Missing&#39; has two definitions">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1230,56 +1337,13 @@ kata locator →    repo_a6496fc1…</code></pre>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. &#39;Missing&#39; has two definitions</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">5. Revision 38 is an exact-match bump</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome. Cost: small, but it touches Remove as well as the standing.</em> <code>machine.state</code> calls a registration missing when its path does not exist. Run start refuses when the path is not a main checkout.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:134-147</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    match resolved {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        Ok(None) if temp_roots.contains(raw) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            (Temporary, format!(&quot;Temporary checkout at {path} is gone.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        Ok(None) =&gt; (</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            CheckoutMissing,</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            crate::repository::location::missing_sentence(path),</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        Err(_) =&gt; (Current, format!(&quot;Checkout unreadable at {path}.&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&amp;canonical) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            (Temporary, format!(&quot;Temporary checkout at {path}.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        Ok(Some(_)) =&gt; (Current, format!(&quot;Checkout at {path}.&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>If anything recreates the old folder after a move (an editor or build tool writing <code>payments/target</code>), the row reads <code>Checkout at …/payments.</code>, shows no <strong>Found at</strong> and no <strong>Reconnect</strong>, and Runs still refuse. The existing test <code>checkout_missing_distinguishes_absent_moved_and_removed</code> creates exactly that empty folder and expects the refusal. I have not seen it happen on a real Machine. <strong>Remove</strong> uses the path-exists rule too, so fixing only the standing would leave a row that cannot be removed.</p>
+<p><em>Note. The only choice here that hardens on release.</em> <code>REVISION</code> and <code>MIN_REVISION</code> both go to 38, so Desktop, Mobile, the CLI and every peer update together, as they did for 37. The field name is free to change until then. Recorded direction settles it (questions.md 3 and 7); the release note says it.</p>
 </div>
-  <div data-choice="f5" data-label="5. &#39;Missing&#39; has two definitions">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Relocate refuses a checkout whose locator holds an earlier ID</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Already in the plan; confirmed by reading, not by running.</em> <strong>Reconnect</strong> sends the selected ID. If the Git directory's locator still holds an earlier ID for the same path, this check refuses:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:432-438</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>    if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {</td></tr>
-<tr class="lf-code-row" data-line="433"><td class="lf-ln lf-ln-single">433</td><td>        if relocate.is_some() &amp;&amp; locator.as_ref().is_some_and(|other| other != id) {</td></tr>
-<tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>            return Err(anyhow!(</td></tr>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>                &quot;this Git directory already retains {}; no Work was moved&quot;,</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>                locator.expect(&quot;checked locator&quot;)</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>            ));</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>This fleet has 14 <code>earlier_id</code> rows, four of them on <code>~/src/loopflow</code>, so the case is real. Without the fix the scan would advertise a path that the button then rejects. <strong>Locate…</strong> hits the same refusal today.</p>
-</div>
-  <div data-choice="f6" data-label="6. Relocate refuses a checkout whose locator holds an earlier ID">
+  <div data-choice="f5" data-label="5. Revision 38 is an exact-match bump">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1289,16 +1353,22 @@ kata locator →    repo_a6496fc1…</code></pre>
 
 <h2>Notes (speculative; no action)</h2>
 <ul>
-<li><strong>Moves outside the portfolio folder</strong> keep <strong>Locate…</strong>. The plan avoids scanning a missing path's parent to stay clear of macOS privacy prompts. That reason is weaker than stated, since <code>machine.state</code> already stats the registered path under that parent on every read, and a Linux peer has no such prompts. No real case found: every missing path on this fleet is under <code>~/src</code> or <code>~/.lf/demos</code>.</li>
-<li><strong>Two or more found paths</strong> get one row each with its own <strong>Reconnect</strong>. This needs a copy plus a move (<code>cp -R payments payments-bak &amp;&amp; mv payments payments-api</code>). The list has to be on the wire either way. If the row layout gets fiddly, fall back to <strong>Locate…</strong> with the paths selectable in the sentence.</li>
-<li><strong>A planted locator.</strong> An unpacked archive in <code>~/src</code> could carry a locator naming a missing registration and would be offered for <strong>Reconnect</strong>. It needs the Machine ID, the repository ID, a missing row and a click, and the full path is shown before the click. <strong>Locate…</strong> accepts the same evidence today.</li>
-<li><strong>CLI.</strong> <code>lf work ls --all</code> will print <code>Found at …</code> with no command beside it. Running any Work command in that folder reconnects it. Naming that in the Run-start refusal is already a listed follow-up.</li>
+<li><strong>Moves outside the portfolio folder</strong> keep <strong>Locate…</strong>. No real case on the fleet.</li>
+<li><strong>Two or more found paths</strong> render cleanly in all three themes; the fallback in the plan was not needed.</li>
+<li><strong>A planted locator</strong> under <code>repo_root</code> is offered for <strong>Reconnect</strong>, with the full path shown first. <strong>Locate…</strong> accepts the same evidence.</li>
+<li><strong>Mobile</strong> decodes <code>found_at</code> and shows the sentence; it has no button yet.</li>
+</ul>
+
+<h2>Not checked here</h2>
+<ul>
+<li><strong>The live two-Machine demo.</strong> It needs this build on both Machines, and installing on the live Machine is off limits to a Run. For review after release.</li>
+<li><strong>Full suites and workspace clippy.</strong> CI owns them. Focused Rust and Swift tests passed in the implement and compress passes.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. The six assumptions in <code>.lf/scratch/questions.md</code> stand, with the field name updated in place.</p>
+<p>None that cannot be undone before revision 38 is released.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout","work":{"kind":"task","issue":"a21d45"},"steer":{"kind":"work","work_id":"a21d45b8-9a21-8a73-9ee6-7c886c667700"},"operations":[],"base":"54d73b2d34ce2ff3015dd183887ca965a4089fd2","head":"54d73b2d3","path":".lf/scratch/concept-review.html","build_id":"cf242c733e098980","controls":[{"kind":"choice","id":"f1","label":"1. Wire field renamed candidates → found_at","reference":"`.lf/scratch/concept-review.html` § 1. Wire field renamed candidates → found_at: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The plan's 'healthy Machine scans nothing' describes neither real Machine","reference":"`.lf/scratch/concept-review.html` § 2. The plan's 'healthy Machine scans nothing' describes neither real Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The only real rename on this Machine gets no Reconnect, correctly","reference":"`.lf/scratch/concept-review.html` § 3. The only real rename on this Machine gets no Reconnect, correctly: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The CLI reconnects silently; the server will wait for a click","reference":"`.lf/scratch/concept-review.html` § 4. The CLI reconnects silently; the server will wait for a click: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. 'Missing' has two definitions","reference":"`.lf/scratch/concept-review.html` § 5. 'Missing' has two definitions: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Relocate refuses a checkout whose locator holds an earlier ID","reference":"`.lf/scratch/concept-review.html` § 6. Relocate refuses a checkout whose locator holds an earlier ID: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout","work":{"kind":"task","issue":"a21d45"},"steer":{"kind":"work","work_id":"a21d45b8-9a21-8a73-9ee6-7c886c667700"},"operations":[],"base":"7f17461307c250a23e016d73fdec1787cfee513b","head":"f3ebc1b58","path":".lf/scratch/concept-review.html","build_id":"1f86f9797e1b8fb8","controls":[{"kind":"choice","id":"f1","label":"1. 'candidate' survives in the release note and in Swift locals","reference":"`.lf/scratch/concept-review.html` § 1. 'candidate' survives in the release note and in Swift locals: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The sentence has two writers","reference":"`.lf/scratch/concept-review.html` § 2. The sentence has two writers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The CLI reconnects silently; the server waits for a click","reference":"`.lf/scratch/concept-review.html` § 3. The CLI reconnects silently; the server waits for a click: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. 'Missing' has two definitions","reference":"`.lf/scratch/concept-review.html` § 4. 'Missing' has two definitions: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Revision 38 is an exact-match bump","reference":"`.lf/scratch/concept-review.html` § 5. Revision 38 is an exact-match bump: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

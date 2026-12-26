@@ -138,9 +138,11 @@ delivery state. Each reader still has its own ID and sentence in
 until it has a Session.
 Read the thread with `lf work show LOO-12 --json`.
 
-`lf work claim LOO-12` takes ownership without starting a Run; `lf run`
-claims and starts. To jump into the conversation directly, run
-`lf resume LOO-12` ([Sessions](sessions.md)).
+`lf work claim LOO-12` takes ownership without starting a Run. `lf run`
+claims an unowned Task and starts, or continues a Task you already hold;
+if a teammate holds the Task, it refuses until you
+[take it over explicitly](#take-over-a-teammates-task). To jump into the
+conversation directly, run `lf resume LOO-12` ([Sessions](sessions.md)).
 
 ### Pause a Task
 
@@ -524,6 +526,43 @@ lf machine hub sync                # ask the local server to exchange the plan w
 lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
 lf work unassign LOO-12            # push branch, remove checkout, clear ownership; history stays intact
 ```
+
+### Take over a teammate's Task
+
+Running a Task another person currently holds refuses without claiming it,
+creating a checkout, setting Auto, or allocating a pool or rental Machine:
+
+```console
+$ lf run LOO-12
+Error: LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over
+
+$ lf work claim LOO-12
+Owner: Grace on laptop
+  Nov 18 14:02  claim  Ada on mini
+  Nov 18 14:15  claim  Grace on laptop
+
+$ lf run LOO-12
+```
+
+The refusal names the holder (display name or Git `user.email`, plus their
+Machine's [`machine.public`](config.md#remote-work) name or ID) and applies to
+every command that implicitly claims or places a Task: `lf run` (including
+`--pool` and `--rent`), `lf worktree create --work`, `lf session bind`, and
+`lf work update --auto on`. Reading (`lf work ls`, `lf work show`) and
+steering (`lf steer`) remain available without claiming.
+
+- **Your own Machines:** running a Task you already hold on another of your
+  own Machines (matched by `people` ID or Git `user.email`) still routes there
+  over SSH as usual. If `git user.email` is unset locally, a teammate's Task
+  is still refused.
+- **On the previous owner's Machine:** `lf work claim` notifies their
+  Sessions with a steer. Their live Run is not cancelled and its work stays in
+  their checkout, but starting or continuing a Run there now refuses until
+  they explicitly run `lf work claim LOO-12` again. `lf work unassign LOO-12`
+  and `lf work move LOO-12 --to <machine>` still work there to end that
+  Machine's claim.
+- **Scope:** this guard checks Loopflow ownership claims, not issues assigned
+  only in Linear or Asana without a Loopflow claim.
 
 ### Through a hub Machine
 

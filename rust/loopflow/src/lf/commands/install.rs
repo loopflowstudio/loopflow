@@ -3091,7 +3091,6 @@ fn promote_from_installation(
     {
         println!("this install advances the store from {applied_frontier} to {latest_known}");
     }
-    crate::lf::commands::binaries::report_before_promote();
     let switch_id = format!("switch-{}", Uuid::new_v4().simple());
     let prepared = prepare_artifacts(&artifacts, candidate_binary, &preview)?;
     let target_set = installation_artifact_set(
@@ -3142,7 +3141,19 @@ fn promote_from_installation(
         disposable_store_owned: false,
         server_fence: None,
     };
+    // Probe live binaries before taking the server install lock.
+    let live = crate::lf::commands::binaries::inventory()
+        .inspect_err(|error| eprintln!("warning: could not list live lf processes ({error:#})"))
+        .ok();
     let fence = plan_switch_fence(&mut switch)?;
+    let floor = switch
+        .server_fence
+        .as_ref()
+        .and_then(|fence| fence.upgrade.target_reader_floor.as_deref());
+    print!(
+        "{}",
+        crate::lf::commands::binaries::promotion_report(live.as_ref(), floor)
+    );
     loopflow_execution::installation::write_switch(&root, &switch)?;
     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
     if !in_place {

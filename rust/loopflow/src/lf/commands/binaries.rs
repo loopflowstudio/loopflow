@@ -318,17 +318,13 @@ pub fn render_binaries(inventory: &BinaryInventory) -> String {
     output
 }
 
-/// Every live lf process by binary, for an install that has not changed anything
-/// yet. Each keeps its binary through the install and reads the store the install
-/// leaves behind; `lf install` prints this so the person sees what will meet the
-/// new schema before it commits, then proceeds.
-pub fn report_before_promote() {
-    match inventory() {
-        Ok(inventory) => {
-            if inventory.binaries.is_empty() {
-                println!("no live lf process runs on this Machine");
-                return;
-            }
+/// Report the planned floor even when the process inventory is unavailable.
+pub fn promotion_report(inventory: Option<&BinaryInventory>, reader_floor: Option<&str>) -> String {
+    let mut report = String::new();
+    if let Some(inventory) = inventory {
+        if inventory.binaries.is_empty() {
+            report.push_str("no live lf process runs on this Machine\n");
+        } else {
             let total = inventory
                 .binaries
                 .iter()
@@ -339,13 +335,18 @@ pub fn report_before_promote() {
                 .iter()
                 .map(|binary| format!("{} on {}", binary.processes.len(), binary.describe()))
                 .collect::<Vec<_>>();
-            println!(
-                "{total} live lf process(es) keep their binary through this install: {}",
+            report.push_str(&format!(
+                "{total} live lf process(es) keep their binary through this install: {}\n",
                 parts.join("; ")
-            );
+            ));
         }
-        Err(error) => eprintln!("warning: could not list live lf processes ({error:#})"),
     }
+    if let Some(floor) = reader_floor {
+        report.push_str(&format!(
+            "this install raises the store reader floor to {floor}. Direct agy chats that support handoff switch to the installed lf on their next steer.\n"
+        ));
+    }
+    report
 }
 
 /// Shown last after a promote: which processes still run what it replaced, and
@@ -427,6 +428,25 @@ mod tests {
             superseded_summary(&inventory).unwrap(),
             "1 process on Loopflow.app lf (0.14.16); 2 on lf-d49c57c (0.14.16)"
         );
+    }
+
+    #[test]
+    fn promotion_reports_the_planned_floor_even_without_a_process_inventory() {
+        let live = BinaryInventory {
+            selected: None,
+            binaries: group(vec![(process(1), Some(PathBuf::from("/bin/lf")))], |_| {
+                (Some("0.16.1".into()), true)
+            }),
+        };
+        let additive = super::promotion_report(Some(&live), None);
+        assert!(additive.contains("1 on lf (0.16.1)"));
+        assert!(!additive.contains("reader floor"));
+        for inventory in [Some(&live), None] {
+            let report = super::promotion_report(inventory, Some("future"));
+            assert!(report.contains("reader floor to future"));
+            assert!(report.contains("on their next steer"));
+            assert_eq!(report.starts_with(&additive), inventory.is_some());
+        }
     }
 
     /// A launcher that exec'd its provider runs the agent's binary, not lf's.

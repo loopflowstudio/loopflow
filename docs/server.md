@@ -792,7 +792,7 @@ readiness and prints status JSON with the new `instance` ID, with or without
 ```text
 $ lf install
 3 live lf process(es) keep their binary through this install: 2 on Loopflow.app lf (0.17.0+a1b2c3d); 1 on lf-e4f5a6b (0.17.0+e4f5a6b)
-this install raises the store reader floor to work_owned_project_actions; listed older lf processes hand off at their next wake
+this install raises the store reader floor to work_owned_project_actions. Direct agy chats that support handoff switch to the installed lf on their next steer.
 ```
 
 `lf install` updates the Machine without ending compatible held conversations

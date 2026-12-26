@@ -96,7 +96,7 @@ struct WorkOutlinerView: View {
         let statuses = WorkStatusFilter.allCases.filter { $0 != .done }
         @Bindable var store = store
         return HStack(spacing: Spacing.sm) {
-            SegmentedSwitch(items: [.init(.projects, "Projects"), .init(.allRecords, "All records")],
+            SegmentedSwitch(items: [.init(.repositories, "Repositories"), .init(.allRecords, "All records")],
                             selection: store.preferences.portfolioScope, compact: true) {
                 store.portfolioFocus = nil
                 store.preferences.portfolioScope = $0

@@ -460,7 +460,7 @@ receipt together, so an interruption mid-receive (such as a failed transcript
 import) leaves no half-placed Task on the destination; retrying
 `lf work move LOO-12 --to mini` reuses the staged worktree and completes once.
 
-If the destination removed the repository from its portfolio, arrival restores
+If the destination removed the repository from **Repositories**, arrival restores
 the checkout at the saved path or clones from the supplied origin and reattaches
 it. If a registered checkout is missing, the move stops and shows the relocation
 command so you can reconnect a moved folder. If the owning Machine is unregistered here,

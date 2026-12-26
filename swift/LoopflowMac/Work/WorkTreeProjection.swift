@@ -281,11 +281,12 @@ extension Work {
 }
 
 enum PortfolioScope: String, Codable, Sendable {
-    case projects, allRecords
+    case repositories = "projects" // Preserve saved Desktop preferences.
+    case allRecords
 }
 
 struct PortfolioQuery: Equatable, Sendable {
-    var scope = PortfolioScope.projects
+    var scope = PortfolioScope.repositories
     var filter = WorkStatusFilter.all
     var attendedOnly = false
     var attended: Set<WorkId> = []
@@ -784,7 +785,7 @@ struct WorkTreeProjection: Sendable {
         setAsideIDs(attended: attended).count
     }
 
-    /// Search and Chat share Projects visibility. Binding and routing keep the full catalog.
+    /// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
     func projectCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
         let hidden = Set(setAsideIDs(attended: attended).flatMap(subtree))
         return catalog.lazy.filter { !hidden.contains($0.id) }
@@ -874,7 +875,7 @@ struct WorkTreeProjection: Sendable {
 
     /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.
     func setAsideMatchLabel(_ query: PortfolioQuery) -> String? {
-        guard query.scope == .projects, !query.search.isEmpty else { return nil }
+        guard query.scope == .repositories, !query.search.isEmpty else { return nil }
         let roots = setAsideIDs(attended: query.attended)
         guard !roots.isEmpty else { return nil }
         let count = memo.withLock { cache in

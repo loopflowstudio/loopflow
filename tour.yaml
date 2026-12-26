@@ -1,9 +1,12 @@
-at: 958c59dcad05229a4424db63217789937674353c
+at: 7cde50c5d4d29be1ab35f341511468834fbf5113
 first:
   - path: docs/surfaces.md
     why: the one-click Reconnect behavior
+  - path: release/unreleased/moved-checkout-found-at.md
+    why: revision 38 upgrade note
   - path: rust/loopflow-model/src/contract/machine_state.rs
     why: new found_at wire field
+  - path: swift/Loopflow/Models/Contract/MachineState.swift
   - path: rust/loopflow-execution/src/ops/machine_state.rs
     why: finds moved checkouts, writes sentence
   - path: rust/loopflow-execution/src/repository/location.rs
@@ -11,6 +14,8 @@ first:
   - path: rust/loopflow-execution/src/portfolio.rs
   - path: swift/LoopflowMac/Repositories/RepositoryCheckout.swift
     why: Reconnect button UI
+  - path: swift/LoopflowMac/Repositories/RepositoriesStore.swift
+    why: keep local found_at out of untracked
 hide:
   - path: tests/fixtures/dto/
     why: regenerated wire fixtures

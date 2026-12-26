@@ -295,6 +295,17 @@ struct PromotionArtifacts<'a> {
     legacy_app_target: Option<&'a Path>,
 }
 
+impl PromotionArtifacts<'_> {
+    fn activation(&self) -> installation::ActivationTargets {
+        installation::ActivationTargets {
+            cli: self.cli_target.to_path_buf(),
+            daemon: None,
+            app: self.app_target.map(Path::to_path_buf),
+            legacy_app: self.legacy_app_target.map(Path::to_path_buf),
+        }
+    }
+}
+
 /// The pure promotion decision. Given the candidate's compatibility with the
 /// store, decide whether the global command may be replaced. Pure over its
 /// inputs — no I/O — so every branch is unit-tested below.
@@ -2325,6 +2336,61 @@ fn active_selection_has_settled_receipt(
     Ok(false)
 }
 
+/// Only promotion verifies artifact bytes. A stream check can skip fetching
+/// them when the requested revision is already settled and still linked.
+fn published_revision_is_active(
+    root: &Path,
+    revision: &str,
+    activation: &installation::ActivationTargets,
+) -> bool {
+    let Ok(installation::InstallationState::Settled(active)) = installation::read_state(root)
+    else {
+        return false;
+    };
+    active.selection.artifact_set.source_revision == revision
+        && published_selection_is_active(
+            root,
+            &active.selection,
+            activation,
+            &store::production_database_path(),
+        )
+        .unwrap_or(false)
+}
+
+fn published_selection_is_active(
+    root: &Path,
+    selection: &installation::InstallSelection,
+    activation: &installation::ActivationTargets,
+    store: &Path,
+) -> Result<bool> {
+    let set = &selection.artifact_set;
+    if selection.source != installation::InstallSource::Published
+        || selection.store != store
+        || !active_selection_has_settled_receipt(root, selection)?
+        || set.artifact(&ArtifactRole::App).is_some() != activation.app.is_some()
+    {
+        return Ok(false);
+    }
+    let cli = set
+        .artifact(&ArtifactRole::Cli)
+        .expect("validated installation has a CLI");
+    let gate = installation::entry_gate_path(root, &ArtifactRole::Cli)?;
+    if !gate.is_file() || verify_cli_target(&cli.path, activation).is_err() {
+        return Ok(false);
+    }
+    if let Some(legacy_app) = &activation.legacy_app {
+        match fs::symlink_metadata(legacy_app) {
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("inspect legacy app {}", legacy_app.display()))
+            }
+        }
+    }
+    Ok(true)
+}
+
 fn active_install_matches_candidate(
     root: &Path,
     active: &loopflow_execution::installation::ActiveInstall,
@@ -2333,16 +2399,9 @@ fn active_install_matches_candidate(
     candidate: &CandidateIdentity,
     store: &Path,
 ) -> Result<bool> {
-    if active.selection.source != loopflow_execution::installation::InstallSource::Published
-        || active.selection.store != store
-    {
-        return Ok(false);
-    }
-    if !active_selection_has_settled_receipt(root, &active.selection)? {
-        return Ok(false);
-    }
     let set = &active.selection.artifact_set;
-    if set.source_revision != candidate.source_revision
+    if !published_selection_is_active(root, &active.selection, &artifacts.activation(), store)?
+        || set.source_revision != candidate.source_revision
         || set.source_identity != candidate.source_identity
     {
         return Ok(false);
@@ -2354,35 +2413,9 @@ fn active_install_matches_candidate(
     set.verify(&required_installation_artifact_roles(
         artifacts.app_source.is_some(),
     ))?;
-    let activation = loopflow_execution::installation::ActivationTargets {
-        cli: artifacts.cli_target.to_path_buf(),
-        daemon: None,
-        app: artifacts.app_target.map(Path::to_path_buf),
-        legacy_app: artifacts.legacy_app_target.map(Path::to_path_buf),
-    };
-    let cli = set
-        .artifact(&loopflow_execution::installation::ArtifactRole::Cli)
-        .expect("verified artifact set has a CLI");
-    let gate = loopflow_execution::installation::entry_gate_path(
-        root,
-        &loopflow_execution::installation::ArtifactRole::Cli,
-    )?;
-    if !gate.is_file() || verify_cli_target(&cli.path, &activation).is_err() {
-        return Ok(false);
-    }
     if let Some(app) = artifacts.app_target {
         if verify_selected_app_bundle(app, set).is_err() {
             return Ok(false);
-        }
-    }
-    if let Some(legacy_app) = artifacts.legacy_app_target {
-        match fs::symlink_metadata(legacy_app) {
-            Ok(_) => return Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("inspect legacy app {}", legacy_app.display()))
-            }
         }
     }
     Ok(true)
@@ -3131,12 +3164,7 @@ fn promote_from_installation(
             .expect("validated published candidate has a CLI")
             .clone(),
         target,
-        activation: loopflow_execution::installation::ActivationTargets {
-            cli: artifacts.cli_target.to_path_buf(),
-            daemon: None,
-            app: artifacts.app_target.map(Path::to_path_buf),
-            legacy_app: artifacts.legacy_app_target.map(Path::to_path_buf),
-        },
+        activation: artifacts.activation(),
         app_was_running: false,
         disposable_store_owned: false,
         server_fence: None,
@@ -3655,7 +3683,10 @@ mod artifact_tests {
         assert_eq!(fs::read(&public).unwrap(), b"selected");
     }
 
-    fn advancing_switch(target: InstallSelection, activation: ActivationTargets) -> SwitchReceipt {
+    pub(super) fn advancing_switch(
+        target: InstallSelection,
+        activation: ActivationTargets,
+    ) -> SwitchReceipt {
         let set = target.artifact_set.clone();
         let candidate = set.artifact(&ArtifactRole::Cli).unwrap().clone();
         SwitchReceipt {

@@ -3,7 +3,7 @@
 //! its Graph. Auto is a setting on the Task, one `task_auto` row, held before
 //! and after it takes up a Graph. The run reads it at each breakpoint,
 //! passing on the default path while it is on, and at each step that merges,
-//! waiting there while it is off.
+//! waiting there until the current off mark has been reviewed.
 
 use crate::durable::GraphProcessFilter;
 use crate::ops::error::OpsResult;
@@ -28,11 +28,17 @@ pub fn starter(
 
 /// Why a Task run waits at its merging `step` while auto is off, and what
 /// lands it. The run prints it as it stops; `lf task status` reads it after.
-pub fn landing_wait(step: &str, off: &Auto, issue: &str) -> String {
-    format!(
-        "Waiting at {step}: auto is off ({}). `lf work update {issue} --auto on` lands it.",
+pub fn landing_wait(step: &str, off: &Auto, issue: &str, review: Option<&str>) -> String {
+    let mut message = format!(
+        "Waiting at {step}: auto is off ({}). Run `lf work update {issue} --auto on` then `lf run {issue}`.",
         off.by
-    )
+    );
+    if let Some(review) = review {
+        message.push_str(&format!(
+            " Or use `lf run {issue} --from {review}` to review and continue."
+        ));
+    }
+    message
 }
 
 /// Who is asking: the caller's Session, with the person named as in the

@@ -173,7 +173,7 @@ pub struct SavedTaskGraphRow {
     pub step: String,
     pub run: Option<(String, crate::graph_process::TaskCarrier)>,
     /// The Task's auto state, which names who takes part next.
-    pub auto: Option<AutoState>,
+    pub auto: Option<Auto>,
     pub pause: Option<PauseStage>,
 }
 
@@ -192,7 +192,7 @@ pub struct SavedTaskGraphRecord {
 pub(super) const SAVED_GRAPH_COLUMNS: &str =
     "p.graph,p.step,p.run_start,p.lf_process_id AS carrier_id,p.run_pid,p.run_os_started_at,p.run_died_at,
      p.checkpoint,p.run_id,CASE WHEN l.paused_at IS NOT NULL THEN l.stopping_sessions IS NOT NULL END AS stopping,
-     a.state AS auto_state,a.set_by AS auto_set_by";
+     a.state AS auto_state,a.set_at AS auto_at,a.set_by AS auto_set_by";
 
 pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
@@ -225,9 +225,13 @@ pub(super) fn read_saved_graph(row: &rusqlite::Row<'_>) -> StoreResult<SavedTask
         .get::<_, Option<String>>("auto_state")?
         .map(|state| -> StoreResult<_> {
             let state = AutoState::parse(&state)?;
-            let _: crate::process::Starter =
+            let by: crate::process::Starter =
                 serde_json::from_str(&row.get::<_, String>("auto_set_by")?)?;
-            Ok(state)
+            Ok(Auto {
+                state,
+                by,
+                at: row.get("auto_at")?,
+            })
         })
         .transpose()?;
     Ok(SavedTaskGraphRow {
@@ -423,7 +427,12 @@ pub(super) fn set_task_auto_in(
     if unset_only && before.is_some() {
         return Ok(before);
     }
-    write_auto_in(conn, task, mark, "REPLACE")?;
+    // A second off, even in the same second, revokes the previous review.
+    let mut mark = mark.clone();
+    if let Some(previous) = &before {
+        mark.at = mark.at.max(previous.at.saturating_add(1));
+    }
+    write_auto_in(conn, task, &mark, "REPLACE")?;
     if before.as_ref().map(|before| before.state) != Some(mark.state) {
         let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
         super::children::insert_task_event_in(
@@ -1600,7 +1609,9 @@ mod tests {
         }
         drop(store);
         let store = crate::test_fixture::open(&path).unwrap();
-        assert_eq!(store.task_auto(&task.id).unwrap(), Some(stopped));
+        assert_eq!(store.task_auto(&task.id).unwrap(), Some(stopped.clone()));
+        store.set_task_auto(&task.id, &stopped, false).unwrap();
+        assert!(store.task_auto(&task.id).unwrap().unwrap().at > stopped.at);
         // `lf work update --auto on` lifts it.
         store
             .set_task_auto(&task.id, &mark(super::AutoState::On, 40), false)

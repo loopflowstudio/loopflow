@@ -10,6 +10,9 @@ use crate::graph::{ConcreteCommand, ConcreteSkill, ConcreteStep, ConcreteXor};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ExecutionCursor {
     pub index: usize,
+    /// The off mark satisfied by the last checkpoint on this path (root only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_off_at: Option<i64>,
     /// The last successful step process, including a corrected provider turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub producer: Option<loopflow_model::id::LfProcessId>,
@@ -137,6 +140,7 @@ impl<E: SkillExecutor> GraphRunner<E> {
         let (outcome, process) = match item {
             ConcreteStep::Breakpoint(stop) => {
                 return Ok(if self.executor.continue_at_breakpoint(stop, cursor)? {
+                    cursor.reviewed_off_at = None;
                     settle_step(items, cursor)
                 } else {
                     Some(GraphOutcome::StoppedAt(stop.name.clone()))
@@ -187,12 +191,20 @@ impl ConcreteXor {
 }
 
 impl ExecutionCursor {
+    pub fn stops_at_landing(&self, auto: Option<&loopflow_storage::sqlite::Auto>) -> bool {
+        auto.is_some_and(|mark| {
+            mark.state == loopflow_storage::sqlite::AutoState::Off
+                && self.reviewed_off_at != Some(mark.at)
+        })
+    }
+
     /// Resolve a parked review and carry the reply to the next worker or pass.
     pub fn continue_from_breakpoint(
         mut self,
         steps: &[ConcreteStep],
         decision: Option<GraphDecision>,
         reply: Option<&str>,
+        reviewed_off_at: Option<i64>,
     ) -> Result<Self> {
         let (body, leaf) = self.current_body(steps);
         if !matches!(body.get(leaf.index), Some(ConcreteStep::Breakpoint(_))) {
@@ -225,6 +237,14 @@ impl ExecutionCursor {
                 iteration.summary = reply.to_owned();
             }
         }
+        self.reviewed_off_at = if verdict
+            .as_ref()
+            .is_some_and(|v| v.decision == GraphDecision::Iterate)
+        {
+            None
+        } else {
+            reviewed_off_at
+        };
         let mut next = self.after_step(steps)?;
         if let Some(reply) = handoff {
             next.leaf_mut().progress.handoff = Some(reply.to_owned());
@@ -630,10 +650,17 @@ mod tests {
             Some(GraphOutcome::Blocked("Which layout?".into()))
         );
         assert_eq!(resumed, cursor);
+        let advanced = resumed
+            .clone()
+            .continue_from_breakpoint(&graph.steps, Some(GraphDecision::Advance), None, Some(42))
+            .unwrap();
+        assert!(advanced.child.is_none());
+        assert_eq!(advanced.reviewed_off_at, Some(42));
         let reply = Some("Use the compact layout");
         resumed = resumed
-            .continue_from_breakpoint(&graph.steps, Some(GraphDecision::Iterate), reply)
+            .continue_from_breakpoint(&graph.steps, Some(GraphDecision::Iterate), reply, Some(42))
             .unwrap();
+        assert_eq!(resumed.reviewed_off_at, None);
         assert_eq!(resumed.leaf().progress.repeats["1"], 1);
         let bypass = RecordingExecutor::default().with_outcomes(
             "work",
@@ -1360,7 +1387,7 @@ mod tests {
             );
         let layout = Some("1b — compact layout");
         let mut cursor = ExecutionCursor::default()
-            .continue_from_breakpoint(&items, None, layout)
+            .continue_from_breakpoint(&items, None, layout, Some(42))
             .unwrap();
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
@@ -1380,7 +1407,7 @@ mod tests {
         // An iteration carries the direction through the repeated steps.
         let repair = Some("Fix the failing edge test");
         cursor = cursor
-            .continue_from_breakpoint(&items, Some(GraphDecision::Iterate), repair)
+            .continue_from_breakpoint(&items, Some(GraphDecision::Iterate), repair, Some(42))
             .unwrap();
         let executor2 = RecordingExecutor::default()
             .stop_at("after-ship-review")
@@ -1407,7 +1434,7 @@ mod tests {
         // Advance with a one-step reply: clears loop direction, reaches deliver once, not verify.
         let follow_up = Some("Note the follow-up in PR");
         cursor = cursor
-            .continue_from_breakpoint(&items, None, follow_up)
+            .continue_from_breakpoint(&items, None, follow_up, Some(42))
             .unwrap();
         let executor3 = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor3.clone())
@@ -1446,7 +1473,7 @@ mod tests {
 
         let reply = Some("Collapse lf answer into lf run");
         let mut cursor = ExecutionCursor::default()
-            .continue_from_breakpoint(&items, None, reply)
+            .continue_from_breakpoint(&items, None, reply, Some(42))
             .unwrap();
         let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())

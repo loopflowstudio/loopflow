@@ -2195,7 +2195,7 @@ async fn snapshot_task_detail(
             observed,
             section,
             runtime.owner.is_some() || pr.as_ref().is_some_and(|pr| pr.publication.is_some()),
-            facts.auto.get(&task.id).copied(),
+            facts.auto.get(&task.id).map(|mark| mark.state),
             breakpoint.is_some(),
             repository.activity.get(&task.id),
         ),

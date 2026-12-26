@@ -128,6 +128,7 @@ impl StandaloneContinuation {
                 &checkpoint.graph.steps,
                 decision,
                 reason,
+                None,
             )?;
         } else if let Some(reason) = reason {
             let handoff = checkpoint
@@ -521,6 +522,14 @@ pub fn reply_checkpoint(
     use loopflow_execution::{engine::launch, ops::task};
     use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId};
 
+    // run.answer carries an explicit party and cannot represent a batch stand-in.
+    if cli.batch {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "a fenced reply cannot take -b. Use `lf -b run <WORK>` for batch continuation.\n",
+        )
+        .into());
+    }
     if args.reason.is_some() {
         return Err(clap::Error::raw(
             clap::error::ErrorKind::ArgumentConflict,
@@ -1171,7 +1180,7 @@ impl RunningGraph<'_> {
     }
 
     /// Where a Task run waits instead of merging: the step about to run merges
-    /// and someone turned auto off. Read when the step is reached, so a stop
+    /// and the current off mark still needs a review. Read when the step is reached, so a stop
     /// made mid-run counts; an unreadable mark fails the step.
     fn stopped_landing(&self, cursor: &ExecutionCursor) -> Result<Option<String>> {
         let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) else {
@@ -1189,7 +1198,7 @@ impl RunningGraph<'_> {
             .store
             .sqlite
             .task_auto(task)?
-            .filter(|mark| mark.state == AutoState::Off)
+            .filter(|mark| cursor.stops_at_landing(Some(mark)))
         else {
             return Ok(None);
         };
@@ -1201,7 +1210,12 @@ impl RunningGraph<'_> {
             .ok_or_else(|| anyhow::anyhow!("Task {task} is not recorded"))?;
         eprintln!(
             "{}",
-            loopflow_execution::ops::task::auto::landing_wait(&step, &stop, &issue)
+            loopflow_execution::ops::task::auto::landing_wait(
+                &step,
+                &stop,
+                &issue,
+                loopflow_execution::task_graph::review_before_landing(self.steps, &step)
+            )
         );
         Ok(Some(step))
     }

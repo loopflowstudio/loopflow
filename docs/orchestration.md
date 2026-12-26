@@ -837,19 +837,21 @@ lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
     without writing an auto-off mark.
 - At a landing wait, the status names the available exits:
   - When the Flow has a checkpoint before `land`:
-    "Waiting at land: auto is off (Maya). `lf work update INF-1 --auto on`
-    lands it, or `lf run INF-1 --from after-ship-review` to take
-    after-ship-review yourself."
+    "Waiting at land: auto is off (Maya). Run `lf work update INF-1 --auto on`
+    then `lf run INF-1`. Or use `lf run INF-1 --from after-ship-review` to review
+    and continue."
     On the CLI, either turn Auto on (`lf work update <WORK> --auto on`) and
     run `lf run <WORK>`, or jump back with `lf run <WORK> --from <checkpoint>`
     and take that checkpoint yourself.
   - When the Flow has no checkpoint before `land`:
-    "Waiting at land: auto is off (Maya). `lf work update INF-1 --auto on`
-    lands it."
+    "Waiting at land: auto is off (Maya). Run `lf work update INF-1 --auto on`
+    then `lf run INF-1`."
 - Off stays off: `lf run`, `lf -b run`, `lf run --from <step>`, and `auto: on`
   in configuration never flip an `off` mark back to `on`. `lf -b run` crosses
   checkpoints for that invocation only, counts as a stand-in, and still waits
-  before `land` while auto is off.
+  before `land` when it stands in at a checkpoint under off. Use the Work ID
+  for batch continuation. A reply to a specific checkpoint generation requires
+  an explicit answer and rejects `-b`.
 - Never set, a Run that reaches a merging step lands; `lf run` says so on
   its `merges:` line. A failing Run leaves auto alone.
 - Reopening a Task clears auto.

@@ -4475,6 +4475,122 @@ fn auto_off_kills_nothing_and_its_run_carries_on() {
 }
 
 #[test]
+fn auto_off_lands_once_a_person_takes_a_checkpoint_after_it() {
+    review_and_land(false);
+}
+
+#[test]
+fn auto_off_fenced_answer_survives_pause_and_resume() {
+    review_and_land(true);
+}
+
+fn review_and_land(pause: bool) {
+    let task = stand_in_task();
+    task.repo.create_file(
+        ".lf/graphs/review-land.yaml",
+        "- graph: proof\n- checkpoint: review\n- demo\n- cmd: land\n",
+    );
+    task.repo.stage_all();
+    task.repo.commit("Review before landing");
+    let home = task.home.path();
+    let shim = home.join("lf");
+    crate::graph_tests::write_executable(
+        &shim,
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  land*) touch "$LF_HOME/landed"; exit 0;;
+esac
+exec '{}' "$@"
+"#,
+            loopflow_test_support::lf_binary()
+        ),
+    );
+    task.ok(&["work", "update", "INF-123", "--auto", "off"]);
+    task.task_run_ok(&["run", "INF-123", "review-land"]);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    let batch = task.task_run(&["-b", "run", "INF-123", "--generation", "1"]);
+    assert!(
+        !batch.success() && batch.text.contains("cannot take -b"),
+        "{}",
+        batch.text
+    );
+    if pause {
+        fs::write(home.join("hold"), "").unwrap();
+        task.ok(&["run", "INF-123", "--generation", "1"]);
+        wait_for("the worker after the fenced answer", || {
+            !stand_ins(&task).is_empty()
+        });
+        task.ok(&["task", "pause", "INF-123"]);
+        fs::remove_file(home.join("hold")).unwrap();
+    }
+    let ran = task.ran(
+        command(task.repo.path(), home, &["run", "INF-123"])
+            .env("LF_BIN", &shim)
+            .output()
+            .unwrap(),
+    );
+    assert!(ran.success(), "{}", ran.text);
+    assert!(home.join("landed").exists(), "{}", ran.text);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert_eq!(task.status()["auto"]["state"], "off");
+}
+
+#[test]
+fn auto_off_holds_after_a_stand_in_or_a_later_off() {
+    for case in ["batch", "session", "auto", "later"] {
+        let task = stand_in_task();
+        task.repo.create_file(
+            ".lf/graphs/review-land.yaml",
+            "- graph: proof\n- checkpoint: review\n- demo\n- cmd: land\n- checkpoint: after\n",
+        );
+        task.repo.stage_all();
+        task.repo
+            .commit("Hold the worker between review and landing");
+        let home = task.home.path();
+        let off = || task.ok(&["work", "update", "INF-123", "--auto", "off"]);
+        if case == "auto" {
+            task.auto_on();
+        } else {
+            if case != "later" {
+                off();
+            }
+            task.task_run_ok(&["run", "INF-123", "review-land"]);
+            assert!(at_breakpoint(&task.graph()["position"], "review"));
+        }
+        fs::write(home.join("hold"), "").unwrap();
+        let args: &[&str] = match case {
+            "auto" => &["run", "INF-123", "review-land"],
+            "batch" => &["-b", "run", "INF-123"],
+            _ => &["run", "INF-123"],
+        };
+        let mut cmd = command(task.repo.path(), home, args);
+        if case == "session" {
+            cmd.env("LF_CALLER_SESSION", "session_other");
+        }
+        let child = cmd
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for("the worker after review", || !stand_ins(&task).is_empty());
+        if matches!(case, "auto" | "later") {
+            off();
+        }
+        fs::remove_file(home.join("hold")).unwrap();
+        let ran = task.ran(child.wait_with_output().unwrap());
+        assert!(ran.success(), "{case}: {}", ran.text);
+        assert_eq!(task.graph()["position"], at("land"), "{case}");
+        let status = task.text_status();
+        assert!(
+            status.contains("lf run INF-123 --from review"),
+            "{case}: {status}"
+        );
+    }
+}
+
+#[test]
 fn auto_off_sticks_through_a_headless_relaunch() {
     let task = stand_in_task();
     task.repo
@@ -4491,7 +4607,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         ran.text.contains("Waiting at land: auto is off (")
             && ran
                 .text
-                .contains("`lf work update INF-123 --auto on` lands it."),
+                .contains("`lf work update INF-123 --auto on` then `lf run INF-123`."),
         "{}",
         ran.text
     );
@@ -4512,7 +4628,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     let text = task.text_status();
     assert!(
         text.contains("latest Graph: Waiting at land: auto is off (")
-            && text.contains("`lf work update INF-123 --auto on` lands it."),
+            && text.contains("`lf work update INF-123 --auto on` then `lf run INF-123`."),
         "{text}"
     );
     assert!(text.contains("action: no_action"), "{text}");
@@ -4523,7 +4639,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         held.contains("latest Graph: Waiting at land while the Task is paused"),
         "{held}"
     );
-    assert!(!held.contains("auto on INF-123` lands it"), "{held}");
+    assert!(!held.contains("lf work update INF-123 --auto on"), "{held}");
     assert_eq!(task.graph()["control"]["action"], "wait");
     task.ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("land"));

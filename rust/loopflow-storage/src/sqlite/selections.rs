@@ -175,7 +175,7 @@ mod tests {
                  VALUES (?2,?1,?1,'root','FIX-0','Root',1,0,NULL),
                         (?3,?1,?2,'nested','FIX-1','Nested',1,0,NULL),
                         ('a',?1,?2,NULL,'FIX-2','Waiting',1,2,NULL),
-                        ('task_123456789abcdef0123456789abcdef0',?1,?3,NULL,'lf-123456789abcdef0123456789abcdef0','Started',1,1,NULL),
+                        ('task_123456789abcdef0123456789abcdef0',?1,?3,NULL,NULL,'Started',1,1,NULL),
                         ('c',?1,?3,NULL,'FIX-4','Closed',1,0,'completed'),
                         ('d',?1,?1,NULL,'FIX-5','Elsewhere',1,3,NULL)",
                 rusqlite::params![repo.as_str(),root,nested],

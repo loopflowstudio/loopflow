@@ -3525,7 +3525,6 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     let store = &fixture.store;
     let mut parent = fixture.task.clone();
     parent.id = TaskId::new();
-    parent.identifier = "WORK-1".into();
     parent.tracker_id = None;
     store.sqlite.seed_unplaced_task(&parent);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
@@ -3540,7 +3539,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         [fixture.task.id.as_str()],
     )
     .unwrap();
-    let complete = |policy| super::task_complete(repo.path(), "WORK-1", None, policy);
+    let complete = |policy| super::task_complete(repo.path(), parent.id.as_str(), None, policy);
     let abandon = Some(loopflow_storage::sqlite::children::ChildPolicy::Abandon);
     let refusal = |policy| {
         let error = crate::engine::Error::written(&complete(policy).unwrap_err().into());

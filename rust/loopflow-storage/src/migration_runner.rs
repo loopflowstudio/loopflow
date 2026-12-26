@@ -5164,7 +5164,7 @@ mod tests {
         .unwrap();
         apply_pending_migrations(&observers(), &build(), &conn);
         let stop: (i64, Option<String>, Option<String>) = conn.query_row(
-            "SELECT ship_stopped_at,ship_stopped_lf_process_id,ship_stopped_person FROM tasks WHERE issue_identifier='STOP-1'",
+            "SELECT ship_stopped_at,ship_stopped_lf_process_id,ship_stopped_person FROM tasks WHERE id='task_00000000000040008000000000000001'",
             [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
         ).unwrap();
         assert_eq!(stop, (25, None, None));

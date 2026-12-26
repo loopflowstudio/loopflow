@@ -1722,11 +1722,8 @@ fn steer_across_upgrade(
         revents: 0,
     };
     // SAFETY: one live descriptor and one writable pollfd.
-    assert_eq!(
-        unsafe { libc::poll(&mut poll, 1, 10000) },
-        1,
-        "server never requested a wake"
-    );
+    let ready = unsafe { libc::poll(&mut poll, 1, 10000) };
+    assert_eq!(ready, 1, "server never requested a wake");
     let (mut server, _) = listener.accept().unwrap();
     if exit == ChatWakeExit::Upgrade {
         install_chat_resumer(entry);

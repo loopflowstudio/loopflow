@@ -12,7 +12,7 @@ use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
     AdmissionCarrier, InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
 };
-use loopflow_storage::sqlite::{AutoState, SqliteStore};
+use loopflow_storage::sqlite::{Auto, SqliteStore};
 use loopflow_storage::work::task::Task;
 
 use crate::engine::{creation, Error, ErrorCode};
@@ -198,14 +198,12 @@ pub(in crate::ops) async fn admit(
             },
             merges,
             None,
+            None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
         let configured = selection.graph.configured_auto();
         let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto
-            .as_ref()
-            .or(configured.as_ref())
-            .map(|mark| mark.state);
+        let auto = saved_auto.as_ref().or(configured.as_ref());
         let initial = initial_run(&selection, auto, merges)?;
         validate_agents(
             &selection,
@@ -447,16 +445,14 @@ pub(super) fn validate_agents(
 
 pub(super) fn initial_run(
     selection: &task::TaskRunSelection,
-    auto: Option<AutoState>,
+    auto: Option<&Auto>,
     merges: fn(&[String]) -> bool,
 ) -> Result<InitialRun> {
     let Some(start) = &selection.start else {
         return Ok(InitialRun::At(crate::task_graph::END.into()));
     };
     let graph = selection.graph.graph();
-    let from_review = matches!(&selection.graph,
-        task::SelectedGraph::Continue(row) if row.breakpoint.is_some());
-    if auto == Some(AutoState::Off) && !from_review {
+    if start.cursor.stops_at_landing(auto) {
         if let Some(step) = graph.landing_at(&start.place, merges) {
             return Ok(InitialRun::At(step));
         }

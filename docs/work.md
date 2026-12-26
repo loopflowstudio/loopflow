@@ -981,19 +981,18 @@ can replay a refusal once. The next exchange retries the pending edit.
 ### Linear or Asana (two-way sync)
 
 Coworkers do not need to install `lf`: they keep working in Linear or Asana,
-and changes stay synchronized both ways:
+and changes stay synchronized both ways.
+
+Sign in to your tracker on the repository's plan hub, then run
+`lf repo tracker connect` to check your credential, resolve the team, and
+print the `repo.tracker.<provider>.team` block for `.lf/config.yaml`:
 
 ```bash
 lf machine auth login linear                    # or: lf machine auth login asana
 ```
 
-For Linear, each repository claims one Linear Team (1:1) by writing a
-`<!-- loopflow-repository: owner/repo -->` marker in that Team's description.
-Run `lf repo tracker claim` on the repository's plan hub to claim an existing
-unmarked Team by key or ID, or pass `--create` to create a new claimed Team:
-
 ```text
-$ lf repo tracker claim LOO
+$ lf repo tracker connect linear LOO
 Claimed Linear Team LOO (9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f) for acme/app.
 Add to .lf/config.yaml and commit in Git:
 
@@ -1001,39 +1000,50 @@ repo:
   tracker:
     linear:
       team: "9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f"
+
+$ lf repo tracker connect asana https://app.asana.com/0/team/1200123/overview
+Found Asana team Design (1200123).
+Tasks sync to its project "app".
+Add to .lf/config.yaml and commit in Git:
+
+repo:
+  tracker:
+    asana:
+      team: "1200123"
 ```
 
 ```bash
-lf repo tracker claim                              # claim the Team already set in .lf/config.yaml
-lf repo tracker claim LOO                          # claim an existing unmarked Team by key or ID
-lf repo tracker claim --create "App" --key APP     # create a new claimed Team
-lf repo tracker claim LOO --json                   # machine-readable Team ID, key, and YAML snippet
+lf repo tracker connect                                     # verify the tracker team already set in .lf/config.yaml
+lf repo tracker connect linear LOO                          # claim an existing unmarked Linear Team by key or ID
+lf repo tracker connect linear --create "App" --key APP     # create a new claimed Linear Team
+lf repo tracker connect asana 1200123                       # verify an Asana team by URL or numeric GID
+lf repo tracker connect linear LOO --json                   # JSON with team ID, name, and YAML snippet
 ```
 
-`lf repo tracker claim` never edits `.lf/config.yaml` (the shared config file
-stays read-only to `lf`): merge the printed `repo.tracker.linear.team` block
-into `.lf/config.yaml` and commit it in Git. If you already use
-`tracker.linear.team` or `planning: {provider: linear, team: …}`, keep that
-spelling.
+`lf repo tracker connect` never edits `.lf/config.yaml` (the shared config
+file stays read-only to `lf`): merge the printed block into `.lf/config.yaml`
+and commit it in Git. Nothing syncs until that binding is committed. If you
+already use `tracker.<provider>.team` or `planning: {provider: …, team: …}`,
+keep that spelling.
 
-- Claiming an existing Team never creates one — a mistyped key or ID fails
-  instead of adding a Team to your workspace.
-- `--create <NAME> --key <KEY>` requires both values and refuses if `.lf/config.yaml`
-  already binds a Team or if the name or key already exists.
-- Repeating a claim for the same repository is a no-op. If the Team is claimed
-  by another repository (for example after renaming the Git `origin`), the
-  command refuses and names the owning repository; update the
-  `loopflow-repository:` marker in the Team's Linear description to move it.
-
-Asana teams do not need claiming (`lf repo tracker claim` refuses in an
-Asana-configured repository). Commit your team gid or URL in `.lf/config.yaml`:
-
-```yaml
-# .lf/config.yaml
-tracker:
-  asana:
-    team: "<team-gid-or-url>"
-```
+- **One binding per repository:** if `.lf/config.yaml` already names a
+  different tracker or team, `lf repo tracker connect` refuses before calling
+  the tracker. Edit `.lf/config.yaml` in Git to switch.
+- **Linear:** each repository claims one Linear Team (1:1) by writing a
+  `<!-- loopflow-repository: owner/repo -->` marker in that Team's description
+  (using the repository's Git `origin`). Connecting an existing Team never
+  creates one — a mistyped key or ID fails instead of adding a Team.
+  `--create <NAME> --key <KEY>` requires both values and refuses if a Team is
+  already bound or if the name or key already exists. Repeating for the same
+  repository is a no-op; if another repository owns the Team (for example
+  after renaming `origin`), the command refuses and names the owner so you can
+  update the marker in Linear.
+- **Asana:** pass the team's URL (copied from Asana) or numeric GID. The
+  command verifies the team with one read, writes no marker to the team, and
+  needs no Git `origin`; Tasks sync to the team project named after the
+  repository (found or created on first sync). A team URL committed in
+  `.lf/config.yaml` matches its numeric GID. `--create` is Linear-only —
+  create the team in Asana first, then pass its URL or GID.
 
 | A coworker in Linear or Asana… | Loopflow… |
 |---|---|

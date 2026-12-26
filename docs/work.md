@@ -178,8 +178,9 @@ position. At a checkpoint it accepts the saved decision, or applies the
 decision and reason you supply. A step that failed before the pause keeps
 its history. To turn Auto on before continuing, run
 `lf work update LOO-12 --auto on` and then `lf run LOO-12`.
-At a landing stop with Auto off, turn on Auto (`lf work update LOO-12 --auto on`)
-and run `lf run LOO-12` to land. At the end, use
+At a landing stop with Auto off—or at `end` of a non-landing Flow with an open
+PR—turn on Auto (`lf work update LOO-12 --auto on`) and run `lf run LOO-12` to
+land it. At `end` with no open PR (or once merged), use
 `lf work complete LOO-12`.
 
 [Unassigning](#unassign-a-task) clears the pause and releases the checkout.

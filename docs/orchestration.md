@@ -796,8 +796,31 @@ lf work show LOO-12                                   # LOO-12  moving · auto: 
 lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 ```
 
+When a non-landing Flow such as `pursue` finishes at `end` with an open PR,
+turning Auto on in Desktop or Mobile—or setting `--auto on` and running
+`lf run <WORK>`—takes up `deliver` once (`reflect` → `cmd: land`) to land the
+PR and complete the Task:
+
+```console
+$ lf work update LOO-12 --auto on
+LOO-12: auto on
+
+$ lf run LOO-12
+LOO-12 · deliver from reflect running as Run run_019a4f8c
+  merges: this run may merge the PR; `lf work update LOO-12 --auto off` stops it
+  follow: lf run show run_019a4f8c
+```
+
 - Turn auto on while `build` runs and the Run takes the recommendation
   when it reaches the checkpoint after `ship-review`.
+- At `end` of a Flow other than `deliver` with an open PR and auto on, turning
+  on **Auto** in Desktop or Mobile (or running `lf run <WORK>`) clears any
+  stale pending-completion error from the finished Flow and takes up `deliver`
+  once. If the PR already merged on GitHub, turning on **Auto** settles
+  completion directly without running `deliver`. Passing `--from <step>` or
+  another Flow name still overrides `deliver`. If `deliver` itself ends with
+  the PR still open—or when auto is off, auto is unset, or there is no open
+  PR—`lf run` at `end` refuses rather than looping.
 - `lf work update <WORK> --auto off` kills nothing. The Run waits at its next
   checkpoint, or before a merging step (`lf land` or `pr-land`):
   "Waiting at pr land: auto is off (Maya). `lf work update INF-1 --auto on`

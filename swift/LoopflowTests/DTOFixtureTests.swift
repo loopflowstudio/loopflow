@@ -7,6 +7,18 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func workflowDeliveryIsRequiredEvenWhenNull() throws {
+        let data = try loadFixtureData("graph_catalog.json")
+        let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let composition = try loadFixture("graph_composition.json")
+        for (entry, expected) in [(entries[0], Optional(GraphDelivery.land)), (composition, nil)] {
+            let workflow = try #require(entry["workflow"] as? [String: Any])
+            let outline = try roundTrip(WorkflowOutline.self, workflow)
+            #expect(outline.delivery == expected)
+            try requireKeys(WorkflowOutline.self, in: workflow, ["delivery"])
+        }
+    }
+
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
         let files = try loadFixture("task_files.json")
         let changes = try #require(files["changes"] as? [String: Any])

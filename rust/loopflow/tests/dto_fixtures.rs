@@ -572,6 +572,12 @@ fn graph_compositions_round_trip_distinct_compositions_and_required_children() {
     let entry: GraphCatalogEntry = serde_json::from_str(json).unwrap();
     let value: serde_json::Value = serde_json::from_str(json).unwrap();
     assert_eq!(serde_json::to_value(&entry).unwrap(), value);
+    let mut missing = value.clone();
+    missing["workflow"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delivery");
+    assert!(serde_json::from_value::<GraphCatalogEntry>(missing).is_err());
     let mut missing = value;
     missing["composition"]["items"][2]
         .as_object_mut()

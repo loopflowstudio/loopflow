@@ -579,9 +579,22 @@ fn first_step(steps: &[WorkflowStep]) -> &str {
     steps.first().map_or(END, |step| step.name.as_str())
 }
 
+/// Highest delivery step reachable on any path, in increasing order.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum GraphDelivery {
+    Publish,
+    Land,
+}
+
 /// A Graph as the workflow line shows it before any Task stands on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkflowOutline {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub delivery: Option<GraphDelivery>,
     pub start: WorkflowControl,
     /// The Graph's top-level steps in order, as `TaskGraph.steps` carries them.
     pub steps: Vec<WorkflowStep>,
@@ -592,7 +605,19 @@ pub struct WorkflowOutline {
 }
 
 impl WorkflowOutline {
-    pub fn of(steps: &[ConcreteStep]) -> Self {
+    pub fn of(
+        steps: &[ConcreteStep],
+        command_delivery: fn(&[String]) -> Option<GraphDelivery>,
+    ) -> Self {
+        let delivery = occurrences(steps)
+            .filter_map(|step| match step {
+                ConcreteStep::Command(command) => command_delivery(&command.item.argv()),
+                ConcreteStep::Skill(skill) if skill.skill.name == "review-and-publish" => {
+                    Some(GraphDelivery::Publish)
+                }
+                _ => None,
+            })
+            .max();
         let WorkflowTrack {
             steps, breakpoints, ..
         } = workflow(steps);
@@ -602,6 +627,7 @@ impl WorkflowOutline {
             [rest @ .., last] => format!("You take part at {} and {last}.", rest.join(", ")),
         };
         Self {
+            delivery,
             start: WorkflowControl::run(first_step(&steps)),
             steps,
             breakpoints,
@@ -967,7 +993,7 @@ pub(crate) mod tests {
         ] {
             let graph = CapturedGraph::load(name, repo.path()).unwrap().unwrap();
             assert_eq!(
-                super::WorkflowOutline::of(&graph.steps).breakpoints,
+                super::WorkflowOutline::of(&graph.steps, |_| None).breakpoints,
                 stops,
                 "{name}"
             );

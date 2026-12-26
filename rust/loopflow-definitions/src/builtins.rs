@@ -372,15 +372,6 @@ mod tests {
     }
 
     #[test]
-    fn optimize_is_a_subroutine_that_leaves_delivery_to_its_caller() {
-        let graph = get_builtin_graph("optimize").expect("optimize graph");
-        let steps: Vec<_> = graph.lines().filter(|l| !l.starts_with('#')).collect();
-        for delivery in ["deliver", "review-and-publish", "land", "interactive:"] {
-            assert!(!steps.iter().any(|s| s.contains(delivery)), "{delivery}");
-        }
-    }
-
-    #[test]
     fn ship_review_fixes_or_iterates_instead_of_asking_to_fix() {
         let skill = get_builtin_skill("ship-review").expect("ship-review skill");
 

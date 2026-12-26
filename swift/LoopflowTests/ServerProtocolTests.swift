@@ -331,6 +331,12 @@ struct ServerProtocolTests {
         #expect(saved.sentence == "Saved \(saved.id) · \(delivery.sentence)")
     }
 
+    @Test func graphDeliveryMatchesServerSchema() throws {
+        let definitions = try #require(schema()["$defs"] as? [String: [String: Any]])
+        let values = try #require(definitions["GraphDelivery"]?["enum"] as? [String])
+        #expect(Set(values) == Set(GraphDelivery.allCases.map(\.rawValue)))
+    }
+
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
     private func schema() throws -> [String: Any] {
         let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/dto/server_schema.json"))

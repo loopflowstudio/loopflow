@@ -206,8 +206,12 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
         other => other.into(),
     };
     if json {
-        let entry =
-            loopflow_execution::graph::compiled::graph_catalog_entry(name, repo).map_err(error)?;
+        let entry = loopflow_execution::graph::compiled::graph_catalog_entry(
+            name,
+            repo,
+            crate::lf::navigation::command_delivery,
+        )
+        .map_err(error)?;
         println!("{}", serde_json::to_string(&entry)?);
     } else {
         let graph = loopflow_execution::graph::load_authored_graph(name, repo).map_err(error)?;
@@ -221,7 +225,10 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
 
 /// `lf flow ls [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
-    let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
+    let catalog = loopflow_execution::graph::compiled::graph_catalog(
+        repo,
+        crate::lf::navigation::command_delivery,
+    )?;
     if json {
         println!("{}", serde_json::to_string(&catalog)?);
         return Ok(());
@@ -253,11 +260,15 @@ fn catalog_lines(
                 (None, Some(description)) => description.clone(),
                 (None, None) => String::new(),
             };
-            if detail.is_empty() {
-                entry.name.clone()
-            } else {
-                format!("{:width$}  {detail}", entry.name)
-            }
+            use loopflow_execution::task_graph::GraphDelivery;
+            let delivery = match entry.workflow.as_ref().and_then(|outline| outline.delivery) {
+                Some(GraphDelivery::Land) => "lands",
+                Some(GraphDelivery::Publish) => "publishes",
+                _ => "",
+            };
+            format!("{:width$}  {delivery:9}  {detail}", entry.name)
+                .trim_end()
+                .to_owned()
         })
         .collect()
 }

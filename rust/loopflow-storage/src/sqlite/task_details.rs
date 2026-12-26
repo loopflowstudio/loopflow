@@ -8,7 +8,7 @@ use super::children::{ids_json, map_task_event_row, tracker_states_in};
 use super::task_pause::PauseCleanup;
 use super::work_tree::{work_links_in, work_rows_in, WorkLink, WorkRow};
 use super::workspaces::{map_task_pr_row, TASK_PR_COLUMNS};
-use super::{AutoState, SqliteStore};
+use super::{Auto, AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
 use crate::work::task::{Task, TaskEvent, TaskId, TaskPr, TaskPrId};
@@ -50,7 +50,7 @@ pub struct TaskDetailFacts {
     /// Each Task parked at a breakpoint: its breakpoint name and saved arrival JSON.
     pub breakpoints: HashMap<TaskId, (String, String)>,
     /// Auto marks set on these Tasks.
-    pub auto: HashMap<TaskId, AutoState>,
+    pub auto: HashMap<TaskId, Auto>,
     pub tracker_actions: HashMap<TaskId, TrackerActions>,
     pub repository_paths: HashMap<RepositoryId, String>,
 }
@@ -77,7 +77,7 @@ impl SqliteStore {
             },
         )?;
         let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
-        let auto = auto_states_in(&snapshot, &json)?;
+        let auto = auto_marks_in(&snapshot, &json)?;
         let mut working_groups = HashMap::new();
         let mut inspect = HashSet::new();
         for task in tasks {
@@ -94,7 +94,7 @@ impl SqliteStore {
             let observed = state.observed_here(remote);
             let (group, check_graph) = WorkingGroup::before_graph(
                 held,
-                auto.get(&task.id).copied() == Some(AutoState::On),
+                auto.get(&task.id).map(|mark| mark.state) == Some(AutoState::On),
                 observed.is_some(),
             );
             working_groups.insert(task.id.clone(), group);
@@ -124,7 +124,7 @@ impl SqliteStore {
                         graph: &graph,
                         step: &step,
                         cursor: run_start.as_deref(),
-                        auto: auto.get(&id).copied(),
+                        auto: auto.get(&id),
                     })? {
                         working_groups.insert(id.clone(), WorkingGroup::Shipping);
                     }
@@ -232,25 +232,23 @@ pub struct GraphDetailInput<'a> {
     pub graph: &'a str,
     pub step: &'a str,
     pub cursor: Option<&'a str>,
-    pub auto: Option<AutoState>,
+    pub auto: Option<&'a Auto>,
 }
 
 /// Execution interprets the cursor and the CLI recognizes commands that land a PR.
 pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<bool>;
 
 /// Read only the auto marks on the Tasks in this reading.
-fn auto_states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, AutoState>> {
+fn auto_marks_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, Auto>> {
     let mut statement = conn.prepare(
-        "SELECT task_id,state FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
+        "SELECT task_id,state AS auto_state,set_at,set_by FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = statement.query_map([ids], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    rows.map(|row| {
-        let (id, state) = row?;
-        Ok((TaskId::from_raw(id), AutoState::parse(&state)?))
-    })
-    .collect()
+    let mut rows = statement.query([ids])?;
+    let mut marks = HashMap::new();
+    while let Some(row) = rows.next()? {
+        marks.insert(TaskId::from_raw(row.get::<_, String>(0)?), Auto::read(row)?);
+    }
+    Ok(marks)
 }
 
 fn keyed<K: std::hash::Hash + Eq, V>(

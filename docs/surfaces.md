@@ -176,7 +176,7 @@ its existing conversation without changing attendance or starting a Session
 or Run. Use **Companion** to review changes, read files and follow the workflow
 beside your conversation.
 
-- **Portfolio (`M`).** Switch between **Projects** and **All records**,
+- **Portfolio (`M`).** Switch between **Repositories** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
   or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
   title, short name, or tracker identifier and only the start of a Work ID,
@@ -185,7 +185,7 @@ beside your conversation.
   When space is tight, the filters share one menu.
 
   ```text
-  [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
+  [ Repositories | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
 
   Work                            Open  Waiting  Working  Stopped  State
   ────────────────────────────────────────────────────────────────────────────────────
@@ -226,11 +226,11 @@ beside your conversation.
     a local unbound Session can be bound to Work from its Page. Provider limits
     appear above the table. Machines reporting an identical limit share one
     callout with their names and any cached reading times.
-  - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
+  - **Repositories vs. All records.** Desktop, Mobile, and `lf work ls --all`
     share the [server's set-aside list](server.md#machine-routing).
-    A registered repository stays in **Projects** if any Machine reports a
-    current checkout or execution in its subtree (attended or held Work,
-    live or dormant Sessions, live Workspaces, or an unended primary Run).
+    The **Repositories** scope keeps a repository visible if any Machine
+    reports a current checkout or execution in its subtree (attended or held
+    Work, live or dormant Sessions, live Workspaces, or an unended primary Run).
     Open plans alone do not keep a missing or temporary checkout visible.
     Unreadable checkouts stay current unless removed, excluded by manual
     membership, or superseded by another ID. Deleted temporary checkouts
@@ -238,18 +238,20 @@ beside your conversation.
     If a Machine has no live or cached reading, every repository stays
     visible and the footer names each missing Machine.
     Switch to **All records** or click **N set aside** in the sidebar footer
-    to see each Machine's reason. Hover a clipped reason to read it in full.
-    Searching in **Projects** with zero matches
+    to see each Machine's reason, such as
+    `Not in the manual list (/src/other). · Desk`. Hover a clipped reason
+    to read it in full.
+    Searching in **Repositories** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
-    records match. Your **Projects │ All records** scope persists in window
-    preferences without entering Back/Forward history.
+    records match. Desktop saves your scope in window preferences without
+    adding a Back/Forward history entry.
 - **Sidebar tree and quiet status.** The sidebar renders the same recursive
   project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
   a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
   filter chips. Expansion and selection are shared with **Portfolio**, so
   expanding a branch in either keeps it open in both, and opening any Work
   reveals its ancestors in the tree without altering attendance. The sidebar
-  always lists **Projects**; set-aside records stay in **Portfolio → All
+  always lists **Repositories**; set-aside records stay in **Portfolio → All
   records**. Each row is single-line with its short name (plus any project
   disambiguator) and carries no trailing status words when healthy. Attended
   rows show a quiet trailing bell icon; hover or keyboard focus reveals a bell
@@ -318,7 +320,7 @@ beside your conversation.
     and Work IDs come first, ahead of recent visits and commands, before
     Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
     to open `LOO-12` even when `LOO-120` also matches.
-  - **⌘K** skips repositories and Work set aside by **Projects**, even when
+  - **⌘K** skips set-aside repositories and Work, even when
     Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
     You can still find `My Work` and ended Work under current projects.
   - Choose **N matches in set-aside records** to open **Portfolio → All
@@ -651,7 +653,7 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
-  Work (skipping repositories and Work set aside from **Projects**, matching
+  Work (skipping set-aside repositories and Work, matching
   **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local
   checkout. You can type any reference by hand. Use `↑` and `↓` to choose,
   `Tab` or `Enter` to accept, and `Esc`
@@ -870,9 +872,9 @@ edits retry lost links up to a 60-second wall-clock cap before surfacing
 ### Repositories
 
 Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
-The window shows the same repositories as **Portfolio → Projects**. It opens
-on the repository with the most measured tokens in the last 24 hours, or the
-first in display order if none were measured.
+The window lists the same repositories as **Portfolio → Repositories**.
+It opens on the repository with the most measured tokens in the last 24 hours,
+or the first in display order if none were measured.
 
 Click a card or use **↑** and **↓** then **Return** to swap repositories.
 Cards show 30-day totals and move above the graph in narrow windows. Each

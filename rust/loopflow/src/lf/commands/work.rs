@@ -843,12 +843,7 @@ pub(super) fn set_auto(
         .is_some_and(|mark| mark.state == AutoState::On);
     if auto {
         let repo = location::task_checkout(&store.sqlite, &id)?;
-        task::auto_on(
-            repo.as_path(),
-            work.as_str(),
-            environment,
-            super::super::navigation::command_merges,
-        )?;
+        task::auto_on(repo.as_path(), work.as_str(), environment)?;
     } else {
         task::auto_off(work.as_str(), reason)?;
     }

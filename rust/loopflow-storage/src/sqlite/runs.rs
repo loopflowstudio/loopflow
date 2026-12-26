@@ -143,6 +143,11 @@ pub(super) fn admit_in(
 }
 
 impl SqliteStore {
+    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointParty> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        addressee_in(&conn, work)
+    }
+
     /// Commit a prepared continuation and its answer together. The caller
     /// prepares the next cursor outside the lock and starts the carrier only
     /// on Accepted. A concurrent caller sees the exact winning answer.
@@ -934,7 +939,7 @@ pub(super) fn record_answer_in(
     })
 }
 
-fn party(session: Option<LfSessionId>) -> CheckpointParty {
+pub fn party(session: Option<LfSessionId>) -> CheckpointParty {
     match session {
         Some(session_id) => CheckpointParty::Session { session_id },
         None => CheckpointParty::Person,

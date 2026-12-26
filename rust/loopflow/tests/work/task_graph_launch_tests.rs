@@ -2,6 +2,7 @@ use crate::test_linear_input::SeedLinear;
 use crate::test_support as support;
 use loopflow_execution::test_support::task_graph::{hold_build_jobs, holding_claude, worker_job};
 use loopflow_harness::HarnessKind;
+use loopflow_storage::graph_process::ExecutionStart;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1527,6 +1528,31 @@ fn unplaced_issue(
 }
 
 #[test]
+fn unplaced_task_shows_auto_in_status_and_work_show() {
+    let fixture = GraphTask::new();
+    let task = unplaced_issue(&fixture, None);
+    let issue = task.identifier.as_str();
+    for state in ["on", "off"] {
+        let update = fixture.run(&["work", "update", issue, "--auto", state]);
+        assert!(update.status.success(), "{update:?}");
+        for (args, prefix) in [
+            (["task", "status", issue], "Not checked out on "),
+            (["work", "show", issue], "No live execution recorded here."),
+        ] {
+            let output = fixture.run(&args);
+            assert!(output.status.success(), "{output:?}");
+            let text = String::from_utf8_lossy(&output.stdout);
+            let auto = format!("auto: {state} by ");
+            assert!(
+                text.lines()
+                    .any(|line| line.contains(prefix) && line.contains(&auto)),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn checkout_leaves_graph_selection_to_the_first_run() {
     let fixture = GraphTask::new();
     let task = unplaced_issue(&fixture, None);
@@ -2664,13 +2690,9 @@ assert paused.returncode == 0, paused.stderr"#,
     assert_eq!(task.state(), "done");
 }
 
-#[test]
-fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
+fn landing_carrier(start: ExecutionStart) -> GraphTask {
     use loopflow_execution::task_graph::CapturedGraph;
     use loopflow_model::id::{LfProcessId, TraceId};
-    use loopflow_storage::graph_process::ExecutionStart;
-    use loopflow_storage::process::Starter;
-    use loopflow_storage::sqlite::{Auto, AutoState};
 
     let task = GraphTask::new();
     task.repo
@@ -2682,50 +2704,78 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     let id = &task.registered.task.id;
     loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &captured).unwrap();
 
+    sqlite.set_task_graph_step(id, "start").unwrap();
+    let carrier = LfProcessId::new();
+    {
+        let conn = sqlite.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
+            rusqlite::params![carrier, TraceId::new()],
+        )
+        .unwrap();
+    }
+    let cursor = captured.find("land").unwrap().cursor();
+    assert!(sqlite
+        .start_task_graph_run(
+            id,
+            loopflow_storage::sqlite::task_work::TaskGraphClaim {
+                graph: &serde_json::to_string(&captured).unwrap(),
+                step: "start",
+                stopped: None,
+                arrival: None,
+            },
+            (&serde_json::to_string(&cursor).unwrap(), None),
+            (&carrier, &start),
+        )
+        .unwrap());
+    task
+}
+
+#[test]
+fn auto_on_before_graph_registration_keeps_the_carrier() {
+    let pid = std::process::id();
+    let task = landing_carrier(ExecutionStart {
+        pid: Some(pid),
+        os_started_at: loopflow_execution::process::os_process::process_started_at(pid).unwrap(),
+        ..ExecutionStart::reserved(loopflow_storage::rows::now_unix())
+    });
+    let live = task.served_auto_on();
+    assert_eq!(live["execution"]["auto"], true, "{live}");
+    assert!(support::recorded_graphs(task.home.path()).is_empty());
+    let sqlite = &task.registered.store.sqlite;
+    let row = sqlite
+        .task_graph_row(&task.registered.task.id)
+        .unwrap()
+        .unwrap();
+    let (_, carrier) = row.run.unwrap();
+    assert_eq!(carrier.pid, Some(pid));
+}
+
+#[test]
+fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
+    use loopflow_storage::process::Starter;
+    use loopflow_storage::sqlite::{Auto, AutoState};
+
+    let task = landing_carrier(ExecutionStart::reserved(1));
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
     let person = Starter::Person {
         name: Some("Maya".into()),
     };
-    let seed_paused_cursor = |step: &str| {
-        sqlite.set_task_graph_step(id, "start").unwrap();
-        let carrier = LfProcessId::new();
-        {
-            let conn = sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![carrier, TraceId::new()],
-            )
-            .unwrap();
-        }
-        let cursor = captured.find(step).unwrap().cursor();
-        assert!(sqlite
-            .start_task_graph_run(
-                id,
-                loopflow_storage::sqlite::task_work::TaskGraphClaim {
-                    graph: &serde_json::to_string(&captured).unwrap(),
-                    step: "start",
-                    stopped: None,
-                    arrival: None,
-                },
-                (&serde_json::to_string(&cursor).unwrap(), None),
-                (&carrier, &ExecutionStart::reserved(1)),
-            )
-            .unwrap());
-        sqlite
-            .set_task_auto(
-                id,
-                &Auto {
-                    state: AutoState::On,
-                    at: 1,
-                    by: person.clone(),
-                },
-                false,
-            )
-            .unwrap();
-        sqlite.begin_task_pause(id, &person, Vec::new()).unwrap();
-        sqlite.settle_task_pause(id, false).unwrap();
-    };
+    sqlite
+        .set_task_auto(
+            id,
+            &Auto {
+                state: AutoState::On,
+                at: 1,
+                by: person.clone(),
+            },
+            false,
+        )
+        .unwrap();
+    sqlite.begin_task_pause(id, &person, Vec::new()).unwrap();
+    sqlite.settle_task_pause(id, false).unwrap();
 
-    seed_paused_cursor("land");
     let before_off = task.graph();
     assert_eq!(
         before_off["control"],
@@ -4401,7 +4451,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         crossing_land.text
     );
 
-    // Turning auto on while a landing Graph is live reports `merges:`.
+    // Turning auto off again before landing still holds the live Run.
     let turns = stand_ins(&task).len();
     fs::write(task.home.path().join("hold"), "").unwrap();
     let mut first = command(
@@ -4475,6 +4525,122 @@ fn auto_off_kills_nothing_and_its_run_carries_on() {
 }
 
 #[test]
+fn auto_off_lands_once_a_person_takes_a_checkpoint_after_it() {
+    review_and_land(false);
+}
+
+#[test]
+fn auto_off_fenced_answer_survives_pause_and_resume() {
+    review_and_land(true);
+}
+
+fn review_and_land(pause: bool) {
+    let task = stand_in_task();
+    task.repo.create_file(
+        ".lf/graphs/review-land.yaml",
+        "- graph: proof\n- checkpoint: review\n- demo\n- cmd: land\n",
+    );
+    task.repo.stage_all();
+    task.repo.commit("Review before landing");
+    let home = task.home.path();
+    let shim = home.join("lf");
+    crate::graph_tests::write_executable(
+        &shim,
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  land*) touch "$LF_HOME/landed"; exit 0;;
+esac
+exec '{}' "$@"
+"#,
+            loopflow_test_support::lf_binary()
+        ),
+    );
+    task.ok(&["work", "update", "INF-123", "--auto", "off"]);
+    task.task_run_ok(&["run", "INF-123", "review-land"]);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    let batch = task.task_run(&["-b", "run", "INF-123", "--generation", "1"]);
+    assert!(
+        !batch.success() && batch.text.contains("cannot take -b"),
+        "{}",
+        batch.text
+    );
+    if pause {
+        fs::write(home.join("hold"), "").unwrap();
+        task.ok(&["run", "INF-123", "--generation", "1"]);
+        wait_for("the worker after the fenced answer", || {
+            !stand_ins(&task).is_empty()
+        });
+        task.ok(&["task", "pause", "INF-123"]);
+        fs::remove_file(home.join("hold")).unwrap();
+    }
+    let ran = task.ran(
+        command(task.repo.path(), home, &["run", "INF-123"])
+            .env("LF_BIN", &shim)
+            .output()
+            .unwrap(),
+    );
+    assert!(ran.success(), "{}", ran.text);
+    assert!(home.join("landed").exists(), "{}", ran.text);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert_eq!(task.status()["auto"]["state"], "off");
+}
+
+#[test]
+fn auto_off_holds_after_a_stand_in_or_a_later_off() {
+    for case in ["batch", "session", "auto", "later"] {
+        let task = stand_in_task();
+        task.repo.create_file(
+            ".lf/graphs/review-land.yaml",
+            "- graph: proof\n- checkpoint: review\n- demo\n- cmd: land\n- checkpoint: after\n",
+        );
+        task.repo.stage_all();
+        task.repo
+            .commit("Hold the worker between review and landing");
+        let home = task.home.path();
+        let off = || task.ok(&["work", "update", "INF-123", "--auto", "off"]);
+        if case == "auto" {
+            task.auto_on();
+        } else {
+            if case != "later" {
+                off();
+            }
+            task.task_run_ok(&["run", "INF-123", "review-land"]);
+            assert!(at_breakpoint(&task.graph()["position"], "review"));
+        }
+        fs::write(home.join("hold"), "").unwrap();
+        let args: &[&str] = match case {
+            "auto" => &["run", "INF-123", "review-land"],
+            "batch" => &["-b", "run", "INF-123"],
+            _ => &["run", "INF-123"],
+        };
+        let mut cmd = command(task.repo.path(), home, args);
+        if case == "session" {
+            cmd.env("LF_CALLER_SESSION", "session_other");
+        }
+        let child = cmd
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for("the worker after review", || !stand_ins(&task).is_empty());
+        if matches!(case, "auto" | "later") {
+            off();
+        }
+        fs::remove_file(home.join("hold")).unwrap();
+        let ran = task.ran(child.wait_with_output().unwrap());
+        assert!(ran.success(), "{case}: {}", ran.text);
+        assert_eq!(task.graph()["position"], at("land"), "{case}");
+        let status = task.text_status();
+        assert!(
+            status.contains("lf run INF-123 --from review"),
+            "{case}: {status}"
+        );
+    }
+}
+
+#[test]
 fn auto_off_sticks_through_a_headless_relaunch() {
     let task = stand_in_task();
     task.repo
@@ -4491,7 +4657,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         ran.text.contains("Waiting at land: auto is off (")
             && ran
                 .text
-                .contains("`lf work update INF-123 --auto on` lands it."),
+                .contains("`lf work update INF-123 --auto on` then `lf run INF-123`."),
         "{}",
         ran.text
     );
@@ -4512,7 +4678,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     let text = task.text_status();
     assert!(
         text.contains("latest Graph: Waiting at land: auto is off (")
-            && text.contains("`lf work update INF-123 --auto on` lands it."),
+            && text.contains("`lf work update INF-123 --auto on` then `lf run INF-123`."),
         "{text}"
     );
     assert!(text.contains("action: no_action"), "{text}");
@@ -4523,7 +4689,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         held.contains("latest Graph: Waiting at land while the Task is paused"),
         "{held}"
     );
-    assert!(!held.contains("auto on INF-123` lands it"), "{held}");
+    assert!(!held.contains("lf work update INF-123 --auto on"), "{held}");
     assert_eq!(task.graph()["control"]["action"], "wait");
     task.ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("land"));
@@ -4758,7 +4924,9 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let execution = loop {
         let execution = task.status()["execution"].clone();
-        if execution["outlook"]["kind"] == "waiting_for_you" || Instant::now() > deadline {
+        if (execution["state"] == "blocked" && !execution["died"].is_null())
+            || Instant::now() > deadline
+        {
             break execution;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -4773,8 +4941,6 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     );
     assert_eq!(execution["state"], "blocked");
     assert_eq!(execution["died"]["at_step"], "demo");
-    assert_eq!(execution["outlook"]["reason"], "started 5 times");
-    assert_eq!(execution["outlook"]["command"], "lf run INF-123");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),

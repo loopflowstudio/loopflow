@@ -125,10 +125,7 @@ fn checkout_standing(
     if let Some(paths) = manual {
         let canonical = resolved.as_ref().ok().and_then(Option::as_deref);
         if !paths.contains(raw) && !canonical.is_some_and(|path| paths.contains(path)) {
-            return (
-                NotSelected,
-                format!("Not in this Machine's portfolio ({path})."),
-            );
+            return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
     match resolved {
@@ -441,13 +438,21 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(read().standing, CheckoutMissing);
-        assert!(store.remove_registration(path).unwrap());
-        assert_eq!(read().standing, NotSelected);
         let config = home.path().join("config.yaml");
         std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        let unlisted = read();
+        assert_eq!(unlisted.standing, NotSelected);
         assert_eq!(
-            read().sentence,
-            format!("Removed from this Machine's portfolio ({path}).")
+            unlisted.sentence,
+            format!("Not in the manual list ({path}).")
+        );
+
+        assert!(store.remove_registration(path).unwrap());
+        let removed = read();
+        assert_eq!(removed.standing, NotSelected);
+        assert_eq!(
+            removed.sentence,
+            format!("Removed from Repositories ({path}).")
         );
         std::fs::remove_file(config).unwrap();
         std::fs::create_dir(&missing).unwrap();

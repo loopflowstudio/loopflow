@@ -3580,10 +3580,7 @@ mod tests {
             assert_eq!(state["repositories"][0]["standing"], "not_selected");
             assert_eq!(
                 state["repositories"][0]["sentence"],
-                format!(
-                    "Removed from this Machine's portfolio ({}).",
-                    path.display()
-                )
+                format!("Removed from Repositories ({}).", path.display())
             );
         });
     }

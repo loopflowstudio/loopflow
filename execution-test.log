@@ -1,0 +1,31 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-execution)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-test-support)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/rust/loopflow-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d234f6254ba133b4)
+
+running 17 tests
+test ops::machine_state::tests::work_status_distinguishes_holds_failures_and_person_waits ... ok
+test ops::machine_state::tests::checkout_standing_needs_positive_evidence_to_hide_an_existing_path ... ok
+test ops::machine_state::tests::registration_observes_manual_membership_and_symlink_changes ... ok
+test repository::location::tests::changed_registration_inputs_cannot_replace_a_later_binding ... ok
+test ops::machine_state::tests::machine_keeps_each_registration_and_its_selected_identity_across_filters ... ok
+test ops::machine_state::tests::forgotten_locator_takes_precedence_over_manual_membership_until_restored ... ok
+test ops::machine_state::tests::machine_state_keeps_only_wanted_dormant_sessions ... ok
+test repository::location::tests::arrival_reattaches_a_clone_to_removed_work ... ok
+test repository::location::tests::reconcile_restores_a_forgotten_checkout_at_its_original_path ... ok
+test repository::location::tests::failed_wave_creation_keeps_registration_in_the_wave_transaction ... ok
+test repository::location::tests::registration_retry_reuses_the_locator_published_before_a_failed_commit ... ok
+test repository::location::tests::checkout_missing_distinguishes_absent_moved_and_removed ... ok
+test ops::machine_state::tests::waiting_work_names_the_checkpoint_and_the_blocked_landing ... ok
+test repository::location::tests::concurrent_registration_retains_one_locator_and_one_identity ... ok
+test ops::machine_state::tests::machine_and_work_read_only_sessions_that_may_still_be_here ... ok
+test ops::machine_state::tests::observed_execution_and_machine_state_protect_the_same_repositories ... ok
+test repository::location::tests::registration_uses_indexed_checkout_evidence_and_an_unchanged_identity_only_reads ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 1978 filtered out; finished in 2.13s
+

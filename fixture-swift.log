@@ -1,0 +1,132 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Compiling LoopflowTests WorkPortfolioTests.swift
+[4/6] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:759:24: warning: no calls to throwing functions occur within 'try' expression
+757 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+758 |             }
+759 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+760 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+761 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/6] Write Objects.LinkFileList
+[5/6] Linking LoopflowSwiftPackageTests
+Build complete! (6.48s)
+Test Suite 'Selected tests' started at 2026-12-26 12:14:10.624.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 12:14:10.626.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 12:14:10.626.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 12:14:10.626.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Suite WorkPortfolioTests started.
+◇ Suite RepositoriesTests started.
+◇ Test paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() started.
+◇ Test outlinerDrillDownKeepsExpansionAndShowsMachineEvidenceAtBothWidths() started.
+◇ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() started.
+◇ Test cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() started.
+◇ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() started.
+◇ Test discoveryOnlyOffersUnregisteredHealthyCheckoutsOnThisMac() started.
+◇ Test paletteOpensStudioAndSwappingKeepsOtherSlotsThroughLiveUpdates() started.
+◇ Test manualListPreservesEveryDisplayedLocalCheckoutBeforeRemoval() started.
+◇ Test setupSeparatesTrackerAndCheckoutRows() started.
+◇ Test cacheReadsRiseAndNewInputAndOutputShareTheLowerWing() started.
+◇ Test deepSelectionRevealsTheExistingConversationWithoutWrites() started.
+◇ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() started.
+◇ Test magnificationFitsTheLargestLowerWingAcrossAllBuckets() started.
+◇ Test projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() started.
+◇ Test chatWorkCompletionSkipsSetAsideSubtreesUntilPendingAttend() started.
+◇ Test portfolioProjectsAndMonthTurnsReconcileEvenWhenTheBusiestIsSetAside() started.
+◇ Test brushAlignsToTheReportedBucketsWithinTheMonth() started.
+◇ Test inlineReplyUsesTheWaitingGenerationAndOpensTheSameWork() started.
+◇ Test resumeTargetsTheStoppedRunOnItsReportingMachine(_:) started.
+◇ Test savedProjectsScopeOpensRepositories() started.
+◇ Test paletteSearchesStaleVisitsOnlyByID() started.
+◇ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() started.
+◇ Test unknownFleetStillPreventsPredictingSetAsideAfterRelaunch() started.
+◇ Test paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() started.
+◇ Test paletteOpensSetAsideSearchAheadOfFileHits() started.
+◇ Test paletteKeepsEveryProjectWhenAMachineHasNotReported() started.
+◇ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() started.
+◇ Test projectsShowReasonsInAllRecordsAndRestorePendingAttendance() started.
+◇ Test unmeteredAndEmptyBucketsAreDifferentGaps() started.
+◇ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() started.
+◇ Test paletteRevealsTheTemporaryCheckoutReason() started.
+◇ Test paletteKeepsRecentVisitsAndRescuesPendingAttendance() started.
+◇ Test bellsExplainTheMachineThatCanAnswerACheckpoint() started.
+◇ Test case passing 1 argument state → .interrupted to resumeTargetsTheStoppedRunOnItsReportingMachine(_:) started.
+◇ Test case passing 1 argument state → .failed to resumeTargetsTheStoppedRunOnItsReportingMachine(_:) started.
+✔ Test unmeteredAndEmptyBucketsAreDifferentGaps() passed after 0.004 seconds.
+✔ Test cacheReadsRiseAndNewInputAndOutputShareTheLowerWing() passed after 0.005 seconds.
+✔ Test brushAlignsToTheReportedBucketsWithinTheMonth() passed after 0.007 seconds.
+✔ Test portfolioProjectsAndMonthTurnsReconcileEvenWhenTheBusiestIsSetAside() passed after 0.011 seconds.
+✔ Test discoveryOnlyOffersUnregisteredHealthyCheckoutsOnThisMac() passed after 0.011 seconds.
+✔ Test magnificationFitsTheLargestLowerWingAcrossAllBuckets() passed after 0.454 seconds.
+✔ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() passed after 0.486 seconds.
+✔ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() passed after 1.109 seconds.
+✔ Test outlinerDrillDownKeepsExpansionAndShowsMachineEvidenceAtBothWidths() passed after 1.393 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 1.393 seconds.
+✔ Test unknownFleetStillPreventsPredictingSetAsideAfterRelaunch() passed after 1.406 seconds.
+✔ Test cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() passed after 1.659 seconds.
+✔ Test chatWorkCompletionSkipsSetAsideSubtreesUntilPendingAttend() passed after 1.662 seconds.
+✔ Test savedProjectsScopeOpensRepositories() passed after 1.662 seconds.
+✔ Test projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() passed after 1.662 seconds.
+✔ Test projectsShowReasonsInAllRecordsAndRestorePendingAttendance() passed after 1.665 seconds.
+✔ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() passed after 1.665 seconds.
+✔ Test bellsExplainTheMachineThatCanAnswerACheckpoint() passed after 1.665 seconds.
+✔ Test paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() passed after 1.669 seconds.
+✔ Test paletteKeepsEveryProjectWhenAMachineHasNotReported() passed after 1.670 seconds.
+✔ Test paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() passed after 1.670 seconds.
+✔ Test paletteSearchesStaleVisitsOnlyByID() passed after 1.670 seconds.
+✔ Test paletteRevealsTheTemporaryCheckoutReason() passed after 1.670 seconds.
+✔ Test paletteKeepsRecentVisitsAndRescuesPendingAttendance() passed after 1.671 seconds.
+✔ Test resumeTargetsTheStoppedRunOnItsReportingMachine(_:) with 2 test cases passed after 1.672 seconds.
+✔ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() passed after 1.680 seconds.
+✔ Test deepSelectionRevealsTheExistingConversationWithoutWrites() passed after 1.680 seconds.
+✔ Test paletteOpensSetAsideSearchAheadOfFileHits() passed after 1.681 seconds.
+✔ Suite WorkPortfolioTests passed after 1.681 seconds.
+✔ Test manualListPreservesEveryDisplayedLocalCheckoutBeforeRemoval() passed after 1.681 seconds.
+✔ Test inlineReplyUsesTheWaitingGenerationAndOpensTheSameWork() passed after 1.682 seconds.
+✔ Test paletteOpensStudioAndSwappingKeepsOtherSlotsThroughLiveUpdates() passed after 1.697 seconds.
+✔ Test setupSeparatesTrackerAndCheckoutRows() passed after 1.748 seconds.
+✔ Test repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() passed after 1.764 seconds.
+✔ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() passed after 1.863 seconds.
+✔ Suite RepositoriesTests passed after 1.863 seconds.
+✔ Test run with 33 tests in 3 suites passed after 1.863 seconds.

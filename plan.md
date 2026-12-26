@@ -208,48 +208,7 @@ Explicitly excluded:
 
 ## Passes
 
-One indivisible pass landing as a single PR:
-
-1. **Rust sentences, doc comments, tests, fixtures, and schema:**
-   - Update `rust/loopflow-execution/src/ops/machine_state.rs:130` to
-     `format!("Not in the manual list ({path}).")` and assert that
-     exact sentence in `registration_observes_manual_membership_and_symlink_changes`
-     alongside updating line `450` for the removed sentence.
-   - Update `rust/loopflow-execution/src/repository/location.rs:154` to
-     `format!("Removed from Repositories ({path}).")` and update
-     its test at line `619`.
-   - Update `rust/loopflow/src/server/service.rs:3584` test assertion.
-   - Update schema-exported doc comments in
-     `rust/loopflow-execution/src/portfolio.rs:49` ("outside the manual
-     list") and `rust/loopflow-model/src/contract/machine_state.rs:73`
-     (define it without a Desktop label, since Mobile and `lf work ls` read
-     it too: "The fleet's conclusion about which repositories are set aside:
-     no Machine reports a current checkout or execution under them.").
-   - Update `rust/loopflow-execution/tests/fixtures/dto/server/machine_stated.json:25`
-     and `tests/fixtures/dto/contract_machine_state.json:21`, then regenerate
-     `tests/fixtures/dto/server_schema.json` with
-     `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
-2. **Swift scope rename, preference compatibility test, and screenshots:**
-   - Rename `PortfolioScope.projects` → `case repositories = "projects"` in
-     `swift/LoopflowMac/Work/WorkTreeProjection.swift:283-288`, update line
-     `877` (`setAsideMatchLabel`) and comment at line `787`.
-   - Update `swift/LoopflowMac/Work/DesktopPreferencesStore.swift:13,41` and
-     `swift/LoopflowMac/Work/WorkOutlinerView.swift:99` (`"Repositories"`).
-   - Update `swift/LoopflowTests/WorkPortfolioTests.swift:326` and add a
-     preference-decoding check proving `{"portfolioScope":"projects"}` decodes
-     to `.repositories`.
-   - Run Swift tests and `uv run python scripts/loopflow-dev.py screenshots`,
-     then inspect `portfolio`, `portfolio-all-records`, and `portfolio-unread`
-     PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
-3. **Docs (written in `write-docs`; keep aligned in `implement`):**
-   - Edited in place:
-     - `docs/surfaces.md`
-     - `docs/server.md`
-     - `docs/config.md`
-     - `docs/ops.md`
-     - `docs/troubleshooting.md`
-     - `docs/view-ontology.md`
-     - `.lf/qa/iphone-simulator.md`
+Built in `17694be79` with docs in `f3705a4cf`. Focused Rust and Swift checks passed, the isolated `lf work ls --all` demo showed one manual-list exclusion, and all 18 `.lf/scratch/screenshots/desktop-portfolio*.png` renders fit the scope and sample reason at 900 and 1440 pt. Archive 2 now uses the shared `not_selected` fixture.
 
 ## Deferred findings
 

@@ -121,25 +121,7 @@ Docs rewritten in place (done in `write-docs`):
 
 ## Passes
 
-1. **Rust discovery, earlier-ID relocate fix, and contract field (highest risk first).**
-   - Add required `pub found_at: Vec<String>` to `loopflow_model::contract::RepositoryRegistration` (`rust/loopflow-model/src/contract/machine_state.rs`).
-   - Add `portfolio::discovery_root(home)` sharing `configured_root` with `portfolio::reading`, using `observe::try_canonicalize` in `absolute`.
-   - Add `location::moved_checkouts` (observed reads only, 128-byte bounded locator read) and a `found_at` argument on `location::missing_sentence`.
-   - Fix `location::reconcile_locked` so relocating a selected ID accepts a locator holding an earlier ID at the same `source` path and refuses replacement when a live original at `source` carries either `id` or an earlier ID at `source`.
-   - Wire `moved_checkouts` into `ops/machine_state.rs::repository_registrations` (fast-path zero reads when no registration is `CheckoutMissing`).
-   - Add focused Rust unit tests covering: rename under `repo_root` → 1 candidate + sentence → `portfolio::change_at(Relocate)` → `Current` & empty `found_at`; live original beside copy → no candidates & relocate refused; candidate with its own registration, linked worktree, hidden folder, garbage/oversized locator, symlink to registered repo → ignored cleanly; earlier-ID locator at same path → candidate on selected registration & relocate succeeds (and live original with earlier-ID locator still refuses copy); `cache.capture` dependencies invalidate on rename under `repo_root`; a store with several unrelated `checkout_missing` rows and unregistered folders spawns no Git subprocess and returns `found_at: []` for each.
-
-2. **Protocol revision 38, fixtures, schema, and Swift contract mirror.**
-   - Bump `REVISION`/`MIN_REVISION` to `38` in `rust/loopflow-execution/src/machine/wire.rs` and `swift/Loopflow/Services/ServerProtocol.swift`.
-   - Mirror `public let foundAt: [String]` (required, no default) in `swift/Loopflow/Models/Contract/MachineState.swift`.
-   - Update all DTO fixtures and test JSON builders:
-     - `tests/fixtures/dto/contract_machine_state.json` (add `found_at` to all 5 rows; give the `checkout_missing` row a candidate `/src/new` and updated sentence)
-     - `tests/fixtures/dto/contract_fleet_known.json`
-     - `rust/loopflow-execution/tests/fixtures/dto/server/machine_stated.json`
-     - `rust/loopflow-execution/tests/fixtures/dto/server/{hello,status,welcome}.json` (revision 38)
-     - `swift/LoopflowTests/{RepositoriesTests,WorkPortfolioTests}.swift`, `swift/LoopflowiOSTests/TaskFeedTests.swift`
-   - Regenerate `tests/fixtures/dto/server_schema.json` via `lf server describe --json`.
-   - Verify Rust `contract::` + `server::schema` + `wire::` tests and Swift `ContractFixtureTests` + `ServerProtocolTests` (including absent-`found_at` rejection in both languages).
+1–2. **Done in `c2b7de494`** — observed discovery, earlier-ID relocation and revision 38 Rust/Swift contracts. 18 focused Rust and 6 Swift tests passed. The isolated CLI rename and relocation passed with the same ID (`.lf/scratch/check-reconnect.py`), including the indexed lookup checks. Desktop can now consume `report.value.foundAt` directly.
 
 3. **Desktop one-click Reconnect, `untracked` filtering, view tests, and visual verification.**
    - Update `swift/LoopflowMac/Repositories/RepositoryCheckout.swift` for 1-candidate trailing **Reconnect** and 2+-candidate mono path lines, respecting disabled/cached state and hiding candidate lines when `action != nil`.
@@ -149,7 +131,7 @@ Docs rewritten in place (done in `write-docs`):
 
 4. **End-to-end headless check and final doc sync.**
    - Re-verify docs (`docs/surfaces.md`, `docs/server.md`, `docs/troubleshooting.md`, `docs/config.md`, `docs/view-ontology.md`, `rust/loopflow/src/server/README.md`, `release/unreleased/moved-checkout-found-at.md`) against final implementation details.
-   - Run the headless `lf machine state --json` acceptance check in a temporary `LF_HOME` and verify affected Rust and Swift suites pass.
+   - Headless CLI acceptance already passed with the generated debug binary. Repeat only if later changes touch the producer or relocation. Run focused Desktop tests for pass 3.
 
 ## Deferred findings
 

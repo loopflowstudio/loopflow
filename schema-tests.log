@@ -1,0 +1,45 @@
+   Compiling serde v1.0.229
+   Compiling tokio-util v0.7.19
+   Compiling schemars v1.2.2
+   Compiling h2 v0.4.13
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-storage)
+   Compiling hyper v1.8.1
+   Compiling hyper-util v0.1.20
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling ahash v0.8.12
+   Compiling tokio-rustls v0.26.4
+   Compiling serde_yaml_ng v0.10.0
+   Compiling fluent-uri v0.4.1
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling serde_urlencoded v0.7.1
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-execution)
+   Compiling axum v0.8.9
+   Compiling jsonschema-value v0.60.2
+   Compiling referencing v0.60.2
+   Compiling chrono v0.4.45
+   Compiling reqwest v0.13.5
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-harness)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-definitions)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-test-support)
+   Compiling email_address v0.2.9
+   Compiling secrecy v0.8.0
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow)
+   Compiling jsonschema v0.60.2
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 17s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-673cece9b3f0437c)
+
+running 2 tests
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::schema::tests::every_recorded_exchange_is_an_example ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 736 filtered out; finished in 0.89s
+

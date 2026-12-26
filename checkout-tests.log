@@ -1,0 +1,117 @@
+   Compiling syn v3.0.3
+   Compiling serde_core v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.1
+   Compiling serde_json v1.0.151
+   Compiling num-traits v0.2.19
+   Compiling serde v1.0.229
+   Compiling tracing v0.1.44
+   Compiling zerovec v0.11.5
+   Compiling tokio v1.50.0
+   Compiling allocator-api2 v0.2.21
+   Compiling hashbrown v0.17.1
+   Compiling tinystr v0.8.2
+   Compiling ref-cast-impl v1.0.27
+   Compiling icu_locale_core v2.1.1
+   Compiling ref-cast v1.0.27
+   Compiling potential_utf v0.1.4
+   Compiling zerotrie v0.2.3
+   Compiling futures-macro v0.3.34
+   Compiling icu_provider v2.1.1
+   Compiling icu_collections v2.1.1
+   Compiling futures-util v0.3.34
+   Compiling num-integer v0.1.47
+   Compiling deranged v0.5.8
+   Compiling thiserror-impl v2.0.21
+   Compiling time v0.3.55
+   Compiling thiserror v2.0.21
+   Compiling hashlink v0.12.0
+   Compiling tokio-util v0.7.19
+   Compiling serde_derive_internals v0.30.0
+   Compiling rustls v0.23.37
+   Compiling zerocopy v0.8.40
+   Compiling getrandom v0.3.4
+   Compiling h2 v0.4.13
+   Compiling schemars_derive v1.2.2
+   Compiling rusqlite v0.40.2
+   Compiling icu_normalizer v2.1.1
+   Compiling icu_properties v2.1.2
+   Compiling num-bigint v0.4.8
+   Compiling ahash v0.8.12
+   Compiling schemars v1.2.2
+   Compiling hyper v1.8.1
+   Compiling num-rational v0.4.2
+   Compiling idna_adapter v1.2.1
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling idna v1.1.0
+   Compiling num v0.4.3
+   Compiling hyper-util v0.1.20
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling ring v0.17.14
+   Compiling jsonschema-value v0.60.2
+   Compiling unicode-general-category v1.1.0
+   Compiling borrow-or-share v0.2.4
+   Compiling fluent-uri v0.4.1
+   Compiling fraction v0.17.0
+   Compiling url v2.5.8
+   Compiling tokio-rustls v0.26.4
+   Compiling clap_derive v4.6.7
+   Compiling strum_macros v0.28.0
+   Compiling vsimd v0.8.0
+   Compiling num-cmp v0.1.0
+   Compiling micromap v0.3.0
+   Compiling outref v0.5.2
+   Compiling bytecount v0.6.9
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-definitions)
+   Compiling referencing v0.60.2
+   Compiling uuid-simd v0.8.0
+   Compiling serde_yaml_ng v0.10.0
+   Compiling strum v0.28.0
+   Compiling clap v4.6.7
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling tungstenite v0.30.0
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling axum-core v0.5.6
+   Compiling serde_urlencoded v0.7.1
+   Compiling yasna v0.6.0
+   Compiling pem v4.0.0
+   Compiling email_address v0.2.9
+   Compiling jsonschema-regex v0.60.2
+   Compiling serde_path_to_error v0.1.20
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-execution)
+   Compiling link-section v0.19.3
+   Compiling matchit v0.8.4
+   Compiling linktime-proc-macro v0.2.3
+   Compiling axum v0.8.9
+   Compiling ctor v1.0.13
+   Compiling tracing-subscriber v0.3.23
+   Compiling jsonschema v0.60.2
+   Compiling chrono v0.4.45
+   Compiling rcgen v0.14.10
+   Compiling reqwest v0.13.5
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-harness)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-test-support)
+   Compiling secrecy v0.8.0
+   Compiling async-trait v0.1.92
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 01s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d234f6254ba133b4)
+
+running 8 tests
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+test ops::machine_state::tests::forgotten_locator_takes_precedence_over_manual_membership_until_restored ... ok
+test ops::machine_state::tests::registration_observes_manual_membership_and_symlink_changes ... ok
+test repository::location::tests::missing_registrations_observe_only_unregistered_main_checkouts_without_git ... ok
+test portfolio::tests::locate_rejects_an_unknown_id_or_a_checkout_with_its_own_work ... ok
+test portfolio::tests::a_live_source_refuses_both_a_copied_locator_and_an_explicit_move ... ok
+test repository::location::tests::checkout_missing_distinguishes_absent_moved_and_removed ... ok
+test portfolio::tests::reconnect_uses_the_reported_path_and_preserves_the_selected_identity ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1989 filtered out; finished in 0.77s
+

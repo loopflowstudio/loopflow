@@ -2050,6 +2050,159 @@ mod tests {
     }
 
     #[test]
+    fn rewrite_adoption_project_ids() {
+        use crate::migration_runner::{
+            apply_before_migration, apply_pending_migrations, upgrade_from_migration,
+        };
+        use crate::test_fixture::{build, observers};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spoke");
+        let conn = Connection::open(&path).unwrap();
+        crate::test_fixture::seed_adoption_projects(&conn);
+        let migration = "rewrite_adoption_project_ids";
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        apply_before_migration(&observers(), &build(), &conn, migration);
+        let hub = crate::test_fixture::open(&dir.path().join("hub")).unwrap();
+        let repo: String = conn
+            .query_row(
+                "SELECT id FROM repository_plans WHERE repo='/repo'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        crate::test_fixture::bind_repository(&hub, REPO, &RepositoryId::from_raw(&repo));
+        conn.execute_batch(r#"
+            INSERT INTO plan_carriers(repo,carrier,peer) VALUES('/repo','hub','hub');
+            INSERT OR IGNORE INTO plan_unsent SELECT '/repo','work_links',id,'' FROM work_links;
+            INSERT INTO steers(id,project_id,source,revision,author,text,created_at)
+                SELECT '44444444-2222-4333-8444-555555555555',id,'source','1','author','text',5 FROM projects WHERE external_project_id='second';
+            INSERT INTO project_events(project_id,kind_json,created_at) SELECT id,'{}',5 FROM projects;
+            UPDATE waves SET current_project_id=(SELECT id FROM projects WHERE wave_id=waves.id);
+            INSERT INTO project_changes(id,project_id,value_json)
+                SELECT '55555555-2222-4333-8444-555555555555',id,'{"field":"project_name","value":"Name"}' FROM projects WHERE external_project_id='second';
+            INSERT INTO tracker_actions(id,project_id,kind,value_json,phase,tracker)
+                SELECT id,project_id,'field',value_json,'confirmed','linear' FROM project_changes;
+            INSERT INTO tracker_actions(id,task_id,kind,value_json,phase,tracker)
+                SELECT '66666666-2222-4333-8444-555555555555',id,'create',
+                    json_array(json_object('field','task_project','value',project_id)),'queued','linear'
+                FROM tasks WHERE issue_identifier='OPS-1';
+        "#).unwrap();
+        let page = pending_plan_records(&conn, REPO, None, usize::MAX).unwrap();
+        let frozen = serde_json::to_string(&page).unwrap();
+        let error = crate::test_fixture::upload(&hub, REPO, page.records).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("WorkLink link_project_adoption_"),
+            "{error}"
+        );
+        let other = r#"{ "records": [], "next": null }"#;
+        conn.execute(
+            "INSERT INTO plan_outgoing VALUES(?1,'hub',7,?2),('other','hub',9,?3)",
+            params![repo, frozen, other],
+        )
+        .unwrap();
+
+        let waves = [
+            ("11111111-2222-4333-8444-555555555555", "second"),
+            ("22222222-2222-4333-8444-555555555555", "third"),
+        ];
+        let held = |wave: &WaveId| {
+            let id = crate::sqlite::children::held_wave_project_in(&conn, wave)
+                .unwrap()
+                .unwrap();
+            let external: String = conn
+                .query_row(
+                    "SELECT external_project_id FROM projects WHERE id=?1",
+                    [id.as_str()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (id, external)
+        };
+        for (wave, external) in waves {
+            assert_eq!(held(&wave.parse().unwrap()).1, external);
+        }
+        upgrade_from_migration(&observers(), &build(), &conn, migration);
+        for (wave, external) in waves {
+            let wave = wave.parse().unwrap();
+            assert_eq!(
+                held(&wave),
+                (
+                    loopflow_model::durable::ProjectId::for_wave(&wave),
+                    external.to_owned()
+                )
+            );
+        }
+        let saved: Option<String> = conn
+            .query_row(
+                "SELECT page FROM plan_outgoing WHERE repository_id=?1",
+                [repo],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(saved, None);
+        let retained: String = conn
+            .query_row(
+                "SELECT page FROM plan_outgoing WHERE repository_id='other'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained, other);
+        let parent: String = conn
+            .query_row(
+                "SELECT p.external_project_id FROM tasks t JOIN projects p ON p.id=t.project_id
+             WHERE t.issue_identifier='OPS-1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(parent, "second");
+        assert_no_adoption_ids(&conn);
+        drop(conn);
+        let spoke = crate::test_fixture::open(&path).unwrap();
+        exchange(&spoke, &hub);
+        assert!(spoke.plan_carrier(REPO).unwrap().unwrap().error.is_none());
+        assert_eq!(unsent(&spoke), 0);
+
+        let peer = Connection::open_in_memory().unwrap();
+        crate::test_fixture::seed_adoption_projects(&peer);
+        apply_pending_migrations(&observers(), &build(), &peer);
+        let links = |conn: &Connection| {
+            conn.prepare("SELECT id FROM work_links ORDER BY id")
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let expected = links(&peer);
+        assert_eq!(expected.len(), 3);
+        for id in &expected {
+            loopflow_model::plan::WorkLinkId::parse(id).unwrap();
+        }
+        assert_eq!(links(&spoke.conn.lock().unwrap()), expected);
+        assert_eq!(links(&hub.conn.lock().unwrap()), expected);
+    }
+
+    fn assert_no_adoption_ids(conn: &Connection) {
+        let mut columns = conn.prepare("SELECT m.name,c.name FROM sqlite_master m,pragma_table_info(m.name) c WHERE m.type='table' AND c.type='TEXT'").unwrap();
+        let mut rows = columns.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let table: String = row.get(0).unwrap();
+            let column: String = row.get(1).unwrap();
+            let sql = format!(
+                r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE "{column}" GLOB '*project_adoption_*')"#
+            );
+            assert!(
+                !conn.query_row(&sql, [], |r| r.get::<_, bool>(0)).unwrap(),
+                "{table}.{column}"
+            );
+        }
+    }
+
+    #[test]
     fn legacy_work_links_and_comments_round_trip_through_the_hub() {
         use loopflow_model::comment::TaskCommentAuthor;
         use loopflow_model::plan::{CommentContent, LinkBinding};

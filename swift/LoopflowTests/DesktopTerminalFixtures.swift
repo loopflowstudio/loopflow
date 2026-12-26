@@ -36,8 +36,41 @@ func connectedRelayScript(_ command: String) -> String {
 let echoingRelayScript = connectedRelayScript("/bin/cat")
 
 #if canImport(GhosttyKit)
+import GhosttyKit
 import Loopflow
 @testable import LoopflowMac
+
+extension GhosttyMetalView {
+    func selectCells(row: UInt16, from column: CGFloat, through end: CGFloat? = nil) throws {
+        let window = try #require(self.window)
+        let surface = try #require(self.surface)
+        func point(row: UInt16, column: CGFloat) -> CGPoint {
+            let size = ghostty_surface_size(surface)
+            let scale = window.backingScaleFactor
+            return CGPoint(
+                x: GhosttyTerminalPadding.x + (column + 0.5) * CGFloat(size.cell_width_px) / scale,
+                y: bounds.height - GhosttyTerminalPadding.y
+                    - (CGFloat(row) + 0.5) * CGFloat(size.cell_height_px) / scale
+            )
+        }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            switch type {
+            case .leftMouseDown: mouseDown(with: event)
+            case .leftMouseDragged: mouseDragged(with: event)
+            default: mouseUp(with: event)
+            }
+        }
+        try mouse(.leftMouseDown, point(row: row, column: column))
+        if let end { try mouse(.leftMouseDragged, point(row: row, column: end)) }
+        try mouse(.leftMouseUp, point(row: row, column: end ?? column))
+    }
+}
 
 let echoingRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", echoingRelayScript], env: [:])
 

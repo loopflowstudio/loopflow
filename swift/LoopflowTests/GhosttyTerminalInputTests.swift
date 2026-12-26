@@ -569,32 +569,8 @@ struct GhosttyTerminalInputTests {
         let restore = preservePasteboard(pasteboard)
         defer { restore() }
 
-        func point(row: UInt16, column: CGFloat) -> CGPoint {
-            let size = ghostty_surface_size(surface)
-            let scale = window.backingScaleFactor
-            return CGPoint(
-                x: GhosttyTerminalPadding.x + (column + 0.5) * CGFloat(size.cell_width_px) / scale,
-                y: view.bounds.height - GhosttyTerminalPadding.y
-                    - (CGFloat(row) + 0.5) * CGFloat(size.cell_height_px) / scale
-            )
-        }
-        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
-            let event = try #require(NSEvent.mouseEvent(
-                with: type, location: view.convert(point, to: nil), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: 1
-            ))
-            switch type {
-            case .leftMouseDown: view.mouseDown(with: event)
-            case .leftMouseDragged: view.mouseDragged(with: event)
-            default: view.mouseUp(with: event)
-            }
-        }
         func click(row: UInt16, column: CGFloat = 20) throws {
-            let location = point(row: row, column: column)
-            try mouse(.leftMouseDown, location)
-            try mouse(.leftMouseUp, location)
+            try view.selectCells(row: row, from: column)
         }
         func copied() -> String? {
             pasteboard.clearContents()
@@ -613,11 +589,8 @@ struct GhosttyTerminalInputTests {
 
         // Dragging across text inside a block selects text and ends the block.
         let outputRow = initial[1].end_row
-        try mouse(.leftMouseDown, point(row: outputRow, column: 0))
         // Drag past the midpoint of the final cell to include the "d".
-        let end = point(row: outputRow, column: 6.4)
-        try mouse(.leftMouseDragged, end)
-        try mouse(.leftMouseUp, end)
+        try view.selectCells(row: outputRow, from: 0, through: 6.4)
         #expect(ghostty_surface_has_selection(surface))
         #expect(blocks().allSatisfy { !$0.selected })
         #expect(copied() == "command")

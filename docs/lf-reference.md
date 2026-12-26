@@ -197,10 +197,12 @@ For a primary Run you can also use `lf run <work>` or jump with
 `lf run <work> --from <step>`. Use `--reason` to steer a retry.
 `@N`, `--generation`, and `--decision` apply only to waiting checkpoints.
 
-To allow or hold automatic checkpoint continuation and merge, use
+To control automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
-mark without starting a Run; `--auto off` also disarms any auto-merge armed on
-GitHub, and `lf run pause <run-id>` disarms without writing a hold mark).
+mark without starting a Run; `--auto off` disarms any auto-merge armed on GitHub
+and requires taking a checkpoint yourself before merging — without one, the Run
+waits before `land` until `--auto on` or `lf run <work> --from <checkpoint>`.
+`lf run pause <run-id>` disarms auto-merge without writing an auto-off mark).
 
 ## Waiting inbox (`lf ready`) and Machines (`lf machine`)
 

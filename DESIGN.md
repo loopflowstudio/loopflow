@@ -83,13 +83,14 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | Tone | Meaning | Restraint |
 |---|---|---|
 | `warning` | Human decision needed (**Waiting**, checkpoints); also disk-warning / unreachable severity on the `WindowHeader` Machine health indicator | Never used on healthy or idle rows |
-| `failure` | Genuine Run failure / error, destructive verbs, diff deletions (`−`) | Never links; distinct from normal stopped-without-error |
-| `success` | Landed / completed state, diff additions (`+`) | Never `"Undo"` notice actions (use neutral text ink) |
+| `failure` | Genuine Run failure / error, destructive verbs | Never links or diffs; distinct from normal stopped-without-error |
+| `success` | Landed / completed state | Never diffs or `"Undo"` notice actions (use neutral text ink) |
 | `working` | Executing step indicator inside `Run` | **Never on sidebar or Work index rows.** Working rows carry a hollow `6 pt` neutral dot in `textSecondary` plus the word so amber Waiting stays the sole resting attention hue (with genuine failure as the only other semantic exception). |
 
 ### Colour invariants
 
 - **≥ 4.5:1 for all readable text.** `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every audited ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and selected rows on both `stage` and `stageUnfocused` — across all 24 themes.
+- **Dedicated diff fills (`diff-added`, `diff-removed`).** Added and removed diffs never borrow `success` or `failure` status tones. Opaque `diffAdded` / `diffRemoved` highlights changed words behind body text (`palette.text`), a 45% wash (`diffAddedLine` / `diffRemovedLine`) tints changed lines, and `+`/`−` markers (plus diff-card line numbers) recede to `textSecondary` with no coloured ink inside diffs. Both `text` and `textSecondary` hold at least 4.5:1 contrast on each diff fill (≥ 7:1 in `Contrast` and `Contrast Light`). See `swift/LoopflowDesign/Themes/README.md` for theme-file keys and Ghostty derivation.
 - **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.
 - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
 - **Hue is never alone.** Waiting = filled amber dot + word; Stopped/failed = filled failure dot + word; Working = hollow neutral dot + word; Idle = blank mark column. Because several themes have tight warning-to-text or failure-to-link hue angles, shape and wording always accompany color.

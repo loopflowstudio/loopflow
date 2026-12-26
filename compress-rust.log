@@ -1,0 +1,27 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/rust/loopflow-definitions)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/rust/loopflow-harness)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.62s
+     Running tests/integration.rs (target/debug/deps/integration-c6f7348de39cf321)
+
+running 1 test
+test machine_commands::open_remote_workspace ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 674 filtered out; finished in 10.91s
+
+     Running tests/transport_tests.rs (target/debug/deps/transport_tests-7615c1b0d3a1849a)
+
+running 3 tests
+test desktop_shell_reconnect_keeps_the_same_process_and_reports_exit ... ok
+test a_resumed_relay_keeps_focus_across_server_restarts ... ok
+test desktop_shell_reconnects_without_replay_and_close_settles_its_jobs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 10.59s
+

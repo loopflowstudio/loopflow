@@ -19,3 +19,5 @@ Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3,
 8. With no selection, Shift–Page Up/Down scrolls while input is paused. With a selection it keeps Ghostty's existing adjust_selection binding. Connected key routing stays unchanged.
 
 9. The native reconnect proof uses a second Ghostty surface running lf session resume in the private fixture. Offscreen windows never become key, so the test sends Ghostty the same focus change as AppKit and separately checks the actual first responder throughout.
+
+10. Compression keeps automatic Desktop recovery pinned to the original owner. Only the ordinary CLI may follow a different running terminal after losing a launch race. Keep Mobile's separate watch policy.

@@ -26,3 +26,5 @@
 
 9. Compress pass. The design plan retained StatusMark, but the adapter removal leaves it with no consumers outside WorkPaletteTests. Remove the unused phrase view and isQuiet, preserve StatusDot, and check the actual TaskRow under focus. Only Mobile draws TaskRow now. Drop unused Desktop row options and keep the opening action for refused creations. All unread rows provide one explanation.
 10. Expose only the latest blocked prompt on the snapshot. Read raw records in transport tests so the wire checks do not depend on display filtering.
+
+11. CI repair assumes the simulated reader-floor bump raced the old fixture server. Stop that server before raising the floor and gate the resumer on the replacement server being ready.

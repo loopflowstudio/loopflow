@@ -1277,8 +1277,7 @@ Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
 The background sweep also retries cleanup. If `gh` is unavailable or the
 tracker links an unrecorded open PR, resolve that first. If a PR merged
 outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
-checkout check; a running Session or held terminal in the checkout still holds
-it until it ends.
+checkout check. A running Session or held terminal keeps the checkout until it ends.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"

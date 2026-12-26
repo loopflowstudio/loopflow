@@ -318,15 +318,6 @@ pub fn emit_block(
         Some(reporting) => Some(reporting),
         None => read_adapter(loopflow_execution::steer::BARE_STEER_ENV)?,
     };
-    let seen = std::env::var_os(loopflow_execution::steer::STEER_SEEN_ENV)
-        .map(std::path::PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty());
-    let missing_marker = seen
-        .as_ref()
-        .map(|path| path.with_added_extension("checkout-missing"));
-    let seen = seen.filter(|_| {
-        adapter.is_some() && matches!(moment, ContextMoment::Tool | ContextMoment::Steer)
-    });
     // A conversation lf did not start (a Codex app-server thread) has no
     // provider context; only its turn end reports, to refresh planning.
     if prompt {
@@ -346,6 +337,15 @@ pub fn emit_block(
         true => loopflow_execution::context_block::ContextDelivery::load(&path)?,
         false => delivery,
     };
+    let seen = std::env::var_os(loopflow_execution::steer::STEER_SEEN_ENV)
+        .map(std::path::PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty());
+    let missing_marker = seen
+        .as_ref()
+        .map(|path| path.with_added_extension("checkout-missing"));
+    let seen = seen.filter(|_| {
+        adapter.is_some() && matches!(moment, ContextMoment::Tool | ContextMoment::Steer)
+    });
     // Keep trusted hook declarations independent of the launch directory.
     // Mark the check before reading news so a concurrent steer is newer.
     if let Some(seen) = &seen {
@@ -373,9 +373,6 @@ pub fn emit_block(
     let prefix = steers.map_or("", |steers| steers.text.as_str());
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
     let notice = delivery.missing_checkout_notice();
-    if let (None, Some(marker)) = (&notice, &missing_marker) {
-        let _ = std::fs::remove_file(marker);
-    }
     let channel = harness.steer_channel();
     let block = match moment {
         ContextMoment::Start | ContextMoment::Compact => Some(delivery.block_with_prefix(
@@ -388,15 +385,17 @@ pub fn emit_block(
         )?),
         _ => None,
     };
-    // Start and compact already carry the notice in the rendered block.
+    // Start and compact carry the notice in the block. Only tool boundaries debounce it.
     let repeat = moment == ContextMoment::Tool || event == "UserPromptSubmit";
-    let additional = notice
-        .as_ref()
-        .filter(|_| {
-            block.is_none()
-                && (repeat || !missing_marker.as_ref().is_some_and(|path| path.exists()))
-        })
-        .map(|notice| format!("{notice}{prefix}"));
+    let additional = match (&notice, &missing_marker) {
+        (None, Some(marker)) => {
+            let _ = std::fs::remove_file(marker);
+            None
+        }
+        (Some(_), Some(marker)) if !repeat && marker.exists() => None,
+        (Some(text), _) if block.is_none() => Some(format!("{text}{prefix}")),
+        _ => None,
+    };
     let prefix = additional.as_deref().unwrap_or(prefix);
     if block.is_none() && prefix.is_empty() {
         return Ok(());

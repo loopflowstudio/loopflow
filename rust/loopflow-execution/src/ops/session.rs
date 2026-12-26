@@ -7,7 +7,7 @@ pub use resume_explanation::{SessionResumeAction, SessionResumeExplanation, Sess
 
 mod turns;
 mod workspace;
-pub use workspace::{associate as associate_workspaces, SessionWorkspace};
+pub use workspace::SessionWorkspace;
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -802,7 +802,7 @@ pub(super) fn session_state_from_evidence(
     }
 }
 
-pub fn is_running(state: SessionState) -> bool {
+fn is_running(state: SessionState) -> bool {
     matches!(state, SessionState::Active | SessionState::Detached)
 }
 
@@ -983,6 +983,15 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     let mut session = summary_surface(&summary, ending_here(&store.sqlite, &summary, now));
     turns::read(&store.sqlite, std::slice::from_mut(&mut session))?;
     Ok(Some(session))
+}
+
+/// Resolve checkout ownership once for a single card, as list does for a page.
+pub async fn card(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
+    let mut session = listed(store, id)?;
+    if let Some(record) = session.as_mut().filter(|record| !record.raw) {
+        workspace::associate(store, std::slice::from_mut(record)).await?;
+    }
+    Ok(session)
 }
 
 /// Whether `session` uses the `--on` harness, and its model when one is named.

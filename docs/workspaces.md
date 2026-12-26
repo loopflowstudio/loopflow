@@ -120,29 +120,18 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   It does not inherit your terminal's `PATH`, so a tool reachable only through
   shell startup files (nvm, mise, asdf or pyenv shims) is missing there unless
   it is also in one of those directories.
-- **Running Sessions hold their worktree.** Every `lf` worktree removal path
-  — `lf worktree rm` (with or without `--force`), `lf worktree prune`,
-  `lf doctor --prune`, hourly server pruning, completed Task retirement,
-  `lf abandon`, and `lf work unassign` — checks for running Loopflow Sessions
-  and held terminals (Task, Wave, Repository, standalone, interactive, batch,
-  or starting) across both the selected and production Homes, and re-checks
-  under the worktree lease right before deleting. `--force` only discards
-  uncommitted changes; stop or quit the named Session first.
+- **Running Sessions hold their worktree.** Stop the named Session or close
+  its held terminal before removing the checkout. Even `--force` respects
+  [running Sessions](troubleshooting.md#which-checkouts-stay).
 
   ```text
   $ lf worktree rm --force spike
   Session session_675c is running in this worktree; stop it before removing
   ```
 
-  If a worktree is deleted outside Loopflow while a Session is running,
-  hooks notify the agent instead of failing and `lf session show` reports the
-  missing checkout
-  ([A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout)).
-- **Finished Task worktrees.** Any running Session or held terminal in the
-  checkout preserves a completed Task's worktree (ordinary non-`lf` processes
-  do not). Once the Task is done and no running Session or held terminal uses
-  the checkout, Loopflow deletes the merged worktree (and any uncommitted files
-  in it) after ~15 minutes.
+- **Finished Task worktrees.** About 15 minutes after completion, Loopflow
+  deletes the merged worktree and any uncommitted files once no running
+  Session or held terminal uses it. Other processes do not delay retirement.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
   [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch

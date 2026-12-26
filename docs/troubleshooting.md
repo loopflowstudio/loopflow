@@ -340,29 +340,21 @@ status: running · checkout missing
 next: lf session transcript session_675c · lf session steers session_675c
 ```
 
-Loopflow's own removal commands refuse to delete a worktree held by a running
-Session ([Which checkouts stay](#which-checkouts-stay)). If a checkout is
-deleted outside Loopflow (`rm -rf`, `git worktree remove`, another tool, or an
-older build) while a Session is still running:
+Stop the Session, then run `lf resume <session>` to continue in the
+repository's main checkout. To keep working at the original path, recreate
+the worktree before resuming. Resuming a running Session leaves it in place.
 
-- **You see why in the CLI and JSON.** `lf session show <id>`,
-  `lf session ls`, and their `--json` output populate `workspace.unavailable`
-  (`Checkout is missing on disk`) and append ` · checkout missing` to the running
-  Session’s `status_line`. Any restart time and attempt count stay visible.
-  This includes standalone and default-agent Sessions.
-- **The agent sees why instead of hitting hook errors.** Across `claude`,
-  `codex`, `agy`, `pi`, and `opencode`, context hooks exit cleanly instead of
-  failing with `No such file or directory`. The agent receives a single notice
-  naming the vanished directory (and the repository's live main checkout when
-  available) rather than repeating on every tool call; the notice repeats on a
-  new prompt or compaction if the checkout is still missing and clears if the
-  directory returns. (If Codex changes into the deleted directory before
-  spawning a hook, the OS fails with `ENOENT` before the hook runs;
-  `lf session show` and `lf session ls` still report the missing checkout
-  immediately.)
-- **To recover:** `lf resume` does not move a running Session. Quit or stop
-  the running Session first, then run `lf resume <session>` to continue it in
-  the repository's main checkout (or recreate the worktree before resuming).
+If another tool removes a live checkout, `lf session show` and `lf session ls`
+append ` · checkout missing` to the running status, preserving restart details.
+Their JSON includes `status_line` and `workspace.unavailable` even for standalone
+Sessions.
+
+Claude, Codex, Antigravity, Pi and OpenCode hooks tell the agent which
+directory disappeared and where to find the main checkout when available.
+The notice repeats on a new prompt or compaction and clears when the
+directory returns. If Codex tries to enter the deleted directory before
+starting a hook, the OS can prevent the hook from running. The CLI still
+reports the missing checkout.
 
 ## Disk filling up, stale worktrees, and branches
 

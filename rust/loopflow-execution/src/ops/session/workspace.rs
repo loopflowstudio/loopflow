@@ -95,9 +95,21 @@ impl WorkspaceResolver {
     }
 }
 
+impl SessionRecord {
+    pub fn list_status(&self) -> Option<&str> {
+        let unavailable = self
+            .workspace
+            .as_ref()
+            .is_some_and(|ws| ws.unavailable.is_some());
+        self.status_line
+            .as_deref()
+            .filter(|_| self.outlook.is_some() || (super::is_running(self.state) && unavailable))
+    }
+}
+
 /// Places each local registry Session in its workspace. A failed snapshot
 /// propagates: callers must retain their last good inventory.
-pub async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> Result<()> {
+pub(super) async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> Result<()> {
     let checkouts = store.task_checkout_paths().await?;
     let home = store.local_machine().await?.id;
     let mut resolver = WorkspaceResolver::new(home.clone(), checkouts);

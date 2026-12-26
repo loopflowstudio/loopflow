@@ -9,8 +9,8 @@ use crate::lf::SessionCommand;
 use crate::lf::SessionConnectionArgs;
 use crate::lf::SessionListArgs;
 use loopflow_execution::ops::session::{
-    is_running, ConversationLaunch, Opening, SessionEnd, SessionOutlook, SessionRecord,
-    SessionStarts, SessionState,
+    ConversationLaunch, Opening, SessionEnd, SessionOutlook, SessionRecord, SessionStarts,
+    SessionState,
 };
 use loopflow_execution::session_record::SessionTitleSource;
 use loopflow_execution::store::{open_store, storage_config_from_env, Store};
@@ -996,16 +996,8 @@ fn print_sessions(
                 line.push_str(&format!("  {}", turn.describe(now)));
             }
             println!("{line}");
-            if session.outlook.is_some()
-                || is_running(session.state)
-                    && session
-                        .workspace
-                        .as_ref()
-                        .is_some_and(|ws| ws.unavailable.is_some())
-            {
-                if let Some(status) = &session.status_line {
-                    println!("  {status}");
-                }
+            if let Some(status) = session.list_status() {
+                println!("  {status}");
             }
             if let Some(action) = session.action {
                 println!("  {} — {}", action.label, action.help);

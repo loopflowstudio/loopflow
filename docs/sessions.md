@@ -299,11 +299,8 @@ session_675c…   detached  LOO-472     CI under five          last turn ended 3
 ```
 
 `detached` means a held conversation is running with no terminal currently
-showing it; `lf resume` reattaches. If a running Session's worktree is removed
-outside Loopflow, `lf session show` prints `(unavailable: Checkout is missing on disk)`
-on the `ws:` line and `status: running · checkout missing` (also in
-`lf session ls` and `--json`), and the agent is notified once instead of
-failing hooks ([A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout)).
+showing it; `lf resume` reattaches. If you see `running · checkout missing`,
+see [A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout).
 
 Turn status also covers raw conversations. Loopflow reads the tail of each provider's
 own transcript read-only (`~/.claude/projects`, `~/.codex/sessions`,

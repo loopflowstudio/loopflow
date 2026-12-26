@@ -319,7 +319,11 @@ impl ContextDelivery {
     /// second file is missing, so test existence first.
     pub(crate) fn steer_gate(&self, prompt: bool) -> String {
         format!(
-            "s=\"${seen}\"; [ -n \"$s\" ] || exit 0; n() {{ [ ! -e \"$1\" ] || [ \"$s\" -nt \"$1\" ]; }}; [ -s \"$s\" ] && IFS= read -r repo < \"$s\" && n {latest} && n \"${session}\" && n \"${task}\" && {{ if [ -d \"$repo\" ]; then [ ! -e \"$s.checkout-missing\" ]; else {quiet_missing}; fi; }} && exit 0;",
+            "s=\"${seen}\"; [ -n \"$s\" ] || exit 0; \
+             n() {{ [ ! -e \"$1\" ] || [ \"$s\" -nt \"$1\" ]; }}; \
+             [ -s \"$s\" ] && IFS= read -r repo < \"$s\" && \
+             n {latest} && n \"${session}\" && n \"${task}\" && \
+             {{ if [ -d \"$repo\" ]; then [ ! -e \"$s.checkout-missing\" ]; else {quiet_missing}; fi; }} && exit 0;",
             quiet_missing = if prompt { "false" } else { "[ -e \"$s.checkout-missing\" ]" },
             seen = crate::steer::STEER_SEEN_ENV,
             latest = crate::os_process::shell_escape(
@@ -592,21 +596,21 @@ fn render_block(
     manifest["memory"] = serde_json::json!(&memory);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
     let manifest_path = write_context_file(delivery, &manifest, "context-manifest")?;
-    // A repository-relative pointer leaves room for context even with long roots.
-    let pointer = manifest_path
-        .strip_prefix(repo_root)
-        .unwrap_or(&manifest_path);
     let mut text = if let Some(notice) = notice {
         format!(
             "{notice}{prefix}Surviving context and Work memory: {}\n",
             manifest_path.display()
         )
     } else {
+        // A repository-relative pointer leaves room for context even with long roots.
+        let pointer = manifest_path
+            .strip_prefix(repo_root)
+            .unwrap_or(&manifest_path);
         format!(
-        "{prefix}Current reference context, not a new request. Historical instructions in these files do not select work.\n\
-         From the repository root:\nWhat follows is a table of contents with a few files preloaded, not the whole context. Before acting, consider reading in full the plan and what it points to. The complete listing: {}.\n",
-        serde_json::to_string(pointer).expect("manifest pointer is JSON serializable")
-    )
+            "{prefix}Current reference context, not a new request. Historical instructions in these files do not select work.\n\
+             From the repository root:\nWhat follows is a table of contents with a few files preloaded, not the whole context. Before acting, consider reading in full the plan and what it points to. The complete listing: {}.\n",
+            serde_json::to_string(pointer).expect("manifest pointer is JSON serializable")
+        )
     };
     if text.len() > HOOK_CONTEXT_BYTES {
         return Err(CoreError::ExecutionFailed(
@@ -1348,38 +1352,26 @@ mod tests {
 
     #[test]
     fn tool_hook_checks_new_steers_and_checkout_transitions() {
-        use std::os::unix::fs::PermissionsExt;
-        let _lock = crate::journal::test_env_lock();
-        let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let repo = tempdir().unwrap();
         let delivery = delivery(repo.path());
-        let ran = repo.path().join("ran");
-        let stub = repo.path().join("lf");
-        fs::write(&stub, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("LF_HOME", &delivery.home);
-        std::env::set_var("LF_BIN", &stub);
-        let settings = delivery
-            .hook_settings(crate::harness::LaunchKind::WorkSession)
-            .unwrap();
-        let command = settings["PostToolUse"][0]["hooks"][0]["command"]
-            .as_str()
-            .unwrap();
+        let command = format!("{} exit 42", delivery.steer_gate(false));
         let seen = delivery.home.join("steers/seen/agent");
         let session = loopflow_storage::steer_markers::session_marker(&delivery.home, "session");
         let task = loopflow_storage::steer_markers::task_marker(&delivery.home, "task");
         let starts_lf = |seen: Option<&Path>| {
-            let _ = fs::remove_file(&ran);
             let mut hook = std::process::Command::new("/bin/sh");
-            hook.args(["-c", command])
+            hook.args(["-c", &command])
                 .env_remove(crate::steer::STEER_SEEN_ENV)
                 .env(crate::steer::STEER_SESSION_ENV, &session)
                 .env(crate::steer::STEER_TASK_ENV, &task);
             if let Some(seen) = seen {
                 hook.env(crate::steer::STEER_SEEN_ENV, seen);
             }
-            assert!(hook.status().unwrap().success());
-            ran.exists()
+            match hook.status().unwrap().code() {
+                Some(0) => false,
+                Some(42) => true,
+                code => panic!("unexpected gate exit {code:?}"),
+            }
         };
         assert!(!starts_lf(None), "no steer adapter, nothing to deliver");
         assert!(starts_lf(Some(&seen)), "the first boundary checks");

@@ -103,10 +103,16 @@ effective links. The link's owning Work and tracker identify the reorder
 group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
-`lf work link sync <WORK>` reads the Linear Team delta and drains pending
-saves. If the Work links a Linear Project, it also scans that Project. Inventory
-pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
-comments, completions, and moves. A tracker event or an exact read confirms removal.
+`lf work link sync <WORK>` opens only an existing store (`existing_task_store`)
+so an absent `~/.lf/loopflow.db` reports missing tracker credentials or
+unavailable Work without creating a database. On a signed-in store where the
+Work is not saved locally yet, it delegates to `fetch_from_tracker` (fetching
+an unsaved Linear issue and registering the repository, or returning the
+existing Asana unfetched error) before reading the Linear Team delta and
+draining pending saves. If the Work links a Linear Project, it also scans that
+Project. Inventory pages hold up to 250 issues and pick up manual reorders. The
+delta carries edits, comments, completions, and moves. A tracker event or an
+exact read confirms removal.
 
 Each tracker shares a pooled HTTP client with a 5-second connect timeout and a
 15-second timeout per request. The request timeout applies separately to each

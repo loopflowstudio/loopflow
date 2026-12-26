@@ -1249,6 +1249,23 @@ Clearing the Work's short name leaves the Project name intact. Asana copies
 Project details at creation and continues to sync membership.
 
 `lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+It can run first on a fresh Machine before any Work is saved locally:
+
+```text
+$ lf machine auth login linear
+$ lf work link sync LOO-12
+LOO-12: nothing open
+```
+
+If `~/.lf/loopflow.db` does not exist yet, `lf work link sync <WORK>` leaves the
+store uncreated and reports what is missing — a Linear or Asana login in a
+tracked repository, or an unavailable Work in an untracked repository. Once
+signed in to Linear, syncing an unsaved issue fetches it first (the same path as
+`lf run <WORK>`), registers the repository, and drains any pending actions; if
+the issue belongs to a Linear Project that no local Work links yet, it prints the
+`lf work link add <work> linear:project <project>` command to run first. Unsaved
+Asana Tasks are not fetched yet and must already be saved on this Machine.
+
 `lf work link rm <WORK> <provider>:project` removes the link and retires queued
 Project edits. The remote Project and its issues stay intact.
 
@@ -1448,10 +1465,13 @@ if setup fails, `lf resume <ID>` retries it). See
 
 **Tracker and hub sync notes.** `lf machine hub sync` asks the local Machine
 server to exchange the repository's plan and [work memory](#memory) with a
-remote hub now. A Machine that is its own hub already holds its plan.
-`lf work link sync <WORK>` (for a Task, named area, or dual issue+Project Work)
-also asks the hub to exchange that Work's issue and Project actions with Linear
-or Asana. The local server exchanges plan edits before the hub checks the Work.
+remote hub now; on a fresh Machine with no store yet, it prints `nothing unsent`
+without creating `~/.lf/loopflow.db`. A Machine that is its own hub already holds
+its plan. `lf work link sync <WORK>` (for a Task, named area, or dual
+issue+Project Work) also asks the hub to exchange that Work's issue and Project
+actions with Linear or Asana, fetching an unsaved Linear issue first once signed
+in and leaving `~/.lf/loopflow.db` absent when no store exists yet. The local
+server exchanges plan edits before the hub checks the Work.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive

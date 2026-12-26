@@ -1124,6 +1124,7 @@ impl RunningGraph<'_> {
                 name: self.graph.to_owned(),
                 steps: self.steps.to_vec(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
             cursor: cursor.clone(),
             message: self.message.map(str::to_owned),

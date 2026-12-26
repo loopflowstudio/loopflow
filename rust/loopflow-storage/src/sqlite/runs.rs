@@ -101,16 +101,17 @@ pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
     Ok(())
 }
 
-/// An ephemeral Flow ends its Run, not its Work. Request completion only
-/// for a named Flow at end, in the same transaction as the arrival.
+/// Honor the frozen completion policy in the arrival transaction.
+/// Older captures only distinguished ephemeral Flows.
 pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &TaskId) -> StoreResult<()> {
-    let named = tx
+    let completes = tx
         .prepare_cached(
             "SELECT 1 FROM primary_runs WHERE task_id=?1 AND step='end'
-         AND NOT coalesce(json_extract(graph,'$.ephemeral'),0)",
+         AND NOT coalesce(json_extract(graph,'$.leaves_work_open'),
+                          json_extract(graph,'$.ephemeral'),0)",
         )?
         .exists([task.as_str()])?;
-    if named && !super::task_pause::is_paused_in(tx, task)? {
+    if completes && !super::task_pause::is_paused_in(tx, task)? {
         super::children::request_completion_in(tx, task, None)?;
     }
     Ok(())

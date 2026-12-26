@@ -523,6 +523,7 @@ mod tests {
             name: "feature".into(),
             steps: Vec::new(),
             ephemeral: false,
+            leaves_work_open: false,
         };
         crate::store::task_work::take_up_task_graph(&store, &task, &graph).unwrap();
         let start = loopflow_storage::graph_process::ExecutionStart {
@@ -582,6 +583,7 @@ mod tests {
                 name: "feature".into(),
                 steps: Vec::new(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
         )
         .unwrap();
@@ -723,6 +725,7 @@ mod tests {
                 name: "feature".into(),
                 steps: Vec::new(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
         )
         .unwrap();
@@ -1094,6 +1097,7 @@ mod tests {
                 name: "feature".into(),
                 steps: Vec::new(),
                 ephemeral: false,
+                leaves_work_open: false,
             },
         )
         .unwrap();

@@ -1108,7 +1108,7 @@ pub(super) fn select_task_run_at<'a>(
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
-            SelectedGraph::TakeUp(graph, resolved)
+            SelectedGraph::TakeUp(graph.for_admission(merges), resolved)
         }
     };
     let (graph, row) = match &selected {
@@ -1989,12 +1989,14 @@ pub fn admit_task(
     parent: Option<String>,
     graph: Option<crate::task_graph::CapturedGraph>,
     receipt: loopflow_storage::sqlite::creation::CreationIdentity,
+    merges: fn(&[String]) -> bool,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
     block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
         let admit = Admit {
             graph,
+            merges,
             request: request.clone(),
         };
         let receipt = Receipt {
@@ -2042,6 +2044,7 @@ struct Receipt {
 }
 
 struct Admit {
+    merges: fn(&[String]) -> bool,
     graph: Option<crate::task_graph::CapturedGraph>,
     request: Option<String>,
 }
@@ -2108,7 +2111,7 @@ async fn creation_record(
     };
     let admission = loopflow_storage::sqlite::creation::TaskAdmission {
         graph: graph
-            .map(|graph| serde_json::to_string(&graph))
+            .map(|graph| serde_json::to_string(&graph.for_admission(admit.merges)))
             .transpose()
             .map_err(task_error)?,
         session,

@@ -1987,6 +1987,7 @@ mod tests {
             name: "duplicate".into(),
             steps,
             ephemeral: false,
+            leaves_work_open: false,
         };
         assert_eq!(
             captured

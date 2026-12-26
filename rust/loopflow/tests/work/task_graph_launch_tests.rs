@@ -184,16 +184,12 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         }
         // Each launch has finished when its command returns, and is its own
         // Graph; none continues another. The Task run takes up `proof` and
-        // reaches its end; completion waits for the unmerged PR.
+        // reaches its end with the PR still open.
         for (launched, launch) in LAUNCHES.iter().enumerate() {
             let output = run(launch);
             let error = String::from_utf8_lossy(&output.stderr);
             assert!(!error.contains("Started requires recorded Task work"));
-            if launched == 0 {
-                assert!(error.contains("pull request has not merged"), "{error}");
-            } else {
-                assert!(output.status.success(), "{launch:?}: {error}");
-            }
+            assert!(output.status.success(), "{launch:?}: {error}");
             let graphs = support::recorded_graphs(home.path());
             assert_eq!(graphs.len(), launched + 1, "{launch:?}");
             assert!(graphs
@@ -208,8 +204,7 @@ fn task_run_checks_admission_while_standalone_graphs_run_with_task_context() {
         assert_eq!(recorded[0].1.len(), 1);
         assert_eq!(recorded[0].1[0]["label"], "sync --plan");
         assert!(recorded.iter().all(|(_, steps)| *steps == recorded[0].1));
-        // At its end the Task has nothing left to run; completion retries
-        // without replaying the run that reached it.
+        // Explicit completion still checks the PR without replaying the Run.
         let output = run(&["-b", "task", "run", "INF-123"]);
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
@@ -3962,10 +3957,35 @@ fn reopening_restores_a_live_carrier_and_completion_ends_its_run() {
 }
 
 #[test]
+fn subroutine_ends_with_work_open_until_explicit_completion() {
+    let task = GraphTask::new();
+    task.ok(&["-b", "run", "INF-123", "proof"]);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert_ne!(task.state(), "done");
+    assert!(task.status()["completion_pending"].is_null());
+    task.ok(&["work", "complete", "INF-123"]);
+    assert_eq!(task.state(), "done");
+}
+
+#[test]
+fn publish_only_flow_ends_without_waiting_for_the_pr_to_merge() {
+    let task = stand_in_task();
+    task.repo
+        .create_file(".lf/graphs/share.yaml", "- review-and-publish\n");
+    task.publish(false);
+    task.ok(&["-b", "run", "INF-123", "share"]);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert!(task.status()["completion_pending"].is_null());
+    assert_ne!(task.state(), "done");
+}
+
+#[test]
 fn successful_final_graph_keeps_arrival_when_completion_fails_and_never_replays() {
     let task = GraphTask::new();
-    task.repo
-        .create_file(".lf/graphs/final.yaml", "- graph: proof\n");
+    task.repo.create_file(
+        ".lf/graphs/final.yaml",
+        "- graph: proof\n- checkpoint: accepted\n",
+    );
     task.select_wave_graph("final");
     task.publish(false);
     let error = refusal(task.run(&["-b", "task", "run", "INF-123", "final"]));
@@ -4354,8 +4374,6 @@ fn merges_warning_follows_reachable_landing_steps() {
     let no_merge = task.task_run(&["task", "run", "INF-123", "proof"]);
     assert!(no_merge.success(), "{}", no_merge.text);
     assert!(!no_merge.text.contains("merges:"), "{}", no_merge.text);
-    // Reaching `end` completed the Task; reopen it for the post-merge-stop checks.
-    task.ok(&["task", "reopen", "INF-123"]);
 
     // Custom Graph with a post-merge stop omits `merges:` before the pre-merge stop.
     let before_review = task.task_run(&["task", "run", "INF-123", "post-merge-stop"]);

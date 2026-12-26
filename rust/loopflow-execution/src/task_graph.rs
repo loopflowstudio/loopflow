@@ -23,6 +23,9 @@ pub struct CapturedGraph {
     /// before ephemeral Flows existed are all named.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ephemeral: bool,
+    /// Frozen at admission. Older named captures requested completion at end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaves_work_open: bool,
 }
 
 /// A place in the captured steps: the top level, or inside XOR paths.
@@ -164,6 +167,7 @@ impl CapturedGraph {
             name: graph.name,
             steps,
             ephemeral: false,
+            leaves_work_open: false,
         }))
     }
 
@@ -180,7 +184,19 @@ impl CapturedGraph {
             name: graph.name,
             steps,
             ephemeral: true,
+            leaves_work_open: true,
         })
+    }
+
+    fn contains_landing(&self, merges: &mut impl FnMut(&[String]) -> bool) -> bool {
+        occurrences(&self.steps).any(|step| landing_name(step, &mut *merges).is_some())
+    }
+
+    pub(crate) fn for_admission(mut self, mut merges: impl FnMut(&[String]) -> bool) -> Self {
+        self.leaves_work_open = self.ephemeral
+            || !(matches!(self.steps.last(), Some(ConcreteStep::Breakpoint(_)))
+                || self.contains_landing(&mut merges));
+        self
     }
 
     /// Persist checkout paths, never the temporary revision view's paths.
@@ -314,7 +330,7 @@ impl CapturedGraph {
         auto: Option<AutoState>,
         mut merges: impl FnMut(&[String]) -> bool,
     ) -> bool {
-        if !occurrences(&self.steps).any(|step| landing_name(step, &mut merges).is_some()) {
+        if !self.contains_landing(&mut merges) {
             return false;
         }
         let place = if let Some(cursor) = cursor {
@@ -976,6 +992,41 @@ pub(crate) mod tests {
         let path = repo.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn only_landing_or_a_final_checkpoint_requests_work_completion() {
+        let repo = tempfile::tempdir().unwrap();
+        write(
+            repo.path(),
+            ".lf/flows/compose.yaml",
+            "- design\n- checkpoint\n- flow: pursue\n",
+        );
+        let capture = |name| {
+            CapturedGraph::load(name, repo.path())
+                .unwrap()
+                .unwrap()
+                .for_admission(test_merges)
+        };
+        for name in ["code", "feature", "quick", "deliver", "research"] {
+            assert!(!capture(name).leaves_work_open, "{name}");
+        }
+        for name in [
+            "pursue",
+            "build",
+            "plan",
+            "optimize",
+            "refresh",
+            "task-design",
+            "incident",
+            "redesign",
+            "deep-clean",
+            "compose",
+        ] {
+            assert!(capture(name).leaves_work_open, "{name}");
+        }
+        let old: CapturedGraph = serde_json::from_str(r#"{"name":"legacy","steps":[]}"#).unwrap();
+        assert!(!old.leaves_work_open);
     }
 
     #[test]

@@ -329,6 +329,41 @@ lf usage <ID> --context                      # breakdown by source against budge
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
 entries with `lf memory retire <id>`, or trim the scratch directory.
 
+## A live Session lost its checkout
+
+```text
+$ lf session show session_675c
+session_675c · active · Fix paging
+agent: claude:opus
+ws: /Users/you/.lf/workspaces/app-30115cfb/spike (unavailable: Checkout is missing on disk)
+status: running · checkout missing
+next: lf session transcript session_675c · lf session steers session_675c
+```
+
+Loopflow's own removal commands refuse to delete a worktree held by a running
+Session ([Which checkouts stay](#which-checkouts-stay)). If a checkout is
+deleted outside Loopflow (`rm -rf`, `git worktree remove`, another tool, or an
+older build) while a Session is still running:
+
+- **You see why in the CLI and JSON.** `lf session show <id>`,
+  `lf session ls`, and their `--json` output populate `workspace.unavailable`
+  (`Checkout is missing on disk`) and `status_line`
+  (`running · checkout missing`) for every affected Session, including
+  standalone and default-agent Sessions.
+- **The agent sees why instead of hitting hook errors.** Across `claude`,
+  `codex`, `agy`, `pi`, and `opencode`, context hooks exit cleanly instead of
+  failing with `No such file or directory`. The agent receives a single notice
+  naming the vanished directory (and the repository's live main checkout when
+  available) rather than repeating on every tool call; the notice repeats on a
+  new prompt or compaction if the checkout is still missing and clears if the
+  directory returns. (If Codex changes into the deleted directory before
+  spawning a hook, the OS fails with `ENOENT` before the hook runs;
+  `lf session show` and `lf session ls` still report the missing checkout
+  immediately.)
+- **To recover:** `lf resume` does not move a running Session. Quit or stop
+  the running Session first, then run `lf resume <session>` to continue it in
+  the repository's main checkout (or recreate the worktree before resuming).
+
 ## Disk filling up, stale worktrees, and branches
 
 ```text
@@ -439,18 +474,28 @@ The server, `lf doctor --prune` and `lf worktree prune` keep unfinished Tasks,
 dirty checkouts, detached HEADs and open PRs. Run `lf worktree prune --dry-run`
 to see why each checkout stays.
 
-- An agent, held terminal or process using the checkout as its working
-  directory or holding a file or mapped binary there protects it even after
-  Task completion or with `--all`.
+- A running Loopflow Session (Task, Wave, Repository, standalone, interactive,
+  batch, starting, or daemon-hosted) or held terminal protects its checkout
+  across every `lf` removal path — `lf worktree prune`, `lf doctor --prune`,
+  hourly server pruning, `lf worktree rm` (with or without `--force`),
+  completed Task retirement, `lf abandon`, and `lf work unassign`. Loopflow
+  checks both the selected and production Homes, re-checks under the worktree
+  lease right before deleting, and keeps the checkout if a store cannot be
+  read.
+- Any other OS process using the checkout as its working directory or holding
+  a file or mapped binary there protects it from pruning (`lsof`), even after
+  Task completion or with `--all`, without blocking completed Task retirement.
 - An open PR protects its branch even if the Task finished, moved to another
   Machine or has newer local commits. A merged or closed PR releases a
   checkout only when its head matches the local commit.
 - If `gh` cannot return a complete answer for a GitHub origin, candidates stay
   with `GitHub PR state unavailable`. Other origins skip the GitHub check.
   Manual `--all` overrides PR, dirty checkout, detached HEAD and age checks.
-- A dormant Session protects a stale checkout even with `--all`. A finished
-  Task, merge, closed PR or move can still release it. Never-launched Sessions
-  and exited interactive Sessions hold no checkout.
+- A dormant Session protects a stale checkout against age and `--all` pruning,
+  while `lf worktree rm`, completed Task retirement, and finished, merged,
+  closed-PR, or moved pruning can still remove the checkout (`lf resume`
+  continues it in the main checkout). Never-launched Sessions and exited
+  interactive Sessions hold no checkout.
 - Clean standalone worktrees without a Task or PR expire after seven days
   without HEAD or scratch changes. Use `lf worktree create --persistent`
   to keep one indefinitely.

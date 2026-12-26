@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     let title: String
-    let subtitle: String?
+    let titleHelp: String
     let depth: Int
     let expanded: Bool?
     let selected: Bool
@@ -18,13 +18,13 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     @Environment(\.interfaceDensity) private var density
     @State private var hover = HoverFlag()
 
-    public init(_ title: String, subtitle: String? = nil, depth: Int, expanded: Bool?,
+    public init(_ title: String, titleHelp: String? = nil, depth: Int, expanded: Bool?,
                 selected: Bool, emphasized: Bool = false, containsSelection: Bool = false,
                 keyboardCursor: Bool = false, select: @escaping () -> Void, disclose: @escaping () -> Void,
                 @ViewBuilder mark: () -> MarkView, @ViewBuilder facts: () -> Facts,
                 @ViewBuilder actions: @escaping (HoverFlag) -> Actions) {
         self.title = title
-        self.subtitle = subtitle
+        self.titleHelp = titleHelp ?? title
         self.depth = depth
         self.expanded = expanded
         self.selected = selected
@@ -46,26 +46,19 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
             mark.frame(width: Spacing.sm)
             Button(action: select) {
                 HStack(spacing: Spacing.xs) {
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(verbatim: title)
-                            .font(Typography.text)
-                            .foregroundStyle(expanded != nil && !selected ? palette.textSecondary : palette.text)
-                        if let subtitle {
-                            Text(verbatim: subtitle).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                        }
-                    }
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
+                    Text(verbatim: title)
+                        .font(Typography.text)
+                        .foregroundStyle(expanded != nil && !selected ? palette.textSecondary : palette.text)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     facts
                 }
-                .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
                 .frame(minHeight: density.rowHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(title)
+            .help(titleHelp)
             actions(hover)
         }
         .padding(.leading, inset)

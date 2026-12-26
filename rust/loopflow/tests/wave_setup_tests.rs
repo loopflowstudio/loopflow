@@ -446,8 +446,9 @@ fn settings_scope_by_the_explicit_work_only() {
         ]),
         "codex"
     );
-    assert!(!loopflow_execution::config::files::private_path(&checkout)
+    assert!(!loopflow_execution::config::files::private_file(&checkout)
         .unwrap()
+        .path
         .exists());
 }
 

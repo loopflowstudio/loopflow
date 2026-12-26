@@ -1,5 +1,8 @@
-//! One sentence about this Machine's disk: low free space, or an installed
-//! hourly cleaner (`scripts/disk_cleanup.py`) that has stopped working.
+mod report;
+pub use report::*;
+
+// One sentence about this Machine's disk: low free space, or an installed
+// hourly cleaner (`scripts/disk_cleanup.py`) that has stopped working.
 
 use std::path::{Path, PathBuf};
 

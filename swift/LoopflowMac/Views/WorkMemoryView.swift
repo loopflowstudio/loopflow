@@ -251,13 +251,11 @@ struct WorkMemoryView: View {
                             Button("Edit") { draft = Draft(entry) }
                             if !entry.owner.isRepository {
                                 Button("Promote to parent") {
-                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient),
-                                          id: entry.id, verb: "promoted")
+                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient), verb: "promoted")
                                 }
                             }
                             Button("Retire") {
-                                write(.memoryRetire(directory: directory, id: entry.id),
-                                      id: entry.id, verb: "retired", retiring: true)
+                                write(.memoryRetire(directory: directory, id: entry.id), verb: "retired")
                             }
                         }
                         .menuStyle(.borderlessButton)
@@ -283,12 +281,11 @@ struct WorkMemoryView: View {
         }
         saving = true
         draft = nil
-        write(update, id: submitted.entryID, verb: "saved", submitted: submitted)
+        write(update, verb: "saved", submitted: submitted)
     }
 
-    private func write(_ update: ServedWrite, id: String?, verb: String, retiring: Bool = false, submitted: Draft? = nil) {
-        pending.make(.memory(id: id, retiring: retiring), subject: "Note", verb: verb, write: update,
-                     notices: notices, show: nil, answered: {
+    private func write(_ update: ServedWrite, verb: String, submitted: Draft? = nil) {
+        pending.make(update, subject: "Note", verb: verb, notices: notices, answered: {
             if submitted != nil { saving = false }
             checkpoint += 1
             subscription?.checkpoint(checkpoint)

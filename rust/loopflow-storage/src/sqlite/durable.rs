@@ -480,9 +480,7 @@ pub(crate) fn work_for_child_in(conn: &Connection, target: &ChildRef) -> StoreRe
 
 #[cfg(test)]
 mod durable_store_tests {
-    use crate::test_fixture::{
-        conversation, store_with_task, unpublished_conversation, unregistered_task, wave,
-    };
+    use crate::test_fixture::{conversation, store_with_task, unpublished_conversation, wave};
 
     use std::sync::{Arc, Barrier};
     use std::thread;
@@ -668,37 +666,6 @@ mod durable_store_tests {
                 ..saved
             }
         );
-    }
-
-    #[test]
-    fn project_evidence_marks_taskless_graphs_started_in_their_checkout() {
-        let (dir, store, existing) = store_with_task();
-        // A checkout recorded without an ownership entry, so only the Graph is evidence.
-        let (task, _) = unregistered_task(&store, &existing, dir.path().join("unclaimed"));
-        store.seed_unplaced_task(&task);
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
-                rusqlite::params![
-                    task.id.as_str(),
-                    task.worktree.as_ref().unwrap().to_str().unwrap()
-                ],
-            )
-            .unwrap();
-        assert!(!store.task_begun(&task.id).unwrap());
-        // A Graph run from the checkout begins its Task without an explicit bind.
-        store.test_graph(
-            "sync",
-            &task.worktree.as_ref().unwrap().to_string_lossy(),
-            &[("sync --plan", None)],
-            None,
-        );
-        assert!(store.task_begun(&task.id).unwrap());
-        // A Graph is evidence of work, not a claim.
-        assert!(!store.task_owned(&task.id).unwrap());
     }
 
     #[test]

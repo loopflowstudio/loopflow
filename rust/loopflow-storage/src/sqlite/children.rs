@@ -345,6 +345,13 @@ fn admit_in(
     Ok((graph, session))
 }
 
+#[derive(Debug)]
+pub struct TaskBranch {
+    pub suggested: Option<String>,
+    pub released: Option<String>,
+    pub lookup: Option<u32>,
+}
+
 impl SqliteStore {
     /// Apply the placement transaction's admission rule before preparing Git work.
     pub fn validate_task_planning(&self, task: &Task) -> StoreResult<()> {
@@ -700,8 +707,8 @@ impl SqliteStore {
                 [id.as_str()],
             )?;
             super::work_local::clear_completion_in(&tx, id)?;
-            // Ended Workspaces still count as prior work.
-            let target = if has_prior_work(&tx, id)? {
+            // A released claim leaves history, but no execution to resume.
+            let target = if super::task_ownership::owned_in(&tx, id)? {
                 "started"
             } else {
                 "unstarted"
@@ -752,12 +759,27 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<Option<String>> {
+    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<TaskBranch> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        // A fresh --name checkout may have no PR row. Only reuse the
+        // published head if the latest Workspace still used that branch.
         Ok(conn.query_row(
-            "SELECT planning_branch_name FROM tasks WHERE id=?1",
+            "SELECT t.planning_branch_name,
+                    CASE WHEN json_extract(t.planning_pull_request,'$.phase')='open'
+                         AND p.merge_commit IS NULL AND p.abandoned_at IS NULL
+                         AND p.branch=w.branch THEN p.branch END,
+                    CASE WHEN p.id IS NULL AND json_extract(t.planning_pull_request,'$.phase')='open'
+                         THEN json_extract(t.planning_pull_request,'$.number') END
+             FROM tasks t
+             LEFT JOIN workspaces w ON w.rowid=(
+                 SELECT rowid FROM workspaces WHERE work_id=?1 ORDER BY rowid DESC LIMIT 1)
+             LEFT JOIN pull_requests p ON p.id=(
+                 SELECT id FROM pull_requests WHERE task_id=?1
+                   AND github_number=json_extract(t.planning_pull_request,'$.number')
+                 ORDER BY sequence DESC LIMIT 1)
+             WHERE t.id=?1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| Ok(TaskBranch { suggested: row.get(0)?, released: row.get(1)?, lookup: row.get(2)? }),
         )?)
     }
 
@@ -913,7 +935,7 @@ impl SqliteStore {
         task_id: &TaskId,
         event: &crate::planning::TrackerEvent,
         observed_at: OffsetDateTime,
-        planning_connected: bool,
+        tracker: Option<crate::planning_sync::TrackerKind>,
         machine_names: &std::collections::HashMap<loopflow_model::durable::MachineId, String>,
     ) -> StoreResult<TrackerEventOutcome> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -972,7 +994,12 @@ impl SqliteStore {
                 follow_ups_created.push(id);
             }
         }
-        super::task_ownership::reassert_in(&transaction, task_id, planning_connected)?;
+        super::task_ownership::reassert_in(
+            &transaction,
+            std::slice::from_ref(task_id),
+            tracker.is_some(),
+            tracker,
+        )?;
 
         let Some((last_revision, last_title, last_description)) = existing else {
             // Baseline the definition; existing comments were imported above.
@@ -1212,14 +1239,13 @@ impl SqliteStore {
         external: &str,
     ) -> StoreResult<String> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let handle = super::work_records::project_handle("l.work_id");
-        let mut query = conn.prepare_cached(&format!(
+        let mut query = conn.prepare_cached(
             "SELECT COALESCE((
-                 SELECT {handle} FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+                 SELECT l.work_id FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
                  WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
                    AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
-             ),?4)"
-        ))?;
+             ),?4)",
+        )?;
         Ok(query.query_row(
             params![
                 repo,
@@ -1362,7 +1388,7 @@ pub(super) fn tracker_states_in(
         .filter(|task| task.tracker_id.is_some())
         .map(|task| &task.id)
         .collect();
-    let link = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let link = crate::work::ancestry::inherited_project_link("t.id", "i.tracker");
     let local_area = crate::work::ancestry::nearest_area("t.id");
     let mut statement = conn.prepare_cached(&format!(
             "SELECT t.id,i.observed_at,
@@ -2277,24 +2303,6 @@ fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> 
         .optional()?)
 }
 
-fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
-    if super::task_started::task_begun_in(conn, task)? {
-        return Ok(true);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
-            OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)
-            OR COALESCE((
-                SELECT step<>'start' OR lf_process_id IS NOT NULL
-                FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1
-            ), 0)",
-        [task.as_str()],
-        |row| row.get(0),
-    )?)
-}
-
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
     // This inventory is the area's own board, including descendants of its
     // Tasks. The open and closed summaries span nested areas too.
@@ -2671,11 +2679,19 @@ mod local_planning_tests {
             )
             .unwrap();
         let desired = membership(kept.as_str());
+        let work_membership = membership(coverage.as_str());
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&actions).unwrap(),
             serde_json::json!([
                 ["create", "queued", [unknown, desired], null, null, null],
-                ["move", "sent", desired, old_remote, old_remote, null],
+                [
+                    "move",
+                    "sent",
+                    work_membership,
+                    old_remote,
+                    old_remote,
+                    null
+                ],
                 ["lost", "retired", desired, null, old_remote, old_remote],
             ])
         );

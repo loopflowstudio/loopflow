@@ -126,8 +126,16 @@ impl Tally {
             unmeasured_steps: self.unmeasured_steps,
             input_tokens: self.input,
             output_tokens: self.output,
-            input_output_ratio: (self.output > 0).then(|| self.input as f64 / self.output as f64),
-            input_per_step: (measured > 0).then(|| self.input as f64 / measured as f64),
+            input_output_ratio: if self.output > 0 {
+                Some(self.input as f64 / self.output as f64)
+            } else {
+                None
+            },
+            input_per_step: if measured > 0 {
+                Some(self.input as f64 / measured as f64)
+            } else {
+                None
+            },
             silent_hours: self.silent_seconds as f64 / 3600.0,
             silences: self.silences,
         }

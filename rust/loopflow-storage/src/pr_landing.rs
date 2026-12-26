@@ -34,6 +34,12 @@ pub struct LandingSupervisor {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepairWait {
+    pub on: String,
+    pub since: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrLanding {
     pub id: PrLandingId,
     pub repo: String,
@@ -48,6 +54,7 @@ pub struct PrLanding {
     pub state: PrLandingState,
     pub generation: u64,
     pub supervisor: Option<LandingSupervisor>,
+    pub repair_wait: Option<RepairWait>,
     pub blocked_reason: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -82,6 +89,7 @@ impl PrLanding {
             state: PrLandingState::Watching,
             generation: 1,
             supervisor: None,
+            repair_wait: None,
             blocked_reason: None,
             created_at: now,
             updated_at: now,
@@ -117,6 +125,13 @@ impl PrLanding {
             return Err(PrLandingDataError::InvalidInvariant(
                 "only a blocked landing carries a reason".to_string(),
             ));
+        }
+        if let Some(wait) = &self.repair_wait {
+            if self.state != PrLandingState::Watching || wait.on.trim().is_empty() {
+                return Err(PrLandingDataError::InvalidInvariant(
+                    "repair waits require a watching landing and a blocker".into(),
+                ));
+            }
         }
         if let Some(supervisor) = &self.supervisor {
             if supervisor.process_id == 0 {

@@ -9,8 +9,14 @@ struct ThemeEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
-            Text(appearance.removingTheme.map { "Remove personal theme “\($0)”" } ?? appearance.selectedName).font(Typography.lede)
-                .accessibilityIdentifier("appearance-theme-name")
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text(appearance.removingTheme.map { "Remove personal theme “\($0)”" } ?? appearance.selectedName)
+                    .font(Typography.lede)
+                    .accessibilityIdentifier("appearance-theme-name")
+                ForEach(appearance.diagnostics, id: \.self) {
+                    Text($0).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                }
+            }
             if appearance.removingTheme == nil {
                 colors("Surfaces", fields: [
                     ("Desk", \.desk), ("Background", \.background), ("Surface", \.surface), ("Muted surface", \.surfaceMuted),
@@ -60,9 +66,6 @@ struct ThemeEditor: View {
                     appearance.deleteTheme()
                 }
                 .accessibilityIdentifier("appearance-delete-theme")
-            }
-            ForEach(appearance.diagnostics, id: \.self) {
-                Text($0).font(Typography.meta).foregroundStyle(palette.textSecondary)
             }
             ForEach(appearance.draftErrors, id: \.self) { InlineCallout("Theme cannot be applied", detail: $0) }
             HStack {

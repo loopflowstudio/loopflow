@@ -13,7 +13,7 @@ fn fixture(name: &str) -> Value {
 
 #[test]
 fn machine_identity_and_freshness_live_outside_the_execution_body() {
-    let wire = fixture("machine_reading");
+    let wire = &fixture("machine_reading")["machines"];
     let mut live = wire[0].clone();
     assert!(serde_json::from_value::<MachineReading<MachineState>>(live.clone()).is_ok());
     live["reading"]["value"]["machine"] = live["machine"].clone();
@@ -170,13 +170,25 @@ fn contract_execution_round_trips_and_requires_keys() {
 
 #[test]
 fn contract_machine_readings_round_trip_and_require_keys() {
-    assert_contract::<Vec<MachineReading<MachineState>>>(&fixture("machine_reading"));
+    assert_contract::<FleetState>(&fixture("machine_reading"));
+    let mut known = fixture("fleet_known");
+    assert_contract::<FleetState>(&known);
+    known["set_aside"]["state"] = json!("pending");
+    assert!(serde_json::from_value::<FleetState>(known).is_err());
 }
 
 #[test]
 fn contract_config_and_sync_round_trip_and_require_keys() {
     assert_contract::<ConfigExplain>(&fixture("config_explain"));
     assert_contract::<SyncStatus>(&fixture("sync"));
+}
+
+#[test]
+fn repository_usage_requires_nullable_measurements_and_sync_evidence() {
+    let mut wire = fixture("repository_usage");
+    assert_contract::<RepositoryUsageSeries>(&wire);
+    wire["unattributed"]["hours_24"]["buckets"][0]["extra"] = json!(true);
+    assert!(serde_json::from_value::<RepositoryUsageSeries>(wire).is_err());
 }
 
 #[test]
@@ -320,4 +332,16 @@ fn disk_notice_says_warning_or_unknown_and_nothing_else() {
     let mut healthy_word = wire;
     healthy_word["disk"]["condition"] = json!("healthy");
     assert!(serde_json::from_value::<MachineState>(healthy_word).is_err());
+}
+
+#[test]
+fn file_access_reports_the_responsible_subject_and_its_grant() {
+    let wire = fixture("file_access");
+    assert_contract::<Vec<FileAccess>>(&wire);
+    for expected in serde_json::from_value::<Vec<FileAccess>>(wire).unwrap() {
+        assert_eq!(
+            FileAccess::new(expected.subject.clone(), expected.full_disk),
+            expected
+        );
+    }
 }

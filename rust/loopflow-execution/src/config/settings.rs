@@ -152,6 +152,27 @@ pub struct SettingCandidate {
     pub value: Value,
 }
 
+impl SettingCandidate {
+    pub fn origin(&self) -> &'static str {
+        if is_work_locator(&self.locator) {
+            return "Synced Work";
+        }
+        match (self.source, self.scope) {
+            (ConfigSource::Builtin, _) if self.key == "default_agent" => "Only installed harness",
+            (ConfigSource::Builtin, _) => "Built-in",
+            (ConfigSource::Personal, SettingScope::Global) => "Personal global",
+            (ConfigSource::Personal, SettingScope::Repository) => "Personal project",
+            (ConfigSource::Personal, SettingScope::Work) => "Personal Wave",
+            (ConfigSource::Repository, SettingScope::Work) => "Shared Wave",
+            (ConfigSource::Repository, SettingScope::Global | SettingScope::Repository) => {
+                "Shared project"
+            }
+            (ConfigSource::Environment, _) => "Environment",
+            (ConfigSource::CommandLine, _) => "Command line",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EffectiveSetting {
     #[schemars(with = "serde_json::Value")]
@@ -169,6 +190,7 @@ impl EffectiveSetting {
 
 #[derive(Debug)]
 pub struct ResolvedSettings {
+    pub ignored_private_file: Option<super::files::IgnoredPrivateFile>,
     pub config: Config,
     pub settings: BTreeMap<String, EffectiveSetting>,
     pub(super) invalid_tracker: bool,
@@ -1388,6 +1410,7 @@ pub(crate) fn resolve_with(
         }
     }
     Ok(ResolvedSettings {
+        ignored_private_file: None,
         config,
         settings: explanations,
         invalid_tracker,
@@ -1578,6 +1601,48 @@ mod tests {
     use crate::config::CodexServiceTier;
     use crate::graph::Skill;
     use serde_yaml_ng::Value;
+
+    #[test]
+    fn candidate_origin_names_the_layer_that_supplied_a_setting() {
+        use SettingScope::{Global, Repository, Work};
+        let mut candidate = super::SettingCandidate {
+            key: "graph".into(),
+            locator: "config.yaml".into(),
+            reason: "selected".into(),
+            source: ConfigSource::Builtin,
+            scope: Global,
+            target: super::SettingTarget::General,
+            value: Value::String("code".into()),
+        };
+        for (source, labels) in [
+            (ConfigSource::Builtin, ["Built-in"; 3]),
+            (
+                ConfigSource::Personal,
+                ["Personal global", "Personal project", "Personal Wave"],
+            ),
+            (
+                ConfigSource::Repository,
+                ["Shared project", "Shared project", "Shared Wave"],
+            ),
+            (ConfigSource::Environment, ["Environment"; 3]),
+            (ConfigSource::CommandLine, ["Command line"; 3]),
+        ] {
+            candidate.source = source;
+            for (scope, label) in [Global, Repository, Work].into_iter().zip(labels) {
+                candidate.scope = scope;
+                assert_eq!(candidate.origin(), label, "{source:?} {scope:?}");
+            }
+        }
+        candidate.source = ConfigSource::Personal;
+        candidate.locator = "work_settings/apps".into();
+        assert_eq!(candidate.origin(), "Synced Work");
+
+        candidate.source = ConfigSource::Builtin;
+        candidate.scope = Global;
+        candidate.locator = "builtin".into();
+        candidate.key = "default_agent".into();
+        assert_eq!(candidate.origin(), "Only installed harness");
+    }
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
@@ -2480,7 +2545,7 @@ mod tests {
             ".lf/graphs/outer.yaml",
             "- graph: release\n- graph: release\n",
         );
-        std::fs::write(crate::config::files::private_path(repo.path()).unwrap(), "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
+        std::fs::write(crate::config::files::private_file(repo.path()).unwrap().path, "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
         let config = crate::config::load_config(Some(repo.path()))
             .unwrap()
             .unwrap();

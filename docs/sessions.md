@@ -35,7 +35,7 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Missing for this scope | Starts a new one |
 | Running in a held terminal (shown or hidden) | Attaches another view here; existing views stay open |
 | Ended or crashed | Continues the provider thread it saved (paints last screen while reopening), or starts again from its first request |
-| Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
+| Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
 While the server prepares a work session—creating a checkout, taking over an
@@ -132,13 +132,17 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
+### Work session environment and launch flags
+
 A work session runs in its Machine server's environment on every start,
 including recovery and idle wake. Before accepting requests, the server waits
 for your interactive login shell to report its exports, including variables set
 in `.zshrc` and tool directories added to `PATH`. If the shell fails or takes
-more than 15 seconds, the server uses its inherited environment and a repaired
-`PATH`. Restarting the Machine server picks up changes to startup files for
-future launches. Already-running providers keep their environment.
+more than 15 seconds, the server still answers `ready: true`, logs
+`Using inherited environment for held terminals` to `~/.lf/logs/lf.log`, and
+uses its inherited environment with a repaired `PATH`. Run `lf server restart`
+to pick up changes to startup files for future launches. Already-running
+providers keep their environment.
 
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.
@@ -170,7 +174,7 @@ newest 2 MiB of output per conversation.
 
 | Event | Running agents | Open views |
 |---|---|---|
-| `lf install` or server crash | Keep running | Pause, then catch up from buffered output |
+| `lf install`, `lf server restart`, or server crash | Keep running | Pause, then catch up from buffered output |
 | Agent process killed | That agent ends; attended manual Task conversations restart automatically | Report exit, then reconnect |
 | Holder killed or reboot | End; attended manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 
@@ -250,6 +254,9 @@ next: lf session transcript session_675c · lf session steers session_675c
   Opening it again, from the server, `lf resume` or a pane, starts a fresh
   thread with its original request; the old thread stays in
   `lf session ls --finished`.
+  Loopflow creates `~/.lf/history.db` when it first records a turn or Session
+  observation. Reading Work leaves the file absent and reports local spend as
+  unavailable until then.
   Resumable inputs and authoritative provider-thread ownership (`session_threads`)
   live in the main store separately from `~/.lf/history.db`, so deleting or
   locking `history.db` degrades missing live usage to `null` (never `0`) without
@@ -281,7 +288,7 @@ lf session ls --finished --since 1d        # newest-first finished conversations
 lf session ls --all                        # across every repository on this Machine
 lf session show <session>                  # summary for a live, dormant, finished, or copied Session (--json for SessionCard)
 lf session search "retry budget" --since 30d  # search recorded and collected conversations
-lf session transcript <session>            # recent bounded turns; --subscribe --json streams live
+lf session transcript <session>            # recent bounded turns (local or collected); --subscribe --json streams live
 ```
 
 ```text
@@ -292,9 +299,10 @@ session_675c…   detached  LOO-472     CI under five          last turn ended 3
 ```
 
 `detached` means a held conversation is running with no terminal currently
-showing it; `lf resume` reattaches.
+showing it; `lf resume` reattaches. If you see `running · checkout missing`,
+see [A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout).
 
-This works for raw conversations too. Loopflow reads the tail of each provider's
+Turn status also covers raw conversations. Loopflow reads the tail of each provider's
 own transcript read-only (`~/.claude/projects`, `~/.codex/sessions`,
 `~/.pi/agent/sessions`, `~/.local/share/opencode/opencode.db`), so even plain
 `claude`, `codex`, `pi`, or `opencode` sessions you started outside `lf` appear
@@ -471,10 +479,10 @@ pending until delivery is recorded.
   A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
   its Task is attended and manual. Otherwise it waits for the next turn or Run
   step. A direct `lf steer <session>` still wakes it.
-  Task progress (Flow runs that settle, position changes, and Task comments
-  that are not direction) waits for the conversation's next prompt or tool
-  call and never wakes a dormant Session. Pending updates can also arrive in a
-  turn opened by a steer or notice.
+  Task progress (Flow runs that settle, handed-back PR merge conflicts,
+  position changes, and Task comments that are not direction) waits for the
+  conversation's next prompt or tool call and never wakes a dormant Session.
+  Pending updates can also arrive in a turn opened by a steer or notice.
   On Antigravity, waking an idle conversation restarts `agy` in place inside
   the same terminal with the steer text as its turn input, so open panes and
   `lf resume` stay attached and repaint into the turn. If you have typed or
@@ -651,11 +659,11 @@ See [Native authentication](subscriptions.md).
 - **History and transcripts.** `lf session ls --finished [--limit N] [--since D] [--work W]`
   pages newest-first finished Sessions. `lf session show <session>` prints a
   summary for live, dormant, finished, and copied Sessions, and supports
-  `--final`, `--input`, `--context`, `--instructions`, and `--transcript`.
+  `--final`, `--input`, `--context`, and `--instructions`.
   `lf session search "retry budget" --work platform/sync` searches
   conversations on that Work and its descendants.
-  `lf session transcript <session>` reads bounded recent turns (and streams live
-  updates with `--subscribe --json`); see
+  `lf session transcript <session>` reads bounded recent turns for local and
+  collected Sessions (and streams live updates with `--subscribe --json`); see
   [Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 Every flag: [`lf session`](lf-reference.md#lf-session).

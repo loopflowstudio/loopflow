@@ -44,8 +44,21 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
 
     private func openNotification(work: WorkId) {
         workStore.navigate(to: .init(place: .work(work)))
-        NSApp.activate()
+        showWorkWindow()
+    }
+
+    func showWorkWindow() {
+        if let window = workStore.window, window.isMiniaturized { window.deminiaturize(nil) }
         openWorkWindow?()
+        NSApp.activate()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // A hidden app also reports invisible windows. Let AppKit restore their order.
+        guard openWorkWindow != nil, !sender.isHidden else { return true }
+        if let window = workStore.window, window.isVisible, !window.isMiniaturized { return true }
+        showWorkWindow()
+        return false
     }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
@@ -118,6 +131,7 @@ struct LoopflowApp: App {
                 .onAppear {
                     let openWindow = openWindow
                     delegate.openWorkWindow = { openWindow(id: "workspace") }
+                    delegate.workStore.openRepositoriesWindow = { openWindow(id: "repositories") }
                 }
                 .task { await selectLaunchRepo(launchRepoURL) }
             .task { openCaptureViewIfNeeded() }
@@ -144,12 +158,10 @@ struct LoopflowApp: App {
 
             CommandMenu("Go") {
                 WorkGoActions {
-                    if !AppTestMode.shouldBypassRegistry { WorkAction.allWork.perform(delegate.workStore) }
-                    openWindow(id: "workspace")
+                    if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
+                    delegate.showWorkWindow()
                 }
-                Button("Telemetry") {
-                    openWindow(id: "telemetry")
-                }
+                Button("Repositories") { openWindow(id: "repositories") }
             }
         }
 
@@ -181,13 +193,15 @@ struct LoopflowApp: App {
         Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView().modifier(appAppearance) }
             .defaultSize(width: 540, height: 480)
 
-        Window("Telemetry", id: "telemetry") {
-            TelemetryDashboardView()
+        Window("Repositories", id: "repositories") {
+            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore),
+                                   showWorkWindow: delegate.showWorkWindow, settings: $settings)
+                .persistedInterfaceDensity()
                 .modifier(appAppearance)
                 .onOpenURL { handleDeepLink($0) }
         }
-        .defaultSize(width: 1180, height: 860)
-
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 820)
     }
 
     private var appAppearance: AppAppearance {
@@ -254,7 +268,7 @@ struct LoopflowApp: App {
                     // A later link wins over a slower earlier one.
                     guard request == linkRequest else { return }
                     delegate.workStore.navigate(to: address)
-                    openWindow(id: "workspace")
+                    delegate.showWorkWindow()
                 } catch {
                     guard request == linkRequest else { return }
                     reportOpeningError(error)
@@ -276,19 +290,9 @@ struct LoopflowApp: App {
 private struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
-    @FocusedValue(\.workStore) private var workStore
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            if let workStore, workStore.selectedAttendedWork != nil {
-                Button(WorkAction.unattend.title) { WorkAction.unattend.perform(workStore) }
-                    .keyboardShortcut(WorkAction.unattend.key)
-                    .disabled(!WorkAction.unattend.enabled(workStore))
-            }
-            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
-                .keyboardShortcut("w", modifiers: [.command, .shift])
-        }
         CommandMenu("View") {
             Picker("Appearance", selection: Binding(get: { appearance.selection.mode }, set: { mode in
                 Task { await appearance.applyMode(mode, manager: undoManager) }

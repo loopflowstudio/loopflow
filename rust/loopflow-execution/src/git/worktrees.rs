@@ -2,7 +2,8 @@ use crate::error::GitError;
 use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch,
-    git_mutation, git_stdout, is_clean, locate, rev_parse, worktree_remove_owned, Located,
+    git_mutation, git_stdout, git_stdout_bytes, is_clean, locate, rev_parse, worktree_remove_owned,
+    Located,
 };
 use crate::naming::git_user;
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
@@ -74,7 +75,7 @@ pub enum PullRequestState {
 }
 
 /// Why prune removes a checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum WorktreePruneReason {
@@ -82,6 +83,7 @@ pub enum WorktreePruneReason {
     ClosedPullRequest,
     /// A Done or Abandoned Task owns the checkout or its branch.
     FinishedTask {
+        #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
     /// No Task or PR, and neither HEAD nor its notes changed for this many days.
@@ -112,7 +114,7 @@ impl std::fmt::Display for WorktreePruneReason {
 }
 
 /// Why prune keeps a checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum WorktreeKeepReason {
@@ -121,16 +123,24 @@ pub enum WorktreeKeepReason {
     DefaultBranch,
     Persistent,
     UnfinishedTask {
+        #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
     UnfinishedTaskBranch,
     /// A running process has a file or directory open inside it.
     InUse,
+    RunningSession {
+        session: String,
+    },
+    DormantSession {
+        session: String,
+    },
     /// Changes outside `.lf/`.
     Dirty {
         files: usize,
     },
     OpenPullRequest,
+    PullRequestUnknown,
     Detached,
     /// HEAD moved or notes changed within the stale window.
     Recent {
@@ -143,7 +153,11 @@ impl WorktreeKeepReason {
     pub fn releasable(&self) -> bool {
         matches!(
             self,
-            Self::Dirty { .. } | Self::OpenPullRequest | Self::Detached | Self::Recent { .. }
+            Self::Dirty { .. }
+                | Self::OpenPullRequest
+                | Self::PullRequestUnknown
+                | Self::Detached
+                | Self::Recent { .. }
         )
     }
 }
@@ -157,10 +171,13 @@ impl std::fmt::Display for WorktreeKeepReason {
             Self::UnfinishedTask { task: Some(task) } => write!(f, "Task {task} is unfinished"),
             Self::UnfinishedTask { task: None } => write!(f, "an unfinished Task's checkout"),
             Self::UnfinishedTaskBranch => write!(f, "branch of an unfinished Task"),
+            Self::RunningSession { session } => write!(f, "Session {session} is running"),
+            Self::DormantSession { session } => write!(f, "Session {session} can be resumed"),
             Self::InUse => write!(f, "in use by a running process"),
             Self::Dirty { files: 1 } => write!(f, "dirty: 1 source change"),
             Self::Dirty { files } => write!(f, "dirty: {files} source changes"),
             Self::OpenPullRequest => write!(f, "open PR"),
+            Self::PullRequestUnknown => write!(f, "GitHub PR state unavailable"),
             Self::Detached => write!(f, "detached HEAD"),
             Self::Recent { days } => write!(f, "no Task or PR, touched {days} days ago"),
         }
@@ -181,8 +198,16 @@ pub struct WorktreeOwnership {
     pub live_branches: HashSet<String>,
     /// Branches named only by Done or Abandoned Tasks.
     pub finished_branches: HashSet<String>,
+    pub running_session_checkouts: HashMap<PathBuf, String>,
+    pub dormant_session_checkouts: HashMap<PathBuf, String>,
     /// Paths a running process holds open.
     pub process_paths: HashSet<PathBuf>,
+}
+
+impl WorktreeOwnership {
+    pub(crate) fn running_session(&self, path: &Path) -> Option<&String> {
+        held_by(path, &self.running_session_checkouts)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -322,22 +347,42 @@ pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
         })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RegisteredWorktree {
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub bare: bool,
+    pub prunable: bool,
+}
+
 /// Older installations kept a detached warm checkout alongside the named
 /// worktrees. Recognize it in listings after switching to managed placement.
-fn legacy_ready_path(main: &Path, worktrees: &[(PathBuf, Option<String>)]) -> PathBuf {
+pub(crate) fn legacy_ready_path(worktrees: &[RegisteredWorktree]) -> Option<PathBuf> {
+    let main = &worktrees.first()?.path;
     let mut parents = worktrees
         .iter()
-        .filter(|(path, branch)| path != main && branch.is_some() && path.is_dir())
-        .filter_map(|(path, _)| path.parent());
+        .filter(|wt| &wt.path != main && wt.branch.is_some() && wt.path.is_dir())
+        .filter_map(|wt| wt.path.parent());
     if let (Some(first), Some(second)) = (parents.next(), parents.next()) {
         if first == second && Some(first) != main.parent() && parents.all(|p| p == first) {
-            return first.join("ready");
+            return Some(first.join("ready"));
         }
     }
     let repo_name = main.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
-    main.parent()
-        .unwrap_or(main)
-        .join(format!("{repo_name}.ready"))
+    Some(
+        main.parent()
+            .unwrap_or(main)
+            .join(format!("{repo_name}.ready")),
+    )
+}
+
+pub(crate) fn is_detached_ready_worktree(
+    wt: &RegisteredWorktree,
+    legacy_ready: Option<&Path>,
+) -> bool {
+    wt.branch.is_none()
+        && (wt.path.file_name() == Some(std::ffi::OsStr::new(".ready"))
+            || legacy_ready == Some(wt.path.as_path()))
 }
 
 fn short_hash(value: &str, chars: usize) -> String {
@@ -418,35 +463,65 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let mut items = registered_worktrees(repo)?;
-    // Git lists the main checkout first. The ready checkout belongs to no
-    // Task, so no listing, placement or cleanup sees it.
-    if let Some((main, _)) = items.first().cloned() {
-        let ready = legacy_ready_path(&main, &items);
-        items.retain(|(path, branch)| {
-            branch.is_some()
-                || (*path != ready && path.file_name().is_none_or(|name| name != ".ready"))
-        });
-    }
-
-    Ok(items)
+    Ok(listed_checkouts(repo)?
+        .map(|wt| (wt.path, wt.branch))
+        .collect())
 }
 
-pub(super) fn registered_worktrees(
-    repo: &Path,
-) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let stdout = git_stdout(repo, &["worktree", "list", "--porcelain", "-z"])?;
-    Ok(stdout
-        .split("\0\0")
-        .filter_map(|record| {
-            let mut fields = record.split('\0');
-            let path = fields.next()?.strip_prefix("worktree ")?;
-            let branch = fields
-                .find_map(|field| field.strip_prefix("branch "))
-                .map(|reference| reference.strip_prefix("refs/heads/").unwrap_or(reference));
-            Some((PathBuf::from(path), branch.map(str::to_owned)))
-        })
-        .collect())
+fn listed_checkouts(repo: &Path) -> Result<impl Iterator<Item = RegisteredWorktree>, GitError> {
+    let items = registered_worktrees(repo)?;
+    // Git lists the main checkout first. The ready checkout belongs to no
+    // Task, so no listing, placement or cleanup sees it.
+    let ready = legacy_ready_path(&items);
+    Ok(items
+        .into_iter()
+        .filter(move |wt| !is_detached_ready_worktree(wt, ready.as_deref())))
+}
+
+pub(crate) fn registered_worktrees(repo: &Path) -> Result<Vec<RegisteredWorktree>, GitError> {
+    let stdout = git_stdout_bytes(repo, &["worktree", "list", "--porcelain", "-z"])?;
+    Ok(parse_worktree_list(&stdout))
+}
+
+pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<RegisteredWorktree> {
+    let mut worktrees = Vec::new();
+    let mut current: Option<RegisteredWorktree> = None;
+    for field in bytes.split(|&b| b == 0) {
+        if field.is_empty() {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            continue;
+        }
+        if let Some(path) = field.strip_prefix(b"worktree ") {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            current = Some(RegisteredWorktree {
+                path: PathBuf::from(std::ffi::OsStr::from_bytes(path)),
+                branch: None,
+                bare: false,
+                prunable: false,
+            });
+        } else if let Some(wt) = current.as_mut() {
+            if let Some(reference) = field.strip_prefix(b"branch ") {
+                let reference = String::from_utf8_lossy(reference);
+                let branch = reference
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(&reference)
+                    .to_owned();
+                wt.branch = Some(branch);
+            } else if field == b"bare" {
+                wt.bare = true;
+            } else if field == b"prunable" || field.starts_with(b"prunable ") {
+                wt.prunable = true;
+            }
+        }
+    }
+    if let Some(wt) = current {
+        worktrees.push(wt);
+    }
+    worktrees
 }
 
 // ---- Ready checkout ----
@@ -541,16 +616,21 @@ pub(crate) fn prepare_ready_checkout(main: &Path, ready: &Path) {
 
 /// Parse GitHub owner/repo from the origin remote URL.
 pub(crate) fn github_repo_nwo(repo: &Path) -> Option<(String, String)> {
+    github_origin(repo).ok().flatten()
+}
+
+fn github_origin(repo: &Path) -> Result<Option<(String, String)>, RemoteFailure> {
     let output = Command::new("git")
         .arg("-C")
         .arg(repo)
         .args(["config", "--get", "remote.origin.url"])
         .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+        .map_err(|error| RemoteFailure::unavailable(error.to_string()))?;
+    match output.status.code() {
+        Some(0) => Ok(github_nwo(String::from_utf8_lossy(&output.stdout).trim())),
+        Some(1) => Ok(None), // No origin configured.
+        _ => Err(RemoteFailure::unavailable("could not read origin")),
     }
-    github_nwo(String::from_utf8_lossy(&output.stdout).trim())
 }
 
 /// Owner and name of a GitHub remote URL, in its SSH, `ssh://` or HTTPS form.
@@ -761,8 +841,16 @@ pub(crate) fn github_pull_requests(
     repo: &Path,
     branches: &[String],
 ) -> Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure> {
-    let (owner, name) = github_repo_nwo(repo)
+    let origin = github_origin(repo)?
         .ok_or_else(|| RemoteFailure::unavailable("origin is not a GitHub repository"))?;
+    pull_requests_for_origin(repo, branches, origin)
+}
+
+fn pull_requests_for_origin(
+    repo: &Path,
+    branches: &[String],
+    (owner, name): (String, String),
+) -> Result<HashMap<String, Vec<PullRequestNode>>, RemoteFailure> {
     let requests: Vec<_> = branches.chunks(GITHUB_BRANCHES_PER_REQUEST).collect();
     whole_github_answer(concurrently(&requests, |branches| {
         github_request(repo, &owner, &name, branches)
@@ -824,7 +912,7 @@ fn github_request(
     for (i, branch) in branches.iter().enumerate() {
         let escaped = branch.replace('\\', "\\\\").replace('"', "\\\"");
         fields.push_str(&format!(
-            "b{i}: pullRequests(first: 100, headRefName: \"{escaped}\", orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ nodes {{ number headRefOid state }} }}\n"
+            "b{i}: pullRequests(first: 100, headRefName: \"{escaped}\", orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{ pageInfo {{ hasNextPage }} nodes {{ number headRefOid state }} }}\n"
         ));
     }
     let query =
@@ -851,13 +939,20 @@ fn parse_pull_request_nodes(
     branches: &[String],
 ) -> Option<HashMap<String, Vec<PullRequestNode>>> {
     let value = serde_json::from_str::<serde_json::Value>(response).ok()?;
+    if value.get("errors").is_some() {
+        return None;
+    }
     let repository = value.pointer("/data/repository")?;
     branches
         .iter()
         .enumerate()
         .map(|(index, branch)| {
-            let nodes = repository
-                .pointer(&format!("/b{index}/nodes"))?
+            let page = repository.get(format!("b{index}"))?;
+            if page.pointer("/pageInfo/hasNextPage")?.as_bool()? {
+                return None;
+            }
+            let nodes = page
+                .get("nodes")?
                 .as_array()?
                 .iter()
                 .map(|node| {
@@ -919,7 +1014,15 @@ fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
 const STALE_DAYS: u64 = 7;
 
 fn source_changes(path: &Path) -> Result<usize, GitError> {
-    let mut args = vec!["status", "--porcelain", "-z", "--no-renames", "--", "."];
+    let mut args = vec![
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "--",
+        ".",
+    ];
     args.extend(crate::git::NON_SOURCE_PATHSPECS);
     let status = git_stdout(path, &args)?;
     Ok(status.split('\0').filter(|entry| !entry.is_empty()).count())
@@ -1002,12 +1105,45 @@ fn save_unpublished(repo: &Path, target: &WorktreePruneTarget) -> Result<Option<
     Ok(Some(reference))
 }
 
+pub(crate) fn require_no_running_session(path: &Path, closing: &[String]) -> Result<(), GitError> {
+    let ownership = crate::ops::workspace::session_ownership(
+        &crate::store::default_db_path(),
+        &crate::store::production_database_path(),
+        closing,
+    )
+    .map_err(|error| GitError::CommandFailed {
+        command: "inspect worktree Sessions".into(),
+        stderr: format!("{error:#}"),
+    })?;
+    if let Some(session) = ownership.running_session(path) {
+        return Err(GitError::CommandFailed {
+            command: "remove worktree".into(),
+            stderr: format!(
+                "Session {session} is running in this worktree; stop it before removing"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Remove the checkout and its branch, returning the ref that saved its work.
 fn remove_worktree_target(
     repo: &Path,
     target: &WorktreePruneTarget,
 ) -> Result<Option<String>, GitError> {
     let lease = acquire_worktree_lease(repo, &target.path, "worktree pruning")?;
+    // A process may have entered the checkout during the remote lookup.
+    let paths = super::build_cleanup::running_paths().map_err(|error| GitError::CommandFailed {
+        command: "inspect running processes".into(),
+        stderr: error.to_string(),
+    })?;
+    require_no_running_session(&target.path, &[])?;
+    if held_by(&target.path, paths.iter().map(|path| (path, ()))).is_some() {
+        return Err(GitError::CommandFailed {
+            command: "prune worktree".into(),
+            stderr: format!("{} is in use", target.path.display()),
+        });
+    }
     if current_branch(&target.path)? != target.branch
         || rev_parse(&target.path, "HEAD")? != target.head
         || source_changes(&target.path)? != target.source_changes
@@ -1018,7 +1154,15 @@ fn remove_worktree_target(
         });
     }
     let saved_ref = save_unpublished(repo, target)?;
-    // Only notes, Loopflow state and ignored output remain, or `--all` saved them.
+    if let Some(branch) = &target.branch {
+        super::scratch::save_pruned(&target.path, branch).map_err(|error| GitError::CommandFailed {
+            command: "prune worktree".to_owned(),
+            stderr: format!(
+                "could not save {}: {error:#}. Checkout retained. To discard it, use lf worktree rm --force {branch}",
+                target.path.join(super::scratch::DIRECTORY).display()
+            ),
+        })?;
+    }
     worktree_remove_owned(repo, &target.path, true, &lease)?;
     if let Some(branch) = &target.branch {
         delete_local_branch_at(repo, branch, &target.head)?;
@@ -1041,19 +1185,22 @@ enum PruneVerdict {
     Remove(WorktreePruneTarget),
 }
 
-fn classify(
+enum LocalCheckout {
+    Held(WorktreeKeepReason),
+    Available { source_changes: usize },
+}
+
+fn inspect_checkout(
     path: &Path,
     branch: Option<&str>,
-    pulls: &[PullRequestNode],
     current_path: &Path,
     default_branch: &str,
     ownership: &WorktreeOwnership,
-    all: bool,
-) -> Result<PruneVerdict, GitError> {
+) -> Result<LocalCheckout, GitError> {
     use WorktreeKeepReason as Keep;
     // The release registry still lists a departed Task's checkout and branch
     // as unfinished, so departure outranks both.
-    let departed = held_by(path, &ownership.departed_checkouts).cloned();
+    let departed = held_by(path, &ownership.departed_checkouts);
     let held = if path == current_path {
         Some(Keep::Current)
     } else if branch == Some(default_branch) {
@@ -1068,22 +1215,43 @@ fn classify(
         && branch.is_some_and(|branch| ownership.live_branches.contains(branch))
     {
         Some(Keep::UnfinishedTaskBranch)
+    } else if let Some(session) = ownership.running_session(path) {
+        Some(Keep::RunningSession {
+            session: session.clone(),
+        })
     } else if held_by(path, ownership.process_paths.iter().map(|path| (path, ()))).is_some() {
         Some(Keep::InUse)
     } else {
         None
     };
-    if let Some(reason) = held {
-        return Ok(PruneVerdict::Keep(reason));
+    match held {
+        Some(reason) => Ok(LocalCheckout::Held(reason)),
+        None => Ok(LocalCheckout::Available {
+            source_changes: source_changes(path)?,
+        }),
     }
+}
 
-    let source_changes = source_changes(path)?;
+fn classify(
+    path: &Path,
+    branch: Option<&str>,
+    local: &LocalCheckout,
+    pulls: Option<&[PullRequestNode]>,
+    ownership: &WorktreeOwnership,
+    all: bool,
+) -> Result<PruneVerdict, GitError> {
+    use WorktreeKeepReason as Keep;
+    let source_changes = match local {
+        LocalCheckout::Held(reason) => return Ok(PruneVerdict::Keep(reason.clone())),
+        LocalCheckout::Available { source_changes } => *source_changes,
+    };
+    let departed = held_by(path, &ownership.departed_checkouts).cloned();
     // Match PR evidence against the exact HEAD removal will recheck.
     let head = rev_parse(path, "HEAD");
     let pull_request = head
         .as_ref()
         .ok()
-        .and_then(|head| head_pull_request(pulls, head))
+        .and_then(|head| head_pull_request(pulls?, head))
         .map(|pr| pr.state);
     let finished_task = held_by(path, &ownership.finished_checkouts).cloned();
     let finished = finished_task.is_some()
@@ -1094,6 +1262,10 @@ fn classify(
         })
     } else if branch.is_none() {
         Err(Keep::Detached)
+    } else if pulls.is_none() {
+        Err(Keep::PullRequestUnknown)
+    } else if pulls.is_some_and(|nodes| nodes.iter().any(|pr| pr.state == PullRequestState::Open)) {
+        Err(Keep::OpenPullRequest)
     } else if let Some((task, machine)) = departed {
         Ok(WorktreePruneReason::Moved { task, machine })
     } else if pull_request == Some(PullRequestState::Merged) {
@@ -1104,14 +1276,20 @@ fn classify(
         Ok(WorktreePruneReason::FinishedTask {
             task: finished_task,
         })
-    } else if pull_request == Some(PullRequestState::Open) {
-        Err(Keep::OpenPullRequest)
     } else {
         match days_since_checkout_changed(path)? {
             days if days >= STALE_DAYS => Ok(WorktreePruneReason::Stale { days }),
             days => Err(Keep::Recent { days }),
         }
     };
+    // Finishing or moving work releases a dormant checkout. Age and --all do not.
+    if matches!(verdict, Ok(WorktreePruneReason::Stale { .. }) | Err(_)) {
+        if let Some(session) = held_by(path, &ownership.dormant_session_checkouts) {
+            return Ok(PruneVerdict::Keep(Keep::DormantSession {
+                session: session.clone(),
+            }));
+        }
+    }
     let reason = match verdict {
         Ok(reason) => reason,
         Err(_) if all => WorktreePruneReason::Unowned,
@@ -1133,8 +1311,9 @@ fn classify(
 /// with no Task or PR, its HEAD and scratch notes have been idle for
 /// [`STALE_DAYS`]. Uncommitted source changes retain it. `all` removes every
 /// checkout except the current one, the default branch, persistent checkouts,
-/// unfinished Tasks' and those a running process holds. Unpushed commits and
-/// source changes are saved under `refs/lf/pruned/` before removal.
+/// unfinished Tasks' checkouts and those a running process or Session holds.
+/// Dormant Sessions protect against age and `all` until work finishes or moves.
+/// Unpushed commits and source changes are saved under `refs/lf/pruned/` before removal.
 pub fn prune_worktrees(
     repo: &Path,
     current_path: &Path,
@@ -1142,31 +1321,54 @@ pub fn prune_worktrees(
     all: bool,
     dry_run: bool,
 ) -> Result<WorktreePruneReport, GitError> {
-    prune_stale_worktree_metadata(repo)?;
-    let checkouts = list_porcelain(repo)?;
-    let default_branch = get_default_branch(repo)?;
-    let branches: Vec<_> = checkouts
-        .iter()
-        .filter_map(|(_, branch)| branch.as_ref())
-        .filter(|branch| branch.as_str() != default_branch)
-        .cloned()
+    if !dry_run {
+        prune_stale_worktree_metadata(repo)?;
+    }
+    let checkouts: Vec<_> = listed_checkouts(repo)?
+        .filter(|wt| !wt.prunable)
+        .map(|wt| (wt.path, wt.branch))
         .collect();
-    let pull_requests = if branches.is_empty() {
-        HashMap::new()
-    } else {
-        github_pull_requests(repo, &branches).unwrap_or_default()
-    };
-    let verdicts = concurrently(&checkouts, |(path, branch)| {
-        let pulls = branch.as_ref().and_then(|branch| pull_requests.get(branch));
-        classify(
+    let default_branch = get_default_branch(repo)?;
+    let local = concurrently(&checkouts, |(path, branch)| {
+        inspect_checkout(
             path,
             branch.as_deref(),
-            pulls.map_or(&[], Vec::as_slice),
             current_path,
             &default_branch,
             ownership,
-            all,
         )
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    let inspected: Vec<_> = checkouts.iter().zip(local).collect();
+    let branches: Vec<_> = inspected
+        .iter()
+        .filter_map(|((_, branch), local)| match local {
+            LocalCheckout::Available { source_changes: 0 } => branch.clone(),
+            _ => None,
+        })
+        .collect();
+    let pull_requests = if branches.is_empty() {
+        Some(HashMap::new())
+    } else {
+        github_origin(repo)
+            .and_then(|origin| match origin {
+                None => Ok(HashMap::new()),
+                Some(origin) => pull_requests_for_origin(repo, &branches, origin),
+            })
+            .inspect_err(|_| {
+                tracing::warn!(repo = %repo.display(), "GitHub PR state unavailable");
+            })
+            .ok()
+    };
+    let verdicts = concurrently(&inspected, |((path, branch), local)| {
+        let pulls = pull_requests.as_ref().map(|map| {
+            branch
+                .as_ref()
+                .and_then(|branch| map.get(branch))
+                .map_or(&[][..], Vec::as_slice)
+        });
+        classify(path, branch.as_deref(), local, pulls, ownership, all)
     });
     let mut report = WorktreePruneReport::default();
     for ((path, branch), verdict) in checkouts.into_iter().zip(verdicts) {
@@ -1277,15 +1479,17 @@ pub(crate) fn materialize_workspace(
     checkout_branch(main, workspace, branch, restore)?;
     super::mark_lf_created(path);
     super::scratch::ensure(path)?;
-    match purpose {
-        CheckoutPurpose::Restore { fetch_from_origin } => {
-            super::scratch::restore_if_empty(path, fetch_from_origin);
+    use super::scratch::OriginBackup;
+    let origin = match purpose {
+        CheckoutPurpose::Placement if matches!(branch, WorktreeBranch::New { .. }) => {
+            OriginBackup::Skip
         }
-        CheckoutPurpose::Placement if !matches!(branch, WorktreeBranch::New { .. }) => {
-            super::scratch::restore_if_empty(path, true);
-        }
-        CheckoutPurpose::Placement => {}
-    }
+        CheckoutPurpose::Restore {
+            fetch_from_origin: false,
+        } => OriginBackup::Cached,
+        _ => OriginBackup::Fetch,
+    };
+    super::scratch::restore_if_empty(path, origin);
     Ok(())
 }
 
@@ -1629,12 +1833,13 @@ mod tests {
             "data": {
                 "repository": {
                     "b0": {
+                        "pageInfo": {"hasNextPage": false},
                         "nodes": [
                             {"number": 3, "headRefOid": "current", "state": "OPEN"},
                             {"number": 2, "headRefOid": "previous", "state": "MERGED"}
                         ]
                     },
-                    "b1": {"nodes": [{"number": 1, "headRefOid": "closed", "state": "CLOSED"}]}
+                    "b1": {"pageInfo": {"hasNextPage": false}, "nodes": [{"number": 1, "headRefOid": "closed", "state": "CLOSED"}]}
                 }
             }
         });
@@ -1669,6 +1874,17 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn incomplete_github_pages_cannot_release_a_checkout() {
+        for response in [
+            serde_json::json!({"data":{"repository":{"b0":{"nodes":[],"pageInfo":{"hasNextPage":true}}}}}),
+            serde_json::json!({"data":{"repository":{"b0":{"nodes":[]}}}}),
+            serde_json::json!({"errors":[{"message":"failed"}],"data":{"repository":{"b0":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}),
+        ] {
+            assert!(parse_pull_request_nodes(&response.to_string(), &["review".into()]).is_none());
+        }
     }
 
     #[test]
@@ -1779,8 +1995,144 @@ mod tests {
     }
 
     #[test]
+    fn prune_keeps_a_moved_task_while_its_branch_has_an_open_review() {
+        let fixture = loopflow_test_support::TestRepo::new();
+        let path = fixture.create_named_worktree("moved");
+        let mut ownership = super::WorktreeOwnership::default();
+        ownership
+            .departed_checkouts
+            .insert(path.clone(), ("INF-1".into(), "mini".into()));
+        let local =
+            super::inspect_checkout(&path, Some("moved"), fixture.path(), "main", &ownership)
+                .unwrap();
+        let classify = |pulls| {
+            super::classify(&path, Some("moved"), &local, pulls, &ownership, false).unwrap()
+        };
+        let open = [PullRequestNode {
+            number: 1,
+            head: "earlier".into(),
+            state: PullRequestState::Open,
+        }];
+        assert!(matches!(
+            classify(Some(&open)),
+            super::PruneVerdict::Keep(super::WorktreeKeepReason::OpenPullRequest)
+        ));
+        assert!(matches!(
+            classify(None),
+            super::PruneVerdict::Keep(super::WorktreeKeepReason::PullRequestUnknown)
+        ));
+        assert!(matches!(
+            classify(Some(&[])),
+            super::PruneVerdict::Remove(_)
+        ));
+    }
+
+    #[test]
+    fn live_checkout_survives_removal_even_when_reserved_after_listing() {
+        use crate::ops::{wt, NullProgress};
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let store =
+            crate::store::opening::open_ephemeral(&ledger.home().join("loopflow.db")).unwrap();
+        let fixture = loopflow_test_support::TestRepo::new();
+        let repo = fixture.path();
+        let path = fixture.create_named_worktree("topic");
+        git(&path, &["push", "origin", "topic"]);
+        let target = super::WorktreePruneTarget {
+            branch: Some("topic".into()),
+            head: fixture.head_sha(),
+            path: path.clone(),
+            reason: WorktreePruneReason::Merged,
+            source_changes: 0,
+            saved_ref: None,
+        };
+        let deletion = wt::prepare_delete(repo, "topic", true).unwrap();
+        // No process has the checkout open. A live launcher reserved a Session
+        // during remote lookup and has yet to record the agent PID.
+        let nested = path.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let launcher = store.test_lf_process();
+        store.test_session("late", &crate::session_record::new_artifact_key());
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_process_id='agent-late' WHERE id='late'",
+                [],
+            )
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET cwd=?1,agent_started_at=?2,
+             attached_lf_process_id=?3,attached_pid=?4,attached_os_started_at=?2 WHERE id='late'",
+                rusqlite::params![nested.to_str().unwrap(), started, launcher, pid],
+            )
+            .unwrap();
+        let refused = |error: String| assert!(error.contains("Session late"), "{error}");
+        refused(
+            super::remove_worktree_target(repo, &target)
+                .unwrap_err()
+                .to_string(),
+        );
+        refused(
+            wt::apply_delete(deletion, &NullProgress)
+                .unwrap_err()
+                .to_string(),
+        );
+        refused(
+            wt::release_checkout(repo, "topic", &path)
+                .unwrap_err()
+                .to_string(),
+        );
+        for scope in [None, Some("wave"), Some("repository")] {
+            store.conn.lock().unwrap().execute(
+                "UPDATE agent_sessions SET agent_pid=?1,agent_os_started_at=?2,primary_scope=?3 WHERE id='late'",
+                rusqlite::params![pid,started,scope],
+            ).unwrap();
+            for force in [false, true] {
+                refused(
+                    wt::delete_worktree(repo, "topic", force, &NullProgress)
+                        .unwrap_err()
+                        .to_string(),
+                );
+            }
+        }
+        assert!(path.exists());
+        assert_eq!(crate::git::rev_parse(repo, "topic").unwrap(), target.head);
+        assert_eq!(
+            crate::git::rev_parse(fixture.bare_path(), "topic").unwrap(),
+            target.head
+        );
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='late'",
+                [],
+            )
+            .unwrap();
+        wt::release_checkout(repo, "topic", &path).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn prune_rechecks_the_checkout_before_removing_it() {
-        for change in ["commit", "branch", "tracked", "untracked"] {
+        for change in [
+            "commit",
+            "branch",
+            "tracked",
+            "untracked",
+            "symlink",
+            "opened",
+        ] {
             let fixture = loopflow_test_support::TestRepo::new();
             let path = fixture.create_named_worktree("finished");
             fs::write(path.join("work.txt"), "delivered").unwrap();
@@ -1794,14 +2146,27 @@ mod tests {
                 source_changes: 0,
                 saved_ref: None,
             };
+            let _held =
+                (change == "opened").then(|| fs::File::open(path.join("work.txt")).unwrap());
             match change {
+                "opened" => (),
                 "commit" => git(&path, &["commit", "--allow-empty", "-qm", "more work"]),
                 "branch" => git(&path, &["checkout", "-b", "new-work"]),
                 "tracked" => fs::write(path.join("work.txt"), "unfinished").unwrap(),
                 "untracked" => fs::write(path.join("notes.txt"), "unfinished").unwrap(),
+                "symlink" => {
+                    fs::create_dir_all(path.join(".lf")).unwrap();
+                    std::os::unix::fs::symlink(fixture.path(), path.join(".lf/scratch")).unwrap();
+                }
                 _ => unreachable!(),
             }
-            assert!(super::remove_worktree_target(fixture.path(), &target).is_err());
+            let error = super::remove_worktree_target(fixture.path(), &target).unwrap_err();
+            if change == "symlink" {
+                assert!(
+                    error.to_string().contains("lf worktree rm --force"),
+                    "{error}"
+                );
+            }
             assert!(path.exists());
             assert!(crate::git::rev_parse(fixture.path(), "finished").is_ok());
             if matches!(change, "tracked" | "untracked") {

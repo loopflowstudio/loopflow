@@ -120,6 +120,7 @@ public extension EnvironmentValues {
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
+    public static let selectedLineOpacity = 0.24
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 

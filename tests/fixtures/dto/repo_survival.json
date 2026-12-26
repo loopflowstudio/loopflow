@@ -1,0 +1,33 @@
+{
+  "ref": "HEAD",
+  "tip": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "as_of": 1700864000,
+  "shallow_clone": false,
+  "commits": {"first_parent": 2, "pull_requests": 1, "direct": 1},
+  "flow_coverage": {"with_task": 1, "with_flow": 1, "runs_since": 1699999999},
+  "excluded": {"lockfile": 4, "generated": 0, "golden": 0, "fixture": 0},
+  "by_flow": [{
+    "flow": "code",
+    "has_task": true,
+    "prs": 1,
+    "days_7": {"median": 0.75, "prs": 1},
+    "days_30": {"median": null, "prs": 0},
+    "days_90": {"median": null, "prs": 0}
+  }],
+  "pull_requests": [{
+    "number": 12,
+    "merge_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merged_at": 1700000000,
+    "task": "LOO-12",
+    "flow": "code",
+    "added_lines": 4,
+    "excluded": {"lockfile": 4, "generated": 0, "golden": 0, "fixture": 0},
+    "days_7": 0.75,
+    "days_30": null,
+    "days_90": null,
+    "fate": "built_on",
+    "fate_horizon_days": 7,
+    "reverted_by_commit": null,
+    "reverted_by_pr": null
+  }]
+}

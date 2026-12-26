@@ -13,9 +13,10 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 25] = [
+const GROWING: &[&str] = &[
     "agent_sessions",
     "agent_limit_recoveries",
+    "plan_changes",
     "processes",
     "run_attempts",
     "run_steps",
@@ -28,6 +29,7 @@ const GROWING: [&str; 25] = [
     "steers",
     "workspaces",
     "task_events",
+    "work_links",
     "work_local",
     "work_moves",
     "task_ownership",
@@ -37,6 +39,7 @@ const GROWING: [&str; 25] = [
     "task_update_readings",
     "tasks",
     "usage_daily_rollups",
+    "usage_hourly_rollups",
     "work_memories",
     "work_settings",
 ];
@@ -68,7 +71,8 @@ const GROWING: [&str; 25] = [
 /// The Work name indexes count 58 open names and 14 retired names after the
 /// December 4 upgrade.
 /// Daily rollup index statistics come from the laptop's December 5 history
-/// rehearsal (12,724 buckets).
+/// rehearsal (12,724 buckets). Hourly statistics model 50,000 buckets
+/// across the same 65 days until a v5 Machine sample is available.
 /// Run statistics are from the December 6 execution-only replay of 1,023
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
@@ -78,14 +82,24 @@ const GROWING: [&str; 25] = [
 /// December 7's copy had three held Works, no non-null provider wait deadlines,
 /// and predates `idle_stopped_at` (so `agent_sessions_dormant` is empty).
 /// The frozen December 8 Atlas store had 121 open Sessions without an agent exit.
+/// On a copy of the December 25 Machine store, all 2,129 Work links were
+/// active and 9 repositories accounted for 39,010 plan changes.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
-         'repository_plans','steers',
+         'repository_plans','steers','plan_changes','work_links',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
-         'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
+         'task_ownership','task_update_readings','session_activity','usage_daily_rollups','usage_hourly_rollups',
          'run_attempts','run_steps','runs','work_memories','work_local','agent_limit_recoveries');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('plan_changes','plan_changes_repo','39010 4335 1'),
+         ('plan_changes','sqlite_autoindex_plan_changes_1','39010 7802 1'),
+         ('work_links','idx_work_links_active_modality','2129 1 1'),
+         ('work_links','idx_work_links_external','2129 267 1 1 1'),
+         ('work_links','idx_work_links_identifier','2129 267 1'),
+         ('work_links','idx_work_links_tracker_kind','2129 1 1 1 1'),
+         ('work_links','idx_work_links_work','2129 1'),
+         ('work_links','sqlite_autoindex_work_links_1','2129 1'),
          ('work_local','work_local','79 1'),
          ('work_local','work_local_open','79 2'),
          ('work_local','work_local_paused','3 1'),
@@ -111,6 +125,11 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('runs','runs_work','4991 5'),
          ('runs','runs_workspace','1022 1'),
          ('runs','sqlite_autoindex_runs_1','5209 1'),
+         ('usage_daily_rollups','usage_daily_rollups_machine_updated','12724 12724 196'),
+         ('usage_hourly_rollups','usage_hourly_rollups_machine_updated','50000 50000 770'),
+         ('usage_hourly_rollups','usage_hourly_rollups','50000 50000 32 3 2 1'),
+         ('usage_hourly_rollups','usage_hourly_rollups_hour_work','50000 32 3'),
+         ('usage_hourly_rollups','usage_hourly_rollups_work_hour','50000 50 3'),
          ('usage_daily_rollups','usage_daily_rollups','12724 12724 196 7 2 1'),
          ('usage_daily_rollups','usage_daily_rollups_day_skill_agent','12724 196 11 7'),
          ('usage_daily_rollups','usage_daily_rollups_work_day','12724 13 7'),
@@ -630,6 +649,11 @@ mod tests {
                     )
                     .unwrap();
                 store.unconfirmed_tracker_actions("/elsewhere").unwrap();
+                store
+                    .tracker_actions_for(&crate::sqlite::tracker_actions::ActionOwner::Project(
+                        loopflow_model::id::WorkId::new(),
+                    ))
+                    .unwrap();
             })
         });
         let scans = growing_scans(&store, &traced);
@@ -697,6 +721,28 @@ mod tests {
             store.set_task_auto(&task, &mark, true).unwrap();
             store.task_auto(&task).unwrap();
             store.task_state(&task).unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
+    fn landing_repair_reads_seek_by_checkout_and_pr() {
+        let (_home, store, task, _viewer) = fixture();
+        let traced = statements(&store, || {
+            for task in [None, Some(&task)] {
+                store
+                    .task_and_checkout_open_work(task, Some(std::path::Path::new("/repo")))
+                    .unwrap();
+            }
+            store.pr_session_repairs("repo", 1).unwrap();
+            store.pr_repair_lifetimes("repo", 1).unwrap();
+            store
+                .repair_landing_for_caller(
+                    &loopflow_model::id::LfProcessId::new(),
+                    &"session".into(),
+                )
+                .unwrap();
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
@@ -822,6 +868,21 @@ mod tests {
     }
 
     #[test]
+    fn project_membership_seeks_ancestors_and_descendants_by_index() {
+        let (_home, store, _) = crate::test_fixture::store_with_task();
+        let inherited = crate::work::ancestry::inherited_project_link("?1", "?2");
+        let placement = crate::work::ancestry::placement_subtree("?1", "?2");
+        let scans = growing_scans(
+            &store,
+            &[
+                format!("SELECT {inherited}"),
+                format!("{placement} SELECT id FROM placement"),
+            ],
+        );
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn work_name_and_link_selectors_resolve_by_index() {
         let (_home, store, task_id) = crate::test_fixture::store_with_task();
         let task = store.task(&task_id).unwrap().expect("fixture task");
@@ -914,21 +975,23 @@ mod tests {
     fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
-        let mut query = conn
-            .prepare(
-                "EXPLAIN QUERY PLAN
-             SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+        let plan = super::query_plan(
+            &conn,
+            "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
              FROM repository_plans r WHERE r.selected=1",
-            )
-            .unwrap();
-        let plan: Vec<String> = query
-            .query_map([], |row| row.get(3))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
+        );
         assert!(
             plan.iter()
                 .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
+            "{plan:?}"
+        );
+        let plan = super::query_plan(&conn, &crate::sqlite::plan_carriers::BOOTSTRAP_RECORDS);
+        assert!(
+            plan.iter().any(|step| step.contains("plan_changes_repo")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN ")),
             "{plan:?}"
         );
         for (sql, index) in [
@@ -958,18 +1021,37 @@ mod tests {
                 "PRIMARY KEY",
             ),
         ] {
-            let plan: Vec<String> = conn
-                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-                .unwrap()
-                .query_map([], |row| row.get(3))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
+            let plan = super::query_plan(&conn, sql);
             assert!(
                 plan.iter().all(|step| step.contains(index)) && !plan.is_empty(),
                 "{sql}: {plan:?}"
             );
         }
+    }
+
+    #[test]
+    fn scans_of_active_links_and_plan_changes_are_flagged() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let scans = growing_scans(
+            &store,
+            &[
+                "SELECT work_id FROM work_links INDEXED BY idx_work_links_active_modality
+                 WHERE unlinked_at IS NULL"
+                    .to_owned(),
+                "SELECT seq FROM plan_changes".to_owned(),
+            ],
+        );
+        assert!(
+            scans
+                .iter()
+                .any(|scan| scan.contains("SCAN work_links") && scan.contains(" rows measured)")),
+            "{scans:?}"
+        );
+        assert!(
+            scans.iter().any(|scan| scan.contains("SCAN plan_changes")),
+            "{scans:?}"
+        );
     }
 
     #[test]
@@ -1102,7 +1184,7 @@ mod tests {
                  ORDER BY 1",
             )
             .unwrap()
-            .query_map([serde_json::to_string(&GROWING).unwrap()], |row| row.get(0))
+            .query_map([serde_json::to_string(GROWING).unwrap()], |row| row.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();

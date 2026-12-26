@@ -457,7 +457,7 @@ pub struct RoadmapTask {
     pub actions: TaskActionModel,
     /// The graph the Task took up, else the one its first `lf work run` takes up.
     pub graph_name: Option<String>,
-    /// The layer that chose it: `task`, `personal`, `wave`, `repo`, `global` or `default`.
+    /// The source that chose the graph, without its configuration scope.
     pub graph_source: Option<loopflow_execution::config::ConfigSource>,
     pub latest_graph_process: Option<GraphProcessDetail>,
     pub execution: Option<TaskExecutionSnapshot>,
@@ -719,8 +719,12 @@ pub fn subscribe_task_status(
     issue: String,
     transport: loopflow_execution::read_stream::Transport,
 ) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
-    watch_task(repo, issue, transport, |store, status| async move {
-        task_detail(&store, status, None).await
+    watch_task(repo, issue, transport, |store, mut status| async move {
+        let task = status
+            .task
+            .take()
+            .context("registered Work missing from status")?;
+        task_detail(&store, task, status, None).await
     })
 }
 
@@ -1241,6 +1245,7 @@ pub(crate) fn task_completed(
 
 /// `lf task status --json`.
 pub fn print_task_detail(
+    task: Task,
     status: loopflow_execution::ops::task::TaskStatus,
     unanswered: Option<String>,
 ) -> Result<()> {
@@ -1248,7 +1253,7 @@ pub fn print_task_detail(
         let store = loopflow_execution::store::read_existing_registry()?
             .map(std::sync::Arc::new)
             .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-        let detail = task_detail(&store, status, unanswered).await?;
+        let detail = task_detail(&store, task, status, unanswered).await?;
         print_detail_json(&detail)
     })
 }
@@ -1263,12 +1268,10 @@ fn print_detail_json(detail: &TaskDetail) -> Result<()> {
 
 async fn task_detail(
     store: &SharedStore,
+    task: Task,
     status: loopflow_execution::ops::task::TaskStatus,
     unanswered: Option<String>,
 ) -> Result<TaskDetail> {
-    let task = status
-        .task
-        .ok_or_else(|| anyhow!("this Task is not registered in Loopflow"))?;
     let family = task_with_family(store, &task).await?;
     let (overview_sessions, graph) = status
         .overview
@@ -2061,11 +2064,6 @@ async fn snapshot_task_detail(
             owner: NextMoveOwner::User,
             reason: reason.clone(),
         }
-    } else if unassigned(&runtime) {
-        NextMove {
-            owner: NextMoveOwner::User,
-            reason: "Unassigned; nothing moves it until `lf work claim` or `lf run`".into(),
-        }
     } else if let Some((_, review)) = &breakpoint {
         NextMove {
             owner: NextMoveOwner::User,
@@ -2604,13 +2602,6 @@ fn work_status_is_terminal(status: &WorkStatus) -> bool {
     matches!(status, WorkStatus::Done | WorkStatus::Abandoned)
 }
 
-/// A started Task nobody owns: nothing moves it until someone claims it.
-fn unassigned(runtime: &TaskRuntimeSnapshot) -> bool {
-    runtime.owner.is_none()
-        && !runtime.status.is_terminal()
-        && runtime.status != TaskState::Unstarted
-}
-
 /// `lf task show`: what the Task pane shows, from the same reading as
 /// `lf task status`.
 pub fn show_task_pane(issue: &str, subscribe: bool) -> Result<()> {
@@ -2886,30 +2877,8 @@ mod tests {
         report_states(2, &[State::Done, State::Working]);
         let owned_working = read(&store, "owned_working").await;
         check_order(&owned_working);
-        db.execute_batch(include_str!(
-            "../../../tests/fixtures/task_concepts_unassigned.sql"
-        ))
-        .unwrap();
-        let working = read(&store, "unassigned_working").await;
-        let task = working["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["task"]["id"] == active)
-            .unwrap();
-        assert_eq!(task["task"]["id"], active);
-        assert_eq!(task["lifecycle"], "active");
-        assert_eq!(task["section"], "backlog");
-        assert_eq!(task["runtime"]["owner"], serde_json::Value::Null);
-        assert!(task["selection_states"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s == "busy"));
-        db.execute("INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,ordered_at,writer_machine_id,written_here)
-            VALUES('own_55555555555555555555555555555555',?1,'recorded',NULL,NULL,3,3000,(SELECT id FROM machines WHERE is_local=1),1)", [active]).unwrap();
         report_states(3, &[State::Blocked, State::Working]);
-        let available = read(&store, "reclaimed_available_and_busy").await;
+        let available = read(&store, "owned_available_and_busy").await;
         let states: std::collections::BTreeSet<SelectionState> =
             serde_json::from_value(available["tasks"][1]["selection_states"].clone()).unwrap();
         assert!(states.contains(&SelectionState::Available));
@@ -2934,8 +2903,7 @@ mod tests {
                 .unwrap();
             assert_eq!(row["working_group"], group);
         }
-        let fixture =
-            serde_json::json!([initial, owned_available, owned_working, working, available]);
+        let fixture = serde_json::json!([initial, owned_available, owned_working, available]);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/dto/task_concepts.json");
         if std::env::var_os("UPDATE_TASK_CONCEPT_FIXTURE").is_some() {

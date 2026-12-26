@@ -11,6 +11,27 @@ use loopflow_model::id::WaveId;
 #[cfg(test)]
 use loopflow_storage::work::task::Task;
 
+#[cfg(test)]
+pub(super) fn pending_save<T>(
+    provider: &str,
+    save: impl FnOnce() -> crate::ops::OpsResult<T>,
+) -> (T, String) {
+    use std::time::{Duration, Instant};
+
+    let mut diagnostics = Vec::new();
+    let start = Instant::now();
+    let saved = crate::journal::request::diagnostics(&mut diagnostics, || Ok(save()?)).unwrap();
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(6), "{elapsed:?}");
+    let output = String::from_utf8(diagnostics).unwrap();
+    assert_eq!(output.matches("Saved locally;").count(), 1, "{output}");
+    assert!(
+        output.contains(&format!("Saved locally; pending {provider} sync")),
+        "{output}"
+    );
+    (saved, output)
+}
+
 #[derive(Debug)]
 pub struct Fixture {
     pub directory: TempDir,
@@ -19,8 +40,41 @@ pub struct Fixture {
 }
 
 impl Fixture {
+    #[cfg(test)]
+    pub(super) fn assert_pending_wave_task(&self, repo: &Path, provider: &str) {
+        use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
+
+        let (saved, _) = pending_save(provider, || {
+            crate::ops::task::task_create(
+                repo,
+                Some("billing"),
+                Some("Hanging save".into()),
+                None,
+                Default::default(),
+                None,
+                None,
+            )
+        });
+        assert!(saved.wave_id.is_some());
+        assert!(saved.tracker_id.is_none());
+        let actions = self
+            .store
+            .sqlite
+            .tracker_actions_for(&ActionOwner::Task(saved.id))
+            .unwrap();
+        let creation = actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Create)
+            .unwrap();
+        assert_eq!(creation.phase, ActionPhase::Sent);
+        assert_eq!(creation.error.as_deref(), Some("request timed out"));
+    }
+
     pub async fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        Self::open(tempfile::tempdir().unwrap()).await
+    }
+
+    async fn open(directory: TempDir) -> Self {
         let database = directory.path().join("loopflow.db");
         let store = Arc::new(
             open_ephemeral_store(&StorageConfig::sqlite(database.clone()))
@@ -94,12 +148,15 @@ impl Fixture {
 
     pub(crate) async fn force_wave_inventory(&self, repo: &Path) -> crate::ops::OpsResult<()> {
         let wave = super::inventory_wave(&self.store, repo, "product").await?;
-        super::refresh_wave_inventory(&self.store, &wave, super::WaveInventory::Force).await?;
-        Ok(())
+        super::refresh_work_inventory(
+            &self.store,
+            wave.repo(),
+            wave.id().as_str().parse().unwrap(),
+        )
+        .await
     }
 
-    /// The same repository with Wave `product`'s Project linked to nothing yet.
-    pub(crate) async fn local_planning_repo(&self) -> (PathBuf, Wave) {
+    pub(crate) fn unregistered_repo(&self) -> PathBuf {
         let repo = self.directory.path().join("repo");
         std::fs::create_dir_all(repo.join(".lf")).unwrap();
         // Local fixture history only; no installed Machine or remote is touched.
@@ -124,9 +181,14 @@ impl Fixture {
             "planning:\n  provider: linear\n  team: team-1\n",
         )
         .unwrap();
+        std::fs::canonicalize(repo).unwrap()
+    }
+
+    /// The same repository with Wave `product`'s Project linked to nothing yet.
+    pub(crate) async fn local_planning_repo(&self) -> (PathBuf, Wave) {
+        let repo = self.unregistered_repo();
         std::fs::create_dir_all(repo.join(".lf/wave/product")).unwrap();
         std::fs::write(repo.join(".lf/wave/product/GOAL.md"), "Keep working.\n").unwrap();
-        let repo = std::fs::canonicalize(repo).unwrap();
         let wave = Wave::new(
             WaveId::new(),
             "product".into(),
@@ -148,7 +210,7 @@ pub fn now() -> i64 {
 }
 
 #[cfg(test)]
-pub(super) fn commit_planning_repo(repo: &std::path::Path) {
+pub(crate) fn commit_planning_repo(repo: &std::path::Path) {
     for args in [
         &["config", "user.email", "fixture@example.com"][..],
         &["config", "user.name", "Fixture Person"],
@@ -302,4 +364,19 @@ impl Fixture {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+#[cfg(test)]
+pub(super) fn with_upgraded_store(test: impl FnOnce(&tokio::runtime::Runtime, &Fixture)) {
+    let _lock = crate::journal::test_env_lock();
+    let _restore = PlanningEnvironment::isolate();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let repo = directory.path().canonicalize().unwrap().join("repo");
+    let db = rusqlite::Connection::open(directory.path().join("loopflow.db")).unwrap();
+    loopflow_storage::test_fixture::seed_adoption_projects(&db, repo.to_str().unwrap());
+    drop(db);
+    let fixture = runtime.block_on(Fixture::open(directory));
+    std::env::set_var("LF_HOME", fixture.directory.path());
+    test(&runtime, &fixture);
 }

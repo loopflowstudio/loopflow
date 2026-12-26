@@ -28,7 +28,12 @@ fn prune_moves_a_headless_run_with_a_dead_agent_process_to_history() {
         .unwrap();
     }
 
-    assert_eq!(prune(&path, now).unwrap().ended_owners, 2);
+    assert_eq!(
+        prune(&path, now, super::retention::HistoryRetention::Forever)
+            .unwrap()
+            .ended_owners,
+        2
+    );
     let completed: Vec<(String, Option<i64>)> = conn
         .prepare("SELECT id,completed_at FROM agent_sessions ORDER BY id")
         .unwrap()

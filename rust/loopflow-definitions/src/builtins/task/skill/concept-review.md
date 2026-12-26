@@ -1,5 +1,5 @@
 ---
-requires: the intended experience, the current design, and a person when a design choice must be made
+requires: the intended experience and the current design
 produces: a page showing whether domain and code concepts line up, plus updated review targets and loop decision
 action_style: exploratory
 ---
@@ -11,7 +11,7 @@ Step back and decide what the system's concepts and interactions should be, then
 - **Check `## Review targets` in `.lf/scratch/plan.md` first** if present: mark each met or unmet with evidence.
 - **Simplify toward real use.** Walk from first contact (setup, entry, naming, actions) through persistence, execution, and likely failures. Hunt for split concepts, overloaded names, missing single owners, or lifecycles that can become derived state or disappear.
 - **More behavior is scope, not review.** Judge failure and recovery cases against real use; put speculative edge cases as notes, not fixes. Never sacrifice required behavior or recoverable data for line count.
-- **Call out clashes with legacy design plainly.** When a new direction clashes with old names, scope fences, schemas, or wire formats, flag it for a person instead of silently downgrading the design.
+- **Check `## Noun inventory`.** Before adding a column, flag or mode to preserve an old noun or command, test deleting it or collapsing it into an existing field or query. Update the table with the verdict and justify survivors by their distinct behavior. An old name, schema or wire format alone sets no direction.
 
 ## Deliverable & Plan Update
 
@@ -24,6 +24,7 @@ Write `.lf/scratch/concept-review.page.html` (`lf help page`) built around wheth
 Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page show ".lf/scratch/concept-review.html"`. Do not edit production code or user docs directly.
 
 Update `.lf/scratch/plan.md` in place so the next pass can act immediately (no separate scribe step):
+- **Reversible choices and edge cases** never block on their own. Follow recorded direction or take the simplest recommended option. Keep deliberate constraints and list challenges and alternatives under `## Deferred findings` for `ship-review`.
 - **Before code exists (plan review):** apply clear conceptual fixes directly to `plan.md` and record irreversible questions in `.lf/scratch/questions.md`.
 - **After code exists (built review):** write only findings that block the intended outcome, contradict recorded direction, or prove the model wrong in the area touched under `## Review targets` (concrete, checkable behaviors; replace targets once met). Put everything else under `## Deferred findings` for `ship-review`.
 
@@ -33,4 +34,4 @@ With a person present, open an existing up-to-date page instead of re-reviewing,
 
 - **`advance`:** the intended outcome and all `## Review targets` hold (new below-bar findings wait in `## Deferred findings`).
 - **`iterate`:** a finding meets the `## Review targets` bar; record the concrete targets in `.lf/scratch/plan.md` so the next `implement` pass fixes them directly.
-- **`blocked`:** a clash with legacy design or a challenged constraint, an irreversible public/schema/wire decision, or 3 review passes fail to converge. Record irreversible choices in `.lf/scratch/questions.md` and `plan.md`.
+- **`blocked`:** 3 review passes fail to converge, or no recorded direction settles a choice that cannot be undone once shipped. Record that question in `.lf/scratch/questions.md`.

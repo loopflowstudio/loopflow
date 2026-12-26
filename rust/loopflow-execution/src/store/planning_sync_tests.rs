@@ -85,5 +85,6 @@ fn planning_receipt_queries_stay_batched_across_repositories() {
         );
     });
     assert_eq!(single.len(), multiple.len());
-    assert!(growing_scans(&store, &multiple).is_empty());
+    let scans = growing_scans(&store, &multiple);
+    assert!(scans.is_empty(), "{}", scans.join("\n"));
 }

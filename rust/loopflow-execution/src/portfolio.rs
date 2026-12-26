@@ -1,13 +1,15 @@
 //! Machine-local repository membership. Reading never registers Work or starts Sessions.
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use loopflow_model::durable::RepositoryId;
+use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 
 use crate::git::worktree_root;
 use crate::git::worktrees::main_repo_root;
+use crate::repository::{location, CanonicalRepo};
 
 #[derive(schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,17 +19,22 @@ pub enum PortfolioMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioRepo {
     pub path: String,
+    pub explicitly_added: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub error: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Portfolio {
     pub configured: bool,
     pub mode: PortfolioMode,
     pub root: String,
     pub repos: Vec<PortfolioRepo>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub error: Option<String>,
 }
 
@@ -38,23 +45,30 @@ pub struct Selection {
     paths: BTreeSet<PathBuf>,
 }
 
-/// A change to which repositories the app shows; also the served
-/// `desktop.portfolio.set` write's `change`, tagged by `action`.
+/// Folder discovery registers authored Waves. In manual mode, unlisted
+/// checkouts are outside this Machine's portfolio.
+/// Served as the `portfolio.set` write's `change`, tagged by `action`.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PortfolioCommand {
     /// Discover immediate main checkouts in a folder (defaults to the saved folder)
-    Folder { path: Option<PathBuf> },
+    Folder {
+        #[serde(deserialize_with = "Option::deserialize")]
+        path: Option<PathBuf>,
+    },
     /// Use only explicitly selected repositories
     Manual,
-    /// Add repositories to the saved manual selection
+    /// Add repositories to the saved selection
     Add { paths: Vec<PathBuf> },
-    /// Remove manual membership, preserving files and open workspaces
+    /// Drop explicit membership and forget a missing checkout on this Machine
     Remove { path: PathBuf },
-    /// Import previous Desktop membership only when no selection has been saved
-    Import { paths: Vec<PathBuf> },
+    /// Reconnect retained Work to a checkout on this Machine
+    Relocate {
+        repository: RepositoryId,
+        path: PathBuf,
+    },
 }
 
 fn absolute(path: &Path, directory: &Path) -> Result<PathBuf> {
@@ -91,6 +105,25 @@ fn selection(config: &serde_yaml_ng::Value) -> Result<Option<Selection>> {
         .context("Invalid portfolio configuration")
 }
 
+/// Manual membership is independent of discovery. A failed config read
+/// gives no evidence for setting a registration aside.
+pub(crate) fn manual_paths(home: &Path) -> Option<BTreeSet<PathBuf>> {
+    let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
+    let Selection {
+        mode: PortfolioMode::Manual,
+        mut paths,
+    } = selection(&config).ok()??
+    else {
+        return None;
+    };
+    let resolved = paths
+        .iter()
+        .filter_map(|path| crate::observe::try_canonicalize(path).ok().flatten())
+        .collect::<Vec<_>>();
+    paths.extend(resolved);
+    Some(paths)
+}
+
 fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
     let selected = selection(config)?;
     let root: PathBuf = config
@@ -112,68 +145,59 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
         repos: vec![],
         error: None,
     };
-    match mode {
-        PortfolioMode::Folder => match fs::read_dir(&root) {
-            Ok(entries) => {
-                let mut paths = BTreeSet::new();
-                for entry in entries {
-                    let entry = entry.with_context(|| format!("Read {}", root.display()))?;
-                    let path = entry.path();
-                    if path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-                    {
-                        continue;
-                    }
-                    match fs::symlink_metadata(path.join(".git")) {
-                        Ok(_) => {}
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                        Err(error) => {
-                            result.repos.push(PortfolioRepo {
-                                path: path.to_string_lossy().into_owned(),
-                                error: Some(error.to_string()),
-                            });
-                            continue;
-                        }
-                    }
-                    match main_repository(&path, directory) {
-                        Ok(main) if path.canonicalize()? == main => {
-                            paths.insert(main);
-                        }
-                        Ok(_) => {}
-                        Err(error) => result.repos.push(PortfolioRepo {
-                            path: path.to_string_lossy().into_owned(),
-                            error: Some(error.to_string()),
-                        }),
-                    }
-                }
-                result
-                    .repos
-                    .extend(paths.into_iter().map(|path| PortfolioRepo {
-                        path: path.to_string_lossy().into_owned(),
-                        error: None,
-                    }));
-            }
-            Err(error) => result.error = Some(format!("Read {}: {error}", root.display())),
-        },
-        PortfolioMode::Manual => {
-            for path in selected.expect("manual mode requires a selection").paths {
-                let error = main_repository(&path, directory)
-                    .err()
-                    .map(|error| error.to_string());
-                result.repos.push(PortfolioRepo {
-                    path: path.to_string_lossy().into_owned(),
-                    error,
-                });
-            }
+    if let Some(selected) = selected {
+        for path in selected.paths {
+            let (path, error) = match main_repository(&path, directory) {
+                Ok(main) => (main, None),
+                Err(error) => (absolute(&path, directory)?, Some(error.to_string())),
+            };
+            result.repos.push(PortfolioRepo {
+                path: path.to_string_lossy().into_owned(),
+                explicitly_added: true,
+                error,
+            });
         }
     }
+    if mode == PortfolioMode::Folder {
+        match crate::observe::read_dir(&root) {
+            Ok(entries) => {
+                for path in entries {
+                    if let Some(repo) = discovered_repo(path, directory)? {
+                        result.repos.push(repo);
+                    }
+                }
+            }
+            Err(error) => result.error = Some(format!("Read {}: {error}", root.display())),
+        }
+    }
+    // Stable sort keeps the explicit row when discovery finds the same checkout.
     result.repos.sort_by(|a, b| a.path.cmp(&b.path));
+    result.repos.dedup_by(|a, b| a.path == b.path);
     Ok(result)
 }
 
-pub fn read() -> Result<Portfolio> {
-    read_in(&std::env::current_dir()?)
+fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<PortfolioRepo>> {
+    if path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    {
+        return Ok(None);
+    }
+    let checkout = match crate::observe::try_exists(&path.join(".git")) {
+        Ok(false) => return Ok(None),
+        Ok(true) => main_repository(&path, directory),
+        Err(error) => Err(error.into()),
+    };
+    let (path, error) = match checkout {
+        Ok(main) if path.canonicalize()? == main => (main, None),
+        Ok(_) => return Ok(None), // Linked worktrees join only by explicit selection.
+        Err(error) => (path, Some(error.to_string())),
+    };
+    Ok(Some(PortfolioRepo {
+        path: path.to_string_lossy().into_owned(),
+        explicitly_added: false,
+        error,
+    }))
 }
 
 pub fn read_in(directory: &Path) -> Result<Portfolio> {
@@ -184,96 +208,168 @@ pub fn read_in(directory: &Path) -> Result<Portfolio> {
 }
 
 pub fn change(command: &PortfolioCommand, directory: &Path) -> Result<Portfolio> {
-    let portfolio = change_at(&crate::store::lf_home_dir(), command, directory)?;
-    if !matches!(command, PortfolioCommand::Remove { .. }) {
-        register_authored_waves(directory)?;
-    }
-    Ok(portfolio)
+    let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
+    change_at(
+        &store.sqlite,
+        &crate::store::lf_home_dir(),
+        command,
+        directory,
+    )
 }
 
-/// Desktop lists the Waves the planning store knows, so a repository joining
-/// the portfolio brings its authored `.lf/wave/` directories into the store. A
-/// removed Wave's kept directory stays removed. Registration never undoes the
-/// membership change; a repository that cannot register is logged.
-pub fn register_authored_waves(directory: &Path) -> Result<()> {
-    let config = crate::config::files::read(&crate::store::lf_home_dir().join("config.yaml"))?;
-    let mut repos: BTreeSet<PathBuf> = reading(&config, directory)?
-        .repos
-        .into_iter()
-        .filter(|repo| repo.error.is_none())
-        .map(|repo| PathBuf::from(repo.path))
-        .collect();
-    // A manual selection saved while the folder mode shows keeps its added
-    // repositories out of the reading; they still join.
-    if let Some(selected) = selection(&config)? {
-        repos.extend(
-            selected
-                .paths
-                .iter()
-                .filter_map(|path| main_repository(path, directory).ok()),
-        );
+fn reconnect(
+    store: &SqliteStore,
+    path: &Path,
+    repository: Option<&RepositoryId>,
+) -> Result<Option<PathBuf>> {
+    let repo = CanonicalRepo::from_canonical_path(path.to_owned());
+    let result = location::reconcile(store, &repo, None, repository)?;
+    location::export_settings(store, path, &result.id);
+    Ok(result.moved_from)
+}
+
+fn import_waves(store: &SqliteStore, repo: &str) {
+    if let Err(error) = crate::work::wave::bootstrap::register_authored_waves(store, repo) {
+        tracing::warn!(%repo, %error, "authored Waves were not registered");
     }
-    for repo in repos {
-        if let Err(error) =
-            crate::runtime::block_on(crate::ops::wave_lifecycle::register_authored(&repo))
-        {
-            tracing::warn!(repo = %repo.display(), %error, "authored Waves were not registered");
+}
+
+/// Explicit paths join even without Waves. Discovery leaves registration to Wave import.
+pub(crate) fn register_joined(config: &serde_yaml_ng::Value, directory: &Path) -> Result<()> {
+    let portfolio = reading(config, directory)?;
+    if portfolio.repos.iter().all(|repo| repo.error.is_some()) {
+        return Ok(());
+    }
+    let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
+    register_checkouts(&store.sqlite, &portfolio, &BTreeSet::new())
+}
+
+fn register_checkouts(
+    store: &SqliteStore,
+    portfolio: &Portfolio,
+    joined: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    for repo in portfolio.repos.iter().filter(|repo| repo.error.is_none()) {
+        let path = Path::new(&repo.path);
+        if repo.explicitly_added && !joined.contains(path) {
+            reconnect(store, path, None)?;
         }
+        import_waves(store, &repo.path);
     }
     Ok(())
 }
 
-fn change_at(home: &Path, command: &PortfolioCommand, directory: &Path) -> Result<Portfolio> {
+fn membership_path(path: &Path, directory: &Path) -> Result<PathBuf> {
+    main_repository(path, directory).or_else(|_| absolute(path, directory))
+}
+
+impl Selection {
+    fn remove(&mut self, directory: &Path, matches: impl Fn(&Path) -> bool) -> bool {
+        let before = self.paths.len();
+        self.paths.retain(|saved| {
+            !matches(saved) && !membership_path(saved, directory).is_ok_and(|path| matches(&path))
+        });
+        self.paths.len() != before
+    }
+}
+
+fn edit_selection(
+    home: &Path,
+    directory: &Path,
+    edit: impl FnOnce(&mut Option<Selection>, &mut serde_yaml_ng::Value) -> Result<()>,
+) -> Result<Portfolio> {
     let config = crate::config::files::update(&home.join("config.yaml"), |config| {
-        change_config(config, command, directory)?;
+        let mut list = selection(config)?;
+        edit(&mut list, config)?;
+        if let Some(list) = list {
+            config["portfolio"] = serde_yaml_ng::to_value(list)?;
+        }
         Ok(config.clone())
     })?;
     reading(&config, directory)
 }
 
-fn change_config(
-    config: &mut serde_yaml_ng::Value,
+fn change_at(
+    store: &SqliteStore,
+    home: &Path,
     command: &PortfolioCommand,
     directory: &Path,
-) -> Result<()> {
-    let previous = selection(config)?;
-    if matches!(command, PortfolioCommand::Import { .. }) && previous.is_some() {
-        bail!("Portfolio already configured; existing selection was preserved");
-    }
-    let mut selected = previous.unwrap_or(Selection {
+) -> Result<Portfolio> {
+    use PortfolioCommand::*;
+
+    let folder = || Selection {
         mode: PortfolioMode::Folder,
         paths: BTreeSet::new(),
-    });
-    match command {
-        PortfolioCommand::Folder { path } => {
+    };
+    let mut joined = BTreeSet::new();
+    let portfolio = match command {
+        Folder { path } => edit_selection(home, directory, |list, config| {
             if let Some(path) = path {
                 config["repo_root"] = serde_yaml_ng::to_value(absolute(path, directory)?)?;
             }
-            selected.mode = PortfolioMode::Folder;
-        }
-        PortfolioCommand::Manual => selected.mode = PortfolioMode::Manual,
-        PortfolioCommand::Add { paths } => {
+            list.get_or_insert_with(folder).mode = PortfolioMode::Folder;
+            Ok(())
+        })?,
+        Manual => edit_selection(home, directory, |list, _| {
+            list.get_or_insert_with(folder).mode = PortfolioMode::Manual;
+            Ok(())
+        })?,
+        Add { paths } => {
+            // Validate every path before registering any. Repair Git outside the config lock.
             for path in paths {
-                selected.paths.insert(main_repository(path, directory)?);
+                joined.insert(main_repository(path, directory)?);
             }
-        }
-        PortfolioCommand::Import { paths } => {
-            for path in paths {
-                // Old entries may be unavailable. Preserve them for explicit removal.
-                selected
-                    .paths
-                    .insert(main_repository(path, directory).unwrap_or(absolute(path, directory)?));
+            let mut previous = BTreeSet::<PathBuf>::new();
+            for path in &joined {
+                previous.extend(reconnect(store, path, None)?);
             }
-            selected.mode = PortfolioMode::Manual;
+            edit_selection(home, directory, |list, _| {
+                let list = list.get_or_insert_with(folder);
+                if !previous.is_empty() {
+                    list.remove(directory, |path| previous.contains(path));
+                }
+                list.paths.extend(joined.iter().cloned());
+                Ok(())
+            })?
         }
-        PortfolioCommand::Remove { path } => {
-            selected
-                .paths
-                .remove(&main_repository(path, directory).unwrap_or(absolute(path, directory)?));
+        Relocate { repository, path } => {
+            let path = main_repository(path, directory)?;
+            let previous = reconnect(store, &path, Some(repository))?;
+            let portfolio = edit_selection(home, directory, |list, _| {
+                if let Some(list) = list {
+                    let explicit =
+                        previous.is_some_and(|old| list.remove(directory, |saved| saved == old));
+                    if explicit || list.mode == PortfolioMode::Manual {
+                        list.paths.insert(path.clone());
+                    }
+                }
+                Ok(())
+            })?;
+            import_waves(store, &path.to_string_lossy());
+            return Ok(portfolio);
         }
-    }
-    config["portfolio"] = serde_yaml_ng::to_value(selected)?;
-    Ok(())
+        Remove { path } => {
+            let path = membership_path(path, directory)?;
+            return edit_selection(home, directory, |list, _| {
+                let explicit = list
+                    .as_mut()
+                    .is_some_and(|list| list.remove(directory, |saved| saved == path));
+                if crate::observe::try_canonicalize(&path)?.is_none() {
+                    if !store.remove_registration(&path.to_string_lossy())? && !explicit {
+                        bail!(
+                            "No checkout registered at {} on this Machine.",
+                            path.display()
+                        );
+                    }
+                } else if !explicit {
+                    bail!("Cannot remove {} while it is shown through folder mode; switch to a manual list first.", path.display());
+                }
+                Ok(())
+            });
+        }
+    };
+    register_checkouts(store, &portfolio, &joined)?;
+    Ok(portfolio)
 }
 
 #[cfg(test)]
@@ -282,7 +378,9 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{change_at, reading, Portfolio, PortfolioCommand, PortfolioMode};
+    use super::{
+        change_at, reading, Portfolio, PortfolioCommand, PortfolioCommand::*, PortfolioMode,
+    };
 
     fn git(path: &Path, args: &[&str]) {
         let output = Command::new("git")
@@ -320,7 +418,10 @@ mod tests {
     #[test]
     fn portfolio_modes_share_root_and_preserve_manual_membership() {
         let fixture = tempfile::tempdir().unwrap();
+        let store =
+            crate::store::opening::open_ephemeral(&fixture.path().join("state.db")).unwrap();
         let home = fixture.path().join("home");
+        let change = |command| change_at(&store, &home, &command, &home);
         let root = fixture.path().join("src");
         let first = repo(&root.join("first"));
         let second = repo(&root.join("second"));
@@ -335,13 +436,9 @@ mod tests {
         std::os::unix::fs::symlink(&first, &alias).unwrap();
         fs::create_dir_all(&home).unwrap();
         fs::write(home.join("config.yaml"), "agent: codex\n").unwrap();
-        let folder = change_at(
-            &home,
-            &PortfolioCommand::Folder {
-                path: Some(root.clone()),
-            },
-            &home,
-        )
+        let folder = change(Folder {
+            path: Some(root.clone()),
+        })
         .unwrap();
         assert_eq!(
             folder
@@ -351,46 +448,41 @@ mod tests {
                 .collect::<Vec<_>>(),
             [first.clone(), second]
         );
-        change_at(
-            &home,
-            &PortfolioCommand::Add {
-                paths: vec![
-                    first.clone(),
-                    linked,
-                    alias,
-                    nested.clone(),
-                    outside.clone(),
-                ],
-            },
-            &home,
-        )
+        let added = change(Add {
+            paths: vec![
+                first.clone(),
+                linked,
+                alias,
+                nested.clone(),
+                outside.clone(),
+            ],
+        })
         .unwrap();
-        let manual = change_at(&home, &PortfolioCommand::Manual, &home).unwrap();
+        assert_eq!(added.repos.len(), 4);
+        assert!(
+            added
+                .repos
+                .iter()
+                .find(|r| Path::new(&r.path) == first)
+                .unwrap()
+                .explicitly_added
+        );
+        let manual = change(Manual).unwrap();
         assert_eq!(manual.repos.len(), 3);
         assert!(manual.repos.iter().any(|r| Path::new(&r.path) == nested));
-        let changed = change_at(
-            &home,
-            &PortfolioCommand::Folder {
-                path: Some(fixture.path().join("elsewhere")),
-            },
-            &home,
-        )
+        let changed = change(Folder {
+            path: Some(fixture.path().join("elsewhere")),
+        })
         .unwrap();
-        assert_eq!(changed.repos.len(), 1);
-        assert_eq!(Path::new(&changed.repos[0].path), outside);
-        assert_eq!(
-            change_at(&home, &PortfolioCommand::Manual, &home)
-                .unwrap()
-                .repos
-                .len(),
-            3
-        );
+        assert_eq!(changed.repos.len(), 3);
+        assert_eq!(change(Manual).unwrap().repos.len(), 3);
         fs::remove_dir_all(&outside).unwrap();
         let unavailable = reading(
             &crate::config::files::read(&home.join("config.yaml")).unwrap(),
             &home,
         )
         .unwrap();
+        assert!(unavailable.repos.iter().all(|r| r.explicitly_added));
         assert!(unavailable
             .repos
             .iter()
@@ -398,25 +490,34 @@ mod tests {
             .unwrap()
             .error
             .is_some());
-        assert_eq!(
-            change_at(&home, &PortfolioCommand::Remove { path: outside }, &home)
-                .unwrap()
+        assert_eq!(change(Remove { path: outside }).unwrap().repos.len(), 2);
+        change(Folder { path: Some(root) }).unwrap();
+        let removed = change(Remove {
+            path: first.clone(),
+        })
+        .unwrap();
+        assert!(
+            !removed
                 .repos
-                .len(),
-            2
+                .iter()
+                .find(|r| Path::new(&r.path) == first)
+                .unwrap()
+                .explicitly_added
         );
         assert!(first.exists());
         assert_eq!(
             crate::config::files::read(&home.join("config.yaml")).unwrap()["agent"],
             "codex"
         );
-        assert!(!home.join("state.db").exists());
     }
 
     #[test]
-    fn portfolio_import_is_explicit_and_does_not_replace_cli_selection() {
+    fn missing_discovery_folder_preserves_explicit_selection() {
         let fixture = tempfile::tempdir().unwrap();
+        let store =
+            crate::store::opening::open_ephemeral(&fixture.path().join("state.db")).unwrap();
         let home = fixture.path().join("home");
+        let change = |command| change_at(&store, &home, &command, &home);
         let missing = fixture.path().join("missing");
         let empty = reading(
             &crate::config::files::read(&home.join("config.yaml")).unwrap(),
@@ -426,27 +527,198 @@ mod tests {
         assert!(!empty.configured);
         assert_eq!(empty.mode, PortfolioMode::Folder);
         assert!(!home.exists());
-        let imported = change_at(
-            &home,
-            &PortfolioCommand::Import {
-                paths: vec![missing.clone()],
-            },
-            &home,
-        )
+        let outside = repo(&fixture.path().join("outside"));
+        change(Add {
+            paths: vec![outside.clone()],
+        })
         .unwrap();
-        assert_eq!(imported.mode, PortfolioMode::Manual);
-        assert!(imported.repos[0].error.is_some());
-        assert!(change_at(&home, &PortfolioCommand::Import { paths: vec![] }, &home).is_err());
-        let broken_folder = change_at(
-            &home,
-            &PortfolioCommand::Folder {
-                path: Some(missing),
-            },
-            &home,
-        )
+        let broken_folder = change(Folder {
+            path: Some(missing),
+        })
         .unwrap();
         assert!(broken_folder.error.is_some());
-        assert!(broken_folder.repos.is_empty());
+        assert_eq!(broken_folder.repos.len(), 1);
+        assert_eq!(Path::new(&broken_folder.repos[0].path), outside);
+    }
+
+    #[test]
+    fn add_and_relocate_follow_the_same_work_and_replace_manual_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+        let change = |command| change_at(&store, &home, &command, &home);
+        let add = |path: &Path| {
+            change(Add {
+                paths: vec![path.to_owned()],
+            })
+        };
+        let first = repo(&home.join("first"));
+        change(Manual).unwrap();
+        add(&first).unwrap();
+        let id = store
+            .repository_id(first.to_str().unwrap())
+            .unwrap()
+            .unwrap();
+        let second = home.join("second");
+        fs::rename(&first, &second).unwrap();
+        let moved = add(&second).unwrap();
+        assert_eq!(moved.repos.len(), 1);
+        assert_eq!(Path::new(&moved.repos[0].path), second);
+        assert_eq!(
+            store.repository_path(&id).unwrap().unwrap(),
+            moved.repos[0].path
+        );
+
+        let third = home.join("third");
+        fs::rename(&second, &third).unwrap();
+        let locate = || {
+            change(Relocate {
+                repository: id.clone(),
+                path: third.clone(),
+            })
+        };
+        let moved = locate().unwrap();
+        assert_eq!(moved.repos.len(), 1);
+        assert_eq!(Path::new(&moved.repos[0].path), third);
+        assert!(moved.repos[0].error.is_none());
+        assert_eq!(
+            store.repository_path(&id).unwrap().unwrap(),
+            moved.repos[0].path
+        );
+
+        fs::rename(&third, &first).unwrap();
+        let removed = change(Remove {
+            path: third.clone(),
+        })
+        .unwrap();
+        assert!(removed.repos.is_empty());
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_some());
+        fs::rename(&first, &third).unwrap();
+        assert_eq!(locate().unwrap().repos.len(), 1);
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_none());
+    }
+
+    #[test]
+    fn a_live_source_refuses_both_a_copied_locator_and_an_explicit_move() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+        let change = |command| change_at(&store, &home, &command, &home);
+        let source = repo(&home.join("source"));
+        let copy = repo(&home.join("copy"));
+        change(Add {
+            paths: vec![source.clone()],
+        })
+        .unwrap();
+        let id = store
+            .repository_id(source.to_str().unwrap())
+            .unwrap()
+            .unwrap();
+        let machine = store.saved_local_machine().unwrap().id;
+        let locator = crate::repository::location::locator_directory(&copy.join(".git"), &machine);
+        crate::repository::location::write_locator(&locator, &id).unwrap();
+        let config = home.join("config.yaml");
+        let before = fs::read(&config).unwrap();
+        for command in [
+            Add {
+                paths: vec![copy.clone()],
+            },
+            Relocate {
+                repository: id.clone(),
+                path: copy.clone(),
+            },
+        ] {
+            let error = change(command).unwrap_err().to_string();
+            assert!(error.contains("a copy cannot replace"), "{error}");
+            assert_eq!(fs::read(&config).unwrap(), before);
+            assert_eq!(
+                store.repository_path(&id).unwrap().unwrap(),
+                source.to_str().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn locate_rejects_an_unknown_id_or_a_checkout_with_its_own_work() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+        let first = repo(&home.join("first"));
+        let second = repo(&home.join("second"));
+        let locate = |repository| {
+            let command = Relocate {
+                repository,
+                path: second.clone(),
+            };
+            change_at(&store, &home, &command, &home)
+                .unwrap_err()
+                .to_string()
+        };
+        let error = locate(loopflow_model::durable::RepositoryId::new());
+        assert!(error.contains("no retained local Work"), "{error}");
+
+        let register = |path: &Path| {
+            crate::repository::location::ensure_repository(&store, path.to_str().unwrap()).unwrap()
+        };
+        let id = register(&first);
+        let other = register(&second);
+        fs::remove_dir_all(&first).unwrap();
+        let error = locate(id.clone());
+        assert!(
+            error.contains(&format!("already retains {other}")),
+            "{error}"
+        );
+        assert_eq!(
+            store.repository_path(&id).unwrap().unwrap(),
+            first.to_str().unwrap()
+        );
+        assert!(!home.join("config.yaml").exists());
+    }
+
+    #[test]
+    fn forgetting_and_relocating_do_not_configure_folder_discovery() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+        let change = |command| change_at(&store, &home, &command, &home);
+        fs::write(
+            home.join("config.yaml"),
+            format!("repo_root: {}\n", home.display()),
+        )
+        .unwrap();
+        let first = repo(&home.join("first"));
+        let id = crate::repository::location::ensure_repository(&store, first.to_str().unwrap())
+            .unwrap();
+        let remove = || {
+            change(Remove {
+                path: first.clone(),
+            })
+        };
+        assert!(remove().unwrap_err().to_string().contains("manual list"));
+        let second = home.join("second");
+        fs::rename(&first, &second).unwrap();
+        assert!(!remove().unwrap().configured);
+        assert!(!remove().unwrap().configured);
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_some());
+        let restored = change(Relocate {
+            repository: id.clone(),
+            path: second.clone(),
+        })
+        .unwrap();
+        assert!(!restored.configured);
+        assert_eq!(
+            store.repository_path(&id).unwrap().unwrap(),
+            second.to_str().unwrap()
+        );
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_none());
     }
 
     #[test]
@@ -456,5 +728,17 @@ mod tests {
                 .unwrap();
         let portfolio: Portfolio = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(serde_json::to_value(portfolio).unwrap(), value);
+        let mut missing = value.clone();
+        missing.as_object_mut().unwrap().remove("error");
+        assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+        for key in ["error", "explicitly_added"] {
+            let mut missing = value.clone();
+            missing["repos"][0].as_object_mut().unwrap().remove(key);
+            assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+        }
+        assert!(serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder"}"#).is_err());
+        assert!(
+            serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder","path":null}"#).is_ok()
+        );
     }
 }

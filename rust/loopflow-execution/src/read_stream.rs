@@ -894,7 +894,7 @@ impl ReadingClock {
         match self {
             Self::Machine => strip_machine_clock(&mut value),
             Self::Fleet => {
-                if let Value::Array(rows) = &mut value {
+                if let Some(Value::Array(rows)) = value.get_mut("machines") {
                     for row in rows {
                         if let Some(state) = row.pointer_mut("/reading/value") {
                             strip_machine_clock(state);
@@ -1477,16 +1477,24 @@ mod tests {
         )
         .unwrap();
         agent("pi");
-        let private = crate::config::files::private_path(&checkout).unwrap();
+        let private = crate::config::files::private_file(&checkout).unwrap().path;
         std::fs::create_dir_all(private.parent().unwrap()).unwrap();
         assert_eq!(
             private,
-            crate::config::files::private_path(repo.path()).unwrap()
+            crate::config::files::private_file(repo.path())
+                .unwrap()
+                .path
         );
         // An external editor's atomic replacement, then removal: neither writes SQLite.
         let replacement = private.with_extension("tmp");
         std::fs::write(&replacement, "agent: opencode\n").unwrap();
         std::fs::rename(&replacement, &private).unwrap();
+        agent("opencode");
+        // Staging alone changes trust, without touching the subscribed YAML.
+        let name = crate::config::files::PRIVATE_FILE;
+        crate::git::git_stdout(repo.path(), &["add", "-f", name]).unwrap();
+        agent("codex");
+        crate::git::git_stdout(repo.path(), &["rm", "--cached", name]).unwrap();
         agent("opencode");
         std::fs::remove_file(&private).unwrap();
         agent("codex");
@@ -1850,6 +1858,20 @@ mod tests {
     }
 
     #[test]
+    fn fleet_identity_includes_planning_only_set_aside_changes() {
+        let mut fleet = serde_json::json!({
+            "machines": [],
+            "set_aside": {"state": "known", "repositories": []}
+        });
+        let before = ReadingClock::Fleet.identity(None, Some(&fleet)).unwrap();
+        fleet["set_aside"]["repositories"] = serde_json::json!(["repo_a"]);
+        assert_ne!(
+            before,
+            ReadingClock::Fleet.identity(None, Some(&fleet)).unwrap()
+        );
+    }
+
+    #[test]
     fn machine_clocks_do_not_emit_frames_but_changed_evidence_does() {
         use serde_json::{json, Value};
 
@@ -1869,7 +1891,10 @@ mod tests {
                     let state = json!({"observed_at": current, "evidence": {"observed_at": current / 3}});
                     let body = match clock {
                         ReadingClock::Machine => state,
-                        _ => json!([{"machine": "mini", "reading": {"kind": "live", "value": state}}]),
+                        _ => json!({
+                            "machines": [{"machine": "mini", "reading": {"kind": "live", "value": state}}],
+                            "set_aside": {"state": "known", "repositories": []}
+                        }),
                     };
                     std::future::ready(Ok(body))
                 },
@@ -1887,7 +1912,7 @@ mod tests {
                 serde_json::from_slice(&reader.step().unwrap().frame.unwrap()).unwrap();
             let state = match clock {
                 ReadingClock::Machine => &frame["body"],
-                _ => &frame["body"][0]["reading"]["value"],
+                _ => &frame["body"]["machines"][0]["reading"]["value"],
             };
             assert_eq!(state["observed_at"], 3);
             assert_eq!(state["evidence"]["observed_at"], 1);

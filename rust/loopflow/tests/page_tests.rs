@@ -582,6 +582,19 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             .as_str()
             .expect("steer.send returns delivery.sentence");
         assert!(!sentence.is_empty(), "delivery.sentence must be non-empty");
+        // A different page cannot use this key to read the original page's
+        // receipt, including after the answer expires.
+        let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+        for expired in [false, true] {
+            if expired {
+                assert_eq!(database.execute("UPDATE command_answers SET answered_at=0 WHERE request_id='req-page-steer-1'", []).unwrap(), 1);
+            }
+            other_page.send(Message::Text(steer_msg.to_string().into())).await.unwrap();
+            let reply = tokio::time::timeout(Duration::from_secs(5), other_page.next())
+                .await.unwrap().unwrap().unwrap();
+            let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+            assert!(matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")), "{reply:?}");
+        }
         let _ = ws.close(None).await;
     });
 }

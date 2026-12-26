@@ -121,12 +121,19 @@ fn served_work_show_matches_the_cli_without_local_history() {
     );
     let work = created["task"]["id"].as_str().unwrap();
     let history = home.join("history.db");
-    fs::remove_file(&history).unwrap();
+    assert!(!history.exists(), "creating Work must leave history absent");
     let cli = read(path, &home, &["work", "show", work, "--json"], None);
     assert!(!history.exists(), "reading Work must not create history");
-    // The server's startup maintenance legitimately initializes absent history.
-    // Keep it unavailable without racing that worker against this read.
-    std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();
+    for args in [
+        &["work", "ls", "--json"][..],
+        &["work", "status", work, "--json"],
+        &["work", "sync-status", "--json"],
+        &["work", "closed-tasks", work, "--json"],
+        &["work", "link", "ls", work, "--json"],
+    ] {
+        json_cli(path, &home, args);
+        assert!(!history.exists(), "{args:?} created history");
+    }
     let _server = Server::start(path, &home);
     let mut peer = Connection::open().unwrap();
     let operation = |work: &str| {
@@ -135,6 +142,7 @@ fn served_work_show_matches_the_cli_without_local_history() {
         })
     };
     let served = peer.request(operation(work)).unwrap().result;
+    assert!(!history.exists(), "served work.show created history");
     assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
     let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
     assert_eq!(detail.work.id.as_str(), work);
@@ -161,6 +169,8 @@ fn served_work_show_matches_the_cli_without_local_history() {
             "cost_usd": null
         })
     );
+    std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();
+    assert_eq!(peer.request(operation(work)).unwrap().result, served);
     let error = peer
         .request(operation("task_00000000000040008000000000000000"))
         .unwrap_err();
@@ -213,7 +223,7 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     assert_eq!(show()["execution"], opened);
     assert_eq!(opened["status"], "idle");
     assert_eq!(open(), opened);
-    assert!(state()[0]["reading"]["value"]["works"]
+    assert!(state()["machines"][0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -232,7 +242,7 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     assert_eq!(closed["attended"], false);
     assert_eq!(show().get("execution"), Some(&Value::Null));
     assert_eq!(closed["status"], "idle");
-    assert!(state()[0]["reading"]["value"]["works"]
+    assert!(state()["machines"][0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()

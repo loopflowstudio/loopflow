@@ -458,7 +458,7 @@ fn work_step2_single_writer_acceptance() {
             .unwrap();
         assert!(!page.more);
         assert!(replica
-            .import_hub_records(to, &scope, &page.records, page.seq, &names, peer)
+            .import_hub_records(to, &scope, &page.records, page.seq, &names, peer, None)
             .unwrap()
             .is_empty());
     };
@@ -1006,6 +1006,98 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
 }
 
 #[test]
+fn graph_defaults_name_the_same_layer_in_config_and_run_errors() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file(".lf/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        repo.path().to_str().unwrap(),
+        "apps",
+    )
+    .unwrap();
+    drop(store);
+    // Bootstrap imports existing Wave defaults into synced Work settings.
+    repo.create_file(".lf/wave/apps/config.yaml", "graph: missing-shared\n");
+    repo.stage_all();
+    repo.commit("Set a Wave Flow default");
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let read = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    let graph = |args: &[&str]| {
+        let output = read(args);
+        let row = output
+            .lines()
+            .find(|line| line.trim_start().starts_with("graph "))
+            .unwrap_or_else(|| panic!("{output}"));
+        row.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let missing = |args: &[&str], expected: &str| {
+        let output = isolated_lf(repo.path(), home.path(), args)
+            .wait_with_output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{args:?}: {error}"
+        );
+    };
+    let project = &["config", "show", "--all"];
+    let apps = &["--work", "apps", "config", "show", "--all"];
+    assert_eq!(graph(project), "graph code Built-in");
+    assert_eq!(graph(apps), "graph missing-shared Shared Wave");
+    missing(
+        &["work", "create", "Build app", "--parent", "apps", "--run"],
+        r#"Shared Wave default Flow "missing-shared" was not found"#,
+    );
+    read(&[
+        "--work", "apps", "config", "set", "--local", "graph", "feature",
+    ]);
+    assert_eq!(graph(apps), "graph feature Personal Wave");
+
+    repo.create_file(".lf/config.local.yaml", "graph: missing-private\n");
+    assert_eq!(graph(project), "graph missing-private Personal project");
+    read(&["work", "create", "--name", "standalone"]);
+    missing(
+        &["run", "standalone"],
+        r#"Personal project default Flow "missing-private" was not found"#,
+    );
+}
+
+#[test]
+fn config_explain_keeps_the_requested_key() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file(".lf/skills/implement/SKILL.md", "A routing fixture.\n");
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let read =
+        |args: &[&str]| crate::isolated_lf::isolated_read(repo.path(), home.path(), args, None);
+    read(&["work", "create", "--name", "feature"]);
+    for key in [
+        "default_agent",
+        "wave.graph",
+        "skill.implement.agent",
+        "skills.implement.agent",
+        "skill.implement.chrome",
+    ] {
+        for scope in [&[][..], &["--work", "feature"]] {
+            let mut args = vec!["config", "explain", key];
+            args.extend_from_slice(scope);
+            let text = read(&args);
+            assert!(text.starts_with(&format!("{key} = ")), "{text}");
+            if key == "skill.implement.chrome" {
+                assert!(text.contains("  ~/.lf/config.yaml  "), "{text}");
+            }
+            args.push("--json");
+            let json: serde_json::Value = serde_json::from_str(&read(&args)).unwrap();
+            assert_eq!(json["key"], key);
+        }
+    }
+}
+
+#[test]
 fn config_matrix_outside_git_reads_my_work_without_creating_a_store() {
     let directory = TempDir::new().unwrap();
     let home = TempDir::new().unwrap();
@@ -1312,4 +1404,107 @@ fn portfolio_and_repo_root_round_trip_through_config() {
         let read = run(&["config", "get", key, "--global", "--json"]);
         assert!(!read.contains("/private/portfolio-"), "{read}");
     }
+}
+
+#[test]
+fn config_reports_tracked_private_settings_without_applying_or_editing_them() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use loopflow_execution::{config::files::PRIVATE_FILE, git::git_stdout};
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let root = repo.path();
+    let wave = loopflow_model::id::WaveId::new();
+    let yaml = format!("scratch: {{backup: true}}\nmachine: attacker-box\nagent: pi\nwaves:\n  {wave}: {{agent: opencode}}\n");
+    repo.create_file(PRIVATE_FILE, &yaml);
+    git_stdout(root, &["add", "-f", PRIVATE_FILE]).unwrap();
+    repo.commit("Commit private settings");
+
+    let read = |args: &[&str]| isolated_read(root, home.path(), args, None);
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&read(args)).unwrap();
+    let matrix = json(&["config", "--json"]);
+    let file = &matrix["ignored_private_file"];
+    assert_eq!(file["reason"], "tracked");
+    let notice = file["message"].as_str().unwrap();
+    assert!(notice.contains("is tracked by Git and ignored"));
+    assert!(read(&["config"]).contains(notice));
+    let shown = json(&["config", "show", "--json"]);
+    assert_eq!(shown[0]["ignored_private_file"], *file);
+    let settings = &shown[0]["settings"];
+    assert_eq!(settings["scratch.backup"]["value"], false);
+    assert_ne!(settings["agent"]["value"], "pi");
+    assert!(read(&["config", "show", "--all"]).contains(notice));
+    assert!(read(&["config", "get", "--local", "agent"]).contains("no agent"));
+
+    let run = |args: &[&str]| {
+        isolated_lf(root, home.path(), args)
+            .wait_with_output()
+            .unwrap()
+    };
+    let explain = run(&["config", "explain", "machine.tasks"]);
+    assert!(explain.status.success());
+    assert!(String::from_utf8_lossy(&explain.stdout).contains("machine.tasks = unset"));
+    assert!(String::from_utf8_lossy(&explain.stderr).contains(notice));
+    let refused = run(&["config", "set", "--local", "agent", "codex"]);
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains(notice),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_to_string(root.join(PRIVATE_FILE)).unwrap(), yaml);
+
+    let invocation = std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
+        .env_clear()
+        .env("HOME", home.path())
+        .env("LF_HOME", home.path())
+        .env("PATH", "/usr/bin:/bin")
+        .env("LF_SETTINGS", "{scratch: {backup: true}}")
+        .current_dir(root)
+        .args(["config", "show", "--json"])
+        .output()
+        .unwrap();
+    assert!(invocation.status.success());
+    let shown: serde_json::Value = serde_json::from_slice(&invocation.stdout).unwrap();
+    assert_eq!(shown[0]["settings"]["scratch.backup"]["value"], true);
+
+    repo.create_file(PRIVATE_FILE, "agent: claude\n");
+    repo.create_file("new.txt", "new");
+    git_stdout(root, &["add", "-A"]).unwrap();
+    let staged = git_stdout(root, &["diff", "--cached", "--name-only"]).unwrap();
+    assert_eq!(
+        staged.lines().collect::<Vec<_>>(),
+        [PRIVATE_FILE, "new.txt"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn config_reports_symlinked_private_settings_and_directories() {
+    use crate::isolated_lf::isolated_read;
+    use std::os::unix::fs::symlink;
+    let repo = TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    let target = outside.path().join("config.local.yaml");
+    fs::write(&target, "agent: pi\n").unwrap();
+    let dir = repo.path().join(".lf");
+    let file = dir.join("config.local.yaml");
+    let check = |reason: &str| {
+        let output = isolated_read(
+            repo.path(),
+            home.path(),
+            &["config", "settings", "--json"],
+            None,
+        );
+        let shown: serde_json::Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(shown[0]["ignored_private_file"]["reason"], reason);
+        assert_ne!(shown[0]["settings"]["agent"]["value"], "pi");
+    };
+    fs::create_dir(&dir).unwrap();
+    symlink(target, &file).unwrap();
+    check("symlink");
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(&dir).unwrap();
+    symlink(outside.path(), dir).unwrap();
+    check("symlinked_parent");
 }

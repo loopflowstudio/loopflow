@@ -55,7 +55,15 @@ fn map_landing(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrLanding> {
         .get::<_, String>(9)?
         .parse()
         .map_err(|error| invalid_column(9, error))?;
+    let repair_wait = match row.get::<_, Option<String>>(20)? {
+        Some(on) => Some(crate::pr_landing::RepairWait {
+            on,
+            since: datetime(21, row.get(21)?)?,
+        }),
+        None => None,
+    };
     Ok(PrLanding {
+        repair_wait,
         id: PrLandingId::from_raw(row.get::<_, String>(0)?),
         repo: row.get(1)?,
         pr_number: row.get::<_, i64>(2)? as u32,
@@ -84,7 +92,8 @@ const LANDING_COLUMNS: &str = "
     requested_head_sha, observed_head_sha, merge_commit, state, generation,
     supervisor_placement, supervisor_machine_id,
     supervisor_process_id, supervisor_heartbeat_at,
-    blocked_reason, created_at, updated_at, workspace_id, superseded_at";
+    blocked_reason, created_at, updated_at, workspace_id, superseded_at,
+    repair_waiting_on, repair_waiting_since";
 
 // For legacy receipts without a Workspace the landing generation remains the
 // only fence. A bound receipt also loses authority when its checkout ends or
@@ -129,6 +138,7 @@ fn rearm(
              SET state='watching', generation=generation+1, blocked_reason=NULL,
                  supervisor_placement=NULL, supervisor_machine_id=NULL,
                  supervisor_process_id=NULL, supervisor_heartbeat_at=NULL,
+                 repair_waiting_on=NULL, repair_waiting_since=NULL,
                  worktree=?2, branch=?3
              WHERE id=?1",
             params![
@@ -162,23 +172,33 @@ impl super::SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE pr_landings SET supervisor_placement=NULL, supervisor_machine_id=NULL,
-             supervisor_process_id=NULL, supervisor_heartbeat_at=NULL, generation=generation+1
-             WHERE id=?1 AND generation=?2 AND superseded_at IS NULL",
-            params![landing.id.as_str(), landing.generation as i64],
+             supervisor_process_id=NULL, supervisor_heartbeat_at=NULL
+             WHERE id=?1 AND generation=?2 AND supervisor_process_id=?3 AND superseded_at IS NULL",
+            params![
+                landing.id.as_str(),
+                landing.generation as i64,
+                landing.supervisor.as_ref().map(|s| s.process_id)
+            ],
         )?;
         Ok(())
     }
 
-    pub fn repair_landing_for_process(
+    pub fn repair_landing_for_caller(
         &self,
         process: &LfProcessId,
+        session: &loopflow_model::id::LfSessionId,
     ) -> StoreResult<Option<PrLandingId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
                 "SELECT landing_id FROM ci_incidents
-             WHERE repair_lf_process_id=?1 AND landing_id IS NOT NULL LIMIT 1",
-                [process.as_str()],
+             WHERE repair_lf_process_id=?1 AND landing_id IS NOT NULL
+             UNION ALL
+             SELECT i.landing_id FROM ci_incidents i JOIN pr_landings l ON l.id=i.landing_id
+             WHERE i.repair_session_id=?2 AND i.repair_finished_at IS NULL
+               AND i.green_at IS NULL AND i.merged_at IS NULL AND l.superseded_at IS NULL
+               AND l.state IN ('watching','repairing') LIMIT 1",
+                [process.as_str(), session.as_str()],
                 |row| row.get::<_, String>(0).map(PrLandingId::from_raw),
             )
             .optional()?)
@@ -410,8 +430,9 @@ impl super::SqliteStore {
                 "UPDATE pr_landings
                  SET state=?3, observed_head_sha=?4, merge_commit=?5,
                      blocked_reason=?6,
-                     supervisor_heartbeat_at=?7, updated_at=?7
-                 WHERE id=?1 AND generation=?2
+                     supervisor_heartbeat_at=?7, updated_at=?7,
+                     repair_waiting_on=?8, repair_waiting_since=?9
+                 WHERE id=?1 AND generation=?2 AND supervisor_process_id IS ?10
                    AND state IN ('watching', 'repairing', 'blocked') AND superseded_at IS NULL AND {LANDING_WORKSPACE_LIVE}"
             ),
             params![
@@ -422,6 +443,9 @@ impl super::SqliteStore {
                 landing.merge_commit,
                 landing.blocked_reason,
                 timestamp(landing.updated_at),
+                landing.repair_wait.as_ref().map(|wait| &wait.on),
+                landing.repair_wait.as_ref().map(|wait| timestamp(wait.since)),
+                landing.supervisor.as_ref().map(|s| s.process_id),
             ],
         )? == 1)
     }
@@ -461,6 +485,187 @@ mod tests {
         let path = directory.path().join("registry.db");
         let store = crate::test_fixture::open(&path).unwrap();
         (directory, store)
+    }
+
+    #[test]
+    fn session_repair_claim_and_after_turn_steer_commit_together() {
+        use crate::sqlite::ci_incidents::RepairAttempt;
+        use loopflow_model::id::{LfProcessId, LfSessionId};
+        let (_home, store, adapter) = crate::test_fixture::steer();
+        let session = LfSessionId::from("session");
+        store
+            .record_native_turn(&adapter, "native", false, None)
+            .unwrap();
+        let now = OffsetDateTime::now_utc();
+        let created = store.start_or_join_pr_landing(&landing(now), None).unwrap();
+        let claimed = store
+            .claim_pr_landing(
+                &created.id,
+                1,
+                &LandingSupervisor {
+                    placement: LandingPlacement::Local,
+                    process_id: 41,
+                    heartbeat_at: now,
+                },
+                now - time::Duration::minutes(1),
+            )
+            .unwrap()
+            .unwrap();
+        let observe = |identity: &str| {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO ci_incidents(identity,landing_id,repo,pr_number,failed_head_sha,
+                     failure_set_json,poll_observed_at,created_at,updated_at)
+                 VALUES(?4,?1,?2,?3,'head-a','[]',1,1,1)",
+                params![
+                    claimed.id.as_str(),
+                    claimed.repo,
+                    claimed.pr_number,
+                    identity
+                ],
+            )
+            .unwrap();
+        };
+        observe("incident");
+        let hand_over =
+            |text| store.record_session_repair("incident", &claimed, &session, text, now);
+        let open = || {
+            store
+                .pr_session_repairs(&claimed.repo, claimed.pr_number)
+                .unwrap()
+        };
+        assert!(hand_over("").is_err());
+        assert!(open().is_empty());
+        assert!(hand_over("Fix the check").unwrap());
+        assert!(!hand_over("Fix the check").unwrap());
+        let repairs = open();
+        assert_eq!(repairs.len(), 1);
+        assert_eq!(repairs[0].identity, "incident");
+        assert_eq!(repairs[0].session, session);
+        assert_eq!(
+            store.repair_attempt("incident", 0).unwrap(),
+            Some(RepairAttempt::HandedOff)
+        );
+        let caller = || {
+            store
+                .repair_landing_for_caller(&LfProcessId::new(), &session)
+                .unwrap()
+        };
+        assert_eq!(caller(), Some(claimed.id.clone()));
+        assert!(store
+            .claim_session_steers(&adapter, "native")
+            .unwrap()
+            .0
+            .is_empty());
+        assert!(store
+            .claim_wake_steers(&adapter, Some("native"), true)
+            .unwrap()
+            .0
+            .is_empty());
+        store
+            .record_native_turn(&adapter, "native", true, Some(0))
+            .unwrap();
+        let (steers, remaining) = store
+            .claim_wake_steers(&adapter, Some("native"), true)
+            .unwrap();
+        assert_eq!((steers.len(), remaining), (1, 0));
+        assert_eq!(steers[0].source, format!("ci-fix:{}", claimed.id));
+        assert_eq!(steers[0].revision, "incident");
+        store
+            .settle_session_repairs_for_new_head(&claimed, "head-b", now)
+            .unwrap();
+        assert!(open().is_empty());
+        assert_eq!(caller(), None);
+        let retracted = |revision| {
+            let steer = store
+                .steer_by_source(&steers[0].source, revision)
+                .unwrap()
+                .unwrap();
+            store
+                .saved_steer(&steer.id)
+                .unwrap()
+                .unwrap()
+                .retracted_at
+                .is_some()
+        };
+        assert!(!retracted("incident"));
+        assert_eq!(
+            store.repair_attempt("incident", 0).unwrap(),
+            Some(RepairAttempt::Finished {
+                ended_at: now.unix_timestamp()
+            })
+        );
+
+        observe("another");
+        store
+            .record_session_repair("another", &claimed, &session, "Fix the next check", now)
+            .unwrap();
+        let reserve = || {
+            store
+                .reserve_repair(
+                    "another",
+                    &claimed,
+                    &LfProcessId::new(),
+                    &crate::graph_process::ExecutionStart::reserved(now.unix_timestamp()),
+                    false,
+                )
+                .unwrap()
+        };
+        assert!(!reserve());
+        store
+            .close_session_repair("another", &session, now)
+            .unwrap();
+        assert!(retracted("another"));
+        assert_eq!(
+            store.repair_attempt("another", 0).unwrap(),
+            Some(RepairAttempt::Released)
+        );
+        assert!(!reserve());
+        assert_eq!(
+            store
+                .pr_repair_lifetimes(&claimed.repo, claimed.pr_number)
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn clean_release_preserves_wait_and_fences_previous_supervisor() {
+        let (_directory, store) = store();
+        let now = OffsetDateTime::from_unix_timestamp(100).unwrap();
+        let created = store.start_or_join_pr_landing(&landing(now), None).unwrap();
+        let claim = |process_id| {
+            store
+                .claim_pr_landing(
+                    &created.id,
+                    1,
+                    &LandingSupervisor {
+                        placement: LandingPlacement::Local,
+                        process_id,
+                        heartbeat_at: now,
+                    },
+                    now - time::Duration::minutes(1),
+                )
+                .unwrap()
+                .unwrap()
+        };
+        let mut first = claim(41);
+        first.repair_wait = Some(crate::pr_landing::RepairWait {
+            on: "Graph run 1".into(),
+            since: now,
+        });
+        assert!(store.update_pr_landing(&first).unwrap());
+        store.release_pr_landing(&first).unwrap();
+        let mut second = claim(42);
+        assert_eq!(second.repair_wait, first.repair_wait);
+        first.repair_wait = None;
+        assert!(!store.update_pr_landing(&first).unwrap());
+        store.release_pr_landing(&first).unwrap();
+        second.repair_wait = None;
+        assert!(store.update_pr_landing(&second).unwrap());
+        store.release_pr_landing(&second).unwrap();
+        assert!(claim(43).repair_wait.is_none());
     }
 
     #[test]

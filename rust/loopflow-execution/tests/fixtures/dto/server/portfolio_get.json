@@ -1,0 +1,8 @@
+{
+  "type": "request",
+  "id": "pf-0",
+  "operation": {
+    "kind": "portfolio.get"
+  },
+  "idempotency_key": null
+}

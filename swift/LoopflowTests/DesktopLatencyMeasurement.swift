@@ -92,7 +92,7 @@ final class DesktopLatencyMeasurement {
             window.orderFront(nil)
         }
         let drawn = ProcessInfo.processInfo.systemUptime
-        let cached = store.projection.entries(.all).count
+        let cached = store.projection.catalog.count
         try #require(cached == trial.cachedWorks && cached > 0)
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
@@ -119,32 +119,28 @@ final class DesktopLatencyMeasurement {
     }
 
     private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow, directory: URL) async throws {
-        let monitor = WorkKeyMonitor.Coordinator(store: store)
-        let close = try terminalKeyEvent("w", 13, .command, windowNumber: window.windowNumber)
+        let target = ViewAddress.Place.work(work)
+        store.navigate(to: .init(place: target))
         for attend in [true, false] {
             let metric = attend ? "open_echo" : "close_echo"
-            let target: ViewAddress.Place = if attend { .work(work) }
-                else if let parent = store.attendedAncestor(of: work) { .work(parent.id) }
-                else { .allWork }
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
-                if attend { write = store.attend(work) }
-                else if !monitor.handle(close, in: window) { return }
+                write = store.setAttended(attend, for: work)
                 echoed = store.isAttended(work) == attend && store.canvas == target
             }
             try #require(echoed)
             result.measurements["\(metric)_action"] = timing.action
             result.measurements["\(metric)_draw"] = timing.total
-            if let write { try #require(await write.value) }
+            try #require(await write?.value == true)
             try await wait(for: "committed attendance") {
                 (store.projection.attendedOwners[work] != nil) == attend && store.canSetAttended(work)
             }
             await store.flushPreferences()
             try #require(DesktopPreferencesStore.load(from: directory).visits.current.canvas == target)
             if attend {
-                let returned = window.measureFrame { store.navigate(to: .init(place: .allWork)) }
-                try #require(store.canvas == .allWork && store.isAttended(work))
+                let returned = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
+                try #require(store.canvas == .portfolio && store.isAttended(work))
                 result.measurements["outliner_return_draw"] = returned
                 let switched = window.measureFrame { store.navigate(to: .init(place: target)) }
                 try #require(store.canvas == target && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
@@ -154,7 +150,7 @@ final class DesktopLatencyMeasurement {
     }
 
     private func outliner(_ work: WorkId, store: WorkStore, window: NSWindow) async throws {
-        _ = window.measureFrame { store.navigate(to: .init(place: .allWork)) }
+        _ = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
         let content = try #require(window.contentView)
         let scroll = try #require(content.tallestScrollView)
         let document = try #require(scroll.documentView)
@@ -304,9 +300,9 @@ final class DesktopLatencyMeasurement {
             return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("desktop-output-") }
         }
 
-        for work in [trial.work, trial.checkpointWork] {
-            if let write = store.attend(work) { try #require(await write.value) }
-        }
+        let attendance = store.attendedWork
+        store.reveal(trial.work)
+        store.reveal(trial.checkpointWork)
         let ordered = store.sidebarEntries.map(\.id)
         try #require(ordered.contains(trial.work) && ordered.contains(trial.checkpointWork))
         _ = window.measureFrame { store.navigate(to: .init(place: .work(trial.checkpointWork))) }
@@ -323,10 +319,7 @@ final class DesktopLatencyMeasurement {
             }
         }
         result.measurements["streaming_work_switch_draw"] = elapsed
-        for work in [trial.work, trial.checkpointWork] {
-            let write = try #require(store.unattend(work))
-            try #require(await write.value)
-        }
+        try #require(store.attendedWork == attendance)
     }
 
     private func measureToggle(in directory: URL) async throws {

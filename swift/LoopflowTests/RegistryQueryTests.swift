@@ -121,29 +121,6 @@ struct RegistryQueryTests {
             == object(#"{"kind":"creation.get","creation_id":"new","work_id":null,"machine":null}"#))
     }
 
-    @Test("lf doctor decodes every check")
-    func doctorDecodes() async throws {
-        let json = """
-        {
-          "checks": [
-            {
-              "name": "store",
-              "status": "ok",
-              "detail": "selected database is compatible with this build"
-            }
-          ]
-        }
-        """
-        let query = RegistryQuery(serve: { read in
-            #expect(read == .machineDoctor)
-            return ReadOutput(json)
-        })
-
-        let report = try await query.doctor()
-        #expect(report.checks[0].name == "store")
-        #expect(report.checks[0].status == "ok")
-    }
-
     @Test("A failed Work list request surfaces its error")
     func failedQueryThrows() async {
         let query = RegistryQuery(serve: { read in

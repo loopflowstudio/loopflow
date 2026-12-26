@@ -72,7 +72,7 @@ impl SqliteStore {
         session: &str,
     ) -> StoreResult<Vec<crate::transcript::ThreadFacts>> {
         use crate::transcript::{ThreadFacts, TurnFacts};
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
+        let mut connection = self.history_conn();
         let conn = connection.savepoint()?;
         let mut threads: Vec<ThreadFacts> = Vec::new();
         {
@@ -306,7 +306,7 @@ impl SqliteStore {
 
     /// Original input order survives importing earlier observations after later ones.
     pub fn input_events(&self, input: &str) -> StoreResult<Vec<Value>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare_cached(
             "SELECT e.payload FROM session_inputs c
              JOIN history.session_history e ON c.seq=e.captured_event AND c.receipt_key=?1
@@ -320,7 +320,7 @@ impl SqliteStore {
 
     /// Each silence the recorder observed in one input, as `(since, until)`.
     pub fn input_silences(&self, input: &str) -> StoreResult<Vec<(i64, i64)>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare_cached(
             "SELECT json_extract(e.payload,'$.evidence.since'),json_extract(e.payload,'$.evidence.observed_at')
              FROM session_inputs c
@@ -364,7 +364,7 @@ impl SqliteStore {
         &self,
         input: &str,
     ) -> StoreResult<Vec<Option<crate::session::TurnContext>>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t
              WHERE t.captured_event=(SELECT seq FROM session_inputs WHERE receipt_key=?1)
@@ -552,7 +552,7 @@ impl SqliteStore {
         thread: &AgentSessionId,
         turn: &str,
     ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         Ok(conn
             .query_row(
                 "SELECT 1 FROM history.turns WHERE session_id=?1 AND provider_thread=?2
@@ -572,7 +572,7 @@ impl SqliteStore {
         session: &str,
         thread: &AgentSessionId,
     ) -> StoreResult<Vec<TurnSpan>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare_cached(
             "SELECT provider_turn,started_at,ended_at,
                     lf_process_id IS NOT NULL OR captured_event IS NOT NULL FROM history.turns
@@ -670,7 +670,7 @@ impl SqliteStore {
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
         let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t
              WHERE t.session_id=?1
@@ -717,7 +717,7 @@ impl SqliteStore {
         origin: Option<&loopflow_model::durable::MachineId>,
     ) -> StoreResult<Vec<SessionEvent>> {
         let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         // A copy keeps its origin's rows in the shape `history.session_history` has.
         let source = match origin {
             None => "(SELECT seq,session_id,receipt_key,kind,lf_process_id,task_id,wave_id,observed_at,payload

@@ -656,7 +656,7 @@ fn prepare_provider(
     if let Some(steers) = context.steers.as_ref().filter(|_| client.remote.is_none()) {
         client.launch.env(
             crate::steer::LAUNCH_STEERS_ENV,
-            serde_json::to_string(&steers.steers)?,
+            serde_json::to_string(&steers.ids())?,
         );
     }
     // Title flags precede subcommands and positional input.

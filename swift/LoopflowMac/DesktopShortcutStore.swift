@@ -114,22 +114,24 @@ struct DesktopKeyBinding: Codable, Equatable {
         return result
     }
 
-    func matches(characters: String?, keyCode: UInt16, specialKey: NSEvent.SpecialKey?, modifiers flags: NSEvent.ModifierFlags) -> Bool {
-        guard flags.intersection(Self.supportedModifiers) == modifiers else { return false }
+    func matches(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(Self.supportedModifiers) == modifiers else { return false }
+        let characters = event.charactersIgnoringModifiers
         return switch key {
         case .character(let character): characters?.lowercased() == String(character)
-        case .return: keyCode == 36 || keyCode == 76
+        case .return: event.keyCode == 36 || event.keyCode == 76
         // ⌃⇧⇥ arrives as backtab.
         case .tab: characters == "\t" || characters == "\u{19}"
-        case .left: specialKey == .leftArrow
-        case .right: specialKey == .rightArrow
-        case .up: specialKey == .upArrow
-        case .down: specialKey == .downArrow
+        case .left: event.specialKey == .leftArrow
+        case .right: event.specialKey == .rightArrow
+        case .up: event.specialKey == .upArrow
+        case .down: event.specialKey == .downArrow
         }
     }
 }
 
 extension DesktopKeyBinding {
+    static let closeWindow = Self(.character("w"), .command)
     static let settings = Self(.character(","), .command)
 }
 
@@ -174,10 +176,8 @@ final class DesktopShortcutStore {
         self.defaults = defaults
         overrides = defaults.data(forKey: Self.storageKey).flatMap {
             try? JSONDecoder().decode([DesktopShortcut.ID: DesktopKeyBinding].self, from: $0)
-        } ?? [:]
+        }?.filter { !$0.value.sharesChord(with: .closeWindow) } ?? [:]
     }
-
-    var hasOverrides: Bool { !overrides.isEmpty }
 
     func key(for shortcut: DesktopShortcut) -> DesktopKeyBinding {
         guard let key = overrides[shortcut.id] else { return shortcut.defaultKey }
@@ -188,7 +188,8 @@ final class DesktopShortcutStore {
 
     @discardableResult
     func assign(_ key: DesktopKeyBinding, to shortcut: DesktopShortcut) -> Bool {
-        guard !key.modifiers.intersection([.command, .control, .option]).isEmpty else { return false }
+        guard !key.sharesChord(with: .closeWindow),
+              !key.modifiers.intersection([.command, .control, .option]).isEmpty else { return false }
         overrides[shortcut.id] = key.sharesChord(with: shortcut.defaultKey) ? nil : key
         save()
         return true

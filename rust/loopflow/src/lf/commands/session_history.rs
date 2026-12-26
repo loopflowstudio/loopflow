@@ -105,7 +105,6 @@ pub enum SessionView {
     Final,
     Context,
     Instructions,
-    Transcript,
 }
 
 pub fn inspect(selector: &str, view: SessionView, json: bool) -> Result<()> {
@@ -124,19 +123,6 @@ pub(crate) fn render(selector: &str, view: SessionView, json: bool) -> Result<St
     )?;
     let snapshot = loopflow_execution::store::sessions::input_history(&store, selector)
         .map_err(|error| anyhow!("Session capture unavailable: {error}"))?;
-    if view == SessionView::Transcript {
-        let conversation = super::history_transcript::session(&store, &snapshot.session_id)?;
-        if json {
-            writeln!(&mut output, "{}", serde_json::to_string(&conversation)?)?;
-        } else {
-            write!(
-                &mut output,
-                "{}",
-                super::history_transcript::render(&conversation)
-            )?;
-        }
-        return Ok(output);
-    }
     let input = loopflow_execution::session_record::parse_artifact_key(snapshot.selector())?;
     let dir = loopflow_execution::session_record::history_record_dir(&home, &snapshot)
         .ok_or_else(|| anyhow!("Input {} has no artifact path", snapshot.selector()))?;
@@ -242,11 +228,5 @@ pub(crate) fn render(selector: &str, view: SessionView, json: bool) -> Result<St
             serde_json::to_string(&transition)?
         )?;
     }
-    let conversation = super::history_transcript::session(&store, &snapshot.session_id)?;
-    write!(
-        &mut output,
-        "\n{}",
-        super::history_transcript::render(&conversation)
-    )?;
-    Ok(output)
+    super::session_transcript::with_history(&store, &snapshot.session_id, output)
 }

@@ -1,0 +1,32 @@
+{
+  "machines": [
+    {
+      "machine": "home_00000000000000000000000000000002",
+      "label": "Laptop",
+      "reading": {
+        "kind": "live",
+        "value": {
+          "observed_at": 1796507000,
+          "read_at": { "planning": 4 },
+          "repositories": [
+            {
+              "repository_id": "repo_00000000000000000000000000000005",
+              "path": "/src/old",
+              "standing": "checkout_missing",
+              "sentence": "Checkout missing at /src/old."
+            }
+          ],
+          "works": [],
+          "unbound_workspaces": [],
+          "unbound_sessions": [],
+          "provider_limits": [],
+          "disk": null
+        }
+      }
+    }
+  ],
+  "set_aside": {
+    "state": "known",
+    "repositories": ["repo_00000000000000000000000000000005"]
+  }
+}

@@ -878,6 +878,36 @@ fn set_private_dir_permissions(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub fn record_start_hook(
+    delivery: &crate::context_block::ContextDelivery,
+    context: impl FnOnce() -> crate::trace::PreparedTurnContext,
+) -> anyhow::Result<()> {
+    let Some(key) = &delivery.capture_key else {
+        return Ok(());
+    };
+    let (dir, owner) = resolve_capture(key)?;
+    let identity = delivery
+        .identity
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("missing hook Session identity"))?;
+    anyhow::ensure!(
+        owner.id.as_str() == loopflow_model::id::canonical_session(&identity.session),
+        "capture belongs to another Session"
+    );
+    let path = dir.join("hook-context.json");
+    if path.try_exists()? {
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec(&SessionContextArtifact {
+        schema_version: SCHEMA_VERSION,
+        context: &context(),
+    })?;
+    match write_private_exclusive(&path, &bytes) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        result => Ok(result?),
+    }
+}
+
 fn write_private_exclusive(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);

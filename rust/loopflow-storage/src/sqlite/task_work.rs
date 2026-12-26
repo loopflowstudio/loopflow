@@ -496,19 +496,27 @@ pub(super) fn set_step_in(
     )? > 0)
 }
 
+const OPEN_GRAPHS: &str =
+    "SELECT lf_process_id FROM run_attempts INDEXED BY run_attempts_unended WHERE ended_at IS NULL
+             UNION
+             SELECT graph_lf_process_id FROM run_steps INDEXED BY run_steps_unended
+             WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL";
+
 /// Unended Graph runs paired with each selected Task they occupy: the Task a
 /// run recorded, or for a run that recorded none, a Task at the same
 /// worktree root. A Task can take a checkout a run is already in; that run stays
 /// out of the Task's history and still keeps a second run from starting
 /// beside it. The few unended runs seed it.
 pub(super) fn task_open_graph_pairs(selector: &str) -> String {
+    // Drive the join from the bounded set of active attempts.
     format!(
         "SELECT tw.id AS task_id,g.lf_process_id AS graph
-         FROM run_attempts g INDEXED BY run_attempts_unended
+         FROM (
+             {OPEN_GRAPHS}
+         ) active CROSS JOIN run_attempts g ON g.lf_process_id=active.lf_process_id
          JOIN tasks tw ON tw.id IN ({selector}) AND (g.task_id=tw.id OR (g.task_id IS NULL
             AND EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=tw.id AND c.ended_at IS NULL
-                       AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))
-         WHERE g.ended_at IS NULL"
+                       AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))"
     )
 }
 
@@ -520,12 +528,14 @@ pub enum OpenWork {
     Session {
         id: loopflow_model::id::LfSessionId,
         agent: loopflow_model::id::AgentProcessId,
+        interactive: bool,
         /// The lf that attached its current agent.
         launcher: Option<LfProcessId>,
         held_terminal: Option<loopflow_model::id::TerminalId>,
     },
     Graph {
         run: Execution,
+        steps: Vec<Execution>,
         held_terminal: Option<loopflow_model::id::TerminalId>,
     },
 }
@@ -558,7 +568,7 @@ fn open_work_in(
 ) -> StoreResult<Vec<OpenWork>> {
     let mut work = conn
         .prepare(&format!(
-            "SELECT a.id,a.agent_process_id,a.agent_launcher_lf_process_id,a.held_terminal_id
+            "SELECT a.id,a.agent_process_id,a.agent_launcher_lf_process_id,a.held_terminal_id,a.interactive
              FROM agent_sessions a INDEXED BY agent_sessions_unended_agent
              WHERE a.agent_process_id IS NOT NULL AND a.agent_ended_at IS NULL
                 AND a.agent_started_at IS NOT NULL AND a.completed_at IS NULL AND ({sessions})
@@ -570,22 +580,30 @@ fn open_work_in(
                 agent: row.get(1)?,
                 launcher: row.get(2)?,
                 held_terminal: row.get(3)?,
+                interactive: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let steps = super::runs::open_steps(conn)?;
     let runs = conn
         .prepare(&format!(
-            "SELECT {},g.held_terminal_id FROM run_attempts g INDEXED BY run_attempts_unended
-             WHERE g.ended_at IS NULL AND ({graphs}) ORDER BY g.rowid",
+            "SELECT {},g.held_terminal_id,g.run_id FROM run_attempts g
+             WHERE g.lf_process_id IN ({OPEN_GRAPHS}) AND ({graphs}) ORDER BY g.rowid",
             super::graph_inventory::run_columns("g")
         ))?
-        .query_map(values, |row| {
+        .query_and_then(values, |row| {
             Ok(OpenWork::Graph {
+                steps: steps
+                    .get(&loopflow_model::id::RunId::from_raw(
+                        row.get::<_, String>(8)?,
+                    ))
+                    .cloned()
+                    .unwrap_or_default(),
                 run: super::graph_inventory::read_run(row)?,
                 held_terminal: row.get(7)?,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<StoreResult<Vec<_>>>()?;
     work.extend(runs);
     Ok(work)
 }
@@ -840,16 +858,30 @@ impl SqliteStore {
 
     /// What runs in the Task's work, for execution gates; no history.
     pub fn task_open_work(&self, task: &TaskId) -> StoreResult<Vec<OpenWork>> {
+        self.task_and_checkout_open_work(Some(task), None)
+    }
+
+    /// Checkout writers must also respect processes working here under another scope.
+    pub fn task_and_checkout_open_work(
+        &self,
+        task: Option<&TaskId>,
+        checkout: Option<&Path>,
+    ) -> StoreResult<Vec<OpenWork>> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
+        let within = |alias: &str| format!("instr({alias}.cwd || '/', ?2 || '/') = 1");
         open_work_in(
             &conn,
-            &session_in_task("a", "?1"),
+            &format!("({}) OR {}", session_in_task("a", "?1"), within("a")),
             &format!(
-                "g.lf_process_id IN (SELECT graph FROM ({}))",
-                task_open_graph_pairs("?1")
+                "g.lf_process_id IN (SELECT graph FROM ({})) OR {}",
+                task_open_graph_pairs("?1"),
+                within("g")
             ),
-            &[&task.as_str()],
+            &[
+                &task.map(TaskId::as_str),
+                &checkout.map(Path::to_string_lossy),
+            ],
         )
     }
 
@@ -1137,6 +1169,24 @@ impl SqliteStore {
         task: &TaskId,
     ) -> StoreResult<Option<crate::graph_process::GraphExecution>> {
         Ok(self.latest_task_graphs(&[task])?.remove(task))
+    }
+
+    /// Only attempts that may still own processes, including standalone
+    /// Graphs launched inside the checkout.
+    pub fn open_task_graphs(
+        &self,
+        task: &TaskId,
+    ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        super::graph_inventory::graphs_in(
+            &snapshot,
+            &format!(
+                "g.lf_process_id IN (SELECT graph FROM ({}))",
+                task_open_graph_pairs("?1")
+            ),
+            &[&task.as_str()],
+        )
     }
 
     /// Every Graph among the Task's work, oldest first.

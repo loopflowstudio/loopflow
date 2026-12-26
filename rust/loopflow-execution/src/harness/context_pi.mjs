@@ -122,7 +122,7 @@ export default function (pi) {
       adapter_invocation_id: randomUUID() };
     await server?.boundary(moment, callback);
     return JSON.parse(execFileSync(spec.executable, ["__context-block", "--moment", moment], {
-      input: JSON.stringify(callback), encoding: "utf8", env: renderEnv,
+      input: JSON.stringify(callback), encoding: "utf8", env: renderEnv, cwd: spec.home,
       timeout: 30000, maxBuffer: 32 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] }))
       .hookSpecificOutput.additionalContext;
   };

@@ -3,6 +3,7 @@
 ```bash
 lf server status               # check local client server readiness and any connection error
 lf server status --diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
+lf server restart              # replace the local server and refresh its login-shell environment snapshot
 lf install                     # update Loopflow and keep its server registration in sync
 ```
 
@@ -17,8 +18,8 @@ asking. `executable_sha256` names the server's own executable. A server
 `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 36 requires an exact match
-(`x-revision: 36`, `x-min-revision: 36`). Older clients receive `incompatible`.
+servers together. Protocol revision 37 requires an exact match
+(`x-revision: 37`, `x-min-revision: 37`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -30,8 +31,10 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | You want to… | Use |
 |---|---|
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
+| Update an added remote Machine to this build | `lf machine update mini` |
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
+| Restart the server to pick up shell startup changes | `lf server restart` |
 | Install or update Loopflow and its server | `lf install` |
 | Hold a Machine for read-only store verification | `lf install --hold`, `lf server hold`, `lf server resume` |
 
@@ -59,19 +62,24 @@ disk or on GitHub.
   last cached view visible, and confirm unchanged baselines on reconnect without
   dropping the watch (incompatible protocol revisions and typed refusals stop
   and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry lost links under the same envelope `idempotency_key` with
-  exponential backoff (250 ms up to a 4-second delay): Desktop caps retries at a
-  60-second wall-clock deadline before surfacing `outcome_unknown`, while Mobile
-  (and Desktop's Work memory editor) keeps retrying until the Machine answers or
-  the task is cancelled and disables edit controls after ~10 seconds without the
-  server ([Changes show at once](surfaces.md#changes-show-at-once)). Checkpoint
-  replies (`run.answer`) do not auto-retry on link loss; both Desktop and Mobile
-  surface `outcome_unknown` and reconcile via `checkpoint.get`.
+  and retry after link loss with the same envelope `idempotency_key` so the
+  server can return a saved answer. The retry delay starts at 250 ms and doubles
+  up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
+  before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor
+  retry for up to 24 hours or until the Machine answers or the edit is cancelled.
+  Their edit controls disable after about 10 seconds offline
+  ([Changes show at once](surfaces.md#changes-show-at-once)). On iPhone, tapping
+  **Undo** immediately restores the row. Mobile sends Reopen with its own key
+  only after Complete succeeds, even across a reconnect. If the Machine can’t
+  confirm completion, Mobile refreshes the Work and leaves Reopen unsent.
+- **Checkpoint replies.** After a link loss during `run.answer`, Desktop and
+  Mobile mark the reply as unconfirmed and use `checkpoint.get` to check what
+  was recorded. Automatic recovery only reads the original checkpoint.
 - **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. When `lf install` restarts the server or a connection drops,
-  agents keep running, Desktop shows **Reconnecting…**, input pauses, and the
-  pane catches up from buffered output once reconnected. Selection, copy, Find,
-  and scrollback stay usable throughout. Click **Retry connection** if automatic
+  inside it. Agents keep running through server restarts and connection drops.
+  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
+  buffered output once reconnected. Selection, copy, Find, and scrollback stay
+  usable throughout. Click **Retry connection** if automatic
   retries stop, or **Refresh session** in the pane title menu if the status
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
@@ -82,14 +90,27 @@ disk or on GitHub.
 
 ## Recover a submitted creation
 
-Loopflow Mobile saves each Work creation before sending it. If the reply is
-lost, **Check status** looks up the receipt on the original Machine. Mobile
-resends the saved request only when the Machine has no receipt or returns
-`continue`.
+Loopflow Mobile saves each Work request before sending it. After a lost
+reply, Mobile checks `creation.get` on the original Machine at launch, on
+reconnect and on pull-to-refresh. It resends with the same ID only if the
+Machine reports no receipt or returns `continue`. A failed lookup leaves
+the request pending. For `inspect`, [Mobile](surfaces.md#loopflow-mobile)
+shows the explanation on the Task or in a Notice if the Task is gone.
+
+The Machine files Work and its receipt in one transaction. If filing fails
+and the Machine confirms under the creation lock that the receipt is absent,
+it returns a refusal with the cause. The client can stop retrying. If the
+receipt exists or the check fails, the outcome may still be unknown.
+
+A pre-filing refusal for `work.create` can signal a
+[missing default agent](#missing-default-agent) (when `run: true`) or a
+[missing or removed checkout](#missing-or-removed-checkout).
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
-If the original Machine is unreachable, the gateway reports an unknown outcome.
+The gateway preserves `agent_selection` and `checkout_missing` refusals even on
+retry. If the original Machine is unreachable, the gateway reports an unknown
+outcome.
 
 Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
 without retrying. Pass `--origin-machine <id>` to query one Machine directly.
@@ -110,13 +131,16 @@ Desktop, iPhone, and browser review pages use the same execution reads and
 writes as the CLI. For example, Laptop can show a checkpoint on mini and
 forward the reply.
 
-On iPhone, **Ready** subscribes to `machines.state` with `status: ["waiting"]`
+On iPhone, **Waiting** subscribes to `machines.state` with `status: ["waiting"]`
 over the paired Machine's existing connection. It keeps the last report from
 each offline Machine and enables answers only when that Machine reports live.
 The phone sends `run.answer` with `work_id`, the reporting `machine`,
-the displayed `run_step_id` and `generation`, and `session_id: null`. If a reply drops in
-flight, iPhone checks `checkpoint.get` on the origin Machine instead of
-auto-resending. Opening a reported Session's transcript pins the read to the
+the displayed `run_step_id` and `generation`, and `session_id: null`. If the link
+drops before confirmation, Mobile keeps the question and calls `checkpoint.get`
+with the same Machine, Work, step and generation on reconnect or relaunch,
+even after the checkpoint leaves **Waiting**. A `waiting` result can precede
+the original write. Mobile keeps the reply unconfirmed and never resends it
+automatically. Opening a reported Session's transcript pins the read to the
 reporting Machine.
 
 ```text
@@ -132,46 +156,61 @@ mini
 gpu-box: unreachable (Connection refused)
 
 $ lf ready --json
-[
-  {
-    "machine": "home_00000000000000000000000000000001",
-    "label": "Laptop",
-    "reading": {
-      "kind": "live",
-      "value": {
-        "observed_at": 1796507000,
-        "read_at": { "planning": 12 },
-        "works": [
-          {
-            "work_id": "task_00000000000040008000000000000012",
-            "attended": true,
-            "status": "waiting",
-            "failed": false,
-            "primary_run": { "...": "..." },
-            "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
-            "workspaces": [],
-            "sessions": [],
-            "primary_session_id": null,
-            "sentence": "Waiting for your reply at ship-review."
-          }
-        ],
-        "unbound_workspaces": [],
-        "unbound_sessions": [],
-        "provider_limits": [],
-        "disk": null
+{
+  "machines": [
+    {
+      "machine": "home_00000000000000000000000000000001",
+      "label": "Laptop",
+      "reading": {
+        "kind": "live",
+        "value": {
+          "observed_at": 1796507000,
+          "read_at": { "planning": 12 },
+          "works": [
+            {
+              "work_id": "task_00000000000040008000000000000012",
+              "attended": true,
+              "auto": false,
+              "status": "waiting",
+              "failed": false,
+              "primary_run": { "...": "..." },
+              "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
+              "workspaces": [],
+              "sessions": [],
+              "primary_session_id": null,
+              "sentence": "Waiting for your reply at ship-review."
+            }
+          ],
+          "unbound_workspaces": [],
+          "unbound_sessions": [],
+          "provider_limits": [],
+          "disk": null,
+          "repositories": [
+            {
+              "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+              "path": "/src/loopflow",
+              "standing": "current",
+              "sentence": "Checkout at /src/loopflow."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "machine": "home_00000000000000000000000000000003",
+      "label": "gpu-box",
+      "reading": {
+        "kind": "unreachable",
+        "last_seen_at": null,
+        "reason": "Connection refused"
       }
     }
-  },
-  {
-    "machine": "home_00000000000000000000000000000003",
-    "label": "gpu-box",
-    "reading": {
-      "kind": "unreachable",
-      "last_seen_at": null,
-      "reason": "Connection refused"
-    }
+  ],
+  "set_aside": {
+    "state": "unknown",
+    "sentence": "No reading from gpu-box (unreachable: Connection refused)"
   }
-]
+}
 
 $ lf run run_00000000000000000000000000000015@1 --json
 {
@@ -204,23 +243,25 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
-| `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
+| `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
+| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
-| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
+| `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
+| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
+| `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
-| `steer.{send,preview,get,retract}` | `steer.send` (`{ target, body, delivery, work_id, machine }`; `work_id` is a Session target's Work, so the server finds where it runs, and is `null` otherwise) sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Unpinned remote Tasks fall back locally on pre-connect failure (`reached: "shared" \| "here"`, `runs_on`); an unreachable pinned `machine` returns `unavailable`; a post-transmit drop returns `outcome_unknown` for replay under the same `idempotency_key`. `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status; `steer.retract` (`{ steer_id, work_id, machine }`) retracts before any Session claims it. |
+| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
-| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
+| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
-| `memory.*`, `repo.*`, `usage.report` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, and `usage.report`. |
+| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
+| `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -305,6 +346,13 @@ A refused write also returns `{ "planning": N }` if `planning` advanced while
 it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
 Reads also return `revisions: null`.
 
+#### Retry a steer after a lost reply
+
+Suppose Laptop forwards this instruction to mini for LOO-15. The reply
+gets lost after mini saves it. Reconnect to Laptop and repeat the request
+with `id: "st-2"`, keeping the same `idempotency_key` and exact `operation`.
+LOO-15 gets one comment and one steer, even if the Task has since moved.
+
 ```json
 {
   "type": "request",
@@ -320,6 +368,28 @@ Reads also return `revisions: null`.
   }
 }
 ```
+
+The retry returns the original `steer_id`, delivery receipt and mini's
+`revisions.planning`, even after a server restart or the 24-hour answer cache
+expires. If mini stopped after saving but before recording delivery details,
+the receipt confirms only the save. For current delivery after a move,
+use `steer.get` with the original Machine's ID in `machine`. A Work lookup
+alone follows the current owner.
+
+Retry through the same gateway. Both Machines must have been upgraded
+before the original send and still have their receipts. Changing any
+`steer.send` field under the same key returns `invalid`. Wrapping the same
+saved steer in `performance.write` adds work counts to the reply. A fresh
+key sends a second instruction, even with identical text.
+
+If Laptop cannot confirm the result with mini, it returns `outcome_unknown`.
+Keep the keyed request for explicit retry. Treat an unreadable receipt the
+same way. A refusal on a later connection cannot rule out an earlier save.
+
+With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
+peer reply and stops. Check the Task or Session before sending again.
+
+#### Attend example
 
 ```json
 {
@@ -360,6 +430,69 @@ Reads also return `revisions: null`.
 }
 ```
 
+### Missing default agent
+
+Without an agent preference, the owning Machine can choose automatically
+only when exactly one supported harness is installed. Otherwise, a Skill
+that needs an agent causes `skill.run`, `flow.run`, `run.continue`, or
+`run.admit` to refuse before creating a Workspace, Run, receipt, or checkout.
+
+```json
+{
+  "type": "error",
+  "id": "run-1",
+  "code": "unavailable",
+  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "data": { "reason": "agent_selection" },
+  "revisions": null
+}
+```
+
+Offer the installed harnesses from `harness.catalog`. Pass `agent` on the
+request or save `default_agent` with `config.set` (`personal_global`) and
+retry. For `work.create`, save the preference first. Use a new `creation_id`
+for `work.create` and `run.admit`. If no choices are available, show the
+Machine’s message.
+
+A Flow checks only Skills reachable from its starting step, including
+routers, possible branches, loop targets, and steps beyond checkpoints.
+A Skill or occurrence can supply its own agent. Runs that immediately park
+or end and replays with an existing receipt skip the check.
+
+### Missing or removed checkout
+
+The owning Machine needs a registered Git main checkout for `run.admit`,
+`run.continue`, `work.create`, turning Auto on, and answering a waiting
+checkpoint. If the checkout is missing or removed, the Machine refuses
+before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
+Admission never clones.
+
+The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
+has code `not_found`, `data.reason` set to `checkout_missing`, and
+`data.repository_id`. Display the message for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+Use `machine.state` for the saved path and standing and `work.show` for the remote URL.
+
+After a refusal, reconnect the checkout and retry with a new `creation_id`.
+If a retry of `run.admit` already has a receipt and the checkout is unusable,
+the Machine returns `outcome_unknown`. Inspect the receipt with `creation.get`
+before submitting another request.
+
+Explicit arrival with an origin (`work.move` or `session.receive`) can
+restore a removed registration. See [moving Work](ops.md#ssh-machines-pools-and-on-demand-rentals).
+
+### Task held by a teammate
+
+`run.admit`, `run.continue`, `work.auto` (`auto: true`), and `session.bind`
+return `conflict` when a teammate holds the Task. The message names the
+holder and gives the claim command. Clients can identify this case by
+`data.reason = "held_by_another"`. `data.owner` carries the Task owner.
+
+Call `work.claim` to take over ownership, then retry. A refused admission
+leaves its `creation_id` available for reuse. Replaying a completed
+`run.admit` returns the recorded result without starting another Run.
+
+### Machine routing
+
 An explicit `machine` pins an operation to that Machine. With `machine: null`,
 operations that accept `work_id` follow the Work to its owner. A gateway
 Machine does not need a local checkout of the repository to forward pathless
@@ -371,27 +504,40 @@ repository membership.
 Every SSH peer connection verifies the peer's saved `MachineId` at the
 connection handshake before forwarding any read, write, Run admission, or
 terminal bridge, refusing a missing or mismatched identity without dispatching
-work. `machines.state` returns this Machine first, followed by registered peers
-in Machine ID order. Ended rentals and peers without a route are excluded. Each
-peer receives unfiltered `machine.state` (`status: null`); a peer identity
-mismatch reports `unreachable` (never `cached`), and the local server applies
-any `status` filter before delivery. A local read failure reports this Machine
-as `cached` or `unreachable` without hiding healthy peer rows. These reads
-watch the `planning`, `sessions`, `graphs`, and `processes` revisions. Asking a
-peer for `machines.state` over SSH returns `invalid`.
+work. Asking a peer for `machines.state` over SSH returns `invalid`.
 
-- Each entry is a `MachineReading<MachineState>` with top-level `machine`,
-  `label`, and `reading` (`MachineState` carries no duplicate `machine` field).
+The local server returns `FleetState` for `machines.state`. It requests
+unfiltered `machine.state` from each peer, computes `set_aside`, then applies
+the requested `status` filter. It watches the `planning`, `sessions`, `graphs`,
+and `processes` revisions. Moving Work between repositories can change
+`set_aside` even when the Machine readings stay the same.
+
+- `machines` lists this Machine first, then peers in Machine ID order, excluding
+  ended rentals and peers without a route. Each `MachineReading<MachineState>`
+  carries `machine`, `label`, and `reading`. A peer identity mismatch always
+  yields `unreachable` and never falls back to a saved reading. This Machine's
+  own reading stays in memory only: a local failure yields `cached` while an
+  active subscription holds a prior reading, or `unreachable` on a cold start,
+  leaving healthy peer rows visible.
+- When all readings are live or cached, `set_aside` is
+  `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
+  registered repositories with no `current` checkout and no execution in
+  their subtrees. Any `unreachable` reading yields
+  `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
+  repository visible.
 - One-shot reads contact peers concurrently with a three-second deadline.
-  The reader marks each answer `live { value }`. On failure it returns
-  `cached { at, value }` if an active subscription holds the last reading, or
-  `unreachable { last_seen_at, reason }` otherwise.
+  Both one-shot reads (including offline CLI reads) and subscriptions save
+  each peer's unfiltered `MachineState` at
+  `~/.lf/machines/<machine_id>/reading.json` (atomic rename, mode `0600`).
+  If a peer stops answering, its last reading returns as `cached { at, value }`
+  even after a restart. `at` is the peer's original `observed_at`. A missing
+  or unreadable file yields `unreachable { last_seen_at, reason }`.
 - `--subscribe` watches local store revisions and shares one unfiltered
-  `machine.state` stream per peer across all subscribers (including filtered
-  `lf ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Under steady writes, the Machine feed groups
-  changes into one snapshot with a cooldown of up to one second. An explicit
-  subscription checkpoint requests a fresh snapshot immediately. A newer
+  `machine.state` stream per peer across all subscribers. It loads saved
+  readings and waits up to 500 ms for live answers before the first frame.
+  Disconnected streams retry every five seconds. Under steady writes, the feed
+  groups changes into one snapshot with a cooldown of up to one second. An
+  explicit checkpoint requests a fresh snapshot immediately. A newer
   `observed_at` alone does not emit a reading. A subscription freshness check
   (`mark`) reuses peer readings confirmed in the past five seconds. It gives
   older live peers two seconds to confirm in parallel, then marks unconfirmed
@@ -540,7 +686,8 @@ $ lf work abandon LOO-12
 $ lf machine state
 Laptop
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
-mini: unreachable (Connection refused)
+mini: as of 14:22
+  LOO-15 (attended): Waiting for your reply at explore.
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.
@@ -553,6 +700,91 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 `session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
+
+### Repository usage and portfolio
+
+Both reads are one-shot operations on this Machine. `usage.repositories` reads
+only `loopflow.db`. Pass `as_of` in Unix seconds.
+
+```json
+{"kind": "usage.repositories", "as_of": 1796507000}
+```
+
+Each window includes the bucket containing `as_of`. The
+[response fixture](../rust/loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json)
+shows one bucket per window for brevity.
+
+| Window | Buckets | End (exclusive, UTC) | Source |
+| --- | --- | --- | --- |
+| `hours_24` | 24 × 1 hour | Next hour | Hourly |
+| `days_7` | 28 × 6 hours | Next 00:00, 06:00, 12:00 or 18:00 | Hourly |
+| `days_30` | 30 × 1 day | Next midnight | Daily |
+
+Every selected repository appears, even with zero turns. Personal and unbound
+turns go under `unattributed`. `last_activity_at` is the start of the latest
+nonempty source hour or day in these windows, or `null` if all are empty.
+Cached and uncached input tokens sum to `TokenUsage.input_tokens`. Buckets and
+totals report `null` for tokens without metered turns and cost without priced turns.
+
+For each registered Machine, `missing_hourly_turns` counts the excess of daily
+over hourly turns across the full UTC dates touched by `days_7`. A positive
+count gives `hourly_missing`. Machines with no rollups ever report
+`never_reported`. All others report `complete`. Use `machine.ls` for names and
+local identity. `sync_error` covers this Machine's Personal Hub connection.
+
+`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts on this Machine
+without opening SQLite. Both portfolio operations return the target Machine's
+`Portfolio`, with `explicitly_added` on every checkout.
+
+`portfolio.set` requires `change` and `machine`. Send `"machine": null` for this
+Machine or a Machine ID to target a connected peer over the resident link.
+Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
+retry. Keep the local portfolio cache intact after a peer write and read the
+peer's registrations from `machines.state` as its `planning` revision advances.
+
+| `change.action` | Other fields in `change` | Effect on the target Machine |
+| --- | --- | --- |
+| `folder` | `path` (string or explicit `null` to reuse the saved folder) | Switches to folder mode and scans for authored Waves. |
+| `manual` | None | Switches to the saved list in `portfolio.paths`. |
+| `add` | `paths` (array of checkout paths) | Saves each main checkout explicitly. A matching Git locator reconnects a moved checkout and replaces its old entry. |
+| `remove` | `path` | Drops explicit membership. If the checkout is missing, also marks its registration as removed, retaining its ID and Work history. |
+| `relocate` | `repository` (repository ID), `path` | Reconnects the named repository, even at its original path after removal. Repairs Git worktrees on a move and replaces an explicit path or adds it in manual mode. |
+
+Both `add` and `relocate` resolve linked worktrees to the main checkout and
+reject subdirectories and non-repositories. A copy cannot replace a checkout
+whose original Git directory still selects that ID. Relocation also fails if
+the ID is unknown on the target Machine or the destination belongs to another
+repository.
+
+A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
+can still return it with `explicitly_added: false`. A missing checkout can be
+removed in either mode. Neither `relocate` nor missing-path `remove` creates a
+`portfolio:` section if absent.
+
+In `machine.state`, a forgotten checkout reports `not_selected` with
+`Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
+reports `temporary` with `Temporary checkout at <path> is gone.` Neither
+counts as `standing: "checkout_missing"` in `machine.state`, though starting a
+Run against a removed registration still refuses with a
+[`checkout_missing` error](#missing-or-removed-checkout).
+
+See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),
+[local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
+and [repository portfolio settings](config.md#repository-portfolio).
+
+## Restart the server
+
+Run `lf server restart` after editing shell startup files such as `.zshrc`
+or if the server started without held terminals. New work sessions and Desktop
+shells use the [refreshed environment](sessions.md#work-session-environment-and-launch-flags). Running agents keep
+their environment while [Desktop reconnects](#keep-working-through-a-connection-loss).
+Reopen [browser review pages](#browser-review-pages) with `lf page show <path>`.
+
+The command starts a new server even if the same build is running. It respects
+disabled background access settings. It waits up to 25 seconds for
+readiness and prints status JSON with the new `instance` ID, with or without
+`--json`. For a remote Machine, run `lf --machine <machine> server restart`.
 
 ## Updates and disabled background access
 
@@ -571,6 +803,10 @@ and read the store. An inactive server stays off until needed.
 - If the update is interrupted, run `lf install` to finish recovery.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
+
+If a remote Machine refuses the protocol revision, run `lf machine update <name>`
+to install this build there. To match its build here, follow the
+[install command in the warning](ops.md#keep-remote-machines-on-the-same-build).
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and
@@ -648,8 +884,8 @@ declared action buttons speak directly to `lf server` over WebSocket.
   `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
   (pages without `#lf-page` receive zero WebSocket operations).
 - `lf server status` never prints tokens, and tokens are never written to disk.
-- Restarting or stopping `lf server` (including during `lf install`) invalidates
-  all page tokens. Any open browser tab shows a banner
+- Restarting or stopping the server invalidates all page tokens. Any open
+  browser tab shows a banner
   (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.

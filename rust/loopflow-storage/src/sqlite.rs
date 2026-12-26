@@ -26,7 +26,6 @@ pub mod durable;
 mod graph_inventory;
 pub mod linear_events;
 mod linear_issue_state;
-mod task_started;
 
 mod machine_records;
 pub mod plan_carriers;
@@ -34,6 +33,7 @@ pub mod planning_order;
 pub mod planning_scope_checks;
 mod planning_sync;
 pub mod planning_write;
+pub mod pr_attributions;
 mod pr_landings;
 mod processes;
 pub mod usage_rollups;
@@ -67,6 +67,7 @@ pub use turns::TranscriptTurn;
 pub mod task_ownership;
 pub mod workspaces;
 
+pub mod steer_receipts;
 mod steers;
 mod task_comments;
 pub use task_comments::TaskCommentThread;
@@ -223,8 +224,9 @@ impl SqliteStore {
             .lock()
             .expect("store mutex poisoned")
             .execute_batch(OPTIMIZE)?;
-        self.history
-            .write("statistics", |tx| Ok(tx.execute_batch(OPTIMIZE)?));
+        let _ = self
+            .history
+            .maintain("statistics", |tx| Ok(tx.execute_batch(OPTIMIZE)?));
         Ok(())
     }
 
@@ -290,6 +292,12 @@ impl SqliteStore {
         }
     }
 
+    fn history_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        crate::history::catch_up(&conn);
+        conn
+    }
+
     /// Run `write` on this store's `history.db`, never under the store's write
     /// lock. A failure is a recording gap for `what`, and `None`.
     pub(crate) fn write_history<T>(
@@ -297,7 +305,12 @@ impl SqliteStore {
         what: &str,
         write: impl FnOnce(&rusqlite::Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
-        self.history.write(what, write)
+        let value = self.history.write(what, write)?;
+        // Never block recording on a busy reader. Its next read catches up.
+        if let Ok(conn) = self.conn.try_lock() {
+            crate::history::catch_up(&conn);
+        }
+        Some(value)
     }
 
     /// Run `sql` on this store's history file, with the store attached as
@@ -323,9 +336,48 @@ impl SqliteStore {
     }
 }
 
+// SQLite mode=ro still creates WAL sidecars on a checkpointed database.
+// Scope immutable reads to the synchronous preview. Never pool those readers
+// or use them to authorize a deletion.
+thread_local! {
+    static DISK_PREVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_disk_preview<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DISK_PREVIEW.set(self.0);
+        }
+    }
+    let _restore = Restore(DISK_PREVIEW.replace(true));
+    read()
+}
+
+fn preview_path(path: &Path) -> StoreResult<PathBuf> {
+    let sidecar = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+            .try_exists()
+            .map_err(|e| StoreError::InvalidData(e.to_string()))
+    };
+    if sidecar("-wal")? {
+        if !sidecar("-shm")? {
+            return Err(StoreError::InvalidData(format!(
+                "{} has a WAL without a shared index",
+                path.display()
+            )));
+        }
+        return Ok(path.to_owned());
+    }
+    Ok(format!("{}&immutable=1", crate::history::read_only_uri(path)).into())
+}
+
 pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
+    let preview = DISK_PREVIEW.get().then(|| preview_path(path)).transpose()?;
     let conn = Connection::open_with_flags(
-        path,
+        preview.as_deref().unwrap_or(path),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
             | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
             | rusqlite::OpenFlags::SQLITE_OPEN_URI,
@@ -749,7 +801,7 @@ impl SqliteStore {
             .flatten()
             .and_then(|key| crate::pool::take(&key).map(|conn| (key, conn)));
 
-        let (mut conn, history, mut key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
+        let (mut conn, history, key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
             if let Some(stamp) = &mut pooled.validated {
@@ -808,10 +860,6 @@ impl SqliteStore {
         }
         if fresh_conn {
             crate::history::attach(&conn, path);
-            // The first writable open may have just created history.db.
-            if let Some(key) = key.as_mut().filter(|key| key.history_id.is_none()) {
-                key.history_id = crate::history::file_id(path).ok().flatten();
-            }
         }
         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }
@@ -836,7 +884,9 @@ impl SqliteStore {
         required: Validation,
         validate: impl FnOnce(&Connection) -> StoreResult<()>,
     ) -> StoreResult<Self> {
-        let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
+        let key = (!DISK_PREVIEW.get())
+            .then(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly))
+            .flatten();
         let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
             Some(pooled) => {
                 crate::instrumentation::rearm_sqlite(&pooled.conn);
@@ -848,8 +898,10 @@ impl SqliteStore {
         let history = if let Some(history) = history {
             history
         } else {
-            // A missing history needs its private schema before query_only.
-            crate::history::attach(&conn, path);
+            // Disk accounting reads history separately and needs no attachment.
+            if !DISK_PREVIEW.get() {
+                crate::history::attach(&conn, path);
+            }
             conn.pragma_update(None, "query_only", true)?;
             crate::history::HistoryFile::beside(Some(path))
         };

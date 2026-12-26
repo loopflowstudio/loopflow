@@ -46,7 +46,16 @@ extension NSView {
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
-        case allWork = "LoopflowMac.WorkWindowView · All Work"
+        case repositories = "LoopflowMac.RepositoriesWindowView"
+        case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
+        case checkoutPeer = "LoopflowMac.RepositoriesWindowView · Locate on peer"
+        case checkoutShared = "LoopflowMac.RepositoriesWindowView · Remove shared checkout"
+        case checkoutLast = "LoopflowMac.RepositoriesWindowView · Remove last checkout"
+        case repositoriesEmpty = "LoopflowMac.RepositoriesWindowView · Empty"
+        case portfolio = "LoopflowMac.WorkWindowView · Portfolio"
+        case allRecords = "LoopflowMac.WorkWindowView · All records"
+        case unread = "LoopflowMac.WorkWindowView · Nothing set aside"
+        case children = "LoopflowMac.WorkWindowView · Brief children"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
         case picker = "Loopflow.HarnessModelPicker"
@@ -56,6 +65,7 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
+        case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
@@ -66,6 +76,7 @@ struct OffscreenSnapshotHarnessTests {
         case pages = "LoopflowMac.WorkWindowView · Pages"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case shell = "LoopflowMac.WorkWindowView · Shell"
+        case disambiguated = "LoopflowMac.WorkWindowView · Projects sharing a name"
         case palette = "LoopflowMac.WorkWindowView · Command Palette"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
@@ -93,7 +104,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .allWork, .workArea, .live, .files, .palette, .shell: .live
+            case .work, .workArea, .live, .files, .palette, .shell: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .pages: .review
             case .land: .land
@@ -101,6 +112,31 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
+        var checkout: (local: RegistrationStanding, peer: RegistrationStanding?, press: String, visible: String)? {
+            switch scene {
+            case .checkoutLocal: (.checkoutMissing, .current, "Fix or remove", "Show 1 more")
+            case .checkoutPeer: (.current, .checkoutMissing, "Locate…", "Move")
+            case .checkoutShared: (.current, .current, "Remove from this Mac", "This card stays in Repositories. Files and Work history stay.")
+            case .checkoutLast: (.current, nil, "Remove from this Mac", "This card will be set aside. Files and Work history stay.")
+            default: nil
+            }
+        }
+
+        static let repositories = [
+            Surface(group: "desktop", name: "repositories", scene: .repositories,
+                    viewports: [WorkWindowViewport.wide.dimensions, ("narrow", 820, 720)]),
+            desktop(.repositoriesEmpty, "repositories-empty"),
+            desktop(.checkoutLocal, "repositories-missing"),
+            desktop(.checkoutPeer, "repositories-locate"),
+            desktop(.checkoutShared, "repositories-shared"),
+            desktop(.checkoutLast, "repositories-last"),
+        ]
+        static let portfolio: [Surface] = [
+            (Scene.portfolio, "portfolio"), (.allRecords, "portfolio-all-records"),
+            (.unread, "portfolio-unread"), (.children, "brief-children"),
+        ].map { scene, name in
+            Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
+        }
         static let companion = [
             desktop(.fresh, WorkflowStage.fresh.rawValue),
             desktop(.live, WorkflowStage.live.rawValue),
@@ -112,6 +148,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.pages, "work-pages"),
             desktop(.palette, "work-palette"),
+            desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell")
         ]
         static let cards: [Surface] = [
@@ -121,20 +158,18 @@ struct OffscreenSnapshotHarnessTests {
             [Surface(group: "desktop", name: name, scene: scene, viewports: [("narrow", 520, 720)]),
              Surface(group: "mobile", name: name, scene: scene, viewports: phoneViewport)]
         }
-        static let all = [
-            work,
+        static let detailed = [mobileChat, work, settings] + portfolio + repositories + cards + companion
+        static let all = detailed + [
             workArea,
-            settings,
-            Surface(group: "desktop", name: "all-work", scene: .allWork,
-                    viewports: [WorkWindowViewport.wide.dimensions]),
+            Surface(group: "desktop", name: "file-access", scene: .fileAccess,
+                    viewports: [("per-folder", 760, 560), ("granted", 760, 560), ("binary", 760, 560)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
             Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
-            mobileChat,
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: phoneViewport)
-        ] + cards + companion
+        ]
     }
 
     @Test(.enabled(if: OffscreenSnapshot.outputDirectory != nil), .timeLimit(.minutes(1)))
@@ -147,7 +182,7 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [Surface.mobileChat, Surface.work, Surface.settings] + Surface.cards + Surface.companion)
+    @Test(.timeLimit(.minutes(1)), arguments: Surface.detailed)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -182,22 +217,53 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots: [OffscreenSnapshot] = []
         for surface in surfaces {
             try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
-                if surface.scene == .workArea || surface.scene == .allWork {
+                if let checkout = surface.checkout {
+                    try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer)
+                }
+                switch surface.scene {
+                case .repositories, .repositoriesEmpty:
+                    try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
+                case .portfolio, .allRecords, .unread, .children, .disambiguated:
+                    try await fixture.seedPortfolio(surface.scene)
+                case .workArea:
                     let store = try #require(fixture.page)
-                    store.navigate(to: .init(place: .allWork))
-                    if surface.scene == .workArea {
-                        let area = try #require(store.sidebarEntries.first { $0.work.shortName == "connections" })
-                        store.navigate(to: .init(place: .work(area.id)))
-                    }
+                    store.navigate(to: .init(place: .portfolio))
+                    let area = try #require(store.sidebarEntries.first { $0.work.shortName == "connections" })
+                    store.navigate(to: .init(place: .work(area.id)))
+                default: break
                 }
                 for viewport in surface.viewports {
                     for theme in themes {
                         let size = NSSize(width: viewport.width, height: viewport.height)
                         let bitmap: NSBitmapImageRep
-                        if let card = try Fixtures.card(for: surface.scene) {
+                        if let checkout = surface.checkout {
+                            let view = RepositoriesWindowView(store: try #require(fixture.repositories),
+                                                              showWorkWindow: {}, settings: .constant(.init()))
+                            bitmap = try await renderMounted(view, press: checkout.press, visible: checkout.visible,
+                                                             size: size, theme: theme, density: density)
+                        } else if let card = try Fixtures.card(for: surface.scene) {
                             bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                              size: size, theme: theme, density: density)
-                        } else if let stage = surface.stage, surface.scene != .workArea && surface.scene != .allWork {
+                        } else if [.portfolio, .allRecords, .unread].contains(surface.scene) {
+                            let store = try #require(fixture.page)
+                            let view = WorkWindowView(store: store, deck: fixture.deck)
+                            bitmap = try renderPortfolio(view, row: surface.scene == .portfolio ? "record-run" : "archive 1",
+                                                         size: size, theme: theme, density: density)
+                        } else if surface.scene == .disambiguated {
+                            let store = try #require(fixture.page)
+                            WorkAction.search.perform(store)
+                            store.switcher.text = "api"
+                            bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
+                                press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
+                                alsoVisible: "api, south/api")
+                            store.switcher.cancel()
+                        } else if surface.scene == .children {
+                            let store = try #require(fixture.page)
+                            await fixture.seedTranscripts(in: store)
+                            bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
+                                press: nil, visible: "All children", size: size, theme: theme, density: density,
+                                alsoVisible: "No verification commands recorded")
+                        } else if let stage = surface.stage, surface.scene != .workArea {
                             let store = try #require(fixture.page)
                             await fixture.seedTranscripts(in: store)
                             let visible: String
@@ -230,12 +296,12 @@ struct OffscreenSnapshotHarnessTests {
                             bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                                 press: nil, visible: visible, size: size, theme: theme, density: density,
                                 page: surface.scene == .pages, openPalette: openPalette,
-                                checkpoint: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
+                                alsoVisible: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
                             if surface.scene == .palette { store.switcher.cancel() }
                             if surface.scene == .shell { store.toggleShell() }
                         } else {
                             bitmap = try OffscreenSnapshot.render(
-                                Fixtures().view(for: surface.scene, fixture: fixture),
+                                Fixtures().view(for: surface.scene, viewport: viewport.name, fixture: fixture),
                                 size: size, theme: theme, density: density)
                         }
                         let file = "\(surface.id)-\(viewport.name)-\(OffscreenSnapshot.slug(theme.name)).png"
@@ -254,9 +320,27 @@ struct OffscreenSnapshotHarnessTests {
         let visible: String
     }
 
+    private func renderPortfolio(_ view: WorkWindowView, row: String, size: NSSize, theme: ThemeDefinition,
+                                 density: InterfaceDensity) throws -> NSBitmapImageRep {
+        // A detached hosting view can capture the header before AppKit lays out the table cells.
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        let host = OffscreenSnapshot.host(view, size: size, theme: theme, density: density)
+        window.contentView = host
+        defer { window.contentView = nil }
+        window.layoutIfNeeded()
+        let bitmap = try OffscreenSnapshot.bitmap(of: host)
+        func containsRow(_ view: NSView) -> Bool {
+            if let label = view as? NSTextField, label.stringValue == row, !label.visibleRect.isEmpty { return true }
+            return view.subviews.contains { containsRow($0) }
+        }
+        try #require(containsRow(host), "Missing Portfolio row \(row)")
+        return bitmap
+    }
+
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
-                               checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+                               alsoVisible: String? = nil) async throws -> NSBitmapImageRep {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -271,7 +355,7 @@ struct OffscreenSnapshotHarnessTests {
         }
         if let press { try await host.pressAX(press) }
         try await host.waitForAX(label)
-        if let checkpoint { try await host.waitForAX(checkpoint) }
+        if let alsoVisible { try await host.waitForAX(alsoVisible) }
         guard page else { return try OffscreenSnapshot.bitmap(of: host) }
         // AppKit's cacheDisplay cannot see the WebKit rendering process.
         func webView(in view: NSView) -> WKWebView? {
@@ -303,19 +387,39 @@ struct OffscreenSnapshotHarnessTests {
         ]
 
         @ViewBuilder
-        func view(for scene: Scene, fixture: WorkWindowSnapshotFixture) throws -> some View {
+        func view(for scene: Scene, viewport: String, fixture: WorkWindowSnapshotFixture) throws -> some View {
             switch scene {
-            case .workArea, .allWork:
+            case .repositories, .repositoriesEmpty:
+                RepositoriesWindowView(store: try #require(fixture.repositories), showWorkWindow: {},
+                                       settings: .constant(.init()))
+            case .workArea:
                 WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
             case .chat: try chat()
             case .picker: try picker()
             case .settings:
                 SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
+            case .fileAccess:
+                try machines(viewport)
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             default: EmptyView()
             }
+        }
+
+        private func machines(_ viewport: String) throws -> SettingsWindow {
+            let readings = try JSONDecoder().decode([FileAccess].self, from: loadFixtureData("contract_file_access.json"))
+            let model = ScopedSettingsModel()
+            let access = try #require(readings.first { reading in
+                switch (viewport, reading.subject, reading.fullDisk) {
+                case ("per-folder", .app, .notGranted), ("granted", .app, .granted), ("binary", .binary, _): true
+                default: false
+                }
+            })
+            model.fileAccess = .success(access)
+            return SettingsWindow(navigation: .constant(SettingsNavigation(pane: .machines)),
+                                  appearance: AppearanceStore(paths: .temporary(), systemDark: false),
+                                  checkout: nil, personal: model)
         }
 
         static func card(for scene: Scene) throws -> CardFixture? {
@@ -549,6 +653,7 @@ final class WorkWindowSnapshotFixture {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var readers: [Task<Void, Never>] = []
     private(set) var page: WorkStore?
+    private(set) var repositories: RepositoriesStore?
     private let stage: WorkflowStage?
 
     private init(stage: WorkflowStage?) { self.stage = stage }
@@ -562,6 +667,123 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
+    fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?) async throws {
+        let transport = try WorkFixtureTransport()
+        let desk = await transport.localMachine()
+        let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer, desk: desk)
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: desk)
+        let store = RepositoriesStore(work: work)
+        repositories = store
+        let studio = try #require(snapshot.work?.works.first { $0.shortName == "studio" })
+        let usage = try Self.repositoryUsage([studio.id.rawValue])
+        var fields = try loadFixture("portfolio.json")
+        fields["repos"] = [["path": "/src/app", "explicitly_added": true, "error": NSNull()] as [String: Any]]
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: fields))
+        await transport.reportUsage(usage, portfolio: portfolio)
+        await store.refresh()
+        let seat = try #require(store.stage(usage).seats.first)
+        try #require(seat.id == studio.id)
+        store.settings = RepositorySettings(seat, transport: transport)
+        await store.settings?.load()
+    }
+
+    fileprivate func seedRepositories(empty: Bool) async throws {
+        let transport = try WorkFixtureTransport(workCount: 4)
+        let local = await transport.localMachine()
+        let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioSelected: true)
+        let root = try #require(sample.list.works.first { $0.shortName == "studio" })
+        let snapshot: DesktopSnapshotCache.Snapshot = empty
+            ? .init(work: WorkList(works: [], revisions: sample.list.revisions), machines: [:])
+            : sample.snapshot
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
+        let store = RepositoriesStore(work: work)
+        repositories = store
+
+        var folder = try loadFixture("portfolio.json")
+        folder["mode"] = "folder"
+        folder["repos"] = empty ? [] : ["/src/app", "/src/api", "/src/docs"].map {
+            ["path": $0, "explicitly_added": false, "error": NSNull()] as [String: Any]
+        }
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: folder))
+        let ids = empty ? [] : [root.id.rawValue, "repo_101", "repo_one", "repo_102"]
+        let usage = try Self.repositoryUsage(ids)
+        await transport.reportUsage(usage, portfolio: portfolio)
+        await store.refresh()
+        let stage = store.stage(usage)
+        if empty {
+            try #require(stage.seats.isEmpty)
+            return
+        }
+        let seat = try #require(stage.seats.first)
+        try #require(seat.id == root.id && seat.checkout == "/src/app")
+        _ = try await transport.setSetting(local, for: "machine.tasks", in: seat.id)
+        store.settings = RepositorySettings(seat, transport: transport)
+        await store.settings?.load()
+        let (waiting, _) = work.projection.attention(in: seat.id, expanded: nil)
+        let replies = waiting.compactMap { item -> WaitingStop.ID? in
+            if case .stop(let stop) = item { return stop.id }
+            return nil
+        }
+        store.expandedReply = try #require(replies.first)
+    }
+
+    // Roll up the same 30 days of hourly turns at each scale.
+    private static func repositoryUsage(_ ids: [String]) throws -> RepositoryUsageSeries {
+        typealias Fields = [String: Any]
+        var payload = try loadFixture("contract_repository_usage.json")
+        let end = try #require(payload["as_of"] as? Int)
+        let pattern = [3, 5, 9, 14, 8, 2, 0, 0, 0, 1, 4, 2, 0, 6, 9, 12, 7, 4, 2, 8, 6, 3, 1, 2]
+        let gaps = try #require(payload["unattributed"] as? Fields)
+        let empty = try #require((gaps["hours_24"] as? Fields)?["totals"] as? Fields)
+        func totals(_ turns: Int) -> Fields {
+            if turns == 0 { return empty }
+            return ["turns": turns, "metered_turns": turns, "priced_turns": 0, "cost_usd": NSNull(),
+                    "cached_input_tokens": turns * 920_000, "uncached_input_tokens": turns * 48_000,
+                    "output_tokens": turns * 16_000]
+        }
+        func row(_ seed: Int, _ id: String) throws -> Fields {
+            let hourly = (0..<720).map { hour in
+                let day = hour / 24
+                let weight = (day * 7 + seed * 13) % 17
+                return pattern[(hour + seed * 5) % 24] * weight / (seed * 6 + 2)
+            }
+            func scale(_ count: Int, _ hours: Int) -> Fields {
+                let visible = hourly.suffix(count * hours)
+                let buckets = stride(from: visible.startIndex, to: visible.endIndex, by: hours).map { start in
+                    var bucket = totals(visible[start..<(start + hours)].reduce(0, +))
+                    bucket["start"] = end - (hourly.count - start) * 3600
+                    return bucket
+                }
+                return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+            }
+            let last = try #require(hourly.lastIndex { $0 > 0 })
+            let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+            return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+        }
+        payload["as_of"] = end - 1
+        payload["repositories"] = try ids.enumerated().map { try row($0.offset, $0.element) }
+        if ids.isEmpty { payload["machines"] = [] }
+        return try JSONDecoder().decode(RepositoryUsageSeries.self, from: JSONSerialization.data(withJSONObject: payload))
+    }
+
+    fileprivate func seedPortfolio(_ scene: OffscreenSnapshotHarnessTests.Scene) async throws {
+        let transport = try WorkFixtureTransport(workCount: 4)
+        let local = await transport.localMachine()
+        let sample = try PortfolioFixture(attended: scene == .portfolio, conductor: scene == .children,
+                                          largeCatalog: false, deskId: local)
+        var snapshot = sample.snapshot
+        if scene == .unread {
+            snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
+        }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
+        if scene == .allRecords { store.preferences.portfolioScope = .allRecords }
+        if scene == .children {
+            let area = try #require(sample.list.works.first { $0.shortName == "delivery" })
+            store.navigate(to: .init(place: .work(area.id), target: .brief))
+        }
+        page = store
+    }
+
     private func seed(lowDisk: Bool,
                       workListFailure: String?) async throws {
         if let stage {
@@ -569,7 +791,7 @@ final class WorkWindowSnapshotFixture {
             let snapshot = await transport.snapshot()
             try seedWorkCache(snapshot, in: directory)
             let lineage = try #require(snapshot.work?.works.prefix(4))
-            let store = try await open(transport, places: [.allWork] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
+            let store = try await open(transport, places: [.portfolio] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
             try #require(WorkHealthSummary(machines: store.machines).machineCount == 0)
             page = store
             _ = deck.panes(for: store.canvas, sessions: store.projection.chatSessions(for: store.canvas))
@@ -585,7 +807,7 @@ final class WorkWindowSnapshotFixture {
             _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
-        let store = try await open(transport, places: [.allWork, .work(delivery.id), .work(task.id)], failure: workListFailure)
+        let store = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)
         page = store
         _ = deck.panes(for: store.canvas, sessions: store.projection.chatSessions(for: store.canvas))
         await seedTranscripts(in: store)

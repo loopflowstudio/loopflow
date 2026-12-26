@@ -5,6 +5,7 @@ import Loopflow
 actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
+    private var catalogRead: Task<HarnessCatalog, any Error>?
     private var repositoryPaths: [String: String] = [:]
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
@@ -18,7 +19,7 @@ actor LiveWorkTransport: WorkTransport {
         readings(.workLs(includeEnded: includeEnded), retry: .persistent())
     }
 
-    nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+    nonisolated func observeFleet() -> AsyncThrowingStream<Reading<FleetState>, any Error> {
         readings(.machinesState(), retry: .persistent())
     }
 
@@ -76,7 +77,7 @@ actor LiveWorkTransport: WorkTransport {
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
         for key in Set(entries.filter { $0.kind == "skill" }.map { "agents.\($0.name)" }).sorted() {
-            explanations.append(try await explain(key, at: work))
+            explanations.append(try await setting(key, in: work))
         }
         return explanations
     }
@@ -85,19 +86,51 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.recentUsage(work: work), as: UsageReport.self)
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
+    func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries {
+        try await read(.usageRepositories(asOf: asOf))
+    }
+
+    func portfolio() async throws -> Portfolio {
+        try await read(.portfolioGet)
+    }
+
+    func changePortfolio(_ change: PortfolioChange, on machine: String?) async throws -> Portfolio {
+        try await write(.portfolioSet(change, machine: machine), requestID: UUID().uuidString).decode()
+    }
+
+    func continueRun(_ work: WorkId, on machine: String) async throws {
+        _ = try await write(.runContinue(work: work, machine: machine), requestID: UUID().uuidString)
+    }
+
+    func harnessCatalog() async throws -> HarnessCatalog {
+        // A cold model probe can occupy the server for seconds. Reopening
+        // Repositories should join that read and leave room for usage.
+        if let catalogRead { return try await catalogRead.value }
+        let task = Task<HarnessCatalog, any Error> {
+            try await read(.harnessCatalog(task: nil, machine: nil, refresh: false))
+        }
+        catalogRead = task
+        defer { catalogRead = nil }
+        return try await task.value
+    }
+
+    func trackerStatus(at directory: String) async throws -> RepoTrackerStatus {
+        try await read(.repoTracker(directory: directory))
+    }
+
+    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
         let destination = workSettings(work)
-        let change: ConfigOperation = if let agent {
+        let change: ConfigOperation = if let value {
             .configSet(destination: destination, key: configurationKey(key),
-                       value: String(decoding: try JSONEncoder().encode(agent), as: UTF8.self))
+                       value: String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
         } else {
             .configUnset(destination: destination, key: configurationKey(key))
         }
         _ = try await ServerClient.configuration(change, location: location)
-        return try await explain(key, at: work)
+        return try await setting(key, in: work)
     }
 
-    private func explain(_ key: String, at work: WorkId) async throws -> ConfigExplain {
+    func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain {
         let route: ConfigExplain = try await read(
             .configExplain(destination: workSettings(work), key: configurationKey(key)))
         return ConfigExplain(key: key, value: route.value, layers: route.layers)
@@ -183,8 +216,8 @@ actor LiveWorkTransport: WorkTransport {
             }
             _ = try await write(.workMove(work: work, machine: destination),
                                 requestID: UUID().uuidString)
-            let rows: [MachineReading<MachineState>] = try await read(.machinesState())
-            for row in rows where row.machine == destination {
+            let fleet: FleetState = try await read(.machinesState())
+            for row in fleet.machines where row.machine == destination {
                 guard case .live(let state) = row.reading else { break }
                 if let moved = state.works.first(where: { $0.workId == work })?.workspaces
                     .first(where: { $0.repository == checkout.repository }) { return moved }
@@ -277,21 +310,25 @@ actor LiveWorkTransport: WorkTransport {
     /// click the person has long moved past, so the outcome is then unknown.
     private nonisolated func answer(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
         var delay = Duration.milliseconds(250)
+        var retryingSteer = false
         // Wall time: a continuous Mac sleep must count against the minute.
         let deadline = Date.now.addingTimeInterval(60)
         while true {
             do {
                 return try await ServerClient.change(change, requestID: requestID, location: location)
+            } catch let error as ServerError where retryingSteer && error.isDefiniteRefusal {
+                // A refused retry says nothing about the first send.
+                break
             } catch where ServerLink.lostLink(error) {
-                guard Date.now < deadline else {
-                    throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
-                                      message: "The server link was lost before the change was confirmed",
-                                      data: .null)
-                }
+                guard Date.now < deadline else { break }
+                if case .steerSend = change { retryingSteer = true }
                 try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }
         }
+        throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
+                          message: "The server link was lost before the change was confirmed",
+                          data: .null)
     }
 
     private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead,

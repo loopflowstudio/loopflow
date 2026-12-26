@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::{mark_issue_updated, with_planning_task};
+use crate::ops::linear::test_fixture::pending_save;
 use crate::store::Store;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TrackerAction,
@@ -15,6 +16,7 @@ async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(owner),
+        None,
     )
     .await
     .unwrap();
@@ -47,6 +49,99 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .into_iter()
         .rfind(|action| action.kind == kind)
         .unwrap()
+}
+
+#[test]
+fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
+    use crate::ops::task::admit_task;
+    use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
+    use std::time::{Duration, Instant};
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        crate::ops::linear::test_fixture::commit_planning_repo(repo);
+        rename(&fixture.store, task, "Older backlog");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let start = Instant::now();
+        let admitted = admit_task(
+            repo,
+            Some("admitted"),
+            Some("Run locally".into()),
+            None,
+            Default::default(),
+            None,
+            None,
+            crate::engine::creation::identity(WORK_CREATE_KIND, "admit-wave", &repo, true).unwrap(),
+            crate::task_graph::tests::test_merges,
+        )
+        .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(admitted.wave_id.is_some());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+
+        fixture.assert_pending_wave_task(repo, "Linear");
+    });
+}
+
+#[test]
+fn completing_with_children_spends_one_deadline() {
+    use crate::ops::task::{task_complete, task_create};
+    use loopflow_storage::sqlite::children::ChildPolicy;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        runtime.block_on(state.lock()).export_mode = true;
+        for title in ["First", "Second"] {
+            let child = task_create(
+                repo,
+                None,
+                Some(title.into()),
+                None,
+                Default::default(),
+                Some(task.identifier.clone()),
+                None,
+            )
+            .unwrap();
+            assert!(child.tracker_id.is_some());
+        }
+        runtime.block_on(state.lock()).response_delay = Some(std::time::Duration::from_secs(60));
+        let (completion, _) = pending_save("Linear", || {
+            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon))
+        });
+        assert_eq!(completion.children.len(), 2);
+        // The drain sends these owners concurrently in the same pass.
+        for saved in
+            std::iter::once(task).chain(completion.children.iter().map(|child| &child.task))
+        {
+            let state = action(&fixture.store, saved, ActionKind::State);
+            assert_eq!(state.phase, ActionPhase::Sent);
+            assert_eq!(state.error.as_deref(), Some("request timed out"));
+        }
+    });
+}
+
+#[test]
+fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
+    use crate::ops::task_ownership::{change, OwnershipChange};
+    use std::time::Duration;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        rename(&fixture.store, task, "Still queued");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let (_, output) = pending_save("Linear", || {
+            change(repo, &task.identifier, OwnershipChange::Claim)
+        });
+        assert!(
+            output.contains("Linear viewer unavailable (request timed out)"),
+            "{output}"
+        );
+        assert!(fixture.store.sqlite.task_claimed_here(&task.id).unwrap());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+    });
 }
 
 #[test]
@@ -89,7 +184,7 @@ fn a_successful_project_edit_adopts_linears_markdown_without_a_retirement() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         let sqlite = &fixture.store.sqlite;
         let project = task.project_id.as_ref().unwrap();
-        let owner = ActionOwner::Project(project.clone());
+        let owner = ActionOwner::Project(sqlite.project_work(project));
         runtime.block_on(state.lock()).normalize_markdown = true;
         sqlite
             .edit_project_fields(project, &[ProjectDescription(Some("- One\n".into()))])
@@ -348,4 +443,148 @@ fn distinct_comment_ids_survive_linear_delivery_and_a_lost_reply() {
             });
         });
     }
+}
+
+#[test]
+fn owner_restores_linear_assignee_after_remote_unassign_and_later_claimant_unassign() {
+    use crate::ops::tracker::drain::Scope;
+    use crate::ops::tracker_events::refresh_repository;
+    use loopflow_model::durable::{MachineId, OwnershipEntryId, OwnershipKind};
+    use loopflow_storage::sqlite::task_ownership::marker;
+    use serde_json::json;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        crate::ops::linear::test_fixture::commit_planning_repo(repo);
+        let store = &fixture.store;
+        let mut entry = crate::store::ownership::claim_task(&store.sqlite, &task.id)
+            .unwrap()
+            .unwrap();
+        runtime.block_on(async {
+            crate::ops::task_ownership::sync_claim(store, repo, &task.id).await;
+            let repo = repo.to_str().unwrap();
+            assert_eq!(state.lock().await.issues[0]["assignee"]["id"], "lee");
+            assert_eq!(
+                store
+                    .sqlite
+                    .task_scope(&task.id)
+                    .unwrap()
+                    .placement
+                    .person_id
+                    .as_deref(),
+                Some("linear:lee")
+            );
+            for assignee in [json!(null), json!({"id":"other"})] {
+                {
+                    let mut provider = state.lock().await;
+                    provider.issues[0]["assignee"] = assignee;
+                    mark_issue_updated(&mut provider.issues[0]);
+                }
+                refresh_repository(store, repo, Scope::All).await;
+                assert_eq!(state.lock().await.issues[0]["assignee"]["id"], "lee");
+                let writes = state.lock().await.field_writes;
+                refresh_repository(store, repo, Scope::All).await;
+                assert_eq!(state.lock().await.field_writes, writes);
+            }
+            {
+                let mut provider = state.lock().await;
+                provider.issues[0]["assignee"] = json!(null);
+                mark_issue_updated(&mut provider.issues[0]);
+            }
+            fixture.force_wave_inventory(Path::new(repo)).await.unwrap();
+            deliver(store, Path::new(repo), task).await;
+            assert_eq!(state.lock().await.issues[0]["assignee"]["id"], "lee");
+            let other = MachineId::new();
+            entry.machine_id = Some(other.clone());
+            entry.writer_machine_id = Some(other);
+            entry.person_id = Some("linear:kim".into());
+            entry.person_key = None;
+            entry.person = Some("Kim".into());
+            for (kind, assignee, expected) in [
+                (OwnershipKind::Claim, json!({"id":"kim"}), "kim"),
+                (OwnershipKind::Unassign, json!(null), "lee"),
+            ] {
+                entry.id = OwnershipEntryId::new();
+                entry.kind = kind;
+                {
+                    let mut provider = state.lock().await;
+                    provider.issues[0]["assignee"] = assignee;
+                    mark_issue_updated(&mut provider.issues[0]);
+                    let timestamp = provider.issues[0]["updatedAt"].clone();
+                    provider.comments.push(json!({
+                        "id": uuid::Uuid::new_v4().to_string(),
+                        "body": marker(&entry).unwrap(),
+                        "createdAt":timestamp,"updatedAt":timestamp,"user":null
+                    }));
+                }
+                refresh_repository(store, repo, Scope::All).await;
+                let (local, ownership) = store.sqlite.saved_task_ownership(&task.id).unwrap();
+                assert_eq!(
+                    ownership.superseded_by.is_some(),
+                    kind == OwnershipKind::Claim,
+                    "{ownership:?}"
+                );
+                assert_eq!(state.lock().await.issues[0]["assignee"]["id"], expected);
+                if kind == OwnershipKind::Unassign {
+                    let last = ownership.log.last().unwrap();
+                    assert_eq!(last.kind, OwnershipKind::Claim);
+                    assert_eq!(last.machine_id.as_ref(), Some(&local));
+                }
+            }
+            assert_eq!(state.lock().await.sent("Viewer"), 1);
+        });
+    });
+}
+
+#[test]
+fn owner_restores_linear_assignee_on_task_sync_after_an_offline_claim() {
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        crate::ops::linear::test_fixture::commit_planning_repo(repo);
+        let store = &fixture.store;
+        runtime.block_on(crate::ops::tracker_events::try_check_scope(
+            store,
+            repo.to_str().unwrap(),
+            0,
+        ));
+        crate::store::ownership::claim_task(&store.sqlite, &task.id).unwrap();
+        runtime.block_on(async {
+            state.lock().await.field_outage = true;
+            crate::ops::task_ownership::sync_claim(store, repo, &task.id).await;
+            let mut provider = state.lock().await;
+            assert!(provider.issues[0]["assignee"].is_null());
+            provider.field_outage = false;
+            // The claim predates the next Team window. No issue or comment
+            // changes will trigger restoration when the viewer comes back.
+            provider.issues[0]["updatedAt"] = serde_json::json!("2026-09-29T12:00:00.123Z");
+            for comment in &mut provider.comments {
+                comment["updatedAt"] = serde_json::json!("2026-09-29T12:00:00.123Z");
+            }
+        });
+        crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
+        assert_eq!(
+            runtime.block_on(state.lock()).issues[0]["assignee"]["id"],
+            "lee"
+        );
+        runtime.block_on(async {
+            {
+                let mut provider = state.lock().await;
+                provider.issues[0]["assignee"] = serde_json::Value::Null;
+                mark_issue_updated(&mut provider.issues[0]);
+                provider.field_reply_lost = true;
+            }
+            crate::ops::tracker_events::refresh_repository(
+                store,
+                repo.to_str().unwrap(),
+                crate::ops::tracker::drain::Scope::All,
+            )
+            .await;
+            assert_eq!(
+                action(store, task, ActionKind::Field).phase,
+                ActionPhase::Sent
+            );
+            crate::store::ownership::unassign_task(&store.sqlite, &task.id).unwrap();
+            state.lock().await.field_reads_blocked = false;
+            deliver(store, repo, task).await;
+            assert!(state.lock().await.issues[0]["assignee"].is_null());
+        });
+    });
 }

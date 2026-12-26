@@ -341,7 +341,7 @@ def cmd_run(repo: Path = REPO_ROOT, debug: bool = False) -> int:
     env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
     if debug:
         print(f"Logs: {Path.home()}/.lf/logs/lf.log (exits: lf doctor)")
-        print("Telemetry dashboard: Go → Telemetry (⌘1)")
+        print("Open Go → Repositories to inspect token usage.")
         print("Review checklist:")
         print("  1. Select a Wave: inspect its plan, Tasks and Runs.")
         print("  2. Open a Task Session and check that its terminal survives navigation.")

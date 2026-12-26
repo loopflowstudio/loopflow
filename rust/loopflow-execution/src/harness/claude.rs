@@ -156,7 +156,7 @@ impl Driver {
             cmd.args(super::context::claude_args(context, self.kind)?);
         }
         super::configure_agent_env(&mut cmd, config, self.kind.mode());
-        if let Some(context) = &config.conversation_context {
+        if let Some(context) = config.launch_delivery() {
             cmd.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
                 context.save_for_launch()?,
@@ -1368,12 +1368,12 @@ impl super::Launcher for loopflow_harness::Claude {
                 thread.to_string(),
             ]);
         }
-        if let Some(delivery) = &launch.config.conversation_context {
+        if let Some(delivery) = launch.config.launch_delivery() {
             client.launch.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
                 delivery.save_for_launch()?,
             );
-            let hooks = super::context::claude_args_in(delivery, launch.kind, || {
+            let hooks = super::context::claude_args_in(&delivery, launch.kind, || {
                 crate::transcript::native_home_in(
                     Provider::Claude,
                     &client.launch.env,

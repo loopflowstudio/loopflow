@@ -5,6 +5,38 @@
   "result": {
     "observed_at": 1796507000,
     "read_at": { "planning": 4 },
+    "repositories": [
+      {
+        "repository_id": "repo_00000000000000000000000000000002",
+        "path": "/src/app",
+        "standing": "current",
+        "sentence": "Checkout at /src/app."
+      },
+      {
+        "repository_id": "repo_00000000000000000000000000000003",
+        "path": "/src/app",
+        "standing": "earlier_id",
+        "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002."
+      },
+      {
+        "repository_id": "repo_00000000000000000000000000000004",
+        "path": "/src/other",
+        "standing": "not_selected",
+        "sentence": "Not in this Machine's portfolio (/src/other)."
+      },
+      {
+        "repository_id": "repo_00000000000000000000000000000005",
+        "path": "/src/old",
+        "standing": "checkout_missing",
+        "sentence": "Checkout missing at /src/old."
+      },
+      {
+        "repository_id": "repo_00000000000000000000000000000006",
+        "path": "/tmp/demo",
+        "standing": "temporary",
+        "sentence": "Temporary checkout at /tmp/demo."
+      }
+    ],
     "works": [
       {
         "work_id": "00000000-0000-4000-8000-000000000004",

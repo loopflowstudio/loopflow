@@ -59,6 +59,42 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "run_pause", operation: .command(pause), idempotencyKey: nil)) == value("run_pause"))
     }
 
+    @Test func repositoryReadsAndChangesMatchTheWire() throws {
+        let asOf = UnixSeconds(rawValue: 1_796_428_800)
+        let change = ServedWrite.portfolioSet(.add(paths: ["/Volumes/work/payments"]), machine: nil)
+        let key = change.idempotencyKey("019a0000-0000-7000-8000-000000000003")
+        #expect(try encoded(.request(id: "usage-2", operation: .read(.usageRepositories(asOf: asOf)), idempotencyKey: nil))
+                == value("usage_repositories"))
+        #expect(try encoded(.request(id: "pf-0", operation: .read(.portfolioGet), idempotencyKey: nil))
+                == value("portfolio_get"))
+        #expect(try encoded(.request(id: "pf-1", operation: .command(change), idempotencyKey: key))
+                == value("portfolio_set"))
+        let relocate = ServedWrite.portfolioSet(
+            .relocate(repository: WorkId("repo_30115cfb3a8ecb51494082029703a1fa"), path: "/Users/you/work/payments"),
+            machine: "home_00000000000000000000000000000002")
+        let moveKey = relocate.idempotencyKey("019a0000-0000-7000-8000-000000000004")
+        #expect(try encoded(.request(id: "pf-2", operation: .command(relocate), idempotencyKey: moveKey))
+                == value("portfolio_set_relocate"))
+        guard case .response(_, _, let usage, _) = try message("usage_repositories_answer"),
+              case .response(_, _, let before, _) = try message("portfolio_get_answer"),
+              case .response(_, _, let after, _) = try message("portfolio_set_answer") else {
+            Issue.record("Missing repository answers")
+            return
+        }
+        #expect(try usage.decode(RepositoryUsageSeries.self).asOf == asOf)
+        #expect(try before.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false])
+        #expect(try after.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false, true])
+        let cases: [(PortfolioChange, JSONValue)] = [
+            (.folder(path: nil), .object(["action": .string("folder"), "path": .null])),
+            (.manual, .object(["action": .string("manual")])),
+            (.remove(path: "/src/a"), .object(["action": .string("remove"), "path": .string("/src/a")])),
+        ]
+        for (command, expected) in cases {
+            let data = try JSONEncoder().encode(command)
+            #expect(try JSONDecoder().decode(JSONValue.self, from: data) == expected)
+        }
+    }
+
     @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
         let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
         let change = ServerOperation.sessionRestart(
@@ -295,6 +331,12 @@ struct ServerProtocolTests {
         #expect(saved.sentence == "Saved \(saved.id) · \(delivery.sentence)")
     }
 
+    @Test func graphDeliveryMatchesServerSchema() throws {
+        let definitions = try #require(schema()["$defs"] as? [String: [String: Any]])
+        let values = try #require(definitions["GraphDelivery"]?["enum"] as? [String])
+        #expect(Set(values) == Set(GraphDelivery.allCases.map(\.rawValue)))
+    }
+
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
     private func schema() throws -> [String: Any] {
         let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/dto/server_schema.json"))
@@ -464,6 +506,41 @@ struct ServerProtocolTests {
         #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
     }
 
+    @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
+        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
+            Issue.record("Missing checkout refusal")
+            return
+        }
+        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        #expect(id == "run-1")
+        #expect(error.code == .notFound)
+        #expect(!error.notStarted)
+        #expect(!error.mayHaveHappened)
+        #expect(error.localizedDescription == text)
+        #expect(error.revisions == nil)
+        let encoded = try JSONEncoder().encode(error.data)
+        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
+        #expect(fields == [
+            "reason": "checkout_missing",
+            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
+        ])
+    }
+
+    @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
+        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
+            Issue.record("Missing agent selection error")
+            return
+        }
+        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        #expect(id == "wc-1")
+        #expect(error.needsAgentChoice)
+        #expect(!error.mayHaveHappened)
+        #expect(error.localizedDescription == text)
+        #expect(error.revisions == nil)
+        #expect(!ServerError(code: code, message: text, data: .null).needsAgentChoice)
+        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).needsAgentChoice)
+    }
+
     @Test func subscriptionsCarryTheirRequestId() throws {
         let request = ServerClientMessage.subscribe(id: "tasks-1", operation:
             .workLs(includeEnded: true), resume: "fixture-checkpoint")
@@ -558,6 +635,7 @@ struct ServerProtocolTests {
             ("config_promote", .config(.configPromote(destination: wave, key: "context.diff", work: nil, action: .preview))),
             ("creation_get", .read(.creationGet(requestID: "creation-1", task: nil, machine: nil))),
             ("machine_doctor", .read(.machineDoctor)),
+            ("machine_file_access", .read(.machineFileAccess)),
             ("machine_ls", .read(.machineLs)),
             ("repo_path", .read(.repoPath(id: "id"))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),
@@ -721,7 +799,9 @@ struct ServerProtocolTests {
         let attendance = try attended.decode(WorkAttendance.self)
         #expect(attendance.execution.attended && attendance.execution.status == .idle)
         #expect(revisions == Revisions(["planning": 4]))
-        let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
+        let fleet = try machines.decode(FleetState.self)
+        #expect(fleet.setAside == .unknown(sentence: "No reading from Mini (unreachable: Machine did not answer)"))
+        let first = try #require(fleet.machines.first)
         #expect(first.machine == "home_00000000000000000000000000000002")
         guard case .live(let state) = first.reading else {
             Issue.record("Missing live Machine reading")

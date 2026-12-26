@@ -1199,9 +1199,8 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
                 .map(crate::process::LfProcessRuntime::new)?;
             capture.claim_session_attachment()?;
             let thread = loopflow_model::id::AgentSessionId::from(format!("observed-thread-{case}"));
-            let sql = rusqlite::Connection::open(crate::session_record::row_database(
-                &capture.artifact_dir(),
-            )?)?;
+            let database = crate::session_record::row_database(&capture.artifact_dir())?;
+            let sql = rusqlite::Connection::open(&database)?;
             let (session, original) = capture.session_attachment().unwrap();
             sql.execute(
                 "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
@@ -1209,9 +1208,7 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
             )?;
             // A resume reference is state on the input's captured row; every
             // other provider fact is history in the history file.
-            let history = rusqlite::Connection::open(loopflow_storage::history::history_path(
-                &crate::session_record::row_database(&capture.artifact_dir())?,
-            ))?;
+            let history = loopflow_storage::history::fixture_writer(&database);
             let (target, trigger) = if source.starts_with("provider-session") {
                 (
                     &sql,

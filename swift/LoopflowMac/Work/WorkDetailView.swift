@@ -36,12 +36,19 @@ struct WorkDetailView: View {
                 }
             )) {
                 if let work, companion.mode == .brief {
-                    let attended = store.isAttended(work.id)
-                    RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
-                        if attended { store.unattend(work.id) } else { store.attend(work.id) }
+                    Group {
+                        if store.isAttended(work.id) {
+                            Button { store.setAttended(false, for: work.id) } label: {
+                                Label("Attended", systemImage: "bell.fill")
+                            }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                            .accessibilityLabel("Unattend \(work.displayName)")
+                            .help(store.attendanceHelp(work.id))
+                        } else {
+                            RexIconButton("bell", store.attendanceHelp(work.id)) { store.setAttended(true, for: work.id) }
+                        }
                     }
-                    .disabled(!store.canSetAttended(work.id))
-                    .help(attended ? store.unattendHelp(work.id) : "Attend")
+                    .disabled(store.triaging || !store.canSetAttended(work.id))
                     if let repository = work.isRepository
                         ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
                         WorkMemoryButton(work: work, repository: repository.id, query: query) {
@@ -265,7 +272,7 @@ struct WorkDetailView: View {
 
     private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
         WorkFacet("Workflow") {
-            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            Text(workEvidence(report)).metadataStyle(palette)
             Text(report.value.sentence)
             Button("View Workflow") {
                 store.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
@@ -297,7 +304,7 @@ struct WorkDetailView: View {
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
         return WorkFacet("Workspace") {
-            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            Text(workEvidence(report)).metadataStyle(palette)
             if case .work = selection {
                 Button { store.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
                     HStack(spacing: Spacing.xs) {
@@ -333,8 +340,7 @@ struct WorkDetailView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(session.title)
             Text("\(evidence) · \(session.state.rawValue)")
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
+                .metadataStyle(palette)
         }
     }
 
@@ -370,7 +376,8 @@ struct WorkChildrenView: View {
     let store: WorkStore
     let work: WorkId
     let children: [Work]
-    @State private var showingAll = false
+    @State private var showingAll = true
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -387,7 +394,29 @@ struct WorkChildrenView: View {
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
-                WorkTable(store: store, rows: visible.map { .work(.init(work: $0, depth: 0)) }, compact: true)
+                LazyVStack(spacing: 0) {
+                    ForEach(visible, id: \.id) { child in
+                        let execution = store.projection.status(for: child.id)
+                        Button { store.navigate(to: .init(place: .work(child.id))) } label: {
+                            HStack(spacing: Spacing.sm) {
+                                StatusDot(execution?.statusMark ?? .none)
+                                Text(verbatim: child.displayName)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if let state = execution?.statusWord {
+                                    Text(state).metadataStyle(palette)
+                                }
+                                if let count = store.projection.rollups[child.id]?.open, count > 0 {
+                                    Text("\(count)").monospacedDigit().accessibilityLabel("\(count) open")
+                                }
+                            }
+                            .lineLimit(1)
+                            .frame(minHeight: density.rowHeight)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(child.displayHelp)
+                    }
+                }
             }
         }
     }
@@ -403,7 +432,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Memory") {
                 ForEach(detail.memory, id: \.id) { note in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(source(note.workId)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        Text(source(note.workId)).metadataStyle(palette)
                         Text(note.body).textSelection(.enabled)
                     }
                 }
@@ -413,7 +442,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Comments") {
                 ForEach(detail.comments, id: \.id) { comment in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(author(comment.author)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        Text(author(comment.author)).metadataStyle(palette)
                         Text(comment.body).textSelection(.enabled)
                     }
                 }
@@ -423,8 +452,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
                     let machine = spend.machineId == store.localMachineId ? "This Mac" : store.machineName(spend.machineId)
-                    let source = [machine, spend.syncedAt.map(MachineReport.asOf)]
-                        .compactMap { $0 }.joined(separator: " · ")
+                    let source = MetaLine.plainText([machine, spend.syncedAt.map(MachineReport.asOf)])
                     spendLine(source, spend.usage.costUsd)
                 }
             }
@@ -463,7 +491,7 @@ struct WorkBindSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").font(Typography.lede)
             InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
-            List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines)),
+            List(store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)
                     .padding(.leading, CGFloat(entry.depth) * Spacing.md)

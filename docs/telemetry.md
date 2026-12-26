@@ -2,14 +2,16 @@
 
 Your agents have been working: launched by hand, running Tasks, landing PRs.
 This Machine keeps local turn history, transcripts collected from rentals, and
-daily spend rollups synced from your other Machines over the Personal hub
-channel. Telemetry shows what each conversation cost, what each command did,
-what is running, and whether Loopflow's own records are sound. Desktop's
-Telemetry view shows the same records; it keeps no copy of its own.
+daily and hourly usage rollups synced from your other Machines over the
+Personal hub channel. Telemetry shows what each conversation cost, what each
+command did, what is running, and whether Loopflow's own records are sound.
+Desktop's [Go → Repositories](surfaces.md#repositories) window plots these
+rollups by repository for the last 24 hours, week and month.
 
-In **Go → Telemetry**, Desktop shows 30-day usage by Skill and Top Work (`—`
-for unpriced cost) beside Ledger Health (`machine.doctor`); check provider
-transcript retention with `lf machine doctor`.
+Use `lf usage` for 30-day spend by Skill and Top Work. Desktop's **Brief**
+pane shows routing spend for individual Work. Run `lf machine doctor`
+(`lf doctor`) to check ledger health. Use `lf machine doctor --retention`
+to check provider transcript retention.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.
@@ -38,21 +40,29 @@ report tokens, plus Claude's running `total_cost_usd`; an Antigravity row
 counts the conversation lf started, not its subagents'), finished streams (`FINAL`),
 and any recording gaps (`GAPS`).
 
-### Cross-Machine daily spend rollups
+### Cross-Machine usage rollups
 
 Before syncing the Personal channel, each Machine summarizes its own turns from
-`~/.lf/history.db` into daily rollups by `(machine, UTC day, work, skill, agent)`
+`~/.lf/history.db` into daily (`(machine, UTC day, work, skill, agent)`) and
+hourly (`(machine, UTC hour, work, skill, agent)`) rollups in a single snapshot
 and sends only its own rows through the hub (including turns drained from a
-rental before it returns). Raw repository paths are normalized to canonical
-repository IDs so local paths never leave the Machine.
-Turns without a usable start date are still local evidence, but cannot go in a
-daily bucket. Each `~/.lf/history.db` carries a generation ID. If you remove
-the file while Loopflow is stopped, the recreated file starts a new generation.
-Buckets absent from that generation keep their previously synced spend. A Work
-detail combines live local history with any preserved prior-generation local
-rollups and shows synced spend from other Machines as cached. New turns in the
-same daily bucket replace that bucket's previous measurement. A date correction
-within one generation retracts the old bucket when it is empty.
+rental before it returns). Hourly rollup sync requires plan protocol v5: upgrade
+the Hub and every Machine together. Raw repository paths are normalized to
+canonical repository IDs so local paths never leave the Machine.
+Turns without a usable start time are still local evidence, but cannot go in a
+daily or hourly bucket. Each `~/.lf/history.db` carries a generation ID. If you
+remove the file while Loopflow is stopped, the recreated file starts a new
+generation. Buckets absent from that generation keep their previously synced
+spend. A Work detail combines live local history with any preserved
+prior-generation local rollups and shows synced spend from other Machines as
+cached. New turns in the same bucket replace that bucket's previous measurement.
+A date correction within one generation retracts the old bucket when it is empty.
+
+[Repository usage](server.md#repository-usage-and-portfolio) reads synced
+rollups even when `history.db` is unavailable. If a Machine last synced before
+protocol v5 or retained daily buckets from a lost history generation, its
+seven-day view may lack hourly turns. Check `missing_hourly_turns` before
+comparing short windows with the monthly total.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),
@@ -94,9 +104,14 @@ read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
-`--context` breaks each step's input into instructions, memory, scratch, goal,
-steers, carried conversation, and tool output. Check or adjust your authoring
-targets with `lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
+`lf usage --context` and `lf session show ID --context` break down each step's
+input into instructions, memory, scratch, goal, steers, carried conversation,
+and tool output. Across all harnesses, `MEMORY` and `ASSEMBLED` include Work
+memory delivered inline by the first start hook. Entries available only in
+the context manifest are excluded. Check your authoring targets with
+`lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
+
+The `WORK` column in `lf usage` shows labels such as `LOO-12` and `platform/sync`.
 
 ### Interactive TUI turns
 
@@ -120,17 +135,85 @@ end time and reason. Use `lf run ls --work <ID> --json` for the saved Runs and
 for cross-Machine Hub rollups). Each run in Session usage also carries
 `skill_version` (SHA-256 of the skill text).
 
+### PR line survival
+
+Run `lf repo survival [--since D] [--ref REF] [--json]` to measure the share
+of each PR’s added source lines that survive 7, 30, and 90 days after merge.
+Use `--ref origin/main` to leave unmerged branch commits out of the report.
+
+```text
+$ lf repo survival --since 120d
+as of 2026-12-25 (HEAD @ 4a1bc15)
+42 PRs of 49 first-parent commits; 7 direct or not recorded as PRs on this Machine
+Flow known for 34 of 42 PRs (Runs recorded here since 2026-10-15)
+
+MEDIAN BY FLOW
+FLOW                       PRS       7D        30D        90D
+code                        26   84% (22)   71% (14)    — (0)
+feature                      8   91% (7)    78% (5)     — (0)
+(no Run on this Machine)     5   80% (5)    64% (4)   58% (2)
+(no Task)                    3   76% (3)    62% (3)   55% (1)
+
+PR     MERGED      TASK     FLOW       ADDED   EXCL    7D   30D   90D  FATE
+#1972  2026-12-21  LOO-12   code         140     18     —     —     —  —
+#1968  2026-12-16  LOO-11   feature      210      0   94%     —     —  built_on (7d)
+#1951  2026-11-20  LOO-09   code          85    120  100%    0%     —  reverted (30d, #1954)
+#1920  2026-09-18  LOO-04   —             64      0   81%   67%   61%  untouched (90d)
+…
+
+Excluded non-source added lines: 1420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
+```
+
+The report reads first-parent history through the selected tip (default
+`HEAD`). The tip timestamp sets `as_of` and anchors relative windows such as
+`7d`, `24h`, or `30m`. An RFC3339 start also works. `--since` filters the
+tables and commit counts after tracking the full history. Shallow clones
+produce a warning and set `shallow_clone: true`.
+
+**Reading the tables.** Parentheses beside each median count PRs with a
+measured share. A dash (`null` in JSON) means the horizon hasn’t arrived or
+the PR added no source lines. JSON uses Unix seconds and shares from 0 to 1.
+`EXCL` counts additions to lockfiles, goldens, snapshots, fixtures
+(`fixture`, `fixtures`, `testdata`), and generated or vendored files identified
+by path, binary status, the first ten lines, or the checkout’s current
+`linguist-generated` and `linguist-vendored` attributes.
+
+**Moves and fate.** Renames preserve credit. Within one commit, matching
+blocks of two or more trimmed lines and individual lines of at least 16
+trimmed bytes also keep their original owner. Repeated text can match even
+in an inverse patch, so a reverted PR can retain some lines.
+
+Fate reflects the longest reached horizon (`fate_horizon_days`).
+
+- `reverted` means a later commit reversed the change in the affected files
+  by that horizon. Before day 7, the report checks through the tip and leaves
+  the horizon null. Other fates require a measured share.
+- `rewritten` means fewer than half the added lines survived.
+- With at least half surviving, `built_on` means a later commit added new
+  lines in a file the PR created or within ten lines of a surviving PR line.
+  Otherwise the report shows `untouched`.
+
+**PR and Flow coverage.** Loopflow recognizes subjects ending in `(#N)` or
+starting with `Merge pull request #N`. For registered repositories it also
+reads recorded merge SHAs from the local store, so PR counts can vary by
+Machine. Other commits still affect survival and count as direct commits.
+
+Each PR belongs to one Flow row based on its Task’s latest primary Run here.
+Linked Tasks without a local Run appear under `(no Run on this Machine)`.
+Unmatched PRs appear under `(no Task)`, including all PRs when the repository
+is unregistered or the store is absent. The command opens an existing store
+read-only and never creates one.
+
 ## Conversation history and transcripts
 
 ```bash
 lf session ls --finished --work LOO-12                        # newest-first finished Sessions (`--limit N`, `--since D`)
-lf session transcript <id>                                    # recent bounded turns; --subscribe --json streams live
+lf session transcript <id>                                    # recent bounded turns (local or collected); --subscribe --json streams live
 lf session show <id> --final                                  # the agent's final answer
 lf session show <id> --context                                # what input was assembled
-lf session show <id> --transcript                             # full conversation from the provider's files
 lf session show <id> --instructions                           # which skills/guidance were included and why
 lf session search "cleanupPeriodDays" --since 30d             # search recent and collected conversations
-lf machine doctor                                             # includes what providers still keep and what expires next
+lf machine doctor --retention                                 # what providers still keep and what expires next
 ```
 
 On the execution Machine, Loopflow reads conversations on demand from Claude,
@@ -148,6 +231,7 @@ OpenCode, and Pi keep everything.
 ### Live bounded transcripts
 
 ```bash
+lf session transcript session_21fe…                                # newest bounded page in plain text
 lf session transcript session_21fe… --json                         # newest bounded page (≤64 items, ≤256 KiB)
 lf session transcript session_21fe… --before <older> --json        # previous page (crosses earlier provider threads)
 lf session transcript session_21fe… --more <token> --json          # next 64 KiB chunk of a cut body or tool output
@@ -155,11 +239,29 @@ lf session transcript session_21fe… --subscribe --json             # stream li
 lf --work LOO-12 session transcript session_21fe… --subscribe --json  # route to whichever Machine runs LOO-12
 ```
 
+```text
+$ lf session transcript session_21fe…
+session_21fe… · claude 0199a213
+  ~/.claude/projects/…/0199a213.jsonl
+  Kept by claude until after 2027-01-25 · Claude removes conversations idle 30 days (default); set cleanupPeriodDays in its settings.json to keep more
+
+Turn · ended
+Request: Keep the retry budget at 3
+Tool Read rust/loopflow-harness/src/transcript/mod.rs · completed
+Input: rust/loopflow-harness/src/transcript/mod.rs
+Reply: Updated the retry cap to 3 and added a unit test.
+
+Older · lf session transcript session_21fe… --before s1:…
+```
+
 Use the Loopflow Session ID on the Machine that recorded it, or pass
 `--work <TASK>` to route through the Machine running that Task. Pages hold up
 to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity
 without resizing held terminals.
-For collected copies, use `lf session show <id> --transcript`.
+The same command reads collected rental copies after a rental disappears, using
+the same bounded page and chunk limits. If a Session has both a local record
+and a collected copy (for example, a rental Session continued locally), the
+local record wins.
 
 Each JSON page contains `session_id`, `session`, and `conversation`. Before a
 provider thread exists, `conversation` is `null`. An empty provider page for a
@@ -261,16 +363,37 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   thread's provider was never recorded. In `conversation.content`, a `read`
   carries provider turns. A missing or expired source yields `facts_only`.
   An unknown provider or an open, query, or parse failure yields `unreadable`.
-  Both fallback kinds carry a `reason` and recorded turn `facts`.
+  Both fallback kinds carry a `reason` and recorded turn `facts`. Without
+  `--json`, pages print the provider file path when present, the keep-until
+  date and policy when `expires_after` is set, and Claude's
+  `cleanupPeriodDays` guidance when an expired Claude conversation falls back
+  to `facts_only`. Plain-text `lf session show <id> --history` renders the
+  newest bounded transcript page with the same `--before` hint when older turns
+  exist.
   [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
+- **Collected rental copies.** A copy collected from a disappeared rental uses
+  the same `SessionTranscriptPage` shape (`retention.path` is `null`,
+  `retention.policy` is `{"kind": "kept"}`, `window.last_written_at` is the
+  collection timestamp, and `session.model_switch` is `null`). `--before` walks
+  earlier pages and earlier collected threads, and `--more` expands cut text.
+  If turns were collected without transcript text, `conversation.content` is
+  `facts_only` (`No transcript text was collected from <origin>`); if neither
+  turns nor transcript text were collected, `conversation` is `null`. A newer
+  rental collection expires earlier cursors with `cursor_expired`. For a
+  collected copy's origin Machine and collection time, read `session.origin`
+  and `copied_at` from `lf session show <id> --history --json`, or
+  `origin_machine_id` and `collected_at` from `lf usage <id> --json`.
+  Search hits include the origin Machine only.
 
-Loopflow stores its own lightweight records separately from active state in
-`~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
-Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine doctor --prune`. Resumable Session inputs live in the main store separately from `history.db`, so
+Loopflow permanently records provider turns in `~/.lf/history.db`. Session
+history (retries, failures, provider switches) and request captures share the
+[Machine's retention window](config.md#loopflow-history-retention), which
+defaults to 90 days.
+
+Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
-recreating `history.db` preserves prior synced daily rollups under their earlier
+recreating `history.db` preserves prior synced daily and hourly rollups under their earlier
 generation instead of zeroing them out.
 
 Replay any captured request as new work (same prompt, model, and permissions,
@@ -286,13 +409,17 @@ lf session replay <run-id>
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
 lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
-lf machine doctor        # installation, store, lock contention, PTYs, provider retention, and stray processes
-lf machine doctor --plan # read-only check of repository planning
+lf machine doctor             # installation, store, Loopflow history policy, lock contention, PTYs, and stray processes
+lf machine doctor --plan      # read-only check of repository planning
+lf machine doctor --retention # what providers (Claude, Codex, OpenCode, Pi) still keep in their native transcripts
+lf machine doctor --disk      # read-only Loopflow disk accounting and prune preview
+lf machine doctor --prune     # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
 ```
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
-`--json`), reports provider transcript retention, and lists any stray agent
-processes left behind after a crash so you can inspect and stop them by PID.
+`--json`) and lists any stray agent processes left behind after a crash so you
+can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for the files and worktrees covered by `--prune`.
 
 ## Reference
 
@@ -302,12 +429,13 @@ processes left behind after a crash so you can inspect and stop them by PID.
 | `lf usage [TARGET] --context` / `--weekly` / `--binds` | Input breakdown by source / weekly context & latency trend / bind attribution |
 | `lf usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf memory budget [--work SELECTOR]` | Active memory and scratch against authoring budgets |
+| `lf repo survival [--since D] [--ref REF]` | Merged-PR source line survival at 7, 30, and 90 days, fates, and per-Flow medians |
 | `lf session ls --finished [--work SELECTOR] [--since D] [--limit N]` | Newest-first finished Sessions |
-| `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
-| `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |
+| `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns (local or collected), backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
+| `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--instructions`) |
 | `lf session search TEXT [--since D] [--work SELECTOR]` | Search recorded and collected conversations |
 | `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
-| `lf machine doctor [--plan\|--retention\|--prune]` | Health audit, provider retention, or prune expired history and compact DBs |
+| `lf machine doctor [--plan\|--retention\|--disk\|--prune]` | Health audit, provider transcript retention, read-only Loopflow disk accounting, or reclaim expired history, Home files, and abandoned worktrees |
 
 `lf doctor` resolves to `lf machine doctor`. Full flags:
 [`lf session`](lf-reference.md#lf-session).

@@ -114,10 +114,10 @@ The next eligible steer queues another start.
 Once pause cleanup settles, `lf run` lifts the pause hold.
 Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here.
 
-A stopped or crashed Run stays as history and never resumes in place. Read
-`lf work show INF-123 --json` (which includes local `execution` and active
-`run_id`) and `lf run show <RUN_ID> --json` (which includes step `session_id`,
-`exit_code`, and `error`), then continue remaining steps with `lf run INF-123`.
+Find the current Run ID at `execution.primary_run.id` in
+`lf work show INF-123 --json`. Inspect each step's `session_id`, `exit_code`,
+and `error` with `lf run show <RUN_ID> --json`. Retry from the stopped step
+with `lf run <RUN_ID>` for any Flow or `lf run INF-123` for the primary Run.
 
 ## Ship
 
@@ -130,9 +130,20 @@ Pick the verb by who merges and whether the branch is synced:
 ```bash
 lf publish           # push, create or update a ready PR targeting the stack parent; no sync
 lf submit            # sync, publish the exact head, mark ready for a person to merge
-lf land              # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
-lf land --no-wait    # arm the exact head and return; nothing watches
+lf land              # sync, arm exact-head auto-merge, watch CI and repair failures until merged
+lf land --no-wait    # arm the exact head and return without starting a watcher
 ```
+
+If your own `lf land` hands repair back to your Session, it exits non-zero
+and prints the failed head and checks. Verify the failure, fix it in this
+checkout, run the relevant checks, then run `lf commit` and **`lf land` again**
+to resume watching the same landing. The queued steer covers background
+commands whose exit you might miss.
+
+If a separate watcher sends your Session a repair steer, verify and fix the
+current head, then run `lf commit` and `lf land --no-wait`. That watcher
+continues on the repaired head. While another Run holds the checkout, `lf work show` reports
+the blocking Process and the elapsed wait.
 
 Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,
 `gh pr checks`, `gh run view --log-failed`, `gh pr edit --add-reviewer`,
@@ -165,12 +176,16 @@ lf usage INF-123 --days 30 --json                     # local-Machine token and 
 lf usage --weekly --json                              # weekly context cost and turn latency
 lf run ls --work INF-123 --json                       # active and recent Runs for INF-123
 lf run show RUN_ID --json                             # steps with session_id, exit_code, and error
-lf machine state --json                               # all reported execution across registered Machines
-lf ready --json                                       # Waiting Work (`status: ["waiting"]`) and provider waits across registered Machines
+lf machine state --json                               # execution across Machines
+lf ready --json                                       # Waiting Work and provider waits across Machines
 ```
 
-Both Machine commands return entries with `machine`, `label`, and `reading`.
-Check `reading.kind` before reading `reading.value`.
+Both Machine commands return `FleetState` (`{ "machines": […], "set_aside": … }`).
+Each entry in `machines` has `machine`, `label`, and `reading`. Check
+`reading.kind` before reading `reading.value`. When every Machine has a live
+or cached reading, `set_aside` is `{ "state": "known", "repositories": […] }`.
+If any Machine is unread, it is `{ "state": "unknown", "sentence": "…" }`.
+`lf ready` filters execution to Waiting Work and leaves `set_aside` unchanged.
 
 Add `--subscribe` to `lf work ls`, `lf work show`,
 `lf memory ls`, `lf session ls`, `lf session transcript`,
@@ -238,9 +253,10 @@ in its agent guide.
   `lf session ls --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf machine hub sync` to exchange now). See [Memory](work.md#memory).
-- **Abandoning Work:** `lf abandon <WORK>` (`lf work abandon <WORK>`) cancels
-  unfinished placed work, closes its PRs, and removes its branches and checkout;
-  pass `--children rehome|abandon` when the Work has open children.
+- **[Abandoning Work](work.md#end-work):** `lf abandon <WORK>` cancels Work
+  and attempts to close open PRs and remove the checkout, branches, and scratch
+  backup. Save unpushed commits first. Pass `--children rehome|abandon` for
+  open children and `--force` to discard uncommitted changes.
 - **Ownership safety:** automated commit, PR, and completion commands fail
   closed if Linear moved an issue to another Project, leaving the checkout
   intact for inspection.

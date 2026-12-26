@@ -131,18 +131,18 @@ struct MobileRemoteTaskWorkspaceTests {
             let repository = try #require(context.repositories.first, "\(context.repositories)")
             #expect(repository.path?.hasSuffix(world.repo.path) == true, "\(repository)")
             let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
-                repository: repository.id, repositoryName: repository.name, request: "Fix the retry test")
-            let outcome = try await client.startTask(submission).outcome
+                repository: repository.id, repositoryName: repository.name, request: "Fix the retry test", submittedAt: .now)
+            let answer = try await client.create(submission)
 
-            // A lost answer: the same request asks the Machine and files nothing new.
-            let recovered = try await client.recoverTask(submission)
-            #expect(recovered.taskId == outcome.taskId)
-            let task = try await client.createdTask(submission, taskID: recovered.taskId)
-            #expect(task.id == outcome.taskId)
+            // A lost answer: ask the Machine for the same request.
+            let lookup = try #require(try await client.receipt(submission.id))
+            #expect(lookup.creationId == submission.id.uuidString.lowercased())
+            #expect(lookup.disposition == .complete)
+            #expect(lookup.taskId == answer.receipt.task.id)
+            let task = try await client.task(id: try #require(lookup.taskId))
             #expect(task.title == "Fix the retry test")
             let works = try await client.query.works()
             #expect(works.filter { $0.title == "Fix the retry test" }.map(\.parentId) == [repository.id])
-            try await client.taskPresented(submission)
         }
     }
 

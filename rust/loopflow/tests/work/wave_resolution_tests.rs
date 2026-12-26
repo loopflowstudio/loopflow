@@ -193,16 +193,41 @@ fn work_status_uses_an_explicit_selector_from_a_wave_environment() {
         assert_eq!(status["task"]["id"], id);
     }
 
-    let output = lf(
-        &home,
-        repo,
-        &["work", "status", "definitely-unknown"],
-        Some(id),
-    );
-    assert!(output.status.success());
-    let reading = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        reading.contains("No Work saved for this selector."),
-        "{reading}"
-    );
+    for command in ["work", "task"] {
+        for flags in [&[][..], &["--json"], &["--subscribe", "--json"]] {
+            let mut args = vec![command, "status", "definitely-unknown"];
+            args.extend_from_slice(flags);
+            let output = lf(&home, repo, &args, Some(id));
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert!(
+                error.contains(r#"Work "definitely-unknown" was not found"#),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn named_work_rejects_blank_names_and_reports_empty_links() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let run = |args: &[&str]| lf(home.path(), repo.path(), args, None);
+    for name in ["", "   "] {
+        let output = run(&["work", "create", "--name", name]);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("Work name cannot be empty"),
+            "{output:?}"
+        );
+    }
+    let created = run(&["work", "create", "--name", "product"]);
+    assert!(created.status.success(), "{created:?}");
+    let text = run(&["work", "link", "ls", "product"]);
+    assert!(text.status.success(), "{text:?}");
+    assert_eq!(text.stdout, b"No links on product.\n");
+    let json = run(&["work", "link", "ls", "product", "--json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert_eq!(json.stdout, b"[]\n");
 }

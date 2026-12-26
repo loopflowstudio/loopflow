@@ -151,12 +151,19 @@ fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
     let outside = tempfile::tempdir().unwrap();
     let read =
         |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
-    let plain = read(outside.path(), &["work", "ls"]);
-    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
+    let sync = read(outside.path(), &["work", "sync-status", "--json"]);
+    assert!(serde_json::from_str::<Value>(&sync).unwrap()["channels"].is_array());
     let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
+    // Attending a child keeps this temporary checkout in the saved plan.
+    tasks
+        .store
+        .set_work_attended(&loopflow_model::id::WorkId::parse(&id).unwrap(), true, None)
+        .unwrap();
+    let plain = read(outside.path(), &["work", "ls"]);
+    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
     // Human output scans by the first six characters; `--json` keeps the full ID.
     let short: String = id
         .split_once('_')
@@ -325,5 +332,101 @@ fn task_and_session_subscriptions_answer_numbered_requests() {
         assert_eq!(answer["answers"], 7, "{args:?}");
         assert!(answer["unavailable"].is_null(), "{answer}");
         assert_eq!(answer["body"], expected);
+    }
+}
+
+#[test]
+fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
+    let tasks = TaskList::new();
+    let parent = tasks.insert("Q4 cleanup", None);
+    let read = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
+    read(&["work", "create", "--name", "sync", "--parent", &parent]);
+    let rows = tasks.read(&["work", "ls", "--json"]);
+    let parent = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["title"] == "Q4 cleanup")
+        .unwrap();
+    let id = parent["task"]["id"].as_str().unwrap();
+    let label = parent["task"]["identifier"].as_str().unwrap();
+    assert_ne!(label, id);
+    for suffix in ["", " (ended)"] {
+        if !suffix.is_empty() {
+            tasks
+                .store
+                .record_task_disposition(
+                    &TaskId::from_raw(id),
+                    Disposition {
+                        planning_state: Some("completed".into()),
+                        planning_completed: 1,
+                        planning_completed_at: Some("2026-01-01T00:00:00Z".into()),
+                    },
+                )
+                .unwrap();
+        }
+        let tree = read(&["work", "ls", "--named"]);
+        assert!(
+            tree.contains(&format!("\n{label} · Q4 cleanup{suffix}\n  ")),
+            "{tree}"
+        );
+        assert_eq!(
+            names(&tasks.read(&["work", "ls", "--named", "--json"])),
+            ["sync"]
+        );
+    }
+}
+
+#[test]
+fn inventory_filters_print_and_serialize_the_same_state() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Held change", None);
+    let id = tasks.read(&["work", "ls", &issue, "--json"])[0]["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tasks
+        .store
+        .place_moved_task_pause(
+            &TaskId::from_raw(id),
+            Some(&loopflow_storage::sqlite::task_pause::TaskPause {
+                at: 1,
+                by: loopflow_storage::process::Starter::Person { name: None },
+            }),
+        )
+        .unwrap();
+    tasks.insert("New change", None);
+    tasks.insert("Finished change", Some(1));
+    let text = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
+    for (word, title, expected) in [
+        ("stopped", "Held change", " · Stopped · Held · Held change"),
+        ("unstarted", "New change", " · Unstarted · New change"),
+        ("done", "Finished change", " · Done · "),
+    ] {
+        let mut args = vec!["work", "ls", "--state", word];
+        if word == "done" {
+            args.push("--closed");
+        }
+        let output = text(&args);
+        assert!(output.contains(expected), "{output}");
+        args.push("--json");
+        let rows = tasks.read(&args);
+        let rows = if word == "done" {
+            &rows["tasks"]
+        } else {
+            &rows
+        };
+        assert_eq!(names(rows), [title]);
+        assert_eq!(rows[0]["lifecycle"], word);
+    }
+    for retired in ["active", "moving"] {
+        let output = isolated_lf(
+            tasks.repo.path(),
+            tasks.home.path(),
+            &["work", "ls", "--state", retired],
+        )
+        .wait_with_output()
+        .unwrap();
+        assert!(!output.status.success());
     }
 }

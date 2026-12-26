@@ -450,6 +450,21 @@ pub(crate) fn process_identity_evidence(pid: u32, started_at: i64) -> ProcessIde
     }
 }
 
+/// Launched steps can outlive the attempt. A single live process is
+/// conclusive, and every process must be known dead before retry.
+pub fn run_evidence(attempt: Option<&Execution>, steps: &[Execution]) -> ProcessIdentityEvidence {
+    use ProcessIdentityEvidence::{Dead, Live, Unknown};
+    let mut result = Dead;
+    for process in attempt.into_iter().chain(steps) {
+        match RecordedProcess::from(process).evidence() {
+            Live => return Live,
+            Unknown => result = Unknown,
+            Dead => {}
+        }
+    }
+    result
+}
+
 /// A Graph step its Graph reserved but has not started yet has no pid; it
 /// stands or falls with the Graph run that would start it.
 pub fn step_evidence(step: &Execution, graph: &Execution) -> ProcessIdentityEvidence {

@@ -3,6 +3,7 @@ use loopflow_execution::error::LoadError;
 use loopflow_execution::skills::listing::{
     definition_invocation, definition_source, format_written_steps,
 };
+use loopflow_execution::task_graph::GraphDelivery;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -71,7 +72,7 @@ pub fn resolve_child(
     let mut matches = Vec::new();
     if prefix.is_empty() {
         let owner = match name {
-            "resume" => Some("session"),
+            "resume" | "restart" => Some("session"),
             // Sync also names Task and Wave planning commands.
             "sync" | "publish" => Some("ws"),
             "checkout" => Some("work"),
@@ -534,7 +535,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
         let mut output = String::from(concat!(
             "Usage: lf <name> [message] | <command>\n\n",
             "Run\n",
-            "  lf pursue [message]        build a change through to a published PR\n",
+            "  lf pursue [message]        plan and build on the branch without opening a PR\n",
             "  lf run <work> [flow]       start or continue a Work's Run\n",
             "  lf skill run <name>        run a Skill explicitly\n",
             "  lf flow run <name>         run a Flow in this checkout\n\n",
@@ -571,23 +572,81 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
     Ok(command.render_help().to_string())
 }
 
-fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
-    for child in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
-        let mut path = prefix.to_vec();
-        path.push(child.get_name().to_string());
-        output.push_str(&format!(
-            "lf {}  {}\n",
-            path.join(" "),
-            child
-                .get_about()
-                .map(ToString::to_string)
-                .unwrap_or_default()
-                .lines()
-                .next()
-                .unwrap_or_default()
-        ));
-        render_tree(child, &path, output);
+fn render_work_groups(
+    command: &Command,
+    output: &mut String,
+    render: impl Fn(&Command, &mut String),
+) {
+    for (heading, names) in super::WORK_GROUPS {
+        output.push_str(&format!("\n{heading}:\n"));
+        for name in *names {
+            if let Some(child) = command
+                .find_subcommand(name)
+                .filter(|cmd| !cmd.is_hide_set())
+            {
+                render(child, output);
+            }
+        }
     }
+}
+
+pub(super) fn work_help(command: Command) -> Command {
+    let mut template = String::from("{about}\n\n{usage-heading} {usage}\n");
+    render_work_groups(&command, &mut template, |child, output| {
+        let about = child.get_about().expect("public Work command summary");
+        output.push_str(&format!("  {:<10}{about}\n", child.get_name()));
+    });
+    template.push_str("\nOptions:\n{options}");
+    command.help_template(template)
+}
+
+#[test]
+fn work_groups_cover_public_commands_once() {
+    let tree = command_tree();
+    let mut visible: Vec<_> = tree
+        .find_subcommand("work")
+        .unwrap()
+        .get_subcommands()
+        .filter(|cmd| !cmd.is_hide_set())
+        .map(Command::get_name)
+        .collect();
+    let mut grouped: Vec<_> = super::WORK_GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter().copied())
+        .collect();
+    visible.sort_unstable();
+    grouped.sort_unstable();
+    assert_eq!(visible, grouped);
+}
+
+fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
+    if prefix == ["work"] {
+        render_work_groups(command, output, |child, output| {
+            render_branch(child, prefix, output)
+        });
+        output.push('\n');
+        return;
+    }
+    for child in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+        render_branch(child, prefix, output);
+    }
+}
+
+fn render_branch(child: &Command, prefix: &[String], output: &mut String) {
+    let mut path = prefix.to_vec();
+    path.push(child.get_name().to_string());
+    output.push_str(&format!(
+        "lf {}  {}\n",
+        path.join(" "),
+        child
+            .get_about()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+            .lines()
+            .next()
+            .unwrap_or_default()
+    ));
+    render_tree(child, &path, output);
 }
 
 /// `lf skill show` / `lf flow show`: one definition, resolved.
@@ -693,14 +752,18 @@ fn definition_help(tree: &Command, repo: &Path, target: Target, json: bool) -> R
 
 /// Whether the actual argv names a command that can merge a PR.
 pub fn command_merges(argv: &[String]) -> bool {
-    normalize_args(argv.to_vec())
+    command_delivery(argv) == Some(GraphDelivery::Land)
+}
+
+pub fn command_delivery(argv: &[String]) -> Option<GraphDelivery> {
+    let matches = normalize_args(argv.to_vec())
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
-        .is_ok_and(|matches| {
-            matches
-                .subcommand_matches("ws")
-                .and_then(|ws| ws.subcommand_name())
-                == Some("land")
-        })
+        .ok()?;
+    match matches.subcommand_matches("ws")?.subcommand_name()? {
+        "land" => Some(GraphDelivery::Land),
+        "publish" | "submit" => Some(GraphDelivery::Publish),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

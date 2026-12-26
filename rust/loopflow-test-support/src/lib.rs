@@ -284,7 +284,11 @@ impl Default for TestRepo {
 
 impl TestRepo {
     pub fn new() -> Self {
-        let work = TempDir::new().expect("temp work dir");
+        Self::new_in(std::env::temp_dir())
+    }
+
+    pub fn new_in(parent: impl AsRef<Path>) -> Self {
+        let work = TempDir::new_in(parent).expect("temp work dir");
         let bare = TempDir::new().expect("temp bare dir");
 
         init_repo(work.path());

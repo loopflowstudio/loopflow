@@ -111,7 +111,6 @@ pub fn run(
 /// Start the request's own carrier. Its report is sent after the Graph
 /// registers, or after the admission reaches a stop without launching.
 pub fn admit(
-    directory: &Path,
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
@@ -127,6 +126,10 @@ pub fn admit(
         ..
     } = request;
     super::creation::validate_id(request_id)?;
+    let store = crate::machine::task::read_registry()
+        .map_err(written)?
+        .ok_or_else(|| missing(work_id.as_str()))?;
+    let (_, checkout, _) = crate::ops::run::admission_target(&store, request).map_err(written)?;
     let mut args = Vec::new();
     if *approve {
         args.push("-b".into());
@@ -151,7 +154,7 @@ pub fn admit(
         Some(FlowSelector::Inline { .. }) | None => {}
         Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector")),
     }
-    launch::start_with(directory, &args, environment)
+    launch::start_with(checkout.as_path(), &args, environment)
 }
 
 /// `work.auto`: turn auto on and start the Task's run detached. A live run
@@ -177,7 +180,7 @@ pub fn auto_on(
                 decision: None,
                 reason: None,
             };
-            run(directory, issue, &request, environment)
+            run(directory, issue, &request, environment).map_err(Error::after_write)
         }
         Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
             issue: task.identifier,
@@ -223,8 +226,7 @@ pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
 pub async fn steer(
     store: &crate::store::Store,
     task: &crate::work::task::Task,
-    message: &str,
-    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
+    message: loopflow_storage::steer::SteerMessage<'_>,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
     read_delivery: impl FnOnce(
@@ -234,34 +236,29 @@ pub async fn steer(
 ) -> anyhow::Result<SteerReceipt> {
     use crate::ops::{
         planning_sync,
-        task::{append_task_comment_as, repository_for_task},
+        task::{append_direction, repository_for_task},
     };
     use loopflow_storage::sqlite::tracker_actions::ActionOwner;
     let repo = repository_for_task(store, task)?;
     let repo = repo.to_string_lossy();
     let owner = ActionOwner::Task(task.id.clone());
     // Callers validate before any peer is dialed; the append validates again.
-    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
-        Ok(participant)
-    })?;
-    let steer = store
-        .sqlite
-        .steer_by_source(&format!("comment:{comment}"), "local")?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::OutcomeUnknown,
-                format!("comment {comment} derived no steer"),
-            )
-        })?;
-    let id = &steer.id;
+    let (comment, id) = append_direction(
+        store,
+        task,
+        message,
+        participant,
+        elsewhere.as_ref().map(|(machine, _)| machine),
+    )?;
     let delivery = match elsewhere {
         None => {
-            let delivery = SteerDelivery::saved(id, read_delivery(&store.sqlite, id));
+            let delivery = SteerDelivery::saved(&id, read_delivery(&store.sqlite, &id));
             planning_sync::sync_after_save(store, &repo, Some(&owner)).await;
             delivery
         }
         Some((machine, reason)) => {
-            planning_sync::sync_saved(store, &repo, Some(&owner)).await;
+            planning_sync::sync_saved(store, &repo, Some(&owner), planning_sync::save_deadline())
+                .await;
             let name = machine.name();
             let carrier = store.sqlite.comment_carrier(&task.id, &comment)?;
             let (reached, sentence) = match carrier {
@@ -297,7 +294,7 @@ pub async fn steer(
     };
     Ok(SteerReceipt {
         identifier: Some(task.identifier.clone()),
-        steer_id: steer.id,
+        steer_id: id,
         delivery,
     })
 }

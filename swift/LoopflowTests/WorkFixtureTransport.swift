@@ -14,13 +14,19 @@ actor WorkFixtureTransport: WorkTransport {
     private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
+    private var usageSeries: RepositoryUsageSeries?
+    private var membership: Portfolio?
+    private(set) var portfolioChanges: [(change: PortfolioChange, machine: String?)] = []
+    private var portfolioWrite: (@Sendable () throws -> Portfolio)?
+    private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
     private var readings: [String: MachineReport]
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
-    private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
+    private var setAside: SetAside = .known(repositories: [])
+    private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
@@ -31,6 +37,9 @@ actor WorkFixtureTransport: WorkTransport {
     var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
+    private(set) var previewCalls: [SteerTarget] = []
+    private var onCheckpointReply: (@MainActor @Sendable () async -> Void)?
+    private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
@@ -39,7 +48,6 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var checkpointWrites: [CheckpointReplyRequest] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
-    private(set) var runReadIds: [RunId] = []
     private(set) var workTreeScopes: [Bool] = []
 
     init(
@@ -47,20 +55,23 @@ actor WorkFixtureTransport: WorkTransport {
         workListFailure: String? = nil,
         providerLimited: Bool = true,
         workCount: Int = 250,
-        nestedTail: Bool = false
+        nestedTail: Bool = false,
+        branchSize: Int = 0
     ) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
         let task: [String: Any] = try Self.cast(nodes.last)
-        let total = max(workCount, nodes.count)
+        let total = max(workCount, nodes.count + 1) // The second Machine runs the first sibling.
         for index in nodes.count..<total {
             var sibling = task
             sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
             sibling["short_name"] = "fixture-\(index)"
             sibling["title"] = "Fixture Work \(index)"
-            if nestedTail && index >= total - 3 && index > 0 {
+            if (5..<(5 + branchSize)).contains(index) {
+                sibling["parent_id"] = nodes[4]["id"]
+            } else if nestedTail && index >= total - 3 && index > 0 {
                 sibling["parent_id"] = nodes[index - 1]["id"]
             }
             nodes.append(sibling)
@@ -94,7 +105,7 @@ actor WorkFixtureTransport: WorkTransport {
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
         let readingData = try loadFixtureData("contract_machine_reading.json")
-        let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
+        let machineReadings = try JSONDecoder().decode(FleetState.self, from: readingData).machines
         let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
         let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)
@@ -124,6 +135,7 @@ actor WorkFixtureTransport: WorkTransport {
         var second = overlay
         if !providerLimited { second["provider_limits"] = [] }
         if !lowDisk { second["disk"] = NSNull() }
+        second["repositories"] = []
         second["unbound_sessions"] = []
         let primaryWorkId: String = try Self.cast(first["work_id"])
         var running = first
@@ -248,6 +260,7 @@ actor WorkFixtureTransport: WorkTransport {
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
         var machine = try loadFixture("contract_machine_state.json")
+        machine["repositories"] = []
         machine["provider_limits"] = []
         machine["disk"] = NSNull()
         machine["unbound_sessions"] = []
@@ -293,7 +306,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
-        .init(work: list, machines: readings)
+        .init(work: list, machines: readings, setAside: setAside)
     }
 
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
@@ -393,14 +406,9 @@ actor WorkFixtureTransport: WorkTransport {
         return AsyncThrowingStream { $0.finish() }
     }
 
-    func registerRun(_ run: Run, on machine: String) {
-        runs[machine, default: [:]][run.status.id] = run
-    }
-
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
         runReadCount += 1
-        runReadIds.append(id)
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run
@@ -458,9 +466,9 @@ actor WorkFixtureTransport: WorkTransport {
         return rows.count - 1
     }
 
-    func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+    func observeFleet() -> AsyncThrowingStream<Reading<FleetState>, any Error> {
         callCount += 1
-        let (stream, continuation) = AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+        let (stream, continuation) = AsyncThrowingStream<Reading<FleetState>, any Error>
             .makeStream(bufferingPolicy: .bufferingNewest(1))
         let token = UUID()
         feeds[token] = continuation
@@ -497,11 +505,17 @@ actor WorkFixtureTransport: WorkTransport {
         publishState(.live(value: state), to: machine)
     }
 
-    private var fleetState: Reading<[MachineReading<MachineState>]> {
-        .available(readings.keys.sorted().compactMap { id in
+    func publishSetAside(_ value: SetAside) {
+        setAside = value
+        for continuation in feeds.values { continuation.yield(fleetState) }
+    }
+
+    private var fleetState: Reading<FleetState> {
+        let machines: [MachineReading<MachineState>] = readings.keys.sorted().compactMap { id in
             guard let snapshot = readings[id], let state = snapshot.state else { return nil }
             return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
-        })
+        }
+        return .available(FleetState(machines: machines, setAside: setAside))
     }
 
     private func isAvailable(_ id: String) -> Bool {
@@ -534,7 +548,7 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     private enum FixtureError: LocalizedError {
-        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
+        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer
         case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent
         var errorDescription: String? {
             switch self {
@@ -544,7 +558,6 @@ actor WorkFixtureTransport: WorkTransport {
             case .notUnbound: "This resource is no longer unbound."
             case .checkpointChanged: "This Checkpoint generation is no longer available."
             case .invalidAnswer: "That answer is not offered by this Checkpoint."
-            case .noRecipients: "No live Sessions match this Steer target."
             case .workspaceUnavailable: "The fixture Workspace is no longer available."
             case .moveHasExecution: "The fixture moves Workspaces without attached execution."
             case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
@@ -577,7 +590,14 @@ extension WorkFixtureTransport {
         return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
     }
 
-    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
+    func beforeCheckpointReply(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        onCheckpointReply = action
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult {
+        let check = onCheckpointReply
+        onCheckpointReply = nil
+        await check?()
         callCount += 1
         let request = target.answerRequest(value)
         let machine = target.machine
@@ -660,16 +680,23 @@ extension WorkFixtureTransport {
     }
 
     func previewSteer(_ target: SteerTarget, on machine: String?) throws -> SteerReaders? {
+        previewCalls.append(target)
         callCount += 1
         return try Self.decode(["sessions": steerReaders(target, on: machine).map { ["session": $0, "sentence": "Saved for its next turn."] },
                                 "summary": NSNull()])
     }
 
+    func beforeSteerReply(_ action: @escaping @MainActor @Sendable () async throws -> Void) {
+        onSteerSaved = action
+    }
+
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
-                   delivery: SteerDeliveryMode, requestID: String) throws -> SteerReceipt {
+                   delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         callCount += 1
         let ids = steerReaders(target, on: machine)
-        guard !ids.isEmpty else { throw FixtureError.noRecipients }
+        guard !ids.isEmpty else {
+            throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)
+        }
         let id = UUID().uuidString
         let steer: Steer = try Self.decode([
             "id": id, "origin_id": "origin_\(UUID().uuidString)", "target": try Self.fields(target), "body": body,
@@ -677,6 +704,9 @@ extension WorkFixtureTransport {
             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
         ])
         publishSteer(steer)
+        let reply = onSteerSaved
+        onSteerSaved = nil
+        try await reply?()
         return try Self.decode(["identifier": NSNull(), "steer_id": id, "delivery": [
             "reached": "here", "runs_on": NSNull(), "sentence": steer.sentence,
             "sessions": try steer.deliveries.map(Self.fields),
@@ -795,7 +825,7 @@ extension WorkFixtureTransport {
 extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [ConfigExplain] {
         callCount += 1
-        return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
+        return try fixtureUsage.skills.map { try setting("agents.\($0.skill)", in: work) }
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {
@@ -807,14 +837,53 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
-        callCount += 1
-        guard works[work] != nil else { throw FixtureError.missingWork }
-        routeChanges[work, default: [:]][key] = agent.map { .set(value: .string($0)) } ?? .cleared
-        return try explainAgent(key, in: work)
+    func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
+        usageSeries = series
+        membership = portfolio
     }
 
-    private func explainAgent(_ key: String, in work: WorkId) throws -> ConfigExplain {
+    func repositoryUsage(asOf: UnixSeconds) throws -> RepositoryUsageSeries {
+        callCount += 1
+        if let usageSeries { return usageSeries }
+        return try Self.decode(loadFixture("contract_repository_usage.json"))
+    }
+
+    func portfolio() throws -> Portfolio {
+        callCount += 1
+        if let membership { return membership }
+        return try Self.decode(loadFixture("portfolio.json"))
+    }
+
+    func onPortfolioWrite(_ write: @escaping @Sendable () throws -> Portfolio) {
+        portfolioWrite = write
+    }
+
+    func changePortfolio(_ change: PortfolioChange, on machine: String?) throws -> Portfolio {
+        portfolioChanges.append((change, machine))
+        if let portfolioWrite { return try portfolioWrite() }
+        return try portfolio()
+    }
+
+    func continueRun(_ work: WorkId, on machine: String) {
+        continuedRuns.append((work, machine))
+    }
+
+    func harnessCatalog() throws -> HarnessCatalog {
+        try Self.decode(loadFixture("harness_models.json"))
+    }
+
+    func trackerStatus(at directory: String) throws -> RepoTrackerStatus {
+        try Self.decode(["tracker": "linear", "hub": NSNull(), "actions": []])
+    }
+
+    func setSetting(_ value: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        routeChanges[work, default: [:]][key] = value.map { .set(value: .string($0)) } ?? .cleared
+        return try setting(key, in: work)
+    }
+
+    func setting(_ key: String, in work: WorkId) throws -> ConfigExplain {
         guard let leaf = works[work] else { throw FixtureError.missingWork }
         let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
         func declared(_ source: ConfigLayerSource) -> ConfigValue {
@@ -822,6 +891,9 @@ extension WorkFixtureTransport {
         }
         func personal(_ id: WorkId) -> ConfigValue {
             if let changed = routeChanges[id]?[key] { return changed }
+            if key == "repo.tracker", works[id]?.isRepository == true {
+                return .set(value: .object(["provider": .string("asana"), "team": .string("Design")]))
+            }
             guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
                 return .inherited
             }
@@ -841,7 +913,12 @@ extension WorkFixtureTransport {
             let source = ConfigLayerSource.personalRoot
             sources.append((source, personal(root.id)))
         }
-        sources.append((.builtin, declared(.builtin)))
+        let builtin: ConfigValue = switch key {
+        case "machine.tasks": .set(value: .string(localMachineId))
+        case "repo.tracker": .inherited
+        default: declared(.builtin)
+        }
+        sources.append((.builtin, builtin))
         let values = sources.compactMap { _, declaration -> JSONValue? in
             if case .set(let value) = declaration { return value }
             return nil

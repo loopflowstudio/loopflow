@@ -23,6 +23,9 @@ pub struct CapturedGraph {
     /// before ephemeral Flows existed are all named.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ephemeral: bool,
+    /// Frozen at admission. Older named captures requested completion at end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaves_work_open: bool,
 }
 
 /// A place in the captured steps: the top level, or inside XOR paths.
@@ -31,6 +34,37 @@ pub struct Place {
     /// Each XOR step descended through, with the path taken.
     path: Vec<(usize, String)>,
     index: usize,
+}
+
+/// Skills a run can reach, including loops and undecided XOR alternatives.
+/// Inside a selected path, resume its parent after the router.
+pub fn reachable_skills<'a>(
+    steps: &'a [ConcreteStep],
+    start: &Place,
+) -> Vec<&'a crate::graph::Skill> {
+    let mut skills = Vec::new();
+    let mut path = start.path.as_slice();
+    let mut from = start.index;
+    loop {
+        let body = body(steps, path);
+        let mut index = body.len();
+        while index > from {
+            index -= 1;
+            if let Some(target) = return_target(body, index) {
+                from = from.min(target);
+            }
+        }
+        skills.extend(occurrences(&body[from..]).filter_map(|step| match step {
+            ConcreteStep::Skill(step) => Some(&step.skill),
+            ConcreteStep::Xor(branch) => Some(&branch.router),
+            ConcreteStep::Command(_) | ConcreteStep::Breakpoint(_) => None,
+        }));
+        let Some(((xor, _), parent)) = path.split_last() else {
+            return skills;
+        };
+        path = parent;
+        from = xor + 1;
+    }
 }
 
 impl Place {
@@ -133,6 +167,7 @@ impl CapturedGraph {
             name: graph.name,
             steps,
             ephemeral: false,
+            leaves_work_open: false,
         }))
     }
 
@@ -149,7 +184,19 @@ impl CapturedGraph {
             name: graph.name,
             steps,
             ephemeral: true,
+            leaves_work_open: false,
         })
+    }
+
+    fn contains_landing(&self, mut merges: impl FnMut(&[String]) -> bool) -> bool {
+        occurrences(&self.steps).any(|step| landing_name(step, &mut merges).is_some())
+    }
+
+    pub(crate) fn for_admission(mut self, merges: fn(&[String]) -> bool) -> Self {
+        self.leaves_work_open = self.ephemeral
+            || (!matches!(self.steps.last(), Some(ConcreteStep::Breakpoint(_)))
+                && !self.contains_landing(merges));
+        self
     }
 
     /// Persist checkout paths, never the temporary revision view's paths.
@@ -283,7 +330,7 @@ impl CapturedGraph {
         auto: Option<AutoState>,
         mut merges: impl FnMut(&[String]) -> bool,
     ) -> bool {
-        if !occurrences(&self.steps).any(|step| landing_name(step, &mut merges).is_some()) {
+        if !self.contains_landing(&mut merges) {
             return false;
         }
         let place = if let Some(cursor) = cursor {
@@ -548,9 +595,22 @@ fn first_step(steps: &[WorkflowStep]) -> &str {
     steps.first().map_or(END, |step| step.name.as_str())
 }
 
+/// Highest delivery step reachable on any path, in increasing order.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum GraphDelivery {
+    Publish,
+    Land,
+}
+
 /// A Graph as the workflow line shows it before any Task stands on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkflowOutline {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub delivery: Option<GraphDelivery>,
     pub start: WorkflowControl,
     /// The Graph's top-level steps in order, as `TaskGraph.steps` carries them.
     pub steps: Vec<WorkflowStep>,
@@ -561,7 +621,19 @@ pub struct WorkflowOutline {
 }
 
 impl WorkflowOutline {
-    pub fn of(steps: &[ConcreteStep]) -> Self {
+    pub fn of(
+        steps: &[ConcreteStep],
+        command_delivery: fn(&[String]) -> Option<GraphDelivery>,
+    ) -> Self {
+        let delivery = occurrences(steps)
+            .filter_map(|step| match step {
+                ConcreteStep::Command(command) => command_delivery(&command.item.argv()),
+                ConcreteStep::Skill(skill) if skill.skill.name == "review-and-publish" => {
+                    Some(GraphDelivery::Publish)
+                }
+                _ => None,
+            })
+            .max();
         let WorkflowTrack {
             steps, breakpoints, ..
         } = workflow(steps);
@@ -571,6 +643,7 @@ impl WorkflowOutline {
             [rest @ .., last] => format!("You take part at {} and {last}.", rest.join(", ")),
         };
         Self {
+            delivery,
             start: WorkflowControl::run(first_step(&steps)),
             steps,
             breakpoints,
@@ -922,6 +995,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_landing_or_a_final_checkpoint_requests_work_completion() {
+        let repo = tempfile::tempdir().unwrap();
+        write(
+            repo.path(),
+            ".lf/flows/compose.yaml",
+            "- design\n- checkpoint\n- flow: pursue\n",
+        );
+        for (name, leaves_open) in [
+            ("deliver", false),
+            ("research", false),
+            ("pursue", true),
+            ("redesign", true),
+            ("compose", true),
+        ] {
+            let graph = CapturedGraph::load(name, repo.path()).unwrap().unwrap();
+            assert_eq!(
+                graph.for_admission(test_merges).leaves_work_open,
+                leaves_open,
+                "{name}"
+            );
+        }
+        let inline = CapturedGraph::compile_inline("- flow: deliver\n", repo.path()).unwrap();
+        assert!(inline.for_admission(test_merges).leaves_work_open);
+        let old: CapturedGraph = serde_json::from_str(r#"{"name":"legacy","steps":[]}"#).unwrap();
+        assert!(!old.leaves_work_open);
+    }
+
+    #[test]
     fn builtin_graphs_name_their_breakpoints() {
         let repo = tempfile::tempdir().unwrap();
         for (name, stops) in [
@@ -936,7 +1037,7 @@ pub(crate) mod tests {
         ] {
             let graph = CapturedGraph::load(name, repo.path()).unwrap().unwrap();
             assert_eq!(
-                super::WorkflowOutline::of(&graph.steps).breakpoints,
+                super::WorkflowOutline::of(&graph.steps, |_| None).breakpoints,
                 stops,
                 "{name}"
             );
@@ -1071,7 +1172,7 @@ pub(crate) mod tests {
             "Stopped in build at implement. `lf run` starts it again."
         );
         let merge_wait = read("land", None, None);
-        assert_eq!(merge_wait.current_step, Some(4));
+        assert_eq!(merge_wait.current_step, Some(5));
         assert_eq!(merge_wait.sentence, "Waiting at land.");
         assert_eq!(merge_wait.waiting_step(), None);
 
@@ -1090,7 +1191,7 @@ pub(crate) mod tests {
             None,
             test_merges,
         );
-        assert_eq!(parked.current_step, Some(3));
+        assert_eq!(parked.current_step, Some(4));
         assert_eq!(parked.control.action, super::WorkflowAction::Continue);
         assert_eq!(parked.sentence, "At breakpoint after-ship-review.");
         assert_eq!(parked.waiting_step(), Some("after-ship-review"));
@@ -1365,6 +1466,45 @@ pub(crate) mod tests {
             })
             .collect();
         assert_eq!(labels, ["plan", "build"]);
+    }
+
+    #[test]
+    fn reachable_skills_follow_returns_and_resume_only_the_selected_path() {
+        let repo = tempfile::tempdir().unwrap();
+        let graph = CapturedGraph::compile_inline(
+            "- research
+- xor:
+    paths:
+      one: {description: First, steps: [implement]}
+      two: {description: Second, steps: [explore]}
+- qa
+- cmd: land",
+            repo.path(),
+        )
+        .unwrap();
+        let names = |from: &str| {
+            super::reachable_skills(&graph.steps, &graph.find(from).unwrap())
+                .into_iter()
+                .map(|skill| skill.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names("start"),
+            ["research", "xor-route", "implement", "explore", "qa"]
+        );
+        assert_eq!(names("implement"), ["implement", "qa"]);
+        let after_qa = graph.after(&graph.find("qa").unwrap()).unwrap();
+        assert!(super::reachable_skills(&graph.steps, &after_qa).is_empty());
+        let graph = CapturedGraph::compile_inline(
+            "- loop:\n    - implement\n    - interactive: demo\n",
+            repo.path(),
+        )
+        .unwrap();
+        let stop = graph.find("after-demo").unwrap();
+        assert_eq!(
+            super::reachable_skills(&graph.steps, &stop)[0].name,
+            "implement"
+        );
     }
 
     #[test]

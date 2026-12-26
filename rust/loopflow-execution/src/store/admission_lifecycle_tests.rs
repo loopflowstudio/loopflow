@@ -172,7 +172,6 @@ fn checkout_exclusion_preserves_registration_and_retry() {
     assert!(work.sessions.is_empty());
     // Allocating the checkout claims the Task; the earlier session does not.
     assert!(store.task_owned(&task.id).unwrap());
-    assert!(store.task_begun(&task.id).unwrap());
 }
 
 #[test]
@@ -189,7 +188,6 @@ fn checkout_session_membership_follows_work_reparenting_without_binding() {
     // A conversation started inside a checkout records its Task.
     assert_eq!(session.task_id, Some(task_id.clone()));
     assert_eq!(session.work_source, Some(WorkSource::Checkout));
-    assert!(store.task_begun(&task_id).unwrap());
 
     // Move the Work without changing its tracker Project.
     let other = WaveId::new();
@@ -219,9 +217,9 @@ fn checkout_session_membership_follows_work_reparenting_without_binding() {
 
 #[test]
 fn checkout_exclusion_preserves_unbound_history_until_binding_retries() {
-    let (dir, store, task_id) = store_with_task();
-    let task = store.task(&task_id).unwrap().unwrap();
-    crate::store::ownership::unassign_task(&store, &task_id).unwrap();
+    let (dir, store, task, pr) = loopflow_storage::test_fixture::task();
+    store.seed_task(&task, &pr, None).unwrap();
+    let task_id = task.id.clone();
     let mut conversation = unpublished_conversation(None, None, 1);
     conversation.cwd = dir.path().join("elsewhere");
     let session = crate::store::sessions::create_session(&store, conversation, None).unwrap();
@@ -271,9 +269,9 @@ fn checkout_exclusion_preserves_bound_session_input_until_retry() {
 
 #[test]
 fn checkout_exclusion_covers_missing_subdirectories_and_explicit_tasks() {
-    let (dir, store, task_id) = store_with_task();
-    let task = store.task(&task_id).unwrap().unwrap();
-    crate::store::ownership::unassign_task(&store, &task_id).unwrap();
+    let (dir, store, task, pr) = loopflow_storage::test_fixture::task();
+    store.seed_task(&task, &pr, None).unwrap();
+    let task_id = task.id.clone();
     let exclusion =
         crate::store::admission::lock_checkout(&store, task.worktree.as_ref().unwrap()).unwrap();
     let mut conversation = unpublished_conversation(None, None, 1);
@@ -319,7 +317,7 @@ fn session_binding_retains_a_task_in_completed_project_history() {
     assert!(!store.task_owned(&task_id).unwrap());
     let retained = store.task(&task_id).unwrap().unwrap();
     assert_eq!(retained.project_id, task.project_id);
-    assert_eq!(retained.worktree, task.worktree);
+    assert!(retained.worktree.is_none());
     assert_eq!(
         crate::store::sessions::bind_session(&store, &session.id, session.captured, &task_id)
             .unwrap(),

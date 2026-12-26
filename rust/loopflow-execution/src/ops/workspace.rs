@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 use crate::git::worktree_name::WorktreeName;
 use crate::git::worktrees::{
     branch_exists, checkout_path_exists, materialize_workspace, plan_branch_placement,
-    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeSegment,
+    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeOwnership,
+    WorktreeSegment,
 };
 use crate::git::{fetch, merge_base, ref_exists, rev_parse};
 use crate::naming::git_user;
@@ -83,6 +84,29 @@ pub fn list() -> anyhow::Result<WorkspaceList> {
 
 /// A Workspace as the wire shows it.
 pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
+    Ok(project_with_repair(facts)?.0)
+}
+
+fn repair_sentence(facts: &WorkspaceFacts) -> Option<String> {
+    let landing = facts.landing.as_ref()?;
+    if landing.state.is_terminal() || landing.blocked_reason.is_some() {
+        return None;
+    }
+    let message = if let Some(wait) = &landing.repair_wait {
+        super::pr_landing::repair_wait_message(wait, crate::observe::now())
+    } else {
+        let (session, since) = facts.incident.as_ref()?.handoff.as_ref()?;
+        let elapsed = (crate::observe::now().unix_timestamp() - since).max(0) as u64;
+        let duration = super::git_operation::held_for(elapsed);
+        format!("repair handed to Session {session} {duration} ago")
+    };
+    Some(format!("PR #{} {message}.", landing.pr_number))
+}
+
+pub(super) fn project_with_repair(
+    facts: WorkspaceFacts,
+) -> anyhow::Result<(Workspace, Option<String>)> {
+    let repair = repair_sentence(&facts);
     let WorkspaceFacts {
         workspace,
         pr,
@@ -104,18 +128,20 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         requested_head_sha: l.requested_head_sha,
         sentence: l
             .blocked_reason
+            .or_else(|| repair.clone())
             .unwrap_or_else(|| format!("PR #{} landing is {}.", l.pr_number, l.state.as_str())),
     });
-    let ci_incident = landing.as_ref().zip(incident).map(
-        |(landing, (identity, failed_head_sha, failing_checks))| CiIncident {
-            identity,
+    let ci_incident = landing
+        .as_ref()
+        .zip(incident)
+        .map(|(landing, incident)| CiIncident {
+            identity: incident.identity,
             landing_id: landing.id.clone(),
             landing_generation: landing.generation,
-            failed_head_sha,
-            failing_checks,
-        },
-    );
-    Ok(Workspace {
+            failed_head_sha: incident.failed_head_sha,
+            failing_checks: incident.failing_checks,
+        });
+    let workspace = Workspace {
         id: workspace.id,
         work_id: workspace
             .work_id
@@ -135,7 +161,8 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         ci_incident,
         primary_run_id,
         ended_at: workspace.ended_at.map(UnixSeconds),
-    })
+    };
+    Ok((workspace, repair))
 }
 
 pub(super) async fn prepare_new_checkout(
@@ -145,15 +172,7 @@ pub(super) async fn prepare_new_checkout(
     options: &TaskProcessOptions,
     source: Option<&remote::TaskSource>,
 ) -> OpsResult<TaskPlacement> {
-    // A retained provider branch is placement metadata, not another Task.
-    let branch = options
-        .branch
-        .clone()
-        .or(source.map(|source| source.branch.clone()))
-        .or(store
-            .sqlite
-            .task_issue_branch(&task.id)
-            .map_err(task_error)?);
+    let branch = options.checkout_branch(main, &store.sqlite, task, source)?;
     prepare_task_placement(store, main, task, branch.as_deref(), options).await
 }
 
@@ -1092,6 +1111,9 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
     }
 
     let store = placement_store()?;
+    if store.refuses_temporary_checkout(&main) {
+        return Ok(None);
+    }
     let id = register_placement(&store, &main)?;
     let _main_lease = crate::git::acquire_worktree_lease_wait(
         &main,
@@ -1440,6 +1462,11 @@ fn admit_linked_checkout(
         return Ok(None);
     }
     let store = crate::store::open_sqlite(&database).map_err(task_error)?;
+    if store.refuses_temporary_checkout(&main)
+        && store.workspace_at(path).map_err(task_error)?.is_none()
+    {
+        return Ok(None);
+    }
     check_checkout_registration(&store, &main)?;
     let _lease = (write && path != main)
         .then(|| {
@@ -1802,13 +1829,142 @@ pub(super) fn require_landing_workspace(
     Ok(())
 }
 
+fn add_session_checkouts(
+    ownership: &mut WorktreeOwnership,
+    path: &Path,
+    closing: &[String],
+) -> anyhow::Result<()> {
+    use crate::store;
+    use anyhow::Context;
+    use loopflow_storage::sqlite::sessions::{read_session_checkouts, CheckoutHolder};
+
+    for checkout in read_session_checkouts(path).with_context(|| {
+        format!(
+            "cannot verify Session ownership from {} before worktree removal",
+            path.display()
+        )
+    })? {
+        let holds = match checkout.holder {
+            CheckoutHolder::Terminal if closing.contains(&checkout.session) => continue,
+            CheckoutHolder::Dormant => &mut ownership.dormant_session_checkouts,
+            CheckoutHolder::Agent(agent)
+                if store::session_projection::agent_evidence(&agent)
+                    == store::ProcessIdentityEvidence::Dead =>
+            {
+                continue
+            }
+            CheckoutHolder::Terminal | CheckoutHolder::Agent(_) => {
+                &mut ownership.running_session_checkouts
+            }
+        };
+        holds.insert(checkout.cwd, checkout.session);
+    }
+    Ok(())
+}
+
+/// Only the selected Home can be closing its own conversation terminals.
+pub(crate) fn session_ownership(
+    selected: &Path,
+    production: &Path,
+    closing: &[String],
+) -> anyhow::Result<WorktreeOwnership> {
+    let mut ownership = WorktreeOwnership::default();
+    if selected.try_exists()? {
+        add_session_checkouts(&mut ownership, selected, closing)?;
+    }
+    if production.try_exists()? && !crate::store::same_database_file(selected, production)? {
+        add_session_checkouts(&mut ownership, production, &[])?;
+    }
+    Ok(ownership)
+}
+
+/// Read both registries without migrating either. Checkout ownership does not
+/// depend on which rows the current schema can present as Tasks.
+pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
+    use super::branch_prune::TaskBranches;
+    use crate::store;
+    use anyhow::Context;
+
+    let mut named = Vec::new();
+    let selected = store::default_db_path();
+    let production = store::production_database_path();
+    let mut ownership = session_ownership(&selected, &production, &[])?;
+    ownership.process_paths = crate::git::build_cleanup::running_paths()?;
+    let unreadable = |path: &Path| {
+        format!(
+            "cannot verify Task ownership from {} before pruning",
+            path.display()
+        )
+    };
+    if selected
+        .try_exists()
+        .with_context(|| unreadable(&selected))?
+    {
+        let store = store::read_existing_registry()
+            .with_context(|| unreadable(&selected))?
+            .with_context(|| unreadable(&selected))?;
+        named.extend(store::read_task_branches(&selected).with_context(|| unreadable(&selected))?);
+        let local = store.sqlite.saved_local_machine()?.id;
+        for (checkout, unfinished) in store
+            .sqlite
+            .prune_checkouts()
+            .with_context(|| unreadable(&selected))?
+        {
+            let loopflow_storage::sqlite::TaskCheckout {
+                task_id,
+                issue_identifier,
+                worktree,
+            } = checkout;
+            if unfinished {
+                // A move pushed the branch before handing the Task off.
+                let owned = store::ownership::task_ownership(&store.sqlite, &task_id)
+                    .with_context(|| unreadable(&selected))?;
+                if let Some(machine) = owned.owner_elsewhere(&local) {
+                    ownership
+                        .departed_checkouts
+                        .insert(worktree, (issue_identifier, machine.name()));
+                } else {
+                    ownership
+                        .unfinished_checkouts
+                        .insert(worktree, Some(issue_identifier));
+                }
+            } else {
+                ownership
+                    .finished_checkouts
+                    .insert(worktree, issue_identifier);
+            }
+        }
+    }
+
+    // A private Home cannot erase release-owned work.
+    if production != selected
+        && production
+            .try_exists()
+            .with_context(|| unreadable(&production))?
+    {
+        for path in store::read_nonterminal_task_worktrees(&production)
+            .with_context(|| unreadable(&production))?
+        {
+            ownership.finished_checkouts.remove(&path);
+            ownership.unfinished_checkouts.entry(path).or_insert(None);
+        }
+        named.extend(
+            store::read_task_branches(&production).with_context(|| unreadable(&production))?,
+        );
+    }
+    let TaskBranches { live, finished } = named.into_iter().collect();
+    ownership.live_branches = live;
+    ownership.finished_branches = finished;
+    Ok(ownership)
+}
+
 /// End only the identities observed before removing their Git worktrees.
 pub(super) fn end_removed_workspaces(ids: impl IntoIterator<Item = WorkspaceId>) -> OpsResult<()> {
     let mut ids = ids.into_iter().peekable();
     if ids.peek().is_some() {
         let store = placement_store()?;
         for id in ids {
-            store.end_unowned_workspace(&id).map_err(task_error)?;
+            store.end_pruned_workspace(&id).map_err(task_error)?;
         }
     }
     Ok(())

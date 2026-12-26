@@ -166,6 +166,27 @@ mod tests {
         assert_eq!(depth, 0, "base.css leaves {depth} blocks open");
     }
 
+    #[test]
+    fn loop_deciders_share_one_blocked_rule() {
+        let rule = |name| {
+            get_builtin_skill(name)
+                .unwrap()
+                .lines()
+                .find(|line| line.starts_with("- **`blocked`:**"))
+                .expect("loop decision needs a blocked rule")
+        };
+        assert_eq!(rule("concept-review"), rule("realign"));
+    }
+
+    #[test]
+    fn kickoff_and_concept_review_share_the_noun_inventory() {
+        for name in ["kickoff", "concept-review"] {
+            assert!(get_builtin_skill(name)
+                .unwrap()
+                .contains("## Noun inventory"));
+        }
+    }
+
     /// Builtins run in repositories without this one's files; `docs:` belongs
     /// to repository skills.
     #[test]
@@ -347,15 +368,6 @@ mod tests {
             "tour",
         ] {
             assert!(get_builtin_skill(name).is_some(), "{name}");
-        }
-    }
-
-    #[test]
-    fn optimize_is_a_subroutine_that_leaves_delivery_to_its_caller() {
-        let graph = get_builtin_graph("optimize").expect("optimize graph");
-        let steps: Vec<_> = graph.lines().filter(|l| !l.starts_with('#')).collect();
-        for delivery in ["deliver", "review-and-publish", "land", "interactive:"] {
-            assert!(!steps.iter().any(|s| s.contains(delivery)), "{delivery}");
         }
     }
 

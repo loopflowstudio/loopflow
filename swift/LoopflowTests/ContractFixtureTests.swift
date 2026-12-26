@@ -152,6 +152,14 @@ struct ContractFixtureTests {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(Steer.self, from: data) }
     }
 
+    @Test func fileAccessPreservesSubjectsAndExplicitlyAbsentLinks() throws {
+        let readings = try check([FileAccess].self, "file_access")
+        #expect(readings.map(\.fullDisk) == [.notGranted, .granted, .notGranted, .unknown, .unknown])
+        #expect(readings[0].subject == .app(name: "Loopflow", bundlePath: "/Applications/Loopflow.app"))
+        #expect(readings[2].subject == .binary(path: "/tmp/target/debug/lf"))
+        #expect(readings[3].subject == .unknown)
+    }
+
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)
@@ -163,13 +171,19 @@ struct ContractFixtureTests {
         #expect(overlay.unboundWorkspaces.first?.workId == nil)
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
+        #expect(overlay.repositories.map(\.standing) == [.current, .earlierId, .notSelected, .checkoutMissing, .temporary])
+        let current = try #require(overlay.repositories.first)
+        #expect(current.repositoryId == WorkId("repo_00000000000000000000000000000002"))
+        #expect(current.path == "/src/app" && current.sentence == "Checkout at /src/app.")
         #expect(overlay.disk?.condition == .warning)
         #expect(overlay.disk?.sentence == "Disk is low: 1.7 GB free.")
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {
-        let readings = try check([MachineReading<MachineState>].self, "machine_reading",
-                                 openObjects: ["/0/reading/value/read_at", "/1/reading/value/read_at"])
+        let fleet = try check(FleetState.self, "machine_reading", openObjects: [
+            "/machines/0/reading/value/read_at", "/machines/1/reading/value/read_at"
+        ])
+        let readings = fleet.machines
         guard case .live(let live) = readings[0].reading,
               case .cached(let at, let cached) = readings[1].reading,
               case .unreachable(let lastSeen, _) = readings[2].reading,
@@ -183,9 +197,16 @@ struct ContractFixtureTests {
         #expect(lastSeen?.rawValue == 1796506970 && unknownLastSeen == nil)
     }
 
+    @Test func fleetRequiresAnExplicitSetAsideConclusion() throws {
+        let fleet = try check(FleetState.self, "fleet_known", openObjects: ["/machines/0/reading/value/read_at"])
+        #expect(fleet.setAside == .known(repositories: [WorkId("repo_00000000000000000000000000000005")]))
+        let invalid = Data(#"{"state":"pending","repositories":[]}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(SetAside.self, from: invalid) }
+    }
+
     @Test func unreachableReadingsRejectBodiesAndRequireIdentity() throws {
-        let data = try loadFixtureData("contract_machine_reading.json")
-        let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let fleet = try loadFixture("contract_machine_reading.json")
+        let entries = try #require(fleet["machines"] as? [[String: Any]])
         var unreachable = entries[2]
         var reading = try #require(unreachable["reading"] as? [String: Any])
         let live = try #require(entries[0]["reading"] as? [String: Any])
@@ -236,6 +257,42 @@ struct ContractFixtureTests {
         #expect(config.layers.last?.source == .builtin)
     }
 
+    @Test func repositoryUsagePreservesGapsAndMachineCoverage() throws {
+        let usage = try check(RepositoryUsageSeries.self, "repository_usage")
+        let bucket = try #require(usage.repositories.first?.series.hours24.buckets.first)
+        #expect(bucket.totals.turns == 1)
+        #expect(bucket.totals.cachedInputTokens == nil)
+        #expect(usage.machines.first?.status == .hourlyMissing)
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(bucket)) as? [String: Any])
+        fields["unexpected"] = true
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(UsageBucket.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+    }
+
+    @Test func repositoryPortfolioPreservesExplicitMembershipAndErrors() throws {
+        let portfolio = try check(Portfolio.self, "portfolio", prefix: "")
+        #expect(portfolio.mode == .manual)
+        #expect(portfolio.repos.first?.explicitlyAdded == true)
+        #expect(portfolio.repos.last?.error == "Repository unavailable")
+    }
+
+    @Test func repositoryTrackerIncludesQueuedActionsAndHubDelivery() throws {
+        var fields = try loadFixture("tracker_sync.json")
+        fields["tracker"] = "linear"
+        fields["hub"] = [
+            "machine": "mini", "machine_id": "home_1", "line": "Hub mini, 2 unsent.",
+            "unsent": 2, "records": ["Build"], "error": NSNull(),
+            "failing_since": NSNull(), "not_taken": NSNull(),
+        ] as [String: Any]
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let tracker = try JSONDecoder().decode(RepoTrackerStatus.self, from: data)
+        #expect(tracker.hub?.line == "Hub mini, 2 unsent.")
+        #expect(tracker.actions.first?.phase == "queued")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(tracker))
+                == JSONDecoder().decode(JSONValue.self, from: data))
+    }
+
     @Test func usageReportKeepsRankingsAndMissingPrices() throws {
         let report = try check(UsageReport.self, "usage_report")
         #expect(report.skills[0].fallbacks == 2)
@@ -280,14 +337,14 @@ struct ContractFixtureTests {
         }
     }
 
-    private func check<T: Codable>(_ type: T.Type, _ name: String, openObjects: Set<String> = []) throws -> T {
-        let original = try loadFixtureData("contract_\(name).json")
+    private func check<T: Codable>(_ type: T.Type, _ name: String, prefix: String = "contract_", openObjects: Set<String> = []) throws -> T {
+        let original = try loadFixtureData("\(prefix)\(name).json")
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         let decoded = try decoder.decode(type, from: original)
         let wire = try decoder.decode(JSONValue.self, from: original)
         let encoded = try decoder.decode(JSONValue.self, from: encoder.encode(decoded))
-        #expect(encoded == wire, "contract_\(name).json")
+        #expect(encoded == wire, "\(prefix)\(name).json")
 
         // Change one field at a time so missing nested fields are tested in the
         // context of their containing record and tagged arm.
@@ -321,7 +378,7 @@ struct ContractFixtureTests {
 
         try omitKeys(wire, at: "") { missing, location in
             let data = try encoder.encode(missing)
-            #expect(throws: DecodingError.self, "contract_\(name).json accepted missing \(location)") {
+            #expect(throws: DecodingError.self, "\(prefix)\(name).json accepted missing \(location)") {
                 try decoder.decode(type, from: data)
             }
         }

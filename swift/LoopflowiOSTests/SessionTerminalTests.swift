@@ -3,6 +3,8 @@ import LoopflowDesign
 import Loopflow
 import XCTest
 import UIKit
+import SwiftUI
+import ViewInspector
 @testable import LoopflowMobile
 @testable import LoopflowiOS
 
@@ -66,12 +68,26 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await waitUntil("terminal did not start receiving bytes") { carrier.waiting }
+        try await until("terminal did not start receiving bytes") { carrier.waiting }
         link.close()
         XCTAssertTrue(carrier.closed)
     }
 
-    func testTerminalTapCannotFocusWithoutAHardwareKeyboard() async throws {
+    private final class Tap: UITapGestureRecognizer {
+        var point = CGPoint.zero
+        override func location(in view: UIView?) -> CGPoint {
+            view?.convert(point, from: nil) ?? point
+        }
+    }
+
+    private func tap(_ controller: SessionTerminalController, row: Int) {
+        let terminal = controller.terminal
+        let tap = Tap()
+        tap.point = terminal.convert(CGPoint(x: 10, y: (CGFloat(row) + 0.5) * terminal.rowHeight), to: nil)
+        controller.tapped(tap)
+    }
+
+    func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
         let (_, client, task) = try await remoteTask()
         let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -81,26 +97,227 @@ final class SessionTerminalTests: XCTestCase {
         controller.loadViewIfNeeded()
         let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
         XCTAssertEqual(scroll.keyboardDismissMode, .interactive)
-        controller.focusTerminal()
+        controller.view.layoutIfNeeded()
+        tap(controller, row: 0)
         XCTAssertFalse(controller.terminal.isFirstResponder)
         controller.hardwareKeyboardConnected = true
-        controller.focusTerminal()
+        var links: [TerminalHyperlink] = []
+        controller.onLink = { links.append($0) }
+        controller.terminal.feed(Data((0..<200).map { "https://example.org/\($0)\r\n\r\n" }.joined().utf8))
+        try await until { scroll.contentOffset.y > 0 }
+        controller.terminal.scroll(toRow: 40)
+        try await until { abs(scroll.contentOffset.y - 40 * controller.terminal.rowHeight) < 1 }
+        tap(controller, row: 2)
+        tap(controller, row: 3)
+        XCTAssertEqual(links, Array(repeating: .init(target: "https://example.org/21"), count: 2))
+        XCTAssertFalse(controller.terminal.isFirstResponder)
+        controller.terminal.feed(Data("\u{1b}c".utf8))
+        tap(controller, row: 0)
         XCTAssertTrue(controller.terminal.isFirstResponder)
         controller.hardwareKeyboardConnected = false
         XCTAssertFalse(controller.terminal.isFirstResponder)
     }
 
-    private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
-        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
-        let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
-        defer { try? feed.forget() }
-        await feed.start()
-        try await waitUntil("task feed did not load") { feed.loaded }
-        return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
+    private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
+        -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
+        let (server, feed, task) = try await startTask(terminal: carrier)
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        root.deck.select(task)
+        root.deck.rest(on: panel)
+        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+        let target: TerminalTarget = panel == .companion ? .shell : .session(try XCTUnwrap(task.primarySession))
+        workspace.terminal.open(target, client: feed.client, task: task)
+        return (server, root, workspace)
     }
 
-    private func waitUntil(_ failure: @autoclosure () -> String, _ ready: () -> Bool) async throws {
+    func testTerminalRefusesUnsafeLinksWithoutAnOpenAction() async throws {
+        let (_, root, workspace) = try await terminalDeck(HeldTerminal())
+        defer { workspace.terminal.close() }
+        let view = try workspace.inspect().find(TerminalView.self).actualView()
+        for (target, message) in [
+            ("slack://channel", "Terminal links cannot start apps. Open it yourself: slack://channel"),
+            ("https://user@example.com", "Invalid web link."),
+            ("/checkout/loo-10/file", "This file reference is outside the Workspace."),
+        ] {
+            view.openLink(.init(target: target))
+            XCTAssertEqual(root.feed.notices.current?.text, message)
+            XCTAssertNil(root.feed.notices.current?.action)
+            XCTAssertNil(workspace.sheet.top)
+        }
+    }
+
+    func testTerminalLinkNoticeAndFileSheet() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            for panel in [MobilePanelDeck.Panel.chat, .companion] {
+                let carrier = HeldTerminal()
+                let (server, root, workspace) = try await terminalDeck(carrier, panel: panel)
+                defer { workspace.terminal.close(); root.feed.stop() }
+                var opened: URL?
+                let view = root.environment(\.scenePhase, .active).environment(\.theme, theme)
+                    .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
+                    .environment(\.openURL, OpenURLAction { opened = $0; return .handled })
+                let scene = panel == .chat ? "notice" : "file"
+                try await capture(view, name: "terminal-\(scene)-\(theme.name)", width: 375) { window in
+                    try await self.until { carrier.waiting }
+                    try carrier.attach()
+                    try await self.until { workspace.terminal.link?.state == .live }
+                    let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                    let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
+                    let pr = "github.com/loopflowstudio/loopflow/pull/2252"
+                    let url = "https://\(pr)?tab=files"
+                    let file = "file://machine/checkout/loo-1/AGENTS.md#L12-L15"
+                    let output = "\u{1b}[5;1HPull request published\r\n\(url)"
+                        + "\u{1b}[9;1H\u{1b}]8;;\(file)\u{7}guide\u{1b}]8;;\u{7}"
+                    surface.feed(Data(output.utf8))
+                    surface.prepareFrame()
+                    if panel == .chat {
+                        self.tap(controller, row: 5)
+                        let notice = try XCTUnwrap(root.feed.notices.current)
+                        XCTAssertEqual(notice.text, pr)
+                        XCTAssertEqual(notice.action?.title, "Open link")
+                        XCTAssertNil(opened)
+                        notice.action?.perform()
+                        XCTAssertEqual(opened?.absoluteString, url)
+                    } else {
+                        self.tap(controller, row: 8)
+                        XCTAssertEqual(workspace.sheet.top, .file(path: "AGENTS.md", line: 12))
+                        try await self.until { workspace.terminal.link == nil }
+                    }
+                    try await Task.sleep(for: .milliseconds(500))
+                }
+                if panel == .companion {
+                    let reads = await server.fileReads
+                    XCTAssertTrue(reads.contains("AGENTS.md"))
+                }
+            }
+        }
+    }
+
+    func testOpeningSheetWhileReplyStallsLeavesOriginalInChat() async throws {
+        let carrier = HeldTerminal()
+        let (server, root, workspace) = try await terminalDeck(carrier)
+        defer { workspace.terminal.close() }
+        let session = try XCTUnwrap(workspace.task.primarySession)
+        let link = try XCTUnwrap(workspace.terminal.link)
+        try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
+            try await self.until { carrier.waiting }
+            try carrier.attach()
+            try await self.until { link.state == .live }
+            let original = "Check the last command"
+            link.replies.edit(original, for: .session(session))
+            XCTAssertTrue(link.reply(original, bracketed: false))
+            try await self.until { carrier.stalled }
+            workspace.sheet.present(.headlessSessions)
+            try await self.until { workspace.terminal.link == nil }
+            workspace.sheet.dismissAll()
+            let copy = try workspace.inspect().find(TerminalRecoveryView.self)
+            XCTAssertNoThrow(try copy.find(text: original))
+            XCTAssertNoThrow(try copy.find(text: "Session · Chat"))
+            XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+        }
+        XCTAssertTrue(carrier.closed)
+        XCTAssertEqual(carrier.inputs.count, 1)
+        let operations = await server.terminalOperations
+        XCTAssertEqual(operations, ["session.attach"])
+    }
+
+    func testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy() async throws {
+        let carrier = HeldTerminal()
+        let (server, client, task) = try await remoteTask(terminal: carrier)
+        let session = try XCTUnwrap(task.primarySession)
+        let link = TerminalLink(client: client, task: task, target: .session(session))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await until { carrier.waiting }
+        try carrier.attach()
+        try await until { link.state == .live }
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
+                                openLink: { _ in }, showChanges: {})
+        let text = "Check the changed files"
+        try view.inspect().find(ViewType.TextField.self).setInput(text)
+        // No controller is mounted yet. The button must leave the field alone.
+        try view.inspect().find(ViewType.Button.self) { try $0.accessibilityLabel().string() == "Send reply" }.tap()
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), text)
+        XCTAssertEqual(link.replies.draft(for: .session(session)), text)
+        let directory = SessionTranscriptCache(machineID: client.savedMachine.machineID).draftDirectory
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+        XCTAssertFalse(link.reply(text, bracketed: false))
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), text)
+        XCTAssertTrue(carrier.inputs.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        try view.inspect().find(button: "Retry").tap()
+        XCTAssertNil(link.replies.warning)
+        XCTAssertTrue(link.reply(text, bracketed: false))
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), "")
+        try await until { carrier.stalled }
+        carrier.close()
+        try await until { if case .disconnected = link.state { return true }; return false }
+        XCTAssertNoThrow(try view.inspect().find(text: text))
+        try view.inspect().find(button: "Dismiss").tap()
+        XCTAssertTrue(link.replies.uncertain.isEmpty)
+        XCTAssertEqual(carrier.inputs.count, 1)
+        let operations = await server.terminalOperations
+        XCTAssertEqual(operations, ["session.attach"])
+    }
+
+    func testCloseWithReplyStalled() async throws {
+        for stall in [0, 1] {
+            let carrier = HeldTerminal()
+            carrier.stall = stall
+            let (server, client, task) = try await remoteTask(terminal: carrier)
+            let session = try XCTUnwrap(task.primarySession)
+            let link = TerminalLink(client: client, task: task, target: .session(session))
+            let controller = SessionTerminalController(link: link)
+            defer { link.close(); controller.terminal.close() }
+            link.fit(columns: 46, rows: 40)
+            try await until { carrier.waiting }
+            try carrier.attach()
+            try await until { link.state == .live }
+            let original = "one\ntwo\u{1b}"
+            link.replies.edit(original, for: .session(session))
+            XCTAssertFalse(TerminalActions().reply(original))
+            XCTAssertFalse(controller.reply("\u{1b}"))
+            XCTAssertEqual(link.replies.draft(for: .session(session)), original)
+            XCTAssertTrue(controller.reply(original))
+            XCTAssertEqual(link.replies.draft(for: .session(session)), "")
+            XCTAssertTrue(link.replies.uncertain.isEmpty)
+            link.replies.edit("next", for: .session(session))
+            try await until { carrier.stalled || carrier.written == 1 }
+            link.close()
+            XCTAssertFalse(controller.reply("next"))
+            XCTAssertEqual(link.replies.uncertain.map(\.text), [original])
+            let restored = server.client().terminalReplies(for: task.id)
+            XCTAssertEqual(restored.uncertain.map(\.address), [.session(session)])
+            XCTAssertEqual(restored.uncertain.map(\.text), [original])
+            XCTAssertEqual(restored.draft(for: .session(session)), "next")
+            let operations = await server.terminalOperations
+            XCTAssertEqual(operations, ["session.attach"])
+            XCTAssertEqual(carrier.inputs, [try OwnerStream.input(Data("one two\r".utf8))])
+            XCTAssertEqual(carrier.written, stall)
+            let directory = SessionTranscriptCache(machineID: client.savedMachine.machineID).draftDirectory
+            XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+    }
+
+    private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
+        let (server, feed, task) = try await startTask(terminal: terminal)
+        feed.stop()
+        return (server, feed.client, task)
+    }
+
+    private func startTask(terminal: HeldTerminal?) async throws -> (HeldServer, TaskFeed, MobileTask) {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
+        let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
+        let feed = TaskFeed(client: client)
+        addTeardownBlock { @MainActor in try feed.forget() }
+        await feed.start()
+        try await until("task feed did not load") { feed.loaded }
+        return (server, feed, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
+    }
+
+    private func until(_ failure: @autoclosure () -> String = "The terminal fixture did not respond", _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !ready() {
             guard ContinuousClock.now < deadline else { throw RegistryQueryError(failure()) }
@@ -113,13 +330,34 @@ final class SessionTerminalTests: XCTestCase {
         var waiting: Bool { receive != nil }
         private(set) var closed = false
 
-        func sendBytes(_ bytes: Data) async throws {}
+        var stall = 0
+        private var write: CheckedContinuation<Void, any Error>?
+        var stalled: Bool { write != nil }
+        private(set) var inputs: [Data] = []
+        private(set) var written = 0
+
+        func attach() throws {
+            let reply = Data(#"{"answers":1,"seq":2,"kind":"attached","viewer":"phone","nonce":"fixture","terminal":true,"owner":"phone"}"#.utf8)
+            let resize = Data("\u{1b}_lf1;fixture;{\"seq\":3,\"type\":\"resize\",\"rows\":40,\"cols\":46}\u{1b}\\".utf8)
+            receive?.resume(returning: try OwnerStream.frame(.reply, body: reply) + OwnerStream.frame(.out, body: resize))
+            receive = nil
+        }
+
+        func sendBytes(_ bytes: Data) async throws {
+            guard bytes.first == OwnerTag.input.rawValue else { return }
+            inputs.append(bytes)
+            if written == stall { try await withCheckedThrowingContinuation { write = $0 } }
+            written += 1
+        }
+
         func receiveBytes() async throws -> Data {
             try await withCheckedThrowingContinuation { receive = $0 }
         }
 
         func close() {
             closed = true
+            write?.resume(throwing: CancellationError())
+            write = nil
             receive?.resume(throwing: CancellationError())
             receive = nil
         }
@@ -132,6 +370,50 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(grid.rows, Int(size.height_px / size.cell_height_px))
         XCTAssertGreaterThan(grid.columns, 20)
         XCTAssertGreaterThan(grid.rows, 10)
+    }
+
+    private func target(row: Int) -> String? {
+        terminal.linkTarget(at: CGPoint(x: 10, y: (CGFloat(row) + 0.5) * terminal.rowHeight))
+    }
+
+    private func assertProbeSentNothing() {
+        // Writes arrive asynchronously. Wait for a key sent after the probe.
+        terminal.press(usage: DesktopKey.enter.usage)
+        wait("Return never arrived") { written.last == 13 }
+        XCTAssertEqual(String(decoding: written, as: UTF8.self), "\r")
+    }
+
+    func testLayoutAfterCloseCannotReopenTheSurface() {
+        feed("https://example.org")
+        terminal.close()
+        terminal.setNeedsLayout()
+        terminal.layoutIfNeeded()
+        XCTAssertNil(terminal.surface)
+        XCTAssertNil(target(row: 0))
+    }
+
+    func testRepeatedAndWrappedTerminalLinks() throws {
+        let file = "file:///checkout/AGENTS.md#L12"
+        let wrapped = "https://example.com/" + String(repeating: "x", count: try XCTUnwrap(grid).columns)
+        feed("\u{1b}]8;;\(file)\u{7}guide\u{1b}]8;;\u{7}\r\nhttps://example.org\r\n\(wrapped)")
+        XCTAssertEqual(target(row: 0), file)
+        XCTAssertEqual(target(row: 0), file)
+        XCTAssertEqual(target(row: 1), "https://example.org")
+        XCTAssertEqual(target(row: 3), wrapped)
+        XCTAssertNil(target(row: 4))
+        assertProbeSentNothing()
+    }
+
+    func testLinkUnderButtonTracking() {
+        feed("\u{1b}[?1002h\u{1b}[?1006hhttps://example.org")
+        XCTAssertEqual(target(row: 0), "https://example.org")
+        assertProbeSentNothing()
+    }
+
+    func testAnyMotionTrackingSkipsLinkProbe() {
+        feed("\u{1b}[?1003h\u{1b}[?1006hhttps://example.org")
+        XCTAssertNil(target(row: 0))
+        assertProbeSentNothing()
     }
 
     func testAnswersTheProgramStatusQuery() {
@@ -156,14 +438,14 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertFalse(terminal.bracketedPaste)
         feed("\u{1b}[?2004h")
         XCTAssertTrue(terminal.bracketedPaste)
-        XCTAssertEqual(SessionTerminalController.replyBytes("one\ntwo\u{1b}", bracketed: true),
-                       Data("\u{1b}[200~one\ntwo\u{1b}[201~".utf8))
-        XCTAssertEqual(SessionTerminalController.replyBytes("one\ntwo", bracketed: false), Data("one two".utf8))
-        XCTAssertNil(SessionTerminalController.replyBytes("\u{1b}\u{7}", bracketed: true))
+        XCTAssertEqual(RemoteAttachment.replyBytes("one\ntwo\u{1b}", bracketed: true),
+                       Data("\u{1b}[200~one\ntwo\u{1b}[201~\r".utf8))
+        XCTAssertEqual(RemoteAttachment.replyBytes("one\ntwo", bracketed: false), Data("one two\r".utf8))
+        XCTAssertNil(RemoteAttachment.replyBytes("\u{1b}\u{7}", bracketed: true))
     }
 
     private func waitForScroll(_ message: String, until ready: () -> Bool) async throws {
-        try await waitUntil("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))") {
+        try await until("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))") {
             if ready() { return true }
             // Ghostty publishes the scrollbar on draw. The fixture is offscreen.
             terminal.prepareFrame()

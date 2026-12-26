@@ -30,7 +30,7 @@ use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    CheckpointOutcome, MachineReading, MachineState, SessionContinuity, SessionLiveTail,
+    CheckpointOutcome, FleetState, MachineState, SessionContinuity, SessionLiveTail,
     SessionTurnDiff, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -275,7 +275,7 @@ pub enum Read {
     },
     /// Execution across registered Machines, optionally filtered by Work status.
     #[serde(rename = "machines.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<MachineReading<MachineState>>>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<FleetState>()))]
     MachinesState {
         #[serde(deserialize_with = "Option::deserialize")]
         status: Option<Vec<WorkExecutionStatus>>,
@@ -456,6 +456,16 @@ pub enum Read {
     #[serde(rename = "server.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::client::Status>()))]
     ServerStatus {},
+    /// Machine-local repository membership and folder discovery errors.
+    #[serde(rename = "portfolio.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::portfolio::Portfolio>()))]
+    PortfolioGet {},
+    /// Repository usage over 24 hours, 7 days and 30 days, with Machine coverage.
+    #[serde(rename = "usage.repositories")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RepositoryUsageSeries>()))]
+    UsageRepositories {
+        as_of: loopflow_model::contract::UnixSeconds,
+    },
     /// Synced per-Skill usage and Work spend, over a half-open UTC date range.
     #[serde(rename = "usage.report")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
@@ -499,6 +509,10 @@ pub enum Read {
     #[serde(rename = "machine.doctor")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::doctor::DoctorReport>()))]
     MachineDoctor {},
+    /// File access for a new held agent on this Machine. Null off macOS.
+    #[serde(rename = "machine.file_access")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::FileAccess>>()))]
+    MachineFileAccess {},
     /// `lf repo ci --since <since> [--wave <wave>] [--repo <repo>]`:
     /// how failed CI was detected, repaired and landed on this Machine.
     #[serde(rename = "repo.ci")]
@@ -595,6 +609,8 @@ impl Read {
             Self::HarnessCatalog { .. }
             | Self::MachineStateGet { .. }
             | Self::SteerGet { .. }
+            | Self::PortfolioGet {}
+            | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
@@ -722,6 +738,7 @@ impl Read {
             }
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
 
+            Self::MachineFileAccess {} => return None,
             Self::MachineDoctor {} => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
@@ -1220,12 +1237,14 @@ impl Read {
             Self::FlowList { directory } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog(
                     &loopflow_execution::repo::working_directory_in(directory)?,
+                    crate::lf::navigation::command_delivery,
                 )?)
             }
             Self::FlowShow { directory, name } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog_entry(
                     name,
                     &loopflow_execution::repo::working_directory_in(directory)?,
+                    crate::lf::navigation::command_delivery,
                 )?)
             }
             Self::MemoryBudget { directory, work_id } => value(&super::context::report(
@@ -1236,6 +1255,12 @@ impl Read {
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
+            Self::PortfolioGet {} => {
+                value(&loopflow_execution::portfolio::read_in(Path::new("/"))?)
+            }
+            Self::UsageRepositories { as_of } => value(
+                &loopflow_execution::ops::work::repository_usage_series(*as_of)?,
+            ),
             Self::UsageReport {
                 work_id,
                 from,
@@ -1283,6 +1308,7 @@ impl Read {
                 Ok(repo.to_string().into())
             }
 
+            Self::MachineFileAccess {} => value(&loopflow_execution::file_access::read()),
             Self::MachineDoctor {} => value(&super::doctor::report()?),
             Self::RepoCi { since, wave, repo } => value(&loopflow_execution::engine::repo::ci(
                 since,
@@ -1343,11 +1369,14 @@ impl Read {
             | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::PortfolioGet {}
+            | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::WorkShow { .. }
             | Self::WorkList { .. }
             | Self::MachineList {}
             | Self::RepoPath { .. }
+            | Self::MachineFileAccess {}
             | Self::MachineDoctor {}
             | Self::RepoCi { .. }
             | Self::ServerStatus {} => None,

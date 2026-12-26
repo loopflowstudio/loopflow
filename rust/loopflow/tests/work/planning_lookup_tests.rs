@@ -126,14 +126,17 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
     ] {
         assert!(!lf(&["task", "pane", selector, "--json"]).status.success());
         let output = lf(&["task", "status", selector]);
-        assert!(output.status.success(), "{selector}");
-        let text = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(1), "{selector}");
+        assert!(output.stdout.is_empty());
+        let text = String::from_utf8_lossy(&output.stderr);
         assert!(
             text.contains(&format!("Tracker state: {evidence}")),
             "{text}"
         );
-        assert!(text.contains("No Work saved for this selector"), "{text}");
-        assert!(text.contains("No execution allocated."), "{text}");
+        assert!(
+            text.contains(&format!("Work {selector:?} was not found")),
+            "{text}"
+        );
         assert_eq!(text.contains("\nPlanning: "), error, "{text}");
     }
     assert_eq!(runtime.block_on(store.list_tasks(None)).unwrap().len(), 3);

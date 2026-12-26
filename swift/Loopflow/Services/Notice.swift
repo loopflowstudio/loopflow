@@ -170,9 +170,14 @@ struct NoticePill: View {
                     center.dismiss()
                     action.perform()
                 }
+                #if os(iOS)
+                .buttonStyle(LoopflowButtonStyle(.quiet))
+                .layoutPriority(1)
+                #else
                 .buttonStyle(.plain)
                 .fontWeight(.semibold)
                 .foregroundStyle(palette.success)
+                #endif
                 .help(action.help ?? action.title)
                 .accessibilityIdentifier("notice-action")
             }

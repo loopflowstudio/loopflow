@@ -48,6 +48,22 @@ pub fn key() -> Result<[u8; 32], super::token_crypto::TokenCryptoError> {
     Ok([7; 32])
 }
 
+/// Exercise persistent-store policy even when Cargo builds under /tmp.
+pub fn persistent_home() -> Option<tempfile::TempDir> {
+    let roots = crate::address::TemporaryRoots::new(|path| path.canonicalize().ok());
+    let binary = std::env::current_exe().unwrap();
+    let target = binary.parent().unwrap().to_path_buf();
+    let home = [Some(target), std::env::home_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|path| !roots.contains_resolving_links(path))
+        .find_map(|path| tempfile::tempdir_in(path).ok());
+    if home.is_none() {
+        eprintln!("No writable directory outside temporary storage for persistent-store test");
+    }
+    home
+}
+
 pub fn open(path: &Path) -> StoreResult<SqliteStore> {
     SqliteStore::open_ephemeral_prepared(path, &build(), &observers(), key)
 }
@@ -89,6 +105,16 @@ pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
 
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
+    exchange_with_tracker(local, local_repo, hub, hub_repo, None)
+}
+
+pub fn exchange_with_tracker(
+    local: &SqliteStore,
+    local_repo: &str,
+    hub: &SqliteStore,
+    hub_repo: &str,
+    tracker: Option<crate::planning_sync::TrackerKind>,
+) {
     use crate::sqlite::plan_carriers::NotTaken;
     let scope = local.plan_scope(local_repo).unwrap().unwrap();
     let held = local.select_carrier(local_repo, &scope, "hub").unwrap();
@@ -104,6 +130,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
                 page.seq,
                 &Default::default(),
                 &held.peer,
+                tracker,
             )
             .unwrap()
     };
@@ -132,7 +159,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         .unwrap()
     {
         skipped = hub
-            .receive_plan_upload(hub_repo, &request, &Default::default(), None)
+            .receive_plan_upload(hub_repo, &request, &Default::default(), tracker)
             .unwrap();
         local
             .acknowledge_plan_upload(
@@ -188,7 +215,17 @@ impl SqliteStore {
     }
 
     pub fn pending_project_fields(&self, project: &ProjectId) -> StoreResult<Vec<TrackerAction>> {
-        self.pending_fields(&ActionOwner::Project(project.clone()))
+        self.pending_fields(&ActionOwner::Project(self.project_work(project)))
+    }
+
+    pub fn project_work(&self, project: &ProjectId) -> loopflow_model::id::WorkId {
+        self.project(project)
+            .unwrap()
+            .unwrap()
+            .wave_id
+            .as_str()
+            .parse()
+            .unwrap()
     }
 
     fn pending_fields(&self, owner: &ActionOwner) -> StoreResult<Vec<TrackerAction>> {
@@ -215,6 +252,17 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         edit(self, project.as_str(), values)
     }
+}
+
+pub fn set_assignee(store: &SqliteStore, task: &TaskId, assignee: Option<&str>) {
+    edit(
+        store,
+        task.as_str(),
+        &[loopflow_model::plan::WorkValue::TaskAssignee(
+            assignee.map(str::to_owned),
+        )],
+    )
+    .unwrap();
 }
 
 pub fn edit(
@@ -279,10 +327,16 @@ fn native_thread(session: &str) -> String {
 /// Attach a fixture Session and select its native thread for tool callbacks.
 pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store.test_session(session, &crate::session_record::new_artifact_key());
-    attach_steer_session(store, session, &native_thread(session))
+    attach_steer_session(store, session, &native_thread(session), 1)
 }
 
-pub fn attach_steer_session(store: &SqliteStore, session: &str, thread: &str) -> SteerAdapter {
+/// Use the test process's real start time when a Machine server can reap agents.
+pub fn attach_steer_session(
+    store: &SqliteStore,
+    session: &str,
+    thread: &str,
+    started_at: i64,
+) -> SteerAdapter {
     let process = store.test_lf_process();
     let claim = store
         .attach_session(
@@ -297,7 +351,7 @@ pub fn attach_steer_session(store: &SqliteStore, session: &str, thread: &str) ->
         )
         .unwrap();
     store
-        .record_agent_process_identity(session, &claim, std::process::id(), 1)
+        .record_agent_process_identity(session, &claim, std::process::id(), started_at)
         .unwrap();
     let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
     store
@@ -665,4 +719,30 @@ pub fn session_fence_file(database: &Path, locator: &str) -> StoreResult<std::fs
 
 pub fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResult<()> {
     crate::migration_runner::validate_persisted_json(conn)
+}
+
+/// The released adoption migration creates the IDs, including a Project
+/// known only through its chapter receipt.
+pub fn seed_adoption_projects(conn: &rusqlite::Connection, repo: &str) {
+    use crate::migration_runner::{apply_before_migration, apply_released_planning_fixture};
+    apply_before_migration(&observers(), &build(), conn, "0.12.29.001_release");
+    conn.execute(
+        "INSERT INTO waves(id,name,repo,created_at) VALUES
+            ('11111111-2222-4333-8444-555555555555','infra',?1,1),
+            ('22222222-2222-4333-8444-555555555555','ops',?1,1)",
+        [repo],
+    )
+    .unwrap();
+    conn.execute_batch(r#"
+            INSERT INTO pm_snapshots(wave_id,provider,initiative,synced_at,payload)
+            SELECT id,'linear','initiative',3,'{"projects":[
+                {"id":"first","slug":"first","name":"First","summary":"","description":"","workflow":"","initiative_ids":[],"team_ids":[],"krs":[],"metric_targets":[],"revision":"2026-10-10T12:00:00Z"},
+                {"id":"second","slug":"second","name":"Second","summary":"","description":"","workflow":"","initiative_ids":[],"team_ids":[],"krs":[],"metric_targets":[],"revision":"2026-10-10T12:00:00Z"}
+            ],"items":[]}' FROM waves WHERE name='infra';
+            INSERT INTO wave_chapters(wave_id,chapter_id,project_id,current,receipt)
+            SELECT id,'third','third',1,'{"created_at":2}' FROM waves WHERE name='ops';
+        "#).unwrap();
+    apply_released_planning_fixture(&observers(), &build(), conn);
+    conn.execute_batch("INSERT INTO tasks(id,project_id,external_issue_id,issue_identifier,created_at,workspace_slug)
+            SELECT 'task_33333333333333333333333333333333',id,'issue','OPS-1',4,'ops-1' FROM projects WHERE external_project_id='first';").unwrap();
 }

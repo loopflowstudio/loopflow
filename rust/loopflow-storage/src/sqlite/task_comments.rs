@@ -224,8 +224,21 @@ impl SqliteStore {
     }
 
     pub fn append_task_comment(&self, task: &TaskId, comment: &TaskComment) -> StoreResult<()> {
+        self.append_comment(task, comment, None, None).map(|_| ())
+    }
+
+    pub fn append_comment(
+        &self,
+        task: &TaskId,
+        comment: &TaskComment,
+        request: Option<&super::steer_receipts::SteerRequest>,
+        fallback: Option<&loopflow_model::durable::MachineRef>,
+    ) -> StoreResult<Option<loopflow_model::id::SteerId>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(request) = request {
+            request.require_new(&tx)?;
+        }
         let task = super::children::task_on(&tx, task)?.ok_or(StoreError::NotFound)?;
         super::children::require_task_not_deleted(&tx, &task)?;
         let created_at = comment.created_at.as_deref().ok_or_else(|| {
@@ -257,12 +270,23 @@ impl SqliteStore {
                     "comment identity already belongs to another comment".into(),
                 ));
             }
-            return Ok(());
+            if request.is_some() {
+                return Err(StoreError::InvalidData(
+                    "steer requires a new comment".into(),
+                ));
+            }
+            return Ok(None);
         }
         insert_authored_comment(&tx, &task.id, comment)?;
-        comment_steer_in(&tx, &task.id, comment)?;
+        let steer = comment_steer_in(&tx, &task.id, comment)?;
+        if let Some(request) = request {
+            let id = steer
+                .as_ref()
+                .ok_or_else(|| StoreError::InvalidData("comment derived no steer".into()))?;
+            request.saved(&tx, id, Some((&task.identifier, &comment.id, fallback)))?;
+        }
         tx.commit()?;
-        Ok(())
+        Ok(steer)
     }
 
     /// Which transport has acknowledged this exact local comment, if any.
@@ -306,14 +330,14 @@ pub(super) fn comment_steer_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
     comment: &TaskComment,
-) -> StoreResult<()> {
+) -> StoreResult<Option<loopflow_model::id::SteerId>> {
     let name = match &comment.author {
         TaskCommentAuthor::Person { name } => name,
         TaskCommentAuthor::Session { requester, .. } => requester,
-        TaskCommentAuthor::Integration => return Ok(()),
+        TaskCommentAuthor::Integration => return Ok(None),
     };
     if !loopflow_model::comment::is_direction_comment(&comment.body, Some("local")) {
-        return Ok(());
+        return Ok(None);
     }
     let text = match &comment.author {
         TaskCommentAuthor::Person { name: None } => format!(
@@ -330,7 +354,7 @@ pub(super) fn comment_steer_in(
     } else {
         crate::steer::SteerDeliveryMode::Immediate
     };
-    crate::steer::SteerOwner::Task(task.clone()).save(
+    let steer = crate::steer::SteerOwner::Task(task.clone()).save(
         tx,
         &format!("comment:{}", comment.id),
         "local",
@@ -341,7 +365,7 @@ pub(super) fn comment_steer_in(
         &text,
         delivery,
     )?;
-    Ok(())
+    Ok(Some(steer.id))
 }
 
 #[cfg(test)]

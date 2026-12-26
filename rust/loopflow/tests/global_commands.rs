@@ -246,7 +246,7 @@ fn installation_uses_candidate_authority_from_any_checkout() {
     assert_eq!(account, Path::new("/home/lf-task-proof"));
     let _env = support::EnvGuard::with_home(&[], Some(&account));
     let outside = tempfile::tempdir().unwrap();
-    let repo = TestRepo::new();
+    let repo = TestRepo::new_in(&account);
     repo.create_branch("install-task");
     let task = support::register_task_with_pr(
         &account.join(".lf"),
@@ -322,6 +322,76 @@ fn private_install_leaves_an_unreadable_task_registry_untouched() {
         b"not a compatible Task registry"
     );
     assert!(fs::symlink_metadata(&target).unwrap().is_file());
+}
+
+#[test]
+fn work_ls_all_set_aside() {
+    use loopflow_execution::store::machines;
+    use loopflow_model::{durable::MachineId, id::WorkId, plan::PlanField};
+
+    let Some(checkout_parent) = loopflow_storage::test_fixture::persistent_home() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let store =
+        loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
+    let missing = checkout_parent.path().join("missing-checkout");
+    let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
+    let repository = WorkId::parse(id.as_str()).unwrap();
+    store
+        .save_work(
+            &WorkId::new(),
+            &[
+                PlanField::Parent(Some(repository.clone())),
+                PlanField::Title(Some("Retained child".into())),
+            ],
+            None,
+        )
+        .unwrap();
+    let read = |args: &[&str]| success(command(home.path(), home.path(), args).output().unwrap());
+    let fleet: loopflow_model::contract::FleetState =
+        serde_json::from_str(&read(&["machine", "state", "--json"])).unwrap();
+    let plain = read(&["work", "ls", "--all"]);
+    assert_eq!(
+        plain,
+        format!(
+            "My Work · saved plan\n\nSet aside (1)\n  {repository} — Checkout missing at {}. ({})\n",
+            missing.display(),
+            fleet.machines[0].label
+        )
+    );
+    assert_eq!(read(&["work", "ls"]), plain);
+    let scoped = read(&["work", "ls", "--all", "--work", repository.as_str()]);
+    assert!(
+        scoped.contains("Retained child") && !scoped.contains("Set aside"),
+        "{scoped}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&read(&["work", "ls", "--all", "--json"])).unwrap();
+    assert_eq!(json["works"][2]["title"], "Retained child");
+
+    machines::add_machine(&store, &MachineId::new(), "offline.invalid", "Mini").unwrap();
+    let unread = success(
+        command(home.path(), home.path(), &["work", "ls", "--all"])
+            .env("PATH", home.path())
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        unread.contains("Retained child\n\nNothing set aside. No reading from Mini (unreachable: "),
+        "{unread}"
+    );
+
+    // A broken socket must not make the saved plan unavailable.
+    let socket = loopflow_execution::machine::socket_path_at(&home.path().join(".lf")).unwrap();
+    std::os::unix::fs::symlink(&socket, &socket).unwrap();
+    let unavailable = read(&["work", "ls", "--all"]);
+    fs::remove_file(socket).unwrap();
+    assert!(
+        unavailable.contains("Retained child\n\nSet-aside standing unavailable: "),
+        "{unavailable}"
+    );
 }
 
 #[test]
@@ -1299,7 +1369,7 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
             rusqlite::params![session.id, thread],
         )
         .unwrap();
-        let history = rusqlite::Connection::open(home.join(".lf/history.db")).unwrap();
+        let history = loopflow_storage::history::fixture_writer(&home.join(".lf/loopflow.db"));
         let turn = |seconds: Option<i64>, peak: Option<i64>| {
             history
                 .execute(

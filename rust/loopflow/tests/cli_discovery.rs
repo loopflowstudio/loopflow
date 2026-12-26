@@ -380,6 +380,9 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         &["--no-diff-files"][..],
         &["--no-chrome"][..],
         &["--diff", "invalid"][..],
+        &["open", "--diff"],
+        &["open", "LOO-123", "--diff", "patch"],
+        &["open", "--diff", "--json"],
         &["--chrome", "invalid"][..],
         &["task", "diff", "INF-123", "--files", "--draft"],
         &["wt", "list", "--full"],
@@ -391,6 +394,12 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         assert_eq!(result.status.code(), Some(2), "{args:?}");
         assert!(result.stdout.is_empty(), "{args:?}");
         assert!(!result.stderr.is_empty(), "{args:?}");
+        if args.contains(&"--diff") {
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("unexpected argument '--diff'"),
+                "{args:?}: {result:?}"
+            );
+        }
     }
     assert!(
         !home.path().join(".lf").exists(),
@@ -929,15 +938,18 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "cleanup",
             "credentials",
             "doctor",
+            "holdings",
             "hub",
             "id",
             "ls",
             "ondemand",
             "pool",
+            "resync",
             "rm",
             "run",
             "runs",
-            "state"
+            "state",
+            "update"
         ]
     );
     let help =
@@ -1591,4 +1603,40 @@ fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
             "help",
         ]
     );
+}
+
+#[test]
+fn grouped_work_help_matches_both_entry_points() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let help =
+        |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
+    let work = help(&["work", "--help"]);
+    assert_eq!(work, help(&["help", "work"]));
+    let headings: Vec<_> = work.lines().filter(|line| line.ends_with(':')).collect();
+    assert_eq!(
+        headings,
+        [
+            "Inspect:",
+            "Create & edit:",
+            "Lifecycle:",
+            "Ownership & Machines:",
+            "Options:"
+        ]
+    );
+    let commands: Vec<_> = work
+        .split("Options:")
+        .next()
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "ls", "show", "diff", "wait", "create", "update", "link", "complete", "reopen",
+            "abandon", "attend", "unattend", "claim", "unassign", "move"
+        ]
+    );
+    assert!(!work.contains("Task") && !work.contains("Wave"));
 }

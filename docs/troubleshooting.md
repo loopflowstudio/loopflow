@@ -14,12 +14,13 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Task work sessions and runs | The server restarts conversations of attended manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
 | Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls --work <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf worktree prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf worktree ls` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>` or `lf worktree create <name>` |
+| Working notes (`.lf/scratch/`) | In the worktree, locally in `refs/lf/pruned-scratch/<branch>` after `lf worktree prune`, and (with backup enabled) in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>`, `lf worktree create <name>`, or `git show refs/lf/pruned-scratch/<branch>:plan.md` |
 
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk
+lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, macOS file access
+lf doctor --disk                             # read-only Loopflow disk accounting and prune preview
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
 lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
@@ -36,7 +37,7 @@ lf machine state --json                      # primary Runs and Workspaces acros
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
 | Need to stop it right now | `lf run pause <RUN_ID> --stop` |
 | Need to hold the Flow and keep talking to the Task | `lf run pause <RUN_ID>` (`lf run <ID>` to resume) |
-| Stopped at a failed step, ready to retry | `lf run <ID>` |
+| Stopped at a failed step, ready to retry | `lf run <ID>` or `lf run <RUN_ID>` |
 | Need to redo an earlier step | `lf run <ID> --from <step>` |
 
 ## A Task stopped advancing
@@ -68,9 +69,11 @@ names the exact path and branch to restore before launching.
 
 ## The Task is idle, but waiting on something
 
-Read the Run's state separately from Work ownership (`lf work claim`,
-`lf work unassign`). Start by finding the primary Run and Workspace on this
-Machine. The Work brief and comments are still available when nothing is live.
+A claimed Task can be idle without a live step (`lf work claim` takes ownership
+without starting a Run; `lf work unassign` releases its Run, Workspace, and Flow
+position back to `unstarted`). Start by finding the primary Run and Workspace on
+this Machine. The Work brief and comments are still available when nothing is
+live.
 
 ```bash
 lf work show WORK
@@ -87,11 +90,16 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility, stray processes, and
-disk health separately. It reads storage without initializing it or applying
-migrations, so an incompatible store still reports which Sessions and runs it
-can read. The `disk` check still runs when the store cannot open and warns
-without failing the command.
+Doctor checks installation selection, store compatibility, Loopflow history
+retention, stray processes, and disk health separately. It reads storage
+without initializing it or applying migrations, so an incompatible store still
+reports which Sessions and runs it can read. Default `lf doctor` skips the full
+`workspaces/` walk to stay fast; run `lf doctor --disk` for per-directory and
+per-worktree byte accounting, or `lf doctor --retention` for provider transcript
+retention. The `history` check reports the active `history.retention_days`
+policy (default `90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is
+unreadable or expired history has not been pruned. The `disk` check still runs
+when the store cannot open and warns without failing the command.
 
 If `lf doctor` reports that the store requires a newer reader, keep
 `loopflow.db` and run `lf install` to get a compatible build. The `store`
@@ -108,6 +116,28 @@ and any write that held the store lock for 3 s or more, grouped by the lf
 binary that logged them, with the holder's pids and the function that held the
 lock. Lines from binaries older than this check group as `unidentified (older lf)`.
 
+## macOS file access
+
+If an agent gets `Operation not permitted` opening a file on Desktop or in
+Documents or Downloads, check **System Settings → Privacy & Security →
+Files & Folders → Loopflow**. Turn on the folder if you previously chose
+**Don’t Allow**.
+
+Run `lf machine doctor` and look for `file-access`. An `ok` result with
+Full Disk Access off is normal. macOS asks for each folder separately, and
+doctor cannot tell which folders you allowed.
+
+If doctor warns that agents run as a binary path, use the installed
+`Loopflow.app`. macOS skips folder prompts for a standalone binary, and
+Loopflow omits the System Settings link for that path.
+
+If doctor warns that the running server did not answer, restart it with
+`lf install server` and check `lf server status`.
+
+For broader access, review [what Full Disk Access exposes](security.md#macos-file-access-tcc)
+before choosing **Settings → Machines → Open System Settings** in Loopflow
+Desktop and enabling **Loopflow**.
+
 ## Desktop cannot connect
 
 ```bash
@@ -123,6 +153,8 @@ lf doctor          # installation and store health
 - **This Loopflow (…) can't read what the server (…) sent**: the app and the
   server are different builds. Run `lf install` (do not start a second
   `lf server run` by hand).
+- **Remote Machine runs a different build or protocol revision.** Run
+  `lf machine update <name>` or [match the remote build here](ops.md#keep-remote-machines-on-the-same-build).
 
 ## "Loopflow server is not running"
 
@@ -202,7 +234,9 @@ npm install -g @anthropic-ai/claude-code && claude
 ```
 
 With multiple harnesses installed and no default set, run
-`lf set --global default_agent claude` (or `lf set --global agents claude,codex`).
+`lf set --global default_agent claude` (or `lf set --global agents claude,codex`),
+or choose the Machine’s default in [Loopflow Mobile](surfaces.md#loopflow-mobile)
+when you start Work.
 For OpenCode, install OpenCode 2+ (`npm install -g @opencode/cli`). For
 Antigravity, `brew install --cask antigravity-cli`.
 
@@ -262,6 +296,48 @@ lf work show <ID> --json
 lf run ls --work <ID>
 ```
 
+## Checkout missing or removed
+
+If a Run reports `Checkout missing at <path>` or `Removed from this Machine's
+portfolio`, reconnect the repository on the Machine that runs the Work.
+Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
+use the repository ID printed in the error.
+
+- For a moved checkout, choose **Locate…** or run `lf repo --relocate <repo-id>`
+  inside the moved folder.
+- For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
+  inside the checkout. Restoring the folder alone leaves it removed.
+- For a deleted checkout, run the suggested `git clone` command if available.
+  Enter the clone and run `lf repo --relocate <repo-id>`. Use
+  `lf repo --bind <repo-id>` if this Machine never registered the repository.
+
+Retry the Run after reconnecting.
+
+See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
+the server wire error and receipt rules.
+
+## Temporary-directory checkout refused
+
+If you see `refusing to register temporary checkout`, Loopflow has kept a
+throwaway checkout out of your persistent Work list. This applies to `/tmp`,
+`/var/tmp`, `$TMPDIR`, macOS `/var/folders/*/*/T`, and symlinks into them.
+
+Move the checkout outside temporary storage to track it in your usual store.
+For a disposable experiment, run the commands in a subshell so they share a
+temporary store and leave your regular `LF_HOME` unchanged.
+
+```bash
+(
+  LF_HOME="$(mktemp -d)" || exit 1
+  export LF_HOME
+  lf repo
+  lf work create "Try an idea"
+)
+```
+
+Plain `lf` on `main` and Git delivery commands such as `lf ws commit` work in
+place without registering the checkout.
+
 ## Context too large
 
 ```bash
@@ -272,6 +348,33 @@ lf usage <ID> --context                      # breakdown by source against budge
 
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
 entries with `lf memory retire <id>`, or trim the scratch directory.
+
+## A live Session lost its checkout
+
+```text
+$ lf session show session_675c
+session_675c · active · Fix paging
+agent: claude:opus
+ws: /Users/you/.lf/workspaces/app-30115cfb/spike (unavailable: Checkout is missing on disk)
+status: running · checkout missing
+next: lf session transcript session_675c · lf session steers session_675c
+```
+
+Stop the Session, then run `lf resume <session>` to continue in the
+repository's main checkout. To keep working at the original path, recreate
+the worktree before resuming. Resuming a running Session leaves it in place.
+
+If another tool removes a live checkout, `lf session show` and `lf session ls`
+append ` · checkout missing` to the running status, preserving restart details.
+Their JSON includes `status_line` and `workspace.unavailable` even for standalone
+Sessions.
+
+Claude, Codex, Antigravity, Pi and OpenCode hooks tell the agent which
+directory disappeared and where to find the main checkout when available.
+The notice repeats on a new prompt or compaction and clears when the
+directory returns. If Codex tries to enter the deleted directory before
+starting a hook, the OS can prevent the hook from running. The CLI still
+reports the missing checkout.
 
 ## Disk filling up, stale worktrees, and branches
 
@@ -299,24 +402,126 @@ receipt surfaces as an `unknown` notice rather than healthy or an error
 (`lf doctor` warns and exits `0`).
 
 ```bash
-lf worktree prune --dry-run                  # preview finished worktree cleanup (`lf wt prune`)
-lf worktree prune                            # remove finished worktrees and branches
+lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims
+lf machine doctor --prune                    # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
+lf worktree prune --dry-run                  # preview worktree cleanup for one repository (`lf wt prune`)
+lf worktree prune --builds --dry-run         # preview build-output cleanup in completed worktrees
 lf worktree prune --branches --dry-run       # preview merged branch cleanup
-lf machine doctor --prune                    # prune expired history (>90 days) and compact DBs
 ```
 
-`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
-and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
-`scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
-`node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
-cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or
-run `scripts/disk-cleanup.sh` directly.
+```text
+$ lf machine doctor --disk
+Home · 1433.6 MiB free · --prune reclaims about 388.0 MiB
+     80076.8 MiB  workspaces · 340.0 MiB reclaimable
+       312.0 MiB  runs · 48.0 MiB reclaimable
+       187.0 MiB  scratch
+        42.0 MiB  history.db
+        18.0 MiB  loopflow.db
+History · 90 days
+  1840 expired rows
+  142 expired captures · 48.0 MiB
+prune  /code/app.loo-41 · 340.0 MiB · 0.0 MiB build output · Task LOO-41 finished
+keep  /code/app.loo-88 · 22630.4 MiB · 20275.2 MiB build output · Task LOO-88 is unfinished
+keep  /code/app.loo-52 · 512.0 MiB · 0.0 MiB build output · open PR
+keep  /code/app.spike · 610.0 MiB · 0.0 MiB build output · Session spike can be resumed
+```
 
-The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
-files) and removes finished `terminal-*.log` and `graph-*.log` files untouched
-for 30 days, completed `context-deliveries/*.json` files after 7 days, old
-`loopflow.db.backup-*` snapshots once the next schema has been in use for 7
-days, and lock files whose owners have ended.
+Use `lf doctor --disk` to preview cleanup without writing to Home, SQLite,
+or Git. Check the paths marked `prune`, including side checkouts outside
+`workspaces_dir`. Both `--disk` and `--prune` support `--json`.
+
+The report counts allocated bytes once per hardlink within each breakdown, and
+the `reclaimable_allocated_bytes` total counts each reclaimable file, worktree,
+and build root once (Home entries containing prunable worktrees also show their
+share). APFS clones can share blocks, so actual space recovered may be lower.
+Truncated scans show partial sizes.
+
+`lf doctor --prune` shows sizes before cleanup and the outcome of each
+attempted worktree removal. Run `--disk` again to measure what remains.
+
+### What cleanup removes
+
+At startup and every hour, the Machine server applies the same cleanup rules
+as `lf doctor --prune`.
+
+- Expire Session history, legacy observations and request captures after the
+  [configured retention window](config.md#loopflow-history-retention). Keep
+  turns, daily spend rollups and captures held by live or dormant Sessions.
+- Rotate `logs/lf.log` at 32 MiB, keeping four files. Remove finished
+  `terminal-*.log`, `graph-*.log` and inactive `screens/*.screen` files after
+  30 days without changes. Remove legacy `screens/*.ghostsnp` files immediately.
+- Remove completed `context-deliveries/*.json` after seven days, migration
+  backups seven days after the next schema takes over, and stale unlocked locks.
+- Remove abandoned worktrees and their local branches across registered
+  repositories. Clean up idle build output in completed worktrees that stay.
+
+Refreshing the default branch, deleting remote branches (`--branches`) and
+forcing removal (`--all`) require a manual `lf worktree prune`.
+
+An unreadable history policy pauses history and capture expiry. If `lsof`
+cannot inspect open files, worktrees and builds stay. `lf doctor --prune`
+reports configuration and removal failures and exits nonzero. The server logs
+removals and warnings to `~/.lf/logs/lf.log` and continues to the next repository.
+
+### Pruning build output
+
+Run `lf wt prune --builds --dry-run` to see each candidate and why other
+directories were retained. Drop `--dry-run` to remove eligible output while
+keeping the checkouts. Add `--json` for machine-readable results.
+
+Pruning and `lf doctor --disk` look beside each tracked `Cargo.lock` for
+`target` (for example, `managym/target`). If a checkout tracks no lockfiles
+named `Cargo.lock`, they check its root `target`. They also check `.build`,
+`swift/.build`, `node_modules`, `website/node_modules`, and `.venv`.
+
+Only ignored, untracked output in completed, idle linked worktrees qualifies.
+Pruning skips the current checkout, open files, paths through symlinks and
+Loopflow state. By default, output must be at least 24 hours old
+(`--retention-hours`). Each run removes up to 8 directories (`--maximum-roots`)
+and 64 GiB (`--maximum-bytes`).
+
+### Which checkouts stay
+
+The server, `lf doctor --prune` and `lf worktree prune` keep unfinished Tasks,
+dirty checkouts, detached HEADs and open PRs. Run `lf worktree prune --dry-run`
+to see why each checkout stays.
+
+- A running Loopflow Session (Task, Wave, Repository, standalone, interactive,
+  batch, starting, or daemon-hosted) or held terminal protects its checkout
+  across every `lf` removal path — `lf worktree prune`, `lf doctor --prune`,
+  hourly server pruning, `lf worktree rm` (with or without `--force`),
+  completed Task retirement, `lf abandon`, and `lf work unassign`. Loopflow
+  checks both the selected and production Homes, re-checks under the worktree
+  lease right before deleting, and keeps the checkout if a store cannot be
+  read.
+- Any other OS process using the checkout as its working directory or holding
+  a file or mapped binary there protects it from pruning (`lsof`), even after
+  Task completion or with `--all`, without blocking completed Task retirement.
+- An open PR protects its branch even if the Task finished, moved to another
+  Machine or has newer local commits. A merged or closed PR releases a
+  checkout only when its head matches the local commit.
+- If `gh` cannot return a complete answer for a GitHub origin, candidates stay
+  with `GitHub PR state unavailable`. Other origins skip the GitHub check.
+  Manual `--all` overrides PR, dirty checkout, detached HEAD and age checks.
+- A dormant Session protects a stale checkout against age and `--all` pruning,
+  while `lf worktree rm`, completed Task retirement, and finished, merged,
+  closed-PR, or moved pruning can still remove the checkout (`lf resume`
+  continues it in the main checkout). Never-launched Sessions and exited
+  interactive Sessions hold no checkout.
+- Clean standalone worktrees without a Task or PR expire after seven days
+  without HEAD or scratch changes. Use `lf worktree create --persistent`
+  to keep one indefinitely.
+
+Before removal, pruning saves unpushed commits under
+`refs/lf/pruned/<branch>/<commit>` and working notes under
+`refs/lf/pruned-scratch/<branch>`. Ignored files can be lost. To discard
+saved notes after removal, pass the full branch name to `lf worktree rm`.
+
+`--disk` includes unfinished Tasks' build output in `build_allocated_bytes`.
+`--prune` leaves it in place. For idle caches such as `target`, `node_modules`,
+`.venv` and `DerivedData`, run `scripts/disk-cleanup.sh`. It skips caches held
+by running processes. For cleaner warnings, inspect
+`~/Library/Logs/loopflow-disk-cleanup.json`.
 
 **Do not rely on the automatic clone for cutover rollback.** `lf install`
 can delete it on settlement when no older build is running. It omits

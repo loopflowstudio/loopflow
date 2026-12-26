@@ -20,7 +20,7 @@ Move the Task as far forward as its Flow allows, following the lifecycle invaria
    lf run <issue> <graph>         # switch graph
    ```
    Scratch history never approves a design or skips a review.
-3. **Advance & stay with it:** read a failed step's log, fix the cause if you can, and relaunch with `--reason '<what changed>'` only when something changed. Sync conflicting PRs (`lf sync`, resolve, verify). Reread status after each action until done or genuinely blocked.
+3. **Advance & stay with it:** read a failed step's log, fix the cause if you can, and relaunch with `--reason '<what changed>'` only when something changed. For an idle, unarmed PR, `lf machine resync <issue> --json` runs one background check immediately and can push a verified merge. If it returns `needs_judgment`, surface the choice. Once decided, run `lf sync --manual`, resolve and stage the conflicts, then run `lf sync --continue` and `lf commit` to push. Reread status after each action until done or genuinely blocked.
 4. **Complete merged work:** once merged with no live Flow and the outcome holds, run `lf work complete <issue>` and reread status.
 
 ## Finish

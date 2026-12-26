@@ -11,7 +11,7 @@ The Machine server waits for the interactive login shell's exports from its
 home directory before accepting requests. The probe has no input and a
 15-second deadline. If it fails, the server uses its inherited environment.
 Both paths keep the tool directories from `os_process::repair_path`.
-Restarting the Machine server refreshes the snapshot without changing held
+Running `lf server restart` refreshes the snapshot without changing held
 processes.
 
 The terminal registry keeps that snapshot in memory for work sessions and

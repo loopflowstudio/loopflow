@@ -213,7 +213,9 @@ pub async fn planning_response(
         }
         issue
     };
-    let data = if query.contains("query TeamChanges") {
+    let data = if query.contains("query Viewer") {
+        json!({"viewer":{"id":"lee"}})
+    } else if query.contains("query TeamChanges") {
         let eligible = |issue: &serde_json::Value| {
             let filter = &vars["issues"];
             let finished = filter["id"]["nin"].as_array().unwrap();
@@ -409,7 +411,15 @@ pub async fn planning_response(
         let normalize_markdown = state.normalize_markdown;
         let sort_keys = state.next_sort_keys.take();
         let target = if is_project {
-            state.project_fields.get_or_insert(project)
+            if let Some(index) = state
+                .extra_projects
+                .iter()
+                .position(|p| p["id"] == vars["id"])
+            {
+                &mut state.extra_projects[index]
+            } else {
+                state.project_fields.get_or_insert(project)
+            }
         } else {
             state
                 .issues

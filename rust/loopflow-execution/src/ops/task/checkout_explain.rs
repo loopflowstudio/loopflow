@@ -102,7 +102,12 @@ async fn read_checkout(
     options: &TaskProcessOptions,
     report: &mut TaskCheckoutExplanation,
 ) -> anyhow::Result<()> {
-    let task = super::explain::read_local_task(store, &mut report.resolution).await?;
+    let Some(task) =
+        super::explain::read_local_task(store, &mut report.resolution, &mut report.impediments)
+            .await?
+    else {
+        return Ok(());
+    };
     // Preparation has different rules from Graph launch: a missing checkout is
     // precisely what checkout restores, not a reason to refuse this command.
     let status = super::task_work_status(store, &task).await?;
@@ -171,7 +176,7 @@ async fn read_checkout(
             }
         }
     } else {
-        let branch = store.sqlite.task_issue_branch(&task.id)?;
+        let branch = options.checkout_branch(&repo, &store.sqlite, &task, None)?;
         let (plan, _) = match super::plan_task_placement(
             &store.sqlite,
             &repo,

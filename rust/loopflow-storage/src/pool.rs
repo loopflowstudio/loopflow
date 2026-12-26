@@ -41,7 +41,7 @@ impl PoolMode {
 pub(crate) struct PoolKey {
     path: PathBuf,
     store_id: FileId,
-    pub(crate) history_id: Option<FileId>,
+    history_id: Option<FileId>,
     mode: PoolMode,
 }
 
@@ -169,7 +169,7 @@ impl Drop for PoolLease {
         // empty file can gain tables without changing its inode.
         match (self.key.history_id, conn.is_readonly("history")) {
             (Some(_), Ok(true)) => {}
-            (None, Ok(false)) if self.key.mode == PoolMode::ReadOnly => {}
+            (None, Ok(false)) => {}
             _ => return,
         }
         // Skip pooling if the database file was removed or replaced on disk.
@@ -265,7 +265,9 @@ impl PoolState {
 static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(|| Mutex::new(PoolState::new()));
 
 pub(crate) fn take(key: &PoolKey) -> Option<PooledConn> {
-    POOL.lock().ok()?.take(key)
+    let pooled = POOL.lock().ok()?.take(key)?;
+    crate::history::catch_up(&pooled.conn);
+    Some(pooled)
 }
 
 fn put(key: PoolKey, item: PooledConn) {

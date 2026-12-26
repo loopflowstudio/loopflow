@@ -7,4 +7,3 @@ steps:
     - concept-review        # reviews built area, updates plan targets, decides advance|iterate|blocked
 - compress
 - qa
-- review-and-publish

@@ -1,17 +1,19 @@
 //! This Machine's execution readings, derived from its store in one snapshot
 //! and never kept as a separate queue.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 
 use loopflow_model::contract::{
-    CheckpointParty, MachineState, ProviderLimit, RunState, RunStatus, SessionStatus, UnixSeconds,
-    WorkExecution, WorkExecutionStatus,
+    CheckpointParty, MachineState, ProviderLimit, RegistrationStanding, RepositoryRegistration,
+    RunState, RunStatus, SessionStatus, UnixSeconds, WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
-use loopflow_storage::sqlite::machine_state::WorkFacts;
+use loopflow_storage::address::TemporaryRoots;
+use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
 use crate::store::{session_projection, ProcessIdentityEvidence};
@@ -42,10 +44,120 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
     Ok(crate::store::opening::open_read_only_validated(&path)?)
 }
 
-/// Every Work with a live primary Run, a live Workspace, a live Session or
-/// a person's open view here. A closed Session is history, not state, except
-/// a dormant one, which reads `Closed` so a client can still wake it.
+/// Report Work with an open view, a hold, an unended primary Run, a live
+/// Workspace, or a live or wanted dormant Session. Dormant Sessions read
+/// as `Closed` so a client can still wake them.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
+    let activity = activity(store)?;
+    let home = crate::store::lf_home_dir();
+    Ok(MachineState {
+        observed_at: UnixSeconds(activity.observed_at),
+        // Fence attendance and Task controls without sending a new reading on every turn.
+        read_at: Revisions::planning(store.planning_revision()?),
+        repositories: repository_registrations(store, &home)?,
+        works: activity.works,
+        unbound_workspaces: activity
+            .unbound_workspaces
+            .into_iter()
+            .map(super::workspace::project)
+            .collect::<anyhow::Result<_>>()?,
+        unbound_sessions: activity.unbound_sessions,
+        provider_limits: activity
+            .provider_waits
+            .into_iter()
+            .filter(|wait| !crate::observe::deadline(wait.retry_at))
+            .map(|wait| ProviderLimit {
+                sentence: format!(
+                    "{}: {}. Retrying at {}.",
+                    wait.provider,
+                    wait.reason.trim_end_matches('.'),
+                    crate::output::format_time(wait.retry_at)
+                ),
+                provider: wait.provider,
+                reason: wait.reason,
+                retry_at: UnixSeconds(wait.retry_at),
+            })
+            .collect(),
+        disk: crate::disk::notice(&home, dirs::home_dir().as_deref()),
+    })
+}
+
+fn repository_registrations(
+    store: &SqliteStore,
+    home: &Path,
+) -> anyhow::Result<Vec<RepositoryRegistration>> {
+    let plans = store.repository_plan_facts()?;
+    let manual = crate::portfolio::manual_paths(home);
+    let roots = TemporaryRoots::new(|path| crate::observe::try_canonicalize(path).ok().flatten());
+    Ok(plans
+        .into_iter()
+        .map(|plan| {
+            let path = plan.path;
+            let (standing, sentence) = match plan.selected_instead {
+                Some(id) => (
+                    RegistrationStanding::EarlierId,
+                    format!("Earlier ID at {path}. Checkout selects {id}."),
+                ),
+                None if plan.removed_at.is_some() => (
+                    RegistrationStanding::NotSelected,
+                    crate::repository::location::removed_sentence(&path),
+                ),
+                None => checkout_standing(&path, manual.as_ref(), &roots),
+            };
+            RepositoryRegistration {
+                repository_id: plan.id,
+                path,
+                standing,
+                sentence,
+            }
+        })
+        .collect())
+}
+
+fn checkout_standing(
+    path: &str,
+    manual: Option<&BTreeSet<PathBuf>>,
+    temp_roots: &TemporaryRoots,
+) -> (RegistrationStanding, String) {
+    use RegistrationStanding::*;
+    let raw = Path::new(path);
+    let resolved = crate::observe::try_canonicalize(raw);
+    if let Some(paths) = manual {
+        let canonical = resolved.as_ref().ok().and_then(Option::as_deref);
+        if !paths.contains(raw) && !canonical.is_some_and(|path| paths.contains(path)) {
+            return (
+                NotSelected,
+                format!("Not in this Machine's portfolio ({path})."),
+            );
+        }
+    }
+    match resolved {
+        Ok(None) if temp_roots.contains(raw) => {
+            (Temporary, format!("Temporary checkout at {path} is gone."))
+        }
+        Ok(None) => (
+            CheckoutMissing,
+            crate::repository::location::missing_sentence(path),
+        ),
+        Err(_) => (Current, format!("Checkout unreadable at {path}.")),
+        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
+            (Temporary, format!("Temporary checkout at {path}."))
+        }
+        Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
+    }
+}
+
+/// The inventory needs execution without observing every checkout and the disk.
+#[derive(Debug)]
+pub(super) struct MachineActivity {
+    observed_at: i64,
+    pub(super) works: Vec<WorkExecution>,
+    unbound_sessions: Vec<SessionStatus>,
+    unbound_workspaces: Vec<WorkspaceFacts>,
+    provider_waits: Vec<ProviderWait>,
+}
+
+pub(super) fn activity(store: &SqliteStore) -> anyhow::Result<MachineActivity> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
     let unbound_sessions = sessions.remove(&None).unwrap_or_default();
@@ -65,34 +177,12 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
             work_execution(work, sessions)
         })
         .collect::<anyhow::Result<_>>()?;
-    Ok(MachineState {
-        observed_at: UnixSeconds(observed_at),
-        // Fence attendance and Task controls without sending a new reading on every turn.
-        read_at: Revisions::planning(store.planning_revision()?),
+    Ok(MachineActivity {
+        observed_at,
         works,
-        unbound_workspaces: facts
-            .unbound_workspaces
-            .into_iter()
-            .map(super::workspace::project)
-            .collect::<anyhow::Result<_>>()?,
         unbound_sessions,
-        provider_limits: facts
-            .provider_waits
-            .into_iter()
-            .filter(|wait| !crate::observe::deadline(wait.retry_at))
-            .map(|wait| ProviderLimit {
-                sentence: format!(
-                    "{}: {}. Retrying at {}.",
-                    wait.provider,
-                    wait.reason.trim_end_matches('.'),
-                    crate::output::format_time(wait.retry_at)
-                ),
-                provider: wait.provider,
-                reason: wait.reason,
-                retry_at: UnixSeconds(wait.retry_at),
-            })
-            .collect(),
-        disk: crate::disk::notice(&crate::store::lf_home_dir(), dirs::home_dir().as_deref()),
+        unbound_workspaces: facts.unbound_workspaces,
+        provider_waits: facts.provider_waits,
     })
 }
 
@@ -196,11 +286,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             ))
         })
         .transpose()?;
-    let workspaces = facts
-        .workspaces
-        .into_iter()
-        .map(super::workspace::project)
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut repair = None;
+    let mut workspaces = Vec::with_capacity(facts.workspaces.len());
+    for facts in facts.workspaces {
+        let (workspace, sentence) = super::workspace::project_with_repair(facts)?;
+        repair = repair.or(sentence);
+        workspaces.push(workspace);
+    }
     let person_checkpoint = facts.checkpoints.iter().find(|checkpoint| {
         checkpoint.addressee == CheckpointParty::Person && checkpoint.answer.is_none()
     });
@@ -233,12 +325,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             }
         ),
         (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (&primary_run, workspaces.first()) {
-            (Some((_, sentence)), _) => sentence.clone(),
-            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
-            (None, None) if facts.open => "Attending here with nothing running.".into(),
-            (None, None) => "Idle here.".into(),
+        (false, None, None) => match (repair, &primary_run, workspaces.first()) {
+            (Some(sentence), _, _) => sentence,
+            (_, Some((_, sentence)), _) => sentence.clone(),
+            (_, None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
+            (_, None, None) if !sessions.is_empty() => "A Session is here.".into(),
+            (_, None, None) if facts.open => "Attending here with nothing running.".into(),
+            (_, None, None) => "Idle here.".into(),
         },
     };
     Ok(WorkExecution {
@@ -279,10 +372,172 @@ mod tests {
     use super::*;
     use crate::store::task_work::{place_moved_task_graph, BreakpointArrival, TaskGraphRecord};
     use crate::task_graph::CapturedGraph;
+    use crate::test_support::session::SessionHome;
     use loopflow_model::id::{
         AgentProcessId, AttachmentToken, LfProcessId, TerminalId, WorkspaceId,
     };
     use rusqlite::Connection;
+
+    #[test]
+    fn machine_keeps_each_registration_and_its_selected_identity_across_filters() {
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_storage::test_fixture::{open, repository};
+        use RegistrationStanding::*;
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let store = open(&home.path().join("db")).unwrap();
+        let temp = home.path().canonicalize().unwrap();
+        let path = temp.to_str().unwrap();
+        let selected = repository(&store, path);
+        let earlier = RepositoryId::new();
+        assert!(store.locate_repository(path, &earlier).unwrap());
+        let missing = temp.join("missing");
+        let locator = RepositoryId::new();
+        assert!(store
+            .locate_repository(missing.to_str().unwrap(), &locator)
+            .unwrap());
+
+        let mut state = machine_state(&store).unwrap();
+        let rows = &state.repositories;
+        assert_eq!(rows.len(), 3);
+        let find = |id: &RepositoryId| {
+            rows.iter()
+                .find(|r| r.repository_id.as_str() == id.as_str())
+                .unwrap()
+        };
+        assert_eq!(find(&selected).standing, Temporary);
+        assert_eq!(find(&earlier).standing, EarlierId);
+        assert!(find(&earlier).sentence.contains(selected.as_str()));
+        assert_eq!(find(&locator).standing, Temporary);
+        assert_eq!(
+            find(&locator).sentence,
+            format!("Temporary checkout at {} is gone.", missing.display())
+        );
+        assert_eq!(find(&locator).path, missing.to_str().unwrap());
+        let before = state.repositories.clone();
+        state.filter(&[WorkExecutionStatus::Waiting]);
+        assert_eq!(state.repositories, before);
+        assert_eq!(store.repository_id(path).unwrap(), Some(selected));
+    }
+
+    #[test]
+    fn forgotten_locator_takes_precedence_over_manual_membership_until_restored() {
+        use loopflow_model::durable::RepositoryId;
+        use RegistrationStanding::*;
+
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
+        let store = loopflow_storage::test_fixture::open(&home.path().join("db")).unwrap();
+        let missing = home.path().join("missing");
+        let path = missing.to_str().unwrap();
+        let id = RepositoryId::new();
+        assert!(store.locate_repository(path, &id).unwrap());
+        let read = || {
+            repository_registrations(&store, home.path())
+                .unwrap()
+                .pop()
+                .unwrap()
+        };
+        assert_eq!(read().standing, CheckoutMissing);
+        assert!(store.remove_registration(path).unwrap());
+        assert_eq!(read().standing, NotSelected);
+        let config = home.path().join("config.yaml");
+        std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        assert_eq!(
+            read().sentence,
+            format!("Removed from this Machine's portfolio ({path}).")
+        );
+        std::fs::remove_file(config).unwrap();
+        std::fs::create_dir(&missing).unwrap();
+        assert_eq!(read().standing, NotSelected);
+        store.relocate_repository(&id, path).unwrap();
+        assert_eq!(read().standing, Current);
+    }
+
+    #[test]
+    fn registration_observes_manual_membership_and_symlink_changes() {
+        use loopflow_storage::test_fixture::{open, repository};
+        use std::os::unix::fs::symlink;
+        use RegistrationStanding::*;
+
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
+        let store = open(&home.path().join("db")).unwrap();
+        let checkout = home.path().join("app");
+        let alias = home.path().join("alias");
+        let config = home.path().join("config.yaml");
+        std::fs::create_dir(&checkout).unwrap();
+        symlink(&checkout, &alias).unwrap();
+        repository(&store, checkout.to_str().unwrap());
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let read =
+            || cache.capture(|| repository_registrations(&store, home.path()).unwrap()[0].standing);
+        let (initial, dependencies) = read();
+        assert_eq!(initial, Current);
+
+        std::fs::write(
+            &config,
+            format!(
+                "portfolio:\n  mode: manual\n  paths: ['{}']\n",
+                alias.display()
+            ),
+        )
+        .unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        let (included, dependencies) = read();
+        assert_eq!(included, Current);
+        std::fs::remove_file(&alias).unwrap();
+        symlink(home.path(), &alias).unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        assert_eq!(read().0, NotSelected);
+
+        for mode in ["folder", "invalid"] {
+            std::fs::write(&config, format!("portfolio: {{mode: {mode}, paths: []}}")).unwrap();
+            cache.refresh_all();
+            assert_eq!(read().0, Current);
+        }
+        std::fs::remove_dir(&checkout).unwrap();
+        cache.refresh_all();
+        assert_eq!(read().0, CheckoutMissing);
+    }
+
+    #[test]
+    fn checkout_standing_needs_positive_evidence_to_hide_an_existing_path() {
+        use RegistrationStanding::*;
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
+        let checkout = home.path().join("test-repo");
+        std::fs::create_dir(&checkout).unwrap();
+        let alias = home.path().join("alias");
+        std::os::unix::fs::symlink(&checkout, &alias).unwrap();
+        let path = alias.to_str().unwrap();
+        let canonical = checkout.canonicalize().unwrap();
+        let manual = BTreeSet::from([canonical.clone()]);
+        assert_eq!(
+            checkout_standing(path, Some(&manual), &TemporaryRoots::new(|_| None)).0,
+            Current
+        );
+        let roots = TemporaryRoots::new(|_| Some(canonical));
+        assert_eq!(checkout_standing(path, None, &roots).0, Temporary);
+
+        // A symlink loop returns an error even when tests run as root.
+        std::fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(&alias, &alias).unwrap();
+        assert_eq!(
+            checkout_standing(
+                path,
+                None,
+                &TemporaryRoots::new(|_| Some(home.path().into()))
+            ),
+            (Current, format!("Checkout unreadable at {path}."))
+        );
+    }
 
     #[test]
     fn work_status_distinguishes_holds_failures_and_person_waits() {
@@ -324,6 +579,191 @@ mod tests {
             (false, false, None, false, (Idle, false)),
         ] {
             assert_eq!(work_status(held, waiting, run, ci_failed), expected);
+        }
+    }
+
+    #[test]
+    fn observed_execution_and_machine_state_protect_the_same_repositories() {
+        use loopflow_model::contract::{MachineReading, MachineReadingValue, SetAside};
+        use loopflow_model::durable::MachineId;
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let Some(checkout_parent) = persistent_home() else {
+            return;
+        };
+        let missing = checkout_parent.path().join("missing");
+        let task = TaskId::new();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        let carrier = LfProcessId::new();
+        let agent = AgentProcessId::new();
+        let session = format!(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+             VALUES('s','Session','human',1,'/repo','{task}',1,0);"
+        );
+        let dormant = format!("{session} UPDATE agent_sessions SET primary_scope='wave',agent_ended_at=5,idle_stopped_at=5;");
+        let workspace = format!(
+            "INSERT INTO workspaces(id,work_id,repo_id,path)
+             SELECT '{}',id,repository_id,'/work' FROM tasks WHERE id='{task}';",
+            WorkspaceId::new()
+        );
+        let graph = CapturedGraph::load("feature", home.path())
+            .unwrap()
+            .unwrap();
+        let cursor = graph.find("after-explore").unwrap().cursor();
+        let run = format!(
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES('{task}','{}','review',1);",
+            serde_json::to_string(&graph).unwrap().replace('\'', "''")
+        );
+        let stop = serde_json::to_string(&BreakpointArrival {
+            id: LfProcessId::new(),
+            cursor: cursor.clone(),
+            graph_process: None,
+            position: None,
+        })
+        .unwrap();
+
+        let running = format!(
+            "{run} UPDATE runs SET run_start='{}',lf_process_id='{carrier}',
+             run_pid={pid},run_os_started_at={started};",
+            serde_json::to_string(&cursor).unwrap()
+        );
+        let waiting = format!(
+            "{run} INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+             SELECT run_id,2,'checkpoint',1,'{stop}' FROM runs;"
+        );
+        let reserved = format!(
+            "{session}
+             INSERT INTO processes(id,trace_id,started_at,pid,os_started_at)
+             VALUES('{carrier}','{carrier}',{started},{pid},{started});
+             INSERT INTO processes(id,trace_id,kind,started_at,agent_session_id,attached_lf_process_id)
+             VALUES('{agent}','{carrier}','agent',{started},'s','{carrier}');
+             UPDATE agent_sessions SET agent_process_id='{agent}';"
+        );
+        let held = format!(
+            r#"INSERT INTO work_local(work_id,paused_at,paused_by)
+               VALUES('{task}',1,'{{"kind":"person"}}')"#
+        );
+        let auto = format!(
+            r#"INSERT INTO task_auto(task_id,state,set_at,set_by)
+               VALUES('{task}','on',2,'{{"kind":"person"}}')"#
+        );
+        let parked = format!(
+            "{session} UPDATE agent_sessions SET agent_ended_at=5,idle_stopped_at=5;
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','s')"
+        );
+
+        type Case<'a> = (&'a str, &'a str, Option<fn(&WorkExecution) -> bool>);
+        let cases: &[Case] = &[
+            (
+                "attended",
+                &format!("INSERT INTO work_local(work_id,open_at) VALUES('{task}',1)"),
+                Some(|row| row.attended),
+            ),
+            (
+                "held",
+                &held,
+                Some(|row| row.status == WorkExecutionStatus::Stopped),
+            ),
+            (
+                "running",
+                &running,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Running),
+            ),
+            (
+                "waiting",
+                &waiting,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Waiting),
+            ),
+            (
+                "interrupted",
+                &run,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Interrupted),
+            ),
+            (
+                "workspace",
+                &workspace,
+                Some(|row| !row.workspaces.is_empty()),
+            ),
+            ("reserved", &reserved, Some(|row| !row.sessions.is_empty())),
+            (
+                "dormant",
+                &dormant,
+                Some(|row| row.sessions[0].state == SessionState::Closed),
+            ),
+            ("unstarted", "", None),
+            ("auto", &auto, None),
+            (
+                "ended-run",
+                &format!("{run} UPDATE runs SET step='end'"),
+                None,
+            ),
+            (
+                "replaced-run",
+                &format!("{run} UPDATE runs SET replaced_at=2"),
+                None,
+            ),
+            (
+                "ended-workspace",
+                &format!("{workspace} UPDATE workspaces SET ended_at=2"),
+                None,
+            ),
+            (
+                "completed",
+                &format!("{dormant} UPDATE agent_sessions SET completed_at=6"),
+                None,
+            ),
+            (
+                "ended-session",
+                &format!("{session} UPDATE agent_sessions SET agent_ended_at=5"),
+                None,
+            ),
+            ("parked", &parked, None),
+        ];
+        for &(name, sql, evidence) in cases {
+            let store = open(&home.path().join(name)).unwrap();
+            let repo = repository(&store, missing.to_str().unwrap());
+            let conn = Connection::open(store.path().unwrap()).unwrap();
+            conn.execute(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+                 VALUES(?1,?2,'M-1',1)",
+                [task.as_str(), repo.as_str()],
+            )
+            .unwrap();
+            conn.execute_batch(sql)
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+
+            let _snapshot = store.read_snapshot().unwrap();
+            let observed = observed_execution(&store, &work).unwrap();
+            let value = machine_state(&store).unwrap();
+            assert_eq!(value.works, observed.as_slice(), "{name}");
+            assert_eq!(
+                value.repositories[0].standing,
+                RegistrationStanding::CheckoutMissing,
+                "{name}"
+            );
+            let repositories = if let Some(evidence) = evidence {
+                let row = observed.as_ref().expect(name);
+                assert!(evidence(row), "{name}: {row:?}");
+                vec![]
+            } else {
+                assert_eq!(observed, None, "{name}");
+                vec![WorkId::parse(repo.as_str()).unwrap()]
+            };
+            let reading = MachineReading {
+                machine: MachineId::new(),
+                label: "Local".into(),
+                reading: MachineReadingValue::Live { value },
+            };
+            let result =
+                crate::set_aside::fold(&[reading], |works| store.repository_ancestors(works))
+                    .unwrap();
+            assert_eq!(result, SetAside::Known { repositories }, "{name}");
         }
     }
 
@@ -557,7 +997,8 @@ mod tests {
         );
 
         conn.execute(
-            "UPDATE pr_landings SET state='watching',blocked_reason=NULL WHERE workspace_id=?1",
+            "UPDATE pr_landings SET state='watching',blocked_reason=NULL,
+                repair_waiting_on='Graph run example',repair_waiting_since=unixepoch() WHERE workspace_id=?1",
             [workspace.as_str()],
         )
         .unwrap();

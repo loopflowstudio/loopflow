@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use loopflow_model::contract::Checkpoint;
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkspaceId};
+use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
 
 use super::graph_inventory::run_columns;
@@ -24,9 +24,16 @@ pub struct WorkspaceFacts {
     pub workspace: WorkspaceRecord,
     pub pr: Option<TaskPr>,
     pub landing: Option<PrLanding>,
-    /// Identity, failed head and failing checks of the landing's open incident.
-    pub incident: Option<(String, String, Vec<String>)>,
+    pub incident: Option<IncidentFacts>,
     pub primary_run_id: Option<RunId>,
+}
+
+#[derive(Debug)]
+pub struct IncidentFacts {
+    pub identity: String,
+    pub failed_head_sha: String,
+    pub failing_checks: Vec<String>,
+    pub handoff: Option<(LfSessionId, i64)>,
 }
 
 #[derive(Debug)]
@@ -44,6 +51,14 @@ pub struct WorkFacts {
     pub current_step: Option<(RunStepId, bool)>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<WorkspaceFacts>,
+}
+
+#[derive(Debug)]
+pub struct RepositoryPlanFacts {
+    pub id: WorkId,
+    pub path: String,
+    pub selected_instead: Option<WorkId>,
+    pub removed_at: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -104,12 +119,16 @@ pub(super) fn workspace_facts_in(
         .map(|landing| (&landing.id, landing.generation as i64))
         .collect::<Vec<_>>();
     let mut incidents = conn.prepare_cached(
-        "SELECT landing_id,identity,failed_head_sha,failure_set_json FROM ci_incidents
+        "SELECT landing_id,identity,failed_head_sha,failure_set_json,
+                CASE WHEN repair_lf_process_id IS NULL THEN repair_session_id END,
+                repair_started_at FROM ci_incidents
          WHERE rowid IN (
              SELECT (SELECT rowid FROM ci_incidents
                      WHERE landing_id=json_extract(value,'$[0]')
                        AND claimed_landing_generation=json_extract(value,'$[1]')
                        AND green_at IS NULL AND merged_at IS NULL
+                       AND (repair_session_id IS NULL OR repair_lf_process_id IS NOT NULL
+                            OR repair_finished_at IS NULL)
                      ORDER BY created_at DESC LIMIT 1)
              FROM json_each(?1)
          )",
@@ -119,11 +138,12 @@ pub(super) fn workspace_facts_in(
     while let Some(row) = rows.next()? {
         incidents.insert(
             PrLandingId::from_raw(row.get::<_, String>(0)?),
-            (
-                row.get(1)?,
-                row.get(2)?,
-                serde_json::from_str(&row.get::<_, String>(3)?)?,
-            ),
+            IncidentFacts {
+                identity: row.get(1)?,
+                failed_head_sha: row.get(2)?,
+                failing_checks: serde_json::from_str(&row.get::<_, String>(3)?)?,
+                handoff: row.get::<_, Option<LfSessionId>>(4)?.zip(row.get(5)?),
+            },
         );
     }
     let mut query = conn.prepare_cached(
@@ -159,6 +179,25 @@ pub(super) fn workspace_facts_in(
 }
 
 impl SqliteStore {
+    /// A locator alone does not establish that a checkout selected another ID.
+    pub fn repository_plan_facts(&self) -> StoreResult<Vec<RepositoryPlanFacts>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT p.id,p.repo,s.id,p.removed_at FROM repository_plans p
+             LEFT JOIN repository_plans s ON p.selected=0 AND s.repo=p.repo AND s.selected=1
+             ORDER BY p.id",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok(RepositoryPlanFacts {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                selected_instead: row.get(2)?,
+                removed_at: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn live_workspace_facts(&self) -> StoreResult<Vec<WorkspaceFacts>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
@@ -243,10 +282,11 @@ fn work_facts_in(
         attempt = run_columns("g"),
     ))?;
     let mut rows = query.query(args)?;
+    let steps = super::runs::open_steps(conn)?;
     let mut works = Vec::new();
     while let Some(row) = rows.next()? {
         let primary = if row.get::<_, Option<String>>("run_id")?.is_some() {
-            Some(read_primary_position(row)?)
+            Some(read_primary_position(&steps, row)?)
         } else {
             None
         };
@@ -309,9 +349,10 @@ mod tests {
     fn machine_facts_cover_live_work_and_unowned_workspaces_by_search() {
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
+        store.test_session("session_holder", &crate::session_record::new_artifact_key());
         let [running, open, ended, also, held] = [(); 5].map(|_| TaskId::new());
-        let [carrier, latest, previous, other, different_carrier] =
-            [(); 5].map(|_| LfProcessId::new());
+        let [carrier, latest, previous, other, different_carrier, survivor] =
+            [(); 6].map(|_| LfProcessId::new());
         let repo = "repo_00000000000040008000000000000001";
         store
             .conn
@@ -345,14 +386,17 @@ mod tests {
                  VALUES('current','land-current','/repo',7,'abc','[\"tests\"]',2,2,NULL,2,2),
                        ('stale','land-current','/repo',7,'old','[]',3,1,NULL,3,3),
                        ('green','land-current','/repo',7,'fixed','[]',4,2,4,4,4);
+                 INSERT INTO ci_incidents(identity,landing_id,repo,pr_number,failed_head_sha,
+                     failure_set_json,poll_observed_at,claimed_landing_generation,created_at,updated_at,
+                     repair_session_id,repair_started_at,repair_finished_at)
+                 VALUES('finished','land-current','/repo',7,'old','[]',5,2,5,6,'session_holder',5,6);
+                 UPDATE ci_incidents SET repair_session_id='session_holder',repair_started_at=2
+                     WHERE identity='current';
                  INSERT INTO runs(run_id,task_id,workspace_id,graph,step,updated_at)
                  VALUES('run_1','{running}','ws_00000000000000000000000000000001','{{}}','review',2),
                        ('run_ended','{open}',NULL,'{{}}','end',3),
                        ('run_wait','{held}',NULL,'{{}}','wait',3);
                  UPDATE runs SET run_start=json_quote('cursor'),lf_process_id='{carrier}' WHERE run_id='run_1';
-                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
-                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}'),
-                       ('step_00000000000000000000000000000006','run_wait',3,'external_wait',1,'{{}}');
                  INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
                  VALUES('limit_attempt','run_1','review','{{}}',1,2);
@@ -367,6 +411,11 @@ mod tests {
                        ('step_00000000000000000000000000000003','run_1',1,2,'limit_attempt',0,'[]','limit_latest'),
                        ('step_00000000000000000000000000000004','run_1',1,2,'limit_attempt',0,'[]','limit_expired'),
                        ('step_00000000000000000000000000000005','run_1',1,2,'limit_attempt',0,'[]','limit_switched');
+                 INSERT INTO run_steps(run_id,started_at,graph_lf_process_id,node,iterations,lf_process_id,pid)
+                 VALUES('run_1',1,'{previous}',0,'[]','{survivor}',123);
+                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}'),
+                       ('step_00000000000000000000000000000006','run_wait',3,'external_wait',1,'{{}}');
                  INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,updated_at)
                  VALUES('limit_old','codex','short wait',unixepoch()+60,1),
                        ('limit_latest','codex','long wait',unixepoch()+3600,1),
@@ -436,6 +485,9 @@ mod tests {
             panic!("expected the standing Run");
         };
         assert_eq!(position.latest_attempt.unwrap().id, latest);
+        assert_eq!(position.steps.len(), 1);
+        assert_eq!(position.steps[0].id, survivor);
+        assert_eq!(carried.primary.as_ref().unwrap().steps, position.steps);
         let (step, stop) = carried.current_step.as_ref().unwrap();
         assert_eq!(
             (step.as_str(), *stop),
@@ -468,9 +520,14 @@ mod tests {
         );
         assert!(loose.primary_run_id.is_none());
         assert_eq!(loose.landing.as_ref().unwrap().id.as_str(), "land-current");
-        let (id, head, checks) = loose.incident.as_ref().unwrap();
+        let incident = loose.incident.as_ref().unwrap();
+        assert_eq!(incident.handoff, Some(("session_holder".into(), 2)));
         assert_eq!(
-            (id.as_str(), head.as_str(), checks.as_slice()),
+            (
+                incident.identity.as_str(),
+                incident.failed_head_sha.as_str(),
+                incident.failing_checks.as_slice()
+            ),
             ("current", "abc", &["tests".to_owned()][..])
         );
         let single = store.work_execution_facts(running).unwrap();
@@ -517,6 +574,12 @@ mod tests {
                         repo,
                         format!("/repo/extra-{i}")
                     ],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO runs(run_id,task_id,workspace_id,graph,step,updated_at)
+                     VALUES(?1,?2,?3,'{}','review',9)",
+                    rusqlite::params![RunId::new().as_str(), work.as_str(), workspace.as_str()],
                 )
                 .unwrap();
             }

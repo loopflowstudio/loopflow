@@ -39,9 +39,12 @@ in the selected window (`7d`, `30d`, or `all`).
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  `lf config --json` returns `routes` keyed by Skill, a `usage` report
   (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
-  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  `priced_work_count`, `work_count`), and `ignored_private_file` (`null`, or
+  `{ path, reason, message }` when `.lf/config.local.yaml` is
+  [ignored as untrusted](#untrusted-local-settings-files)). Each entry in
+  `skills` and `top_works`
   carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
   output_tokens, cost_usd }`). A removed Skill can still appear in usage
   without a current route.
@@ -174,7 +177,7 @@ removal reaches offline Machines and falls through to the next lower layer.
 
 Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
 `scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
-`session.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+`session.*`, `history.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
 
@@ -343,6 +346,30 @@ supply its value. **Reset** removes the key.
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
+### Untrusted local settings files
+
+Loopflow ignores the whole `.lf/config.local.yaml` file, including `machine`,
+`scratch.backup` and nested `waves:` overrides, if a branch could supply it.
+`lf config` and `lf config show` explain why. `lf config explain` prints the
+same notice on stderr.
+
+In `lf config --json` and each selection in `lf config show --json`,
+`ignored_private_file` is `null` for a missing or trusted file. Otherwise it
+contains `path`, `message` and one of these `reason` values.
+
+| Reason | What Loopflow found |
+|---|---|
+| `tracked` | Git tracks the path, including staged additions and ASCII case variants on macOS and Windows. |
+| `symlink` | The file is a symlink, even if its target is missing. |
+| `symlinked_parent` | The checkout's `.lf` directory is a symlink. |
+| `unverified` | Git could not determine whether it tracks the path. |
+
+`lf config set --local` also refuses to create a file under a symlinked
+`.lf` or replace a deleted file still in Git's index. Review the contents
+before replacing a symlink or running `git rm --cached .lf/config.local.yaml`.
+If the repository tracks this file intentionally, keep personal overrides in
+`~/.lf/config.yaml` or synced Work settings.
+
 ### YAML syntax errors
 
 When reading personal, local or legacy Wave settings, Loopflow skips malformed
@@ -437,10 +464,11 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
+| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` here. Desktop keeps projects with activity or a current checkout on any Machine in **Projects**. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
+| Loopflow history retention | — | `history.retention_days: 90` (`0` keeps forever; Machine-local in `~/.lf/config.yaml`) |
 | Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
@@ -490,7 +518,7 @@ Pi 1.3.0 is the baseline. Pi owns its own credentials and session files. API key
 in your environment or injected by Doppler work for chats and headless runs
 started from that shell. Work sessions use the Machine server's startup
 environment, including exports in the Machine's login shell startup files.
-Restart the Machine server to pick up changes to those files. Keys exported
+Run `lf server restart` to pick up changes to those files. Keys exported
 only in the terminal running `lf resume` do not reach the work session.
 
 Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi
@@ -614,10 +642,11 @@ What enters a launch:
   area briefs and active [work memory](work.md#memory) from
   `repository → Areas → Work` (plus the repository's `MEMORY.md`), together
   with Markdown from the launch checkout's `.lf/scratch/`.
-- When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
-  The context manifest lists the complete entries with their IDs, owners and
-  original sources. Hook memory accounting in `lf usage --context` is
-  pending.
+- At Session start, Loopflow includes active Work memory inline if it fits
+  in the 10,000-byte hook. The context manifest always lists the complete
+  entries with their IDs, owners and original sources. If the entries only
+  fit in the manifest, the capture records their byte and token counts as
+  excluded from the first request.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `context.diff_files: true` lists changed paths in a reference file. `context.diff: true`
@@ -632,10 +661,13 @@ What enters a launch:
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
+  `lf worktree prune` saves notes locally without any configuration.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
-  for this clone and its linked worktrees, or `lf set --global scratch.backup true`
-  for all clones on this Machine. The preference belongs in
-  `.lf/config.local.yaml` or `~/.lf/config.yaml`.
+  for this clone and its linked worktrees, `lf set --global scratch.backup true`
+  for all clones on this Machine, or `LF_SETTINGS='{scratch: {backup: true}}'`
+  for a single command. The saved preference belongs in a trusted
+  `.lf/config.local.yaml` or `~/.lf/config.yaml` (never `.lf/config.yaml` or
+  forwarded launch profiles).
   [Working notes](ops.md#working-notes)
 
 ## Skill and Flow discovery
@@ -737,6 +769,75 @@ New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
 `~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
 Existing checkouts keep their paths, and remote Machines use their own settings.
 
+## Repository portfolio
+
+```bash
+lf config set --global repo_root ~/code
+lf config set --global portfolio '{mode: manual, paths: [~/src/loopflow, /Volumes/work/payments]}'
+lf config get --global portfolio
+# mode: manual
+# paths:
+#   - ~/src/loopflow
+#   - /Volumes/work/payments
+```
+
+`portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
+checkouts belong to this Machine's portfolio. Manage them in Desktop's
+[Go → Repositories](surfaces.md#repositories) window or through
+[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
+
+- **Folder mode** (the default) lists immediate main checkouts under `repo_root`
+  (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
+  If the folder is unavailable, explicitly added paths remain visible alongside
+  the folder error. Setting the portfolio or repository root registers
+  discovered checkouts with authored Waves under `.lf/wave/` and imports
+  those Waves. Discovery leaves other checkouts untouched.
+- **Manual mode** includes only the checkouts in `portfolio.paths`. In Desktop,
+  **Use a manual list** saves the displayed local checkouts before switching.
+- **Explicit membership** works in either mode. Adding a path through
+  `lf config set --global portfolio` or `portfolio.set` resolves linked
+  worktrees to the main checkout and registers its plan and authored Waves.
+  Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
+  without starting a Session or Run.
+- **Moving a checkout** keeps its Work history. **Locate…** replaces the
+  old entry in `portfolio.paths` if one exists. In folder mode a checkout
+  found only by discovery stays outside the explicit list. **Add repo**
+  reconnects a moved checkout by its Git locator and saves the new path.
+- **Removal** drops the explicit entry. Folder discovery can still list a
+  live checkout. Removing a missing checkout also records that choice in
+  the Machine's local store so the missing notice clears. Neither locating
+  nor removing a missing checkout creates a `portfolio:` section if absent.
+  Files, Workspaces and Work history stay intact.
+
+## Loopflow history retention
+
+```bash
+lf config set --global history.retention_days 30   # keep Loopflow history and captures for 30 days
+# /Users/you/.lf/config.yaml: history.retention_days saved
+
+lf config set --global history.retention_days 0    # keep Loopflow history and captures forever
+lf config unset --global history.retention_days    # return to the 90-day default
+```
+
+```yaml
+# ~/.lf/config.yaml
+history:
+  retention_days: 30
+```
+
+Set `history.retention_days` in `~/.lf/config.yaml` on each Machine. Changes
+take effect on the next read. The default is 90 days. Zero disables expiry.
+
+The server applies this window hourly to Session history in `history.db`,
+legacy observations in `loopflow.db`, and captures in `$LF_HOME/runs/` and
+`$LF_HOME/machines/*/runs/`. It keeps turns and daily spend rollups permanently
+and protects captures referenced by live or dormant Sessions. If the policy
+is unreadable, expiry pauses and `lf doctor` warns on the `history` check.
+
+[Preview cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+with `lf doctor --disk`. Use `lf doctor --retention` to inspect providers' own
+transcript policies.
+
 ## Remote work
 
 ```bash
@@ -800,7 +901,7 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
-Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
+Chrome, `machine.jobs`, `machine.public`, `session.*`, `history.*`, pools, rentals,
 approvers). The personal file also supplies [global defaults](#which-value-wins).
 SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,
 work memory, Sessions, turns, and usage rollups. Desktop pane layouts live

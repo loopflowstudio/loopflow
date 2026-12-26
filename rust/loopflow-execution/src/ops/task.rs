@@ -27,9 +27,10 @@ mod handoff;
 mod lifecycle;
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+pub(super) mod provider_admission;
 pub mod retirement;
-pub use lifecycle::{notice_retained_task, record_abandoned_pr};
-pub use lifecycle::{task_abandon, task_repository};
+pub use lifecycle::{notice_retained_task, task_abandon, task_repository, AbandonOutcome};
 pub(super) mod delivery;
 use delivery::{
     authority_store, missing_task_registry, reconcile_task_pr_observation, resolve_managed_task,
@@ -53,10 +54,10 @@ pub mod auto;
 mod file_save;
 pub mod pause;
 pub mod run_recovery;
+pub(super) mod unassign;
 pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
 pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 
-use crate::config::ConfigSource;
 use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -124,6 +125,31 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
+    pub(super) fn checkout_branch(
+        &self,
+        repo: &Path,
+        store: &SqliteStore,
+        task: &Task,
+        source: Option<&remote::TaskSource>,
+    ) -> OpsResult<Option<String>> {
+        if let Some(branch) = self.branch.as_ref().or(source.map(|source| &source.branch)) {
+            return Ok(Some(branch.clone()));
+        }
+        if self.name.is_some() {
+            return Ok(None);
+        }
+        let branch = store.task_issue_branch(&task.id).map_err(task_error)?;
+        Ok(branch
+            .released
+            .or_else(|| {
+                branch
+                    .lookup
+                    .filter(|_| !self.from_last_fetch)
+                    .and_then(|number| super::pr::open_pr_head(repo, number))
+            })
+            .or(branch.suggested))
+    }
+
     pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
         if let Some(text) = &self.directive {
             if text.trim().is_empty() {
@@ -444,6 +470,23 @@ fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, Strin
     Ok((checkout, base))
 }
 
+fn check_execution_ownership(
+    store: &SharedStore,
+    task: &Task,
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
+        .map_err(ownership_error)
+}
+
+fn ownership_error(error: crate::store::StoreError) -> OpsError {
+    match error {
+        crate::store::StoreError::TaskHeld { .. } => {
+            crate::engine::Error::written(&error.into()).into()
+        }
+        other => task_error(other),
+    }
+}
+
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
     OpsError::Message(message.to_string())
 }
@@ -454,16 +497,21 @@ pub(super) fn block_on_task<T>(
     crate::runtime::block_on(future)
 }
 
-pub(super) async fn task_store() -> OpsResult<SharedStore> {
+async fn existing_task_store() -> OpsResult<Option<SharedStore>> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(store) = super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.store.clone())
     {
-        return Ok(store);
+        return Ok(Some(store));
     }
-    open_existing_store()
+    Ok(open_existing_store()
         .await
         .map_err(task_error)?
-        .map(Arc::new)
+        .map(Arc::new))
+}
+
+pub(super) async fn task_store() -> OpsResult<SharedStore> {
+    existing_task_store()
+        .await?
         .ok_or_else(|| task_error("no Loopflow registry on this machine; run `lf doctor`"))
 }
 
@@ -513,19 +561,6 @@ impl StackedSync {
     }
 }
 
-/// The stack parent's PR as people think of it: the recorded row, unless it
-/// closed without merging; then the parent Task's current row.
-async fn current_parent_pr(store: &SharedStore, recorded: TaskPr) -> OpsResult<TaskPr> {
-    if recorded.abandoned_at.is_none() || recorded.merge_commit.is_some() {
-        return Ok(recorded);
-    }
-    Ok(store
-        .active_task_pr(&recorded.task_id)
-        .await
-        .map_err(task_error)?
-        .unwrap_or(recorded))
-}
-
 /// Resolve a Task's current cross-Task stack from durable ids, consulting
 /// GitHub because an out-of-band parent merge can precede registry reconcile.
 /// A worktree that is not a Task worktree yields `None`; a Task worktree whose
@@ -561,12 +596,11 @@ pub(super) fn task_stack_for(
         // resolution used to enumerate every PR on the branch independently,
         // bypassing both the Task cache and outage-tolerant reconcile.
         reconcile_task_pr(&store, &mut parent_task).await?;
-        let recorded = store
-            .get_task_pr(&parent_id)
-            .await
-            .map_err(task_error)?
-            .ok_or_else(|| task_error(format!("stack parent {parent_id} disappeared")))?;
-        let parent = current_parent_pr(&store, recorded).await?;
+        let parent =
+            crate::store::run_sqlite(&store.sqlite, move |db| db.current_parent_pr(&parent_id))
+                .await
+                .map_err(task_error)?
+                .ok_or_else(|| task_error("stack parent disappeared"))?;
         let state = if parent.merge_commit.is_some() {
             StackParentPr::Merged
         } else if parent.abandoned_at.is_some() {
@@ -842,7 +876,7 @@ pub fn task_place(
         } else {
             pause::admit_run(&store.sqlite, &task)?
         };
-        validate_task_target(&store, &main, &task, &options, fetched).await?;
+        let ownership = validate_task_target(&store, &main, &task, &options, fetched).await?;
         let had_checkout = task
             .worktree
             .as_ref()
@@ -858,6 +892,7 @@ pub fn task_place(
             &store,
             &main,
             task,
+            &ownership,
             placement.as_ref(),
             revision.as_deref(),
             &options,
@@ -871,7 +906,13 @@ pub fn task_place(
             }
             if !options.from_last_fetch {
                 let repository = repository_for_task(&store, &task)?;
-                super::task_ownership::assert_assignee(&store.sqlite, &repository, &task.id).await;
+                super::task_ownership::assert_assignee(
+                    &store.sqlite,
+                    &repository,
+                    &task.id,
+                    super::planning_sync::save_deadline(),
+                )
+                .await;
             }
         } else if let Some(parent) = options.stack_on.as_deref() {
             let stacked = stack_existing_task(&store, &main, &task, parent).await?;
@@ -941,21 +982,30 @@ impl TaskRunMode {
 #[derive(Debug)]
 pub(super) struct TaskRunSelection {
     pub(super) graph: SelectedGraph,
-    pub(super) configured_auto: Option<loopflow_storage::sqlite::Auto>,
     /// Where the run begins; `None` when nothing remains before `end`.
     pub(super) start: Option<RunStart>,
 }
 
 #[derive(Debug)]
 pub(super) enum SelectedGraph {
-    TakeUp(crate::task_graph::CapturedGraph),
+    TakeUp(
+        crate::task_graph::CapturedGraph,
+        Arc<crate::config::settings::ResolvedSettings>,
+    ),
     Continue(Box<crate::store::task_work::TaskGraphRow>),
 }
 
 impl SelectedGraph {
+    pub(super) fn configured_auto(&self) -> Option<loopflow_storage::sqlite::Auto> {
+        match self {
+            Self::TakeUp(_, settings) => auto::configured_mark(settings),
+            Self::Continue(_) => None,
+        }
+    }
+
     pub(super) fn graph(&self) -> &crate::task_graph::CapturedGraph {
         match self {
-            Self::TakeUp(graph) => graph,
+            Self::TakeUp(graph, _) => graph,
             Self::Continue(row) => &row.graph,
         }
     }
@@ -976,82 +1026,6 @@ impl From<crate::task_graph::Place> for RunStart {
             place,
         }
     }
-}
-
-/// The graph a new Task in this Wave, or the repository when `wave` is `None`,
-/// takes up. `lf wave graph show` reads it before any Task exists.
-pub(crate) fn scope_graph_default(
-    repo: &Path,
-    wave: Option<&str>,
-) -> OpsResult<(String, ConfigSource)> {
-    let resolved = crate::config::resolved(Some(repo), wave).map_err(task_error)?;
-    Ok(graph_default(&resolved))
-}
-
-fn graph_default(resolved: &crate::config::settings::ResolvedSettings) -> (String, ConfigSource) {
-    let source = resolved.settings["graph"]
-        .selected()
-        .expect("graph has a builtin default")
-        .source;
-    (
-        resolved
-            .config
-            .graph
-            .clone()
-            .expect("graph has a builtin default"),
-        source,
-    )
-}
-
-/// The graph a scope's new Tasks take up, resolved through your `lf set wave.graph`,
-/// the Wave's and the repository's `graph:`, then `code`.
-/// The repository scope has no Wave.
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct WaveGraph {
-    pub wave_id: Option<loopflow_model::id::WaveId>,
-    pub wave: Option<String>,
-    pub default: GraphDefault,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct GraphDefault {
-    pub name: String,
-    pub source: ConfigSource,
-}
-
-/// `selector: None` reads the ambient Wave; `in_wave: false` the repository.
-pub async fn wave_graph(
-    repo: &Path,
-    selector: Option<&str>,
-    in_wave: bool,
-) -> OpsResult<WaveGraph> {
-    let wave = if in_wave {
-        let store = crate::store::read_existing_registry()
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("Planning unavailable: local registry is absent"))?;
-        Some(
-            crate::work::wave::context::resolve_managed_wave(
-                Some(&store),
-                Some(repo),
-                selector,
-                std::env::var("LF_WAVE_ID").ok().as_deref(),
-            )
-            .await
-            .map_err(task_error)?,
-        )
-    } else {
-        None
-    };
-    let (name, source) = scope_graph_default(repo, wave.as_ref().map(|wave| wave.slug()))?;
-    Ok(WaveGraph {
-        wave_id: wave.as_ref().map(|wave| wave.id().clone()),
-        wave: wave.as_ref().map(|wave| wave.slug().into()),
-        default: GraphDefault { name, source },
-    })
 }
 
 /// Load `name` from `repo`, or name the graphs it could have been;
@@ -1117,8 +1091,8 @@ pub(super) fn select_task_run_at<'a>(
     let row = current.filter(|row| {
         options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
     });
-    let (selected, configured_auto) = match row {
-        Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
+    let selected = match row {
+        Some(row) => SelectedGraph::Continue(Box::new(row)),
         None => {
             let definitions = definitions()?;
             let repo = repository_for_task(store, task)?;
@@ -1130,20 +1104,16 @@ pub(super) fn select_task_run_at<'a>(
                 (None, Some(name)) => (definitions.load(name, "")?, None),
                 (None, None) => {
                     let resolved = config()?;
-                    let (name, source) = graph_default(&resolved);
-                    let graph =
-                        definitions.load(&name, &format!("{} default ", source.as_str()))?;
-                    (graph, Some(resolved))
+                    (definitions.load_default(&resolved)?, Some(resolved))
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
-            let configured_auto = auto::configured_mark(&resolved);
-            (SelectedGraph::TakeUp(graph), configured_auto)
+            SelectedGraph::TakeUp(graph.for_admission(merges), resolved)
         }
     };
     let (graph, row) = match &selected {
         SelectedGraph::Continue(row) => (&row.graph, Some(row.as_ref())),
-        SelectedGraph::TakeUp(graph) => (graph, None),
+        SelectedGraph::TakeUp(graph, _) => (graph, None),
     };
     let step = row.map_or(START, |row| row.step.as_str());
     let parked = row.and_then(|row| row.breakpoint.as_ref());
@@ -1219,7 +1189,6 @@ pub(super) fn select_task_run_at<'a>(
     Ok(TaskRunSelection {
         graph: selected,
         start,
-        configured_auto,
     })
 }
 
@@ -1352,6 +1321,10 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
+fn task_not_found(issue: &str) -> OpsError {
+    task_error(format!("Task {issue:?} not found"))
+}
+
 /// Fetch a Task this Machine has not saved from the repository's tracker.
 /// The fetch imports the record once; the stored Task owns every later read
 /// and write, including while the tracker is unavailable.
@@ -1371,7 +1344,7 @@ pub(crate) async fn fetch_from_tracker(
         Some(crate::config::TrackerConfig::Asana { .. }) => Err(task_error(format!(
             "Task {issue:?} not saved on this Machine; Asana Tasks are not fetched yet"
         ))),
-        _ => Err(task_error(format!("Task {issue:?} not found"))),
+        _ => Err(task_not_found(issue)),
     }
 }
 
@@ -1419,7 +1392,13 @@ fn prepare_task(
             // The checkout claimed the Task; Linear learns who took it.
             if !options.from_last_fetch {
                 let repository = repository_for_task(&store, &task)?;
-                super::task_ownership::assert_assignee(&store.sqlite, &repository, &task.id).await;
+                super::task_ownership::assert_assignee(
+                    &store.sqlite,
+                    &repository,
+                    &task.id,
+                    super::planning_sync::save_deadline(),
+                )
+                .await;
             }
             task
         } else {
@@ -1462,7 +1441,8 @@ pub(super) async fn validate_task_target(
     task: &Task,
     options: &TaskProcessOptions,
     fetched: bool,
-) -> OpsResult<()> {
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    let ownership = check_execution_ownership(store, task)?;
     let destination = store
         .task_execution_route(&task.id)
         .await
@@ -1491,7 +1471,8 @@ pub(super) async fn validate_task_target(
     }
     validate_task_preparation(store, task).await?;
     options.validate_directive((!fetched).then_some(task))?;
-    options.validate_workspace_name(task)
+    options.validate_workspace_name(task)?;
+    Ok(ownership)
 }
 
 async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -1916,7 +1897,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(task_error)?;
+        .map_err(ownership_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
@@ -2006,14 +1987,16 @@ pub fn admit_task(
     request: Option<String>,
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
-    graph: Option<&str>,
+    graph: Option<crate::task_graph::CapturedGraph>,
     receipt: loopflow_storage::sqlite::creation::CreationIdentity,
+    merges: fn(&[String]) -> bool,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
     block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
         let admit = Admit {
             graph,
+            merges,
             request: request.clone(),
         };
         let receipt = Receipt {
@@ -2040,14 +2023,7 @@ pub fn admit_task(
 pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId) {
     let synced = block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
-        let repo = main.to_string_lossy();
-        super::planning_sync::sync_after_save(
-            &store,
-            &repo,
-            Some(&ActionOwner::Task(task.clone())),
-        )
-        .await;
-        super::task_ownership::assert_assignee(&store.sqlite, main, task).await;
+        super::task_ownership::sync_claim(&store, main, task).await;
         // The next Task's base and ready checkout start from this fetch.
         if let Err(error) = crate::git::integration_base(main)
             .and_then(|base| crate::git::fetch_tracking_ref(main, &base))
@@ -2062,13 +2038,14 @@ pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId)
 }
 
 /// A creation's receipt, and for a started one what its admission commits.
-struct Receipt<'a> {
+struct Receipt {
     identity: loopflow_storage::sqlite::creation::CreationIdentity,
-    admit: Option<Admit<'a>>,
+    admit: Option<Admit>,
 }
 
-struct Admit<'a> {
-    graph: Option<&'a str>,
+struct Admit {
+    merges: fn(&[String]) -> bool,
+    graph: Option<crate::task_graph::CapturedGraph>,
     request: Option<String>,
 }
 
@@ -2078,14 +2055,13 @@ struct Admit<'a> {
 #[allow(clippy::too_many_arguments)]
 async fn creation_record(
     store: &SharedStore,
-    repo: &Path,
     main: &Path,
     existing: Option<&Task>,
     id: &loopflow_model::durable::TaskId,
     title: &str,
     wave: Option<&str>,
     source: &adoption::Source,
-    receipt: Option<Receipt<'_>>,
+    receipt: Option<Receipt>,
 ) -> OpsResult<Option<loopflow_storage::sqlite::creation::TaskCreationRecord>> {
     let Some(Receipt { identity, admit }) = receipt else {
         return Ok(None);
@@ -2106,17 +2082,11 @@ async fn creation_record(
     };
     let graph = match (taken, admit.graph) {
         (true, _) => None,
-        (false, Some(name)) => Some(load_graph(name, "", repo)?),
+        (false, Some(graph)) => Some(graph),
         (false, None) => {
-            let (name, source) = match existing {
-                Some(task) => scope_graph_default(main, Some(task.id.as_str()))?,
-                None => scope_graph_default(main, wave)?,
-            };
-            Some(load_graph(
-                &name,
-                &format!("{} default ", source.as_str()),
-                main,
-            )?)
+            let scope = existing.map(|task| task.id.as_str()).or(wave);
+            let resolved = crate::config::resolved(Some(main), scope).map_err(task_error)?;
+            Some(definitions::DefinitionRoot::Checkout(main).load_default(&resolved)?)
         }
     };
     let chosen = match (source.conversation(store, id)?, existing) {
@@ -2133,8 +2103,7 @@ async fn creation_record(
                 task_id: Some(id.clone()),
                 work_source: Some(crate::session::WorkSource::Declared),
                 request: admit.request,
-                ..crate::session::conversation(main, "task/session", title.to_string(), wave)
-                    .map_err(|error| task_error(format!("{error:#}")))?
+                ..crate::session::conversation(main, "task/session", title.to_string(), wave)?
             };
             crate::store::sessions::discover_session_repo(&mut session).map_err(task_error)?;
             session
@@ -2142,7 +2111,7 @@ async fn creation_record(
     };
     let admission = loopflow_storage::sqlite::creation::TaskAdmission {
         graph: graph
-            .map(|graph| serde_json::to_string(&graph))
+            .map(|graph| serde_json::to_string(&graph.for_admission(admit.merges)))
             .transpose()
             .map_err(task_error)?,
         session,
@@ -2166,7 +2135,7 @@ async fn file_task_in(
     report: Option<String>,
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
-    receipt: Option<Receipt<'_>>,
+    receipt: Option<Receipt>,
 ) -> OpsResult<Task> {
     let input = resolve_task_create_input(title.as_deref(), report.as_deref())?;
     let source = adoption::resolve_source(store, repo, &adoption).await?;
@@ -2209,7 +2178,6 @@ async fn file_task_in(
         }
         let receipt = creation_record(
             store,
-            repo,
             main,
             Some(task),
             &task.id,
@@ -2235,7 +2203,8 @@ async fn file_task_in(
             .map_err(task_error)?
             .is_none()
         {
-            super::wave_lifecycle::add(repo, name, None).await?;
+            let _lifecycle = super::wave_lifecycle::recovery::lock_async(main).await?;
+            super::wave_lifecycle::add_local(store, main, name, None).await?;
         }
     }
     let repository_id =
@@ -2265,7 +2234,6 @@ async fn file_task_in(
     };
     let receipt = creation_record(
         store,
-        repo,
         main,
         None,
         &creation.id,
@@ -2973,8 +2941,8 @@ async fn settle_children(
     while let Some(child) = settled.pop() {
         settled.extend(&child.children);
         let result = match child.outcome {
-            ChildOutcome::Done => finish_completion(store, &child.task).await,
-            ChildOutcome::Rehomed => sync_completion(store, &child.task).await,
+            ChildOutcome::Done => retirement::schedule(store, &child.task).await,
+            ChildOutcome::Rehomed => continue,
             ChildOutcome::Abandoned => lifecycle::finish_abandon(store, &child.task, false).await,
         };
         if let Err(error) = result {
@@ -3053,41 +3021,64 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
-        let store = task_store().await?;
-        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let repo = repository.to_string_lossy();
-        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let task = super::planning_sync::find_task(&store, &repo, issue)?
-            .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
-        let Some(tracker) = tracker else {
-            return Ok(format!("{}: nothing unsent", task.identifier));
-        };
-        // Named Work without an issue is a planning refresh, not an issue
-        // publication. A renamed issue keeps its existing issue sync.
-        if task.tracker_id.is_none() {
-            let id = loopflow_model::id::WorkId::parse(task.id.as_str()).map_err(task_error)?;
-            if let Some(work) = store
-                .sqlite
-                .work_by_id(&id)
+        let repository = crate::repository::discover(repo).map_err(task_error)?;
+        let root = repository.as_path();
+        let Some(store) = existing_task_store().await? else {
+            let tracker = super::tracker::configured_tracker(root)
                 .map_err(task_error)?
-                .filter(|work| work.short_name.is_some())
+                .ok_or_else(|| task_not_found(issue))?;
+            let provider = tracker.as_str().parse().map_err(task_error)?;
+            return Err(super::linear::missing_credential(provider));
+        };
+
+        let repo = root.to_string_lossy();
+        let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
+        let work = match lookup()? {
+            Some(work) => work,
+            None => {
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
+                lookup()?.ok_or_else(|| task_not_found(issue))?
+            }
+        };
+        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
+            return Ok(format!("{}: nothing unsent", work.identifier));
+        };
+        let id = work.id;
+        let task = store
+            .sqlite
+            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+            .map_err(task_error)?
+            .ok_or_else(|| task_error("Task is missing"))?;
+        let owns_project = store
+            .sqlite
+            .work_project(&id, tracker)
+            .map_err(task_error)?
+            .is_some();
+        let area = task.tracker_id.is_none() && work.short_name.is_some();
+        if owns_project || area {
+            super::tracker_events::refresh_repository(
+                &store,
+                &repo,
+                super::tracker::drain::Scope::First(&ActionOwner::Project(id.clone())),
+            )
+            .await;
+            if owns_project && tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+                super::linear::refresh_work_inventory(&store, &repo, id).await?;
+            }
+            if area {
+                return Ok(format!("{}: refreshed planning", task.identifier));
+            }
+        } else if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+            // A held issue can need a new assignee write even with an empty queue.
+            let (local, ownership) = store
+                .sqlite
+                .saved_task_ownership(&task.id)
+                .map_err(task_error)?;
+            if ownership
+                .owner
+                .is_some_and(|holder| holder.machine.id == Some(local))
             {
-                let wave = match loopflow_model::id::WaveId::parse(id.as_str()) {
-                    Ok(id) => store.get_wave(&id).await.map_err(task_error)?,
-                    Err(_) => None,
-                };
-                if let Some(wave) = wave {
-                    use super::planning_sync::{refresh_wave, WaveInventory};
-                    refresh_wave(&wave, WaveInventory::Force).await?;
-                } else {
-                    super::tracker_events::refresh_repository(
-                        &store,
-                        &repo,
-                        super::tracker::drain::Scope::All,
-                    )
-                    .await;
-                }
-                return Ok(format!("{}: refreshed planning", work.identifier));
+                super::tracker_events::try_check_scope(&store, &repo, 0).await;
             }
         }
         sync_tracked_task(&store, &repo, &task, tracker).await
@@ -3100,13 +3091,18 @@ async fn sync_tracked_task(
     task: &Task,
     tracker: loopflow_storage::planning_sync::TrackerKind,
 ) -> OpsResult<String> {
-    let project = task.project_id.clone().map(ActionOwner::Project);
+    let project = store
+        .sqlite
+        .inherited_project(&task.id, tracker)
+        .map_err(task_error)?
+        .map(ActionOwner::Project);
     let owner = ActionOwner::Task(task.id.clone());
     for owner in project.iter().chain([&owner]) {
         super::tracker::drain::drain_repository(
             store,
             repo,
             super::tracker::drain::Scope::Only(owner),
+            None,
         )
         .await?;
     }
@@ -3373,9 +3369,8 @@ pub fn append_task_comment(
     steer: bool,
 ) -> OpsResult<String> {
     let delivery = steer.then_some(loopflow_storage::steer::SteerDeliveryMode::Immediate);
-    append_task_comment_as(store, task, message, delivery, || {
-        crate::config::participant_name().map_err(task_error)
-    })
+    let kind = delivery.map_or(CommentKind::Progress, CommentKind::Steer);
+    append_task_comment_inner(store, task, message, kind)
 }
 
 enum CommentKind<'a> {
@@ -3390,25 +3385,7 @@ fn append_breakpoint_reply_comment(
     message: &str,
     arrival: &loopflow_model::id::LfProcessId,
 ) -> OpsResult<String> {
-    append_task_comment_inner(
-        store,
-        task,
-        message,
-        CommentKind::Breakpoint(arrival),
-        || crate::config::participant_name().map_err(task_error),
-    )
-}
-
-/// `steer` is how the comment reaches the Task's Sessions; `None` is progress.
-pub(crate) fn append_task_comment_as(
-    store: &Store,
-    task: &Task,
-    message: &str,
-    steer: Option<loopflow_storage::steer::SteerDeliveryMode>,
-    participant: impl FnOnce() -> OpsResult<Option<String>>,
-) -> OpsResult<String> {
-    let kind = steer.map_or(CommentKind::Progress, CommentKind::Steer);
-    append_task_comment_inner(store, task, message, kind, participant)
+    append_task_comment_inner(store, task, message, CommentKind::Breakpoint(arrival))
 }
 
 fn append_task_comment_inner(
@@ -3416,8 +3393,41 @@ fn append_task_comment_inner(
     task: &Task,
     message: &str,
     kind: CommentKind<'_>,
-    participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<String> {
+    let comment = authored_comment(message, kind, || {
+        crate::config::participant_name().map_err(task_error)
+    })?;
+    super::work::append_comment(&store.sqlite, &task.id, &comment, None, None)
+        .map_err(task_error)?;
+    Ok(comment.id)
+}
+
+pub(crate) fn append_direction(
+    store: &Store,
+    task: &Task,
+    message: loopflow_storage::steer::SteerMessage<'_>,
+    participant: Option<String>,
+    fallback: Option<&loopflow_model::durable::MachineRef>,
+) -> anyhow::Result<(String, loopflow_model::id::SteerId)> {
+    let comment = authored_comment(message.text, CommentKind::Steer(message.delivery), || {
+        Ok(participant)
+    })?;
+    let id =
+        super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
+            .ok_or_else(|| {
+                crate::engine::Error::new(
+                    crate::engine::ErrorCode::OutcomeUnknown,
+                    format!("comment {} derived no steer", comment.id),
+                )
+            })?;
+    Ok((comment.id, id))
+}
+
+fn authored_comment(
+    message: &str,
+    kind: CommentKind<'_>,
+    participant: impl FnOnce() -> OpsResult<Option<String>>,
+) -> OpsResult<loopflow_model::comment::TaskComment> {
     validate_task_comment_input(message)?;
     let id = uuid::Uuid::new_v4().to_string();
     let provenance = if matches!(kind, CommentKind::Progress) {
@@ -3482,22 +3492,16 @@ fn append_task_comment_inner(
             author,
         )
     };
-    super::work::append_comment(
-        &store.sqlite,
-        &task.id,
-        &loopflow_model::comment::TaskComment {
-            id: id.clone(),
-            body,
-            author,
-            created_at: Some(
-                time::OffsetDateTime::now_utc()
-                    .format(&Rfc3339)
-                    .map_err(task_error)?,
-            ),
-        },
-    )
-    .map_err(task_error)?;
-    Ok(id)
+    Ok(loopflow_model::comment::TaskComment {
+        id,
+        body,
+        author,
+        created_at: Some(
+            time::OffsetDateTime::now_utc()
+                .format(&Rfc3339)
+                .map_err(task_error)?,
+        ),
+    })
 }
 
 /// Stop the Task's live execution and its scheduled automation. The request is

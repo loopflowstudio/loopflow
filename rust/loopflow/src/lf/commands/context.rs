@@ -283,9 +283,8 @@ pub fn emit_block(
     use crate::server::wire::BoundaryMoment;
     use loopflow_execution::context_block::{reported_thread_path, ContextMoment};
     use loopflow_execution::harness::HookCallback;
-    let harness = loopflow_execution::harness::launcher(
-        harness.unwrap_or(loopflow_harness::HarnessKind::Claude),
-    );
+    let kind = harness.unwrap_or(loopflow_harness::HarnessKind::Claude);
+    let harness = loopflow_execution::harness::launcher(kind);
     let raw = read_callback()?;
     let thread_file = delivery_path(delivery, &raw)
         .ok()
@@ -319,16 +318,6 @@ pub fn emit_block(
         Some(reporting) => Some(reporting),
         None => read_adapter(loopflow_execution::steer::BARE_STEER_ENV)?,
     };
-    // Mark the check before reading unread steers, so one saved during it is
-    // newer and the next tool boundary checks again.
-    let seen = std::env::var_os(loopflow_execution::steer::STEER_SEEN_ENV)
-        .map(std::path::PathBuf::from)
-        .filter(|_| {
-            adapter.is_some() && matches!(moment, ContextMoment::Tool | ContextMoment::Steer)
-        });
-    if let Some(seen) = &seen {
-        loopflow_storage::steer_markers::touch(seen)?;
-    }
     // A conversation lf did not start (a Codex app-server thread) has no
     // provider context; only its turn end reports, to refresh planning.
     if prompt {
@@ -348,6 +337,23 @@ pub fn emit_block(
         true => loopflow_execution::context_block::ContextDelivery::load(&path)?,
         false => delivery,
     };
+    let seen = std::env::var_os(loopflow_execution::steer::STEER_SEEN_ENV)
+        .map(std::path::PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty());
+    let missing_marker = seen
+        .as_ref()
+        .map(|path| path.with_added_extension("checkout-missing"));
+    let seen = seen.filter(|_| {
+        adapter.is_some() && matches!(moment, ContextMoment::Tool | ContextMoment::Steer)
+    });
+    // Keep trusted hook declarations independent of the launch directory.
+    // Mark the check before reading news so a concurrent steer is newer.
+    if let Some(seen) = &seen {
+        if let Some(parent) = seen.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(seen, format!("{}\n", delivery.repo.display()))?;
+    }
     let news = match (&adapter, input["session_id"].as_str()) {
         (Some(adapter), Some(thread)) => {
             read_news(&delivery, adapter, thread, &input, !answered, prompt)
@@ -363,16 +369,53 @@ pub fn emit_block(
     if let Some(seen) = seen.filter(|_| news.again) {
         let _ = std::fs::remove_file(seen);
     }
-    let prefix = news
-        .steers
-        .as_ref()
-        .map_or(String::new(), |(_, steers)| steers.text.clone());
-    if prefix.is_empty() && !matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
+    let steers = news.steers.as_ref().map(|(_, steers)| steers);
+    let prefix = steers.map_or("", |steers| steers.text.as_str());
+    let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
+    let notice = delivery.missing_checkout_notice();
+    let channel = harness.steer_channel();
+    let block = match moment {
+        ContextMoment::Start | ContextMoment::Compact => Some(delivery.block_with_prefix(
+            moment,
+            if channel == loopflow_execution::trace::ContextChannel::System {
+                prefix
+            } else {
+                ""
+            },
+        )?),
+        _ => None,
+    };
+    // Start and compact carry the notice in the block. Only tool boundaries debounce it.
+    let repeat = moment == ContextMoment::Tool || event == "UserPromptSubmit";
+    let additional = match (&notice, &missing_marker) {
+        (None, Some(marker)) => {
+            let _ = std::fs::remove_file(marker);
+            None
+        }
+        (Some(_), Some(marker)) if !repeat && marker.exists() => None,
+        (Some(text), _) if block.is_none() => Some(format!("{text}{prefix}")),
+        _ => None,
+    };
+    let prefix = additional.as_deref().unwrap_or(prefix);
+    if block.is_none() && prefix.is_empty() {
         return Ok(());
     }
-    let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let output = harness.hook_reply(event, &delivery, moment, &prefix)?;
+    let output = harness.hook_reply(
+        event,
+        block.as_ref().map(|block| block.text.as_str()),
+        prefix,
+    );
     write_output(format!("{output}\n").as_bytes())?;
+    if let (Some(_), Some(marker)) = (notice, missing_marker) {
+        let _ = loopflow_storage::steer_markers::touch(&marker);
+    }
+    if let (ContextMoment::Start, Some(block)) = (moment, block) {
+        if let Err(error) = loopflow_execution::session_record::record_start_hook(&delivery, || {
+            block.submitted(steers, channel)
+        }) {
+            tracing::warn!(%error, "start hook context was not recorded");
+        }
+    }
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
     if let (Some(adapter), Some((store, steers))) = (&adapter, &news.steers) {
@@ -480,14 +523,14 @@ fn ask_server(
     adapter: Option<&loopflow_execution::steer::SteerAdapter>,
     input: &serde_json::Value,
 ) -> bool {
-    use crate::server::wire::{BoundaryGap, Operation, ServerOperation, SessionBoundary};
+    use crate::server::wire::{BoundaryGap, SessionBoundary};
     // Only a Session lf recorded has history to hold a gap; the server refuses
     // an adapter's callback that names no conversation.
     let mut gap = match (adapter, input["session_id"].as_str()) {
         (Some(_), Some(thread)) => recording_gap(home, thread),
         _ => RecordingGap::default(),
     };
-    let operation = Operation::Server(ServerOperation::SessionBoundary(SessionBoundary {
+    let boundary = SessionBoundary {
         moment,
         delivery: delivery.to_owned(),
         adapter: adapter.cloned(),
@@ -500,16 +543,9 @@ fn ask_server(
         inbox: adapter
             .and_then(|_| claude_inbox())
             .map(loopflow_execution::steer::Inbox::Claude),
-    }));
-    let answered = crate::server::socket_path().and_then(|socket| {
-        loopflow_execution::machine::client::hook_request(
-            &socket,
-            operation,
-            loopflow_execution::machine::client::HOOK_DEADLINE,
-        )
-    });
-    match answered {
-        Ok(_) => {
+    };
+    match loopflow_execution::machine::client::report_boundary(boundary) {
+        Ok(()) => {
             gap.recovered();
             true
         }
@@ -709,6 +745,7 @@ mod tests {
             let skill = repo.path().join("skill.md");
             std::fs::write(&skill, format!("SESSION_{index}_SKILL")).unwrap();
             let context = ContextDelivery {
+                capture_key: None,
                 identity: None,
                 repository: None,
                 repo: repo.path().to_owned(),
@@ -819,6 +856,7 @@ mod tests {
             )
             .unwrap();
         let delivery = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),
@@ -889,6 +927,7 @@ mod tests {
         std::env::set_var(LAUNCH_STEERS_ENV, serde_json::to_string(&ids).unwrap());
 
         let delivery = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),

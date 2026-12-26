@@ -3,11 +3,12 @@ pub mod checkpoint;
 mod legacy;
 mod read;
 
+pub(crate) use admission::admission_target;
 pub(super) use admission::admit;
 pub(in crate::ops) use admission::primary_state;
 pub use admission::Admission;
 pub(super) use legacy::continue_run;
-pub use read::{list, pause, status, status_for_selector};
+pub use read::{list, pause, reading, status, status_for_selector};
 
 /// Explicit Work declaration inherited by descendants; checkout inference never writes it.
 pub const WORK_DECLARATION_ENV: &str = "LF_AS";

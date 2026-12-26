@@ -60,7 +60,7 @@ fn location(conn: &Connection, scope: Option<&DefaultScope>) -> Result<(PathBuf,
         )?,
     };
     Ok((
-        super::files::private_path(Path::new(&repo))?,
+        super::files::private_file(Path::new(&repo))?.path,
         wave.map(|name| vec!["waves".into(), name])
             .unwrap_or_default(),
     ))
@@ -92,7 +92,7 @@ fn scoped(conn: &Connection, kind: &str, id: &str) -> Result<Vec<(PathBuf, Vec<S
                 .ok()
                 .is_some_and(|repo| repo.as_str() == id)
             {
-                destinations.insert(super::files::private_path(repo)?);
+                destinations.insert(super::files::private_file(repo)?.path);
             }
         }
         // Preserve the old origin-wide policy even when existing clones can receive it.
@@ -423,7 +423,7 @@ fn cutover(conn: &Connection, apply: bool, guards: &mut Vec<File>) -> Result<Vec
                 .as_str()
                 .context("personal repos keys must name checkout paths")?;
             let path = if Path::new(repo).is_dir() {
-                super::files::private_path(Path::new(repo))?
+                super::files::private_file(Path::new(repo))?.path
             } else {
                 home.join("settings-recovery.yaml")
             };
@@ -485,9 +485,9 @@ fn cutover(conn: &Connection, apply: bool, guards: &mut Vec<File>) -> Result<Vec
         if !repo.is_dir() {
             continue;
         }
-        let private = super::files::private_path(&repo)?;
-        if overlaps(&super::files::read(&private)?, &db_global) {
-            conflicts.push(private.display().to_string());
+        let private = super::files::private_file(&repo)?;
+        if overlaps(&private.read()?, &db_global) {
+            conflicts.push(private.path.display().to_string());
         }
     }
     let mut edits = Vec::new();
@@ -557,7 +557,7 @@ mod tests {
             [repo.path().to_str().unwrap()],
         )
         .unwrap();
-        let path = super::super::files::private_path(repo.path()).unwrap();
+        let path = super::super::files::private_file(repo.path()).unwrap().path;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "skills: {implement: {agent: claude}}\n").unwrap();
         assert!(preflight(&conn, &mut Vec::new())

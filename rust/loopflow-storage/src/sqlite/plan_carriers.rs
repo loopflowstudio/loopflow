@@ -17,19 +17,43 @@ use loopflow_model::plan::{
     DecodedPlanRecord, NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField,
     PlanRecord, PlanRecordId, PlanRecordKind, SyncScope, WorkValue, PLAN_PROTOCOL_VERSION,
 };
-use PlanRecordKind::{Comment, UsageDailyRollup, Work, WorkLink, WorkMemory, WorkSetting};
+use PlanRecordKind::{
+    Comment, UsageDailyRollup, UsageHourlyRollup, Work, WorkLink, WorkMemory, WorkSetting,
+};
 
 pub const PERSONAL_CHANNEL: &str = "personal";
 
 const UNSENT_RECORDS: &str = "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1";
-const BOOTSTRAP_RECORDS: &str =
-    "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')";
+// Bulk counterpart of owner_belongs_elsewhere. A checkout can retain several
+// identities, but only the selected one's Work travels with its carrier.
+const IN_SELECTED_CHANNEL: &str = "owner_table NOT IN ('waves','projects') AND (
+    plan_changes.repo='personal' OR EXISTS (
+        SELECT 1 FROM repository_plans r
+        WHERE r.repo=plan_changes.repo AND r.selected=1 AND CASE owner_table
+            WHEN 'work_links' THEN r.id=(SELECT repo_id FROM work_links WHERE id=plan_changes.owner_id)
+            WHEN 'work_memories' THEN EXISTS (
+                SELECT 1 FROM work_memories m LEFT JOIN tasks t ON t.id=m.owner_id
+                WHERE m.id=plan_changes.owner_id AND m.repo=r.repo
+                  AND (m.owner_id IS NULL OR t.repository_id=r.id)
+            )
+            ELSE r.id=(SELECT repository_id FROM tasks WHERE id=CASE owner_table
+                WHEN 'tasks' THEN plan_changes.owner_id
+                WHEN 'work_settings' THEN substr(plan_changes.owner_id,1,instr(plan_changes.owner_id,':')-1)
+                WHEN 'task_comments' THEN (SELECT task_id FROM task_comments WHERE id=plan_changes.owner_id)
+            END)
+        END
+    )
+)";
+
+pub(crate) static BOOTSTRAP_RECORDS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND {IN_SELECTED_CHANNEL}")
+});
 
 fn pending_records(bootstrapped: bool) -> &'static str {
     if bootstrapped {
         UNSENT_RECORDS
     } else {
-        BOOTSTRAP_RECORDS
+        &BOOTSTRAP_RECORDS
     }
 }
 
@@ -100,7 +124,8 @@ pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
         Comment => "task_comments",
         WorkMemory => "work_memories",
         WorkSetting => "work_settings",
-        UsageDailyRollup => usage_rollups::TABLE,
+        UsageDailyRollup => usage_rollups::DAILY,
+        UsageHourlyRollup => usage_rollups::HOURLY,
     }
 }
 
@@ -111,7 +136,8 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
         "task_comments" => Comment,
         "work_memories" => WorkMemory,
         "work_settings" => WorkSetting,
-        usage_rollups::TABLE => UsageDailyRollup,
+        usage_rollups::DAILY => UsageDailyRollup,
+        usage_rollups::HOURLY => UsageHourlyRollup,
         _ => unreachable!("Work tables are exhaustive"),
     }
 }
@@ -199,7 +225,7 @@ pub struct Unsent {
 }
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
-    if table == usage_rollups::TABLE {
+    if matches!(table, usage_rollups::DAILY | usage_rollups::HOURLY) {
         return Ok(Some(PERSONAL_CHANNEL.into()));
     }
     if matches!(table, "tasks" | "waves" | "work_settings") {
@@ -244,7 +270,7 @@ pub(super) fn record_change(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,?2,?3)",
     )?
     .execute(params![repo, table, id])?;
-    if origin == WriteOrigin::Local {
+    if origin == WriteOrigin::Local && !owner_belongs_elsewhere(conn, &repo, table, id)? {
         let mut insert = conn.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
              SELECT ?1,?2,?3,?4 WHERE EXISTS(
@@ -641,7 +667,7 @@ impl SqliteStore {
     pub fn hub_delivery(&self, hub: &MachineId) -> StoreResult<HubDelivery> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut delivery = conn.prepare_cached(
-            "WITH delivery AS MATERIALIZED (
+            &format!("WITH delivery AS MATERIALIZED (
                     SELECT c.failing_since,
                         CASE WHEN c.bootstrapped THEN (
                             SELECT COUNT(*) FROM (
@@ -649,12 +675,12 @@ impl SqliteStore {
                                 WHERE repo=c.repo
                             )
                         ) ELSE (
-                            SELECT COUNT(*) FROM plan_changes WHERE repo=c.repo
+                            SELECT COUNT(*) FROM plan_changes WHERE repo=c.repo AND {IN_SELECTED_CHANNEL}
                         ) END AS unsent
                     FROM plan_carriers c WHERE c.carrier='hub' AND c.peer=?1
                  )
                  SELECT MIN(failing_since),COALESCE(SUM(unsent),0),
-                        COUNT(CASE WHEN unsent>0 THEN 1 END) FROM delivery",
+                        COUNT(CASE WHEN unsent>0 THEN 1 END) FROM delivery"),
         )?;
         Ok(delivery.query_row([hub.as_str()], |row| {
             Ok(HubDelivery {
@@ -988,6 +1014,7 @@ impl SqliteStore {
     }
 
     /// Import a complete reading on a spoke, saving the cursor with its fields.
+    #[allow(clippy::too_many_arguments)]
     pub fn import_hub_records(
         &self,
         repo: &str,
@@ -996,6 +1023,7 @@ impl SqliteStore {
         seq: i64,
         names: &MachineNames,
         hub: &str,
+        tracker: Option<TrackerKind>,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1005,7 +1033,7 @@ impl SqliteStore {
         if held.seen_seq.is_some_and(|seen| seen > seq) {
             return Ok(Vec::new());
         }
-        let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names)?;
+        let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names, tracker)?;
         tx.commit()?;
         Ok(skipped)
     }
@@ -1019,6 +1047,7 @@ impl SqliteStore {
         page: &PlanChangesResponse,
         names: &MachineNames,
         hub: &str,
+        tracker: Option<TrackerKind>,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1031,7 +1060,9 @@ impl SqliteStore {
         {
             return Ok(Vec::new());
         }
-        let skipped = import_hub_page(&mut tx, repo, &held, &records, page.seq, !page.more, names)?;
+        let skipped = import_hub_page(
+            &mut tx, repo, &held, &records, page.seq, !page.more, names, tracker,
+        )?;
         if skipped.is_empty() {
             tx.commit()?;
         }
@@ -1104,6 +1135,7 @@ fn decode_page(records: &[PlanRecord]) -> StoreResult<Vec<DecodedPlanRecord<'_>>
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn import_hub_page(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
@@ -1112,6 +1144,7 @@ fn import_hub_page(
     seq: i64,
     final_page: bool,
     names: &MachineNames,
+    tracker: Option<TrackerKind>,
 ) -> StoreResult<Vec<NotTakenRecord>> {
     let fields = if held.bootstrapped {
         ImportFields::KeepUnsent
@@ -1126,16 +1159,18 @@ fn import_hub_page(
         )?;
         tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
         tx.execute(
-            "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+            &format!(
+                "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
                  SELECT repo,owner_table,owner_id,'' FROM plan_changes
-                 WHERE repo=?1 AND owner_table NOT IN ('waves','projects')
-                   AND (owner_table<>'usage_daily_rollups' OR
-                        json_extract(owner_id,'$[0]')=(SELECT id FROM machines WHERE is_local=1))",
+                 WHERE repo=?1 AND {IN_SELECTED_CHANNEL}
+                   AND (owner_table NOT IN ('usage_daily_rollups','usage_hourly_rollups') OR
+                        json_extract(owner_id,'$[0]')=(SELECT id FROM machines WHERE is_local=1))"
+            ),
             [repo],
         )?;
         ImportFields::All
     };
-    let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub, names)?;
+    let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub(tracker), names)?;
     if !held.bootstrapped {
         let refused: BTreeSet<_> = skipped
             .iter()
@@ -1152,7 +1187,7 @@ fn import_hub_page(
         for record in records {
             let kind = record.id().kind();
             // A Hub copy of our own rollup cannot clear our local offer.
-            if kind == UsageDailyRollup {
+            if matches!(kind, UsageDailyRollup | UsageHourlyRollup) {
                 continue;
             }
             let table = table(kind);
@@ -1189,7 +1224,7 @@ fn import_hub_page(
 
 #[derive(Clone, Copy)]
 enum Arrival<'a> {
-    Hub,
+    Hub(Option<TrackerKind>),
     Spoke {
         sender: &'a MachineId,
         tracker: Option<TrackerKind>,
@@ -1197,9 +1232,15 @@ enum Arrival<'a> {
 }
 
 impl Arrival<'_> {
+    fn tracker(self) -> Option<TrackerKind> {
+        match self {
+            Self::Hub(tracker) | Self::Spoke { tracker, .. } => tracker,
+        }
+    }
+
     fn origin(self) -> WriteOrigin {
         match self {
-            Self::Hub => WriteOrigin::Hub,
+            Self::Hub(_) => WriteOrigin::Hub,
             Self::Spoke { tracker, .. } => WriteOrigin::Spoke(tracker),
         }
     }
@@ -1215,12 +1256,14 @@ fn apply_changes(
 ) -> StoreResult<Vec<NotTakenRecord>> {
     let arriving = new_comments(tx, records)?;
     let (written, skipped) = apply_each(tx, repo, records, fields, arrival)?;
-    comments_arrived(
+    let mut touched = written.assignees;
+    comments_arrived(tx, &written.comments, &arriving, names, &mut touched)?;
+    // A takeover in this same page must win before we restore an assignee.
+    super::task_ownership::reassert_in(
         tx,
-        &written,
-        &arriving,
-        names,
+        &touched,
         matches!(arrival.origin(), WriteOrigin::Spoke(Some(_))),
+        arrival.tracker(),
     )?;
     Ok(skipped)
 }
@@ -1231,32 +1274,46 @@ fn owner_belongs_elsewhere(
     table: &str,
     id: &str,
 ) -> StoreResult<bool> {
-    if table == "work_settings" {
-        let (owner, _) = work_records::setting_target(id)?;
-        return owner_belongs_elsewhere(conn, repo, "tasks", owner.as_str());
-    }
-    if table == "tasks" || table == "work_links" {
-        let sql = if table == "tasks" {
-            "SELECT repository_id FROM tasks WHERE id=?1"
+    // New attachments have no local owner. incoming_fields also checks the
+    // proposed Work reference, including when an attachment changes owners.
+    let sql = match table {
+        "tasks" => "SELECT repository_id FROM tasks WHERE id=?1",
+        "work_links" => "SELECT repo_id FROM work_links WHERE id=?1",
+        "task_comments" => {
+            "SELECT t.repository_id FROM task_comments c
+            JOIN tasks t ON t.id=c.task_id WHERE c.id=?1"
+        }
+        "work_settings" => {
+            let (owner, _) = work_records::setting_target(id)?;
+            return owner_belongs_elsewhere(conn, repo, "tasks", owner.as_str());
+        }
+        "work_memories" => {
+            let memory: Option<(String, Option<String>)> = conn
+                .prepare_cached("SELECT repo,owner_id FROM work_memories WHERE id=?1")?
+                .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            return match memory {
+                Some((path, _)) if path != repo => Ok(true),
+                Some((_, Some(task))) => owner_belongs_elsewhere(conn, repo, "tasks", &task),
+                _ => Ok(false),
+            };
+        }
+        _ => return Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo)),
+    };
+    let held: Option<Option<String>> = conn
+        .prepare_cached(sql)?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    let selected = super::repositories::repository_id_in(conn, repo)?;
+    Ok(held.is_some_and(|held| {
+        if repo == PERSONAL_CHANNEL {
+            held.is_some()
         } else {
-            "SELECT repo_id FROM work_links WHERE id=?1"
-        };
-        let held: Option<Option<String>> = conn
-            .prepare_cached(sql)?
-            .query_row([id], |row| row.get(0))
-            .optional()?;
-        let selected = super::repositories::repository_id_in(conn, repo)?;
-        return Ok(held.is_some_and(|held| {
-            if repo == PERSONAL_CHANNEL {
-                held.is_some()
-            } else {
-                selected
-                    .as_ref()
-                    .is_none_or(|root| held.as_deref() != Some(root.as_str()))
-            }
-        }));
-    }
-    Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
+            selected
+                .as_ref()
+                .is_none_or(|root| held.as_deref() != Some(root.as_str()))
+        }
+    }))
 }
 
 #[derive(Clone, Copy)]
@@ -1307,15 +1364,21 @@ fn incoming_fields(
     Ok(fields)
 }
 
+#[derive(Default)]
+struct Applied {
+    comments: Vec<WorkEdit>,
+    assignees: Vec<TaskId>,
+}
+
 fn apply_records(
     conn: &Connection,
     repo: &str,
     records: &[&DecodedPlanRecord<'_>],
     import: ImportFields,
     arrival: Arrival<'_>,
-) -> StoreResult<Vec<WorkEdit>> {
+) -> StoreResult<Applied> {
     let origin = arrival.origin();
-    let mut comments = Vec::new();
+    let mut applied = Applied::default();
     let mut rank_changes = BTreeSet::new();
     let mut created = Vec::new();
     for record in records {
@@ -1343,6 +1406,13 @@ fn apply_records(
                         rank_changes.insert(id);
                     }
                 }
+                if arrival.tracker() == Some(TrackerKind::Linear)
+                    && fields
+                        .iter()
+                        .any(|field| matches!(field, PlanField::Assignee(_)))
+                {
+                    applied.assignees.push(TaskId::from_raw(id));
+                }
                 if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
                 }
@@ -1350,8 +1420,10 @@ fn apply_records(
             PlanRecordId::WorkSetting(_) => {
                 work_records::apply_setting(conn, repo, id, &fields, origin)?
             }
-            PlanRecordId::UsageDailyRollup { key, .. } => {
-                let [PlanField::UsageRollup(state)] = fields.as_slice() else {
+            PlanRecordId::UsageRollup { key, .. } => {
+                let [PlanField::UsageRollup(state) | PlanField::UsageHourlyRollup(state)] =
+                    fields.as_slice()
+                else {
                     return Err(StoreError::InvalidData(
                         "usage rollup measurement missing".into(),
                     ));
@@ -1362,7 +1434,7 @@ fn apply_records(
                     )?
                     .query_row([key.machine.as_str()], |row| row.get(0))?;
                 match arrival {
-                    Arrival::Hub if local => continue,
+                    Arrival::Hub(_) if local => continue,
                     Arrival::Spoke { sender, .. } if local || sender != &key.machine => {
                         return Err(StoreError::InvalidAuthority(
                             "only the originating Machine can upload its usage rollups".into(),
@@ -1375,7 +1447,7 @@ fn apply_records(
             PlanRecordId::WorkMemory(_) => {
                 work_records::apply_memory(conn, repo, id, &fields, origin)?
             }
-            PlanRecordId::Comment(_) => comments.extend(work_records::apply_comment(
+            PlanRecordId::Comment(_) => applied.comments.extend(work_records::apply_comment(
                 conn, repo, id, &fields, origin,
             )?),
             _ => return Err(StoreError::InvalidData("unsupported plan record ID".into())),
@@ -1386,22 +1458,16 @@ fn apply_records(
             work_records::queue_creation(conn, id, tracker)?;
         }
     }
-    if !rank_changes.is_empty() {
-        let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
-        let mut projects = BTreeSet::new();
-        for task in rank_changes {
-            if let Some(id) = project.query_row([task], |row| row.get::<_, Option<String>>(0))? {
-                projects.insert(id);
-            }
-        }
-        for id in projects {
-            super::planning_order::send_local_order_in(
-                conn,
-                &loopflow_model::durable::ProjectId::from_raw(id),
-            )?;
+    let mut projects = BTreeMap::new();
+    for task in rank_changes {
+        if let Some(id) = work_records::inherited_project_in(conn, task, None)? {
+            projects.insert(id.to_string(), id);
         }
     }
-    Ok(comments)
+    for id in projects.values() {
+        super::planning_order::send_local_order_in(conn, id)?;
+    }
+    Ok(applied)
 }
 
 /// Order dependencies carried in this page, retaining arrival order where possible.
@@ -1468,7 +1534,7 @@ fn apply_each(
     records: &[DecodedPlanRecord<'_>],
     fields: ImportFields,
     arrival: Arrival<'_>,
-) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
+) -> StoreResult<(Applied, Vec<NotTakenRecord>)> {
     let ordered = dependencies_first(records);
     let together = tx.savepoint()?;
     if let Ok(written) = apply_records(&together, repo, &ordered, fields, arrival) {
@@ -1476,13 +1542,14 @@ fn apply_each(
         return Ok((written, Vec::new()));
     }
     drop(together);
-    let (mut written, mut skipped) = (Vec::new(), Vec::new());
+    let (mut written, mut skipped) = (Applied::default(), Vec::new());
     for record in ordered {
         let one = tx.savepoint()?;
         match apply_records(&one, repo, &[record], fields, arrival) {
             Ok(edits) => {
                 one.commit()?;
-                written.extend(edits);
+                written.comments.extend(edits.comments);
+                written.assignees.extend(edits.assignees);
             }
             Err(error) => {
                 drop(one);
@@ -1527,14 +1594,14 @@ fn comments_arrived(
     edits: &[WorkEdit],
     arriving: &BTreeSet<&str>,
     names: &MachineNames,
-    tracker_connected: bool,
+    touched: &mut Vec<TaskId>,
 ) -> StoreResult<()> {
     let comments = edits
         .iter()
         .filter(|edit| matches!(edit.change, WorkValue::CommentContent(_)))
         .map(|edit| edit.target.as_str())
         .collect::<BTreeSet<_>>();
-    let mut touched = Vec::<TaskId>::new();
+
     for id in comments {
         let (task, body, author, created_at): (String, String, String, Option<String>) = tx
             .query_row(
@@ -1559,12 +1626,7 @@ fn comments_arrived(
             };
             super::task_comments::comment_steer_in(tx, &task, &comment)?;
         }
-        if !touched.contains(&task) {
-            touched.push(task);
-        }
-    }
-    for task in &touched {
-        super::task_ownership::reassert_in(tx, task, tracker_connected)?;
+        touched.push(task);
     }
     Ok(())
 }
@@ -1613,6 +1675,7 @@ mod tests {
             "work_links",
             "work_settings",
             "usage_daily_rollups",
+            "usage_hourly_rollups",
             "work_memories",
             "task_comments",
             "plan_changes",
@@ -1654,6 +1717,7 @@ mod tests {
                 1,
                 &names,
                 hub,
+                None,
             )
             .unwrap();
         let (upload, _) = store
@@ -1748,6 +1812,7 @@ mod tests {
                     page.seq,
                     &names,
                     hub,
+                    None,
                 )
                 .map(drop),
             store
@@ -1757,6 +1822,7 @@ mod tests {
                     &page,
                     &names,
                     hub,
+                    None,
                 )
                 .map(drop),
             store
@@ -1812,6 +1878,7 @@ mod tests {
                 page.seq + 1,
                 &names,
                 "hub",
+                None,
             )
             .unwrap();
         let (mut upload, _) = store
@@ -1839,6 +1906,7 @@ mod tests {
                 &page,
                 &names,
                 "hub",
+                None,
             ),
             store.receive_plan_upload(REPO, &upload, &names, None),
         ] {
@@ -1867,6 +1935,7 @@ mod tests {
                 1,
                 &names,
                 "hub",
+                None,
             )
             .unwrap();
         let (upload, _) = store
@@ -1950,6 +2019,7 @@ mod tests {
                     page.seq,
                     &names,
                     "hub",
+                    None,
                 ),
                 store.apply_replica_page(
                     REPO,
@@ -1957,6 +2027,7 @@ mod tests {
                     &page,
                     &names,
                     "hub",
+                    None,
                 ),
                 store.receive_plan_upload(REPO, &request, &names, None),
                 store.receive_plan_upload(
@@ -1975,6 +2046,158 @@ mod tests {
                 );
             }
             assert_eq!(plan_state(&external), before);
+        }
+    }
+
+    #[test]
+    fn rewrite_adoption_project_ids() {
+        use crate::migration_runner::{
+            apply_before_migration, apply_pending_migrations, upgrade_from_migration,
+        };
+        use crate::test_fixture::{build, observers};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spoke");
+        let conn = Connection::open(&path).unwrap();
+        crate::test_fixture::seed_adoption_projects(&conn, REPO);
+        let migration = "rewrite_adoption_project_ids";
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        apply_before_migration(&observers(), &build(), &conn, migration);
+        let hub = crate::test_fixture::open(&dir.path().join("hub")).unwrap();
+        let repo: String = conn
+            .query_row(
+                "SELECT id FROM repository_plans WHERE repo='/repo'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        crate::test_fixture::bind_repository(&hub, REPO, &RepositoryId::from_raw(&repo));
+        conn.execute_batch(r#"
+            INSERT INTO plan_carriers(repo,carrier,peer) VALUES('/repo','hub','hub');
+            INSERT OR IGNORE INTO plan_unsent SELECT '/repo','work_links',id,'' FROM work_links;
+            INSERT INTO steers(id,project_id,source,revision,author,text,created_at)
+                SELECT '44444444-2222-4333-8444-555555555555',id,'source','1','author','text',5 FROM projects WHERE external_project_id='second';
+            INSERT INTO project_events(project_id,kind_json,created_at) SELECT id,'{}',5 FROM projects;
+            UPDATE waves SET current_project_id=(SELECT id FROM projects WHERE wave_id=waves.id);
+            INSERT INTO project_changes(id,project_id,value_json)
+                SELECT '55555555-2222-4333-8444-555555555555',id,'{"field":"project_name","value":"Name"}' FROM projects WHERE external_project_id='second';
+            INSERT INTO tracker_actions(id,project_id,kind,value_json,phase,tracker)
+                SELECT id,project_id,'field',value_json,'confirmed','linear' FROM project_changes;
+            INSERT INTO tracker_actions(id,task_id,kind,value_json,phase,tracker)
+                SELECT '66666666-2222-4333-8444-555555555555',id,'create',
+                    json_array(json_object('field','task_project','value',project_id)),'queued','linear'
+                FROM tasks WHERE issue_identifier='OPS-1';
+        "#).unwrap();
+        let page = pending_plan_records(&conn, REPO, None, usize::MAX).unwrap();
+        let frozen = serde_json::to_string(&page).unwrap();
+        let error = crate::test_fixture::upload(&hub, REPO, page.records).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("WorkLink link_project_adoption_"),
+            "{error}"
+        );
+        let other = r#"{ "records": [], "next": null }"#;
+        conn.execute(
+            "INSERT INTO plan_outgoing VALUES(?1,'hub',7,?2),('other','hub',9,?3)",
+            params![repo, frozen, other],
+        )
+        .unwrap();
+
+        let waves = [
+            ("11111111-2222-4333-8444-555555555555", "second"),
+            ("22222222-2222-4333-8444-555555555555", "third"),
+        ];
+        let held = |wave: &WaveId| {
+            let id = crate::sqlite::children::held_wave_project_in(&conn, wave)
+                .unwrap()
+                .unwrap();
+            let external: String = conn
+                .query_row(
+                    "SELECT external_project_id FROM projects WHERE id=?1",
+                    [id.as_str()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            (id, external)
+        };
+        for (wave, external) in waves {
+            assert_eq!(held(&wave.parse().unwrap()).1, external);
+        }
+        upgrade_from_migration(&observers(), &build(), &conn, migration);
+        for (wave, external) in waves {
+            let wave = wave.parse().unwrap();
+            assert_eq!(
+                held(&wave),
+                (
+                    loopflow_model::durable::ProjectId::for_wave(&wave),
+                    external.to_owned()
+                )
+            );
+        }
+        let outgoing = |id: &str| {
+            conn.query_row(
+                "SELECT page FROM plan_outgoing WHERE repository_id=?1",
+                [id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(outgoing(&repo), None);
+        assert_eq!(outgoing("other").as_deref(), Some(other));
+        let parent: String = conn
+            .query_row(
+                "SELECT p.external_project_id FROM tasks t JOIN projects p ON p.id=t.project_id
+             WHERE t.issue_identifier='OPS-1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(parent, "second");
+        assert_no_adoption_ids(&conn);
+        drop(conn);
+        let spoke = crate::test_fixture::open(&path).unwrap();
+        exchange(&spoke, &hub);
+        assert!(spoke.plan_carrier(REPO).unwrap().unwrap().error.is_none());
+        assert_eq!(unsent(&spoke), 0);
+
+        let peer = Connection::open_in_memory().unwrap();
+        crate::test_fixture::seed_adoption_projects(&peer, REPO);
+        apply_pending_migrations(&observers(), &build(), &peer);
+        let links = |conn: &Connection| {
+            conn.prepare("SELECT id FROM work_links ORDER BY id")
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let expected = links(&peer);
+        assert_eq!(expected.len(), 3);
+        for id in &expected {
+            loopflow_model::plan::WorkLinkId::parse(id).unwrap();
+        }
+        assert_eq!(links(&spoke.conn.lock().unwrap()), expected);
+        assert_eq!(links(&hub.conn.lock().unwrap()), expected);
+    }
+
+    fn assert_no_adoption_ids(conn: &Connection) {
+        let mut columns = conn
+            .prepare(
+                "SELECT m.name,c.name FROM sqlite_master m,pragma_table_info(m.name) c
+                 WHERE m.type='table' AND c.type='TEXT'",
+            )
+            .unwrap();
+        let mut rows = columns.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let table: String = row.get(0).unwrap();
+            let column: String = row.get(1).unwrap();
+            let sql = format!(
+                r#"SELECT EXISTS(SELECT 1 FROM "{table}" WHERE "{column}" GLOB '*project_adoption_*')"#
+            );
+            assert!(
+                !conn.query_row(&sql, [], |r| r.get::<_, bool>(0)).unwrap(),
+                "{table}.{column}"
+            );
         }
     }
 
@@ -2154,6 +2377,149 @@ mod tests {
 
     fn title(store: &SqliteStore, task: &TaskId) -> String {
         store.task(task).unwrap().unwrap().title
+    }
+
+    #[test]
+    fn rebinding_syncs_only_the_selected_work_and_its_attachments() {
+        use crate::test_fixture::{bind_repository, upload};
+        use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::LinkBinding;
+
+        const RETAINED_COMMENT: &str = "1204429107704617";
+        const SELECTED_COMMENT: &str = "1204429107704618";
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "local");
+        let create = |name: &str, comment: &str| {
+            let (wave, task) = task(&store, name);
+            rename_wave(&store, &wave, name);
+            let owner = WorkId::parse(task.as_str()).unwrap();
+            store
+                .append_task_comment(
+                    &task,
+                    &TaskComment {
+                        id: comment.into(),
+                        author: TaskCommentAuthor::Integration,
+                        body: name.into(),
+                        created_at: Some("2026-12-05T00:00:00Z".into()),
+                    },
+                )
+                .unwrap();
+            let note = store.add_memory(&owner, name, "cli").unwrap();
+            store
+                .edit_work_settings(&owner, None, |settings| {
+                    settings.insert("agent".into(), "codex".into());
+                    Ok(())
+                })
+                .unwrap();
+            let link = PlanRecord {
+                kind: WorkLink,
+                id: format!("link_{task}"),
+                fields: vec![
+                    PlanField::LinkOwner(owner),
+                    PlanField::Binding(LinkBinding {
+                        domain: "tracker".into(),
+                        provider: "linear".into(),
+                        external_kind: "issue".into(),
+                        external_id: name.into(),
+                    }),
+                ],
+            };
+            assert!(upload(&store, REPO, vec![link]).unwrap().is_empty());
+            (task, note)
+        };
+        let (old, old_note) = create("retained", RETAINED_COMMENT);
+        let root = fixture_repository().as_str().parse().unwrap();
+        let root_note = store.add_memory(&root, "repository", "cli").unwrap();
+        let selected = RepositoryId::new();
+        assert!(store
+            .register_repository(
+                REPO,
+                &store.repository_registration(REPO).unwrap(),
+                &selected,
+                true,
+                None
+            )
+            .unwrap());
+        let (current, note) = create("selected", SELECTED_COMMENT);
+        let scope = SyncScope::repository(selected.clone());
+        let page = store
+            .plan_records_since(REPO, &scope, 0, usize::MAX)
+            .unwrap();
+        let ids = |kind| {
+            page.records
+                .iter()
+                .filter(|r| r.kind == kind)
+                .map(|r| r.id.as_str())
+                .collect::<BTreeSet<_>>()
+        };
+        assert!(!ids(Work).contains(old.as_str()));
+        assert!(ids(Work).contains(current.as_str()));
+        assert_eq!(ids(Comment), BTreeSet::from([SELECTED_COMMENT]));
+        assert_eq!(
+            ids(WorkMemory),
+            BTreeSet::from([note.as_str(), root_note.as_str()])
+        );
+        assert_eq!(
+            ids(WorkLink),
+            BTreeSet::from([format!("link_{current}").as_str()])
+        );
+        assert_eq!(
+            ids(WorkSetting),
+            BTreeSet::from([format!("{current}:agent").as_str()])
+        );
+
+        let hub = MachineId::new();
+        store.select_carrier(REPO, &scope, hub.as_str()).unwrap();
+        assert_eq!(unsent(&store), page.records.len());
+        assert_eq!(store.hub_delivery(&hub).unwrap().unsent, page.records.len());
+        let skipped = store
+            .import_hub_records(
+                REPO,
+                &scope,
+                &page.records,
+                page.seq,
+                &Default::default(),
+                hub.as_str(),
+                None,
+            )
+            .unwrap();
+        assert!(skipped.is_empty(), "{skipped:?}");
+        let fresh = crate::test_fixture::open(&dir.path().join("fresh")).unwrap();
+        bind_repository(&fresh, REPO, &selected);
+        exchange(&fresh, &store);
+        for db in [&store, &fresh] {
+            let carrier = db.plan_carrier(REPO).unwrap().unwrap();
+            assert!(carrier.bootstrapped && carrier.not_taken.is_none());
+            assert!(carrier.seen_seq.unwrap() >= page.seq);
+            assert_eq!(unsent(db), 0);
+        }
+        retitle(&store, &old, "local only");
+        assert_eq!(unsent(&store), 0);
+        assert_eq!(store.hub_delivery(&hub).unwrap().unsent, 0);
+
+        // Valid references cannot authorize overwriting a retained record by ID.
+        let mut edits = Vec::new();
+        for (from, to) in [
+            (SELECTED_COMMENT, RETAINED_COMMENT),
+            (note.as_str(), old_note.as_str()),
+        ] {
+            let mut edit = page.records.iter().find(|r| r.id == from).unwrap().clone();
+            edit.id = to.into();
+            edits.push(edit);
+        }
+        edits.push(PlanRecord {
+            kind: Work,
+            id: current.to_string(),
+            fields: vec![PlanField::Title(Some("accepted".into()))],
+        });
+        let skipped = upload(&store, REPO, edits).unwrap();
+        assert_eq!(skipped.len(), 2);
+        assert!(skipped
+            .iter()
+            .all(|r| r.reason.contains("Work belongs to another repository")));
+        assert_eq!(title(&store, &current), "accepted");
     }
 
     #[test]
@@ -2385,6 +2751,7 @@ mod tests {
                     0,
                     &Default::default(),
                     &held.peer,
+                    None,
                 )
                 .unwrap();
 
@@ -2697,7 +3064,8 @@ mod tests {
                     &SyncScope::repository(fixture_repository()),
                     page,
                     &Default::default(),
-                    hub_id.as_str()
+                    hub_id.as_str(),
+                    None
                 )
                 .unwrap()
                 .is_empty());
@@ -2757,6 +3125,7 @@ mod tests {
                 5,
                 &Default::default(),
                 hub,
+                None,
             )
             .unwrap();
         task(&spoke, "queued before replay");
@@ -2783,7 +3152,8 @@ mod tests {
                 &SyncScope::repository(fixture_repository()),
                 &last,
                 &Default::default(),
-                "another hub"
+                "another hub",
+                None
             )
             .is_err());
         assert!(spoke
@@ -2793,7 +3163,8 @@ mod tests {
                 &[],
                 last.seq,
                 &Default::default(),
-                "another hub"
+                "another hub",
+                None
             )
             .is_err());
         assert!(matches!(
@@ -2813,7 +3184,8 @@ mod tests {
                 &SyncScope::repository(fixture_repository()),
                 &last,
                 &Default::default(),
-                hub
+                hub,
+                None
             )
             .unwrap()
             .is_empty());
@@ -2914,6 +3286,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 hub_id.as_str(),
+                None,
             )
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
@@ -2930,6 +3303,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 hub_id.as_str(),
+                None,
             )
             .unwrap();
         assert!(refused.is_empty());
@@ -2952,6 +3326,108 @@ mod tests {
     fn owner(store: &SqliteStore, task: &TaskId) -> Option<loopflow_model::durable::MachineId> {
         let (_, ownership) = store.saved_task_ownership(task).unwrap();
         ownership.owner.and_then(|owner| owner.machine.id)
+    }
+
+    fn assignee(store: &SqliteStore, task: &TaskId) -> Option<String> {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT planning_assignee FROM tasks WHERE id=?1",
+                [task.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn moved_linear_assignee_returns_on_the_next_upload_and_unassign_survives_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "move after connecting Linear");
+        let tracker = Some(TrackerKind::Linear);
+        let sync =
+            || crate::test_fixture::exchange_with_tracker(&laptop, REPO, &hub, REPO, tracker);
+        hub.record_local_person("journal:old", None).unwrap();
+        claim(&hub, &task);
+        hub.record_local_person("linear:lee", None).unwrap();
+        hub.assert_linear_assignee(&task).unwrap();
+        sync();
+        let facts = |store: &SqliteStore| {
+            crate::test_fixture::ownership(store, store.task_scope(&task).unwrap())
+        };
+        let target = facts(&laptop).scope.placement.local_machine;
+        let moved = hub
+            .move_claim_prepared(&task, &target, &facts(&hub))
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved.person_id.as_deref(), Some("linear:lee"));
+        sync();
+        assert!(laptop.task_claimed_here(&task).unwrap());
+        for lost_reply in [false, true] {
+            crate::test_fixture::set_assignee(&hub, &task, None);
+            sync();
+            assert_eq!(assignee(&hub, &task), None);
+            assert_eq!(assignee(&laptop, &task).as_deref(), Some("lee"));
+            assert_eq!(unsent(&laptop), 1);
+            if lost_reply {
+                let sent = stage_upload(&laptop);
+                assert!(hub
+                    .receive_plan_upload(REPO, &sent, &Default::default(), tracker)
+                    .unwrap()
+                    .is_empty());
+                assert_eq!(assignee(&hub, &task).as_deref(), Some("lee"));
+                laptop
+                    .unassign_task_prepared(&task, &facts(&laptop))
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(stage_upload(&laptop), sent);
+                sync();
+                assert_eq!(assignee(&laptop, &task), None);
+            }
+            sync();
+            assert_eq!(
+                assignee(&hub, &task).as_deref(),
+                (!lost_reply).then_some("lee")
+            );
+            assert_eq!(unsent(&laptop), 0);
+        }
+    }
+
+    #[test]
+    fn hub_restores_linear_assignee_unless_the_upload_also_transfers_ownership() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "transfer");
+        let sync = || {
+            crate::test_fixture::exchange_with_tracker(
+                &laptop,
+                REPO,
+                &hub,
+                REPO,
+                Some(TrackerKind::Linear),
+            )
+        };
+        hub.record_local_person("linear:lee", None).unwrap();
+        laptop.record_local_person("journal:other", None).unwrap();
+        claim(&hub, &task);
+        hub.assert_linear_assignee(&task).unwrap();
+        sync();
+        crate::test_fixture::set_assignee(&laptop, &task, None);
+        sync();
+        assert_eq!(assignee(&hub, &task).as_deref(), Some("lee"));
+        claim(&laptop, &task);
+        crate::test_fixture::set_assignee(&laptop, &task, None);
+        sync();
+        assert!(laptop.task_claimed_here(&task).unwrap());
+        assert!(!hub.task_claimed_here(&task).unwrap());
+        assert_eq!(assignee(&hub, &task), None);
+        crate::test_fixture::set_assignee(&hub, &task, Some("other"));
+        sync();
+        assert_eq!(assignee(&laptop, &task).as_deref(), Some("other"));
+        assert_eq!(unsent(&laptop), 0);
     }
 
     fn interrupted(store: &SqliteStore, task: &TaskId) -> bool {
@@ -3290,6 +3766,7 @@ mod tests {
                 0,
                 &Default::default(),
                 &carrier.peer,
+                None,
             )
             .unwrap();
         crate::test_fixture::edit(
@@ -3516,6 +3993,7 @@ mod tests {
                 0,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         for (channel, id) in [
@@ -3665,6 +4143,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
@@ -3959,9 +4438,9 @@ mod tests {
         );
         let next = link(
             "link_22222222-2222-4222-8222-222222222222",
-            "asana",
-            "task",
-            "next-task",
+            "linear",
+            "project",
+            "next-project",
         );
         assert!(crate::test_fixture::upload(&hub, REPO, vec![first.clone()])
             .unwrap()
@@ -4006,6 +4485,7 @@ mod tests {
                     page.seq,
                     &Default::default(),
                     "hub",
+                    None,
                 )
                 .unwrap()
         };
@@ -4093,6 +4573,7 @@ mod tests {
                 &wave_page,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         assert!(refused.is_empty(), "{refused:?}");

@@ -48,6 +48,46 @@ never ask, whatever `yolo` says. Either way the agent can reach anything the OS
 user can; the execution boundary above is the only containment. See
 [Configuration](config.md#permissions-yolo-and-worktree-access).
 
+## macOS file access (TCC)
+
+**Full Disk Access is optional.** With it off, macOS asks separately for
+Desktop, Documents, and Downloads on first access. Enabling it for Loopflow
+also lets agent commands read protected data such as Mail, Messages, and
+Safari history. See [how to restore access to one folder](troubleshooting.md#macos-file-access).
+
+The installed app starts each holder with its own process responsibility.
+macOS attributes its agents to **Loopflow** whether Desktop, `launchd`, or
+the CLI started the server. That attribution survives a server restart.
+A standalone build can inherit the launching terminal’s permissions.
+
+```text
+$ lf machine doctor --json | jq .file_access
+{
+  "subject": {
+    "kind": "app",
+    "name": "Loopflow",
+    "bundle_path": "/Applications/Loopflow.app"
+  },
+  "full_disk": "not_granted",
+  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
+  "warning": false,
+  "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+}
+```
+
+Like **Settings → Machines**, `lf machine doctor` asks the server for
+`LF_HOME` to probe a new holder. Even a standalone CLI or a command over SSH
+reports the server’s attribution. If no server is listening, doctor probes
+locally. If the server rejects the request or fails to answer within five
+seconds, `subject.kind` and `full_disk` are `unknown`. The `file-access`
+warning includes the cause.
+
+The probe opens the account’s TCC database read-only and closes it without
+reading records or triggering folder prompts. `subject` identifies the
+responsible app or binary. `full_disk` reports the grant. Doctor and Settings
+warn if the subject is a bare binary or either result is unknown. Only app
+readings include a System Settings link. Off macOS, `file_access` is `null`.
+
 ## Credentials over SSH
 
 ```bash
@@ -158,11 +198,20 @@ loopback browser pages receive a per-page scoped capability instead.
   or 14 days. `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
   validated in Rust (rejecting `..`, absolute paths, control characters, and
   `line=0`) and resolved inside the target checkout on the owning Machine.
+- Loopflow skips [untrusted local settings files](config.md#untrusted-local-settings-files)
+  for all keys in local and standalone launches, Machine placement, and remote
+  profiles. It refuses edits when Git tracks `.lf/config.local.yaml`, tracking
+  cannot be verified, or the file or its `.lf` directory is a symlink.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
-  directly. The personal `scratch.backup` setting lets `lf` branch pushes
-  publish untracked notes to `refs/lf/scratch/<branch>` on `origin`.
-  Shared repository settings, tracked or symlinked private settings files, and
+  directly. `lf worktree prune` snapshots untracked regular files under
+  `.lf/scratch/` locally to `refs/lf/pruned-scratch/<branch>` without requiring
+  `scratch.backup`; those refs never leave the Machine (never pushed, fetched,
+  or synced over the hub) and are deleted by `lf worktree rm <branch>`, Task
+  abandonment, and completed Task retirement. The personal `scratch.backup`
+  setting lets `lf` branch pushes publish untracked notes to
+  `refs/lf/scratch/<branch>` on `origin`.
+  Shared repository settings, untrusted `.lf/config.local.yaml` files, and
   forwarded launch profiles cannot enable this Machine's backup.
   Anyone who can read the repository can fetch those refs. Public repositories
   make the refs available to everyone. Remotes or mirrors can cache history
@@ -176,3 +225,8 @@ loopback browser pages receive a per-page scoped capability instead.
   on both trackerless and Linear/Asana repositories. Earlier text can remain on
   the hub and peer Machines, and retiring an entry stops future inclusion
   without erasing history. Keep secrets out of memory.
+- [Modal rentals](ops.md#ssh-machines-pools-and-on-demand-rentals) in the same
+  account share a writable compiler cache. Loopflow keeps credentials, checkouts,
+  and SSH keys off the Volume. Untrusted code can still replace a cached artifact
+  that a later rental links, potentially exposing that rental's secrets.
+  Clear the cache with `modal volume delete loopflow-build-cache`.

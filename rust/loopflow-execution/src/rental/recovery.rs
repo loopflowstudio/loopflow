@@ -1,14 +1,17 @@
 //! Read-triggered rental recovery and returning Machines after their work drains.
-use crate::git::{scratch, worktrees};
+use super::holdings::{discover_checkouts, remote_holdings};
+use crate::git::scratch;
 use crate::machine_records::CopyCounts;
 use crate::ops::work_move::packet::{self, MovedCheckout};
 use crate::rental::sandbox::Sandboxes;
 use crate::store::Store;
 use anyhow::{anyhow, Context};
 use loopflow_model::durable::{Machine, MachineId};
-use loopflow_storage::rental::{self, GiveBack, Holdings, Rental, RentalState, Resolution};
+use loopflow_storage::rental::{
+    self, GiveBack, Holdings, RemoteHoldings, Rental, RentalState, Resolution,
+};
 use loopflow_storage::sqlite::SqliteStore;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::io::{BufReader, Seek};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -169,30 +172,39 @@ pub fn give_back(
     drain: DrainPlan,
 ) -> anyhow::Result<()> {
     let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
-    let mut holdings = remote_holdings(machine).unwrap_or_else(|error| {
-        // An unreachable machine holds nothing we could copy or check; the
-        // deadline still decides, and `--force` is what an explicit end needs.
+    let tasks = held_ids(sqlite, &machine.id)?;
+    let placed = sqlite.machine_ever_held(&machine.id)?;
+    let finished_at = sqlite.work_finished_at(&machine.id)?;
+    let at = now();
+    if let Some(reason) = rental::keep_locally(rental, placed, &tasks, finished_at, explicit, at) {
+        if explicit {
+            println!("{label} stays: {reason}");
+        }
+        return Ok(());
+    }
+    let remote = remote_holdings(machine).unwrap_or_else(|error| {
         eprintln!("{label}: {error:#}");
-        Holdings {
-            unpushed: vec!["(unreachable: unpushed work unknown)".into()],
-            ..Holdings::default()
+        RemoteHoldings {
+            live_processes: 0,
+            unpushed: Vec::new(),
+            unknown: vec![format!("could not read holdings: {error:#}")],
         }
     });
-    holdings.tasks = held_ids(sqlite, &machine.id)?;
-    holdings.placed = sqlite.machine_ever_held(&machine.id)?;
-    holdings.finished_at = sqlite.work_finished_at(&machine.id)?;
-    match rental::give_back(rental, &holdings, explicit, force, now()) {
+    let holdings = Holdings {
+        placed,
+        tasks,
+        finished_at,
+        remote,
+    };
+    match rental::give_back(rental, &holdings, explicit, force, at) {
         GiveBack::Keep(reason) => {
             if explicit {
                 println!("{label} stays: {reason}");
             }
             Ok(())
         }
-        GiveBack::Refuse(unpushed) => {
-            let message = format!(
-                "{label} holds the only copy of: {}; push it, or `lf machine ondemand end {label} --force` discards it",
-                unpushed.join(", ")
-            );
+        GiveBack::Refuse { unpushed, unknown } => {
+            let message = refusal_message(label, &unpushed, &unknown);
             if explicit {
                 Err(anyhow!(message))
             } else {
@@ -227,8 +239,19 @@ pub fn give_back(
                 }
             };
             delete_sandbox(sqlite, api, rental)?;
-            if force && !holdings.unpushed.is_empty() {
-                eprintln!("Discarded on {label}: {}", holdings.unpushed.join(", "));
+            if force {
+                if !holdings.remote.unpushed.is_empty() {
+                    eprintln!(
+                        "Discarded on {label}: {}",
+                        holdings.remote.unpushed.join(", ")
+                    );
+                }
+                if !holdings.remote.unknown.is_empty() {
+                    eprintln!(
+                        "Unverified on {label} (discarded with --force): {}",
+                        holdings.remote.unknown.join(", ")
+                    );
+                }
             }
             let ended = sqlite.rental(&rental.id)?;
             println!(
@@ -238,6 +261,25 @@ pub fn give_back(
             );
             Ok(())
         }
+    }
+}
+
+fn refusal_message(label: &str, unpushed: &[String], unknown: &[String]) -> String {
+    match (unpushed.is_empty(), unknown.is_empty()) {
+        (false, true) => format!(
+            "{label} holds the only copy of: {}; push it, or `lf machine ondemand end {label} --force` discards it",
+            unpushed.join(", ")
+        ),
+        (true, false) => format!(
+            "{label} could not verify clean inventory: {}; check it, or `lf machine ondemand end {label} --force` discards it",
+            unknown.join(", ")
+        ),
+        (false, false) => format!(
+            "{label} holds the only copy of: {} (and could not verify: {}); push or check it, or `lf machine ondemand end {label} --force` discards it",
+            unpushed.join(", "),
+            unknown.join(", ")
+        ),
+        (true, true) => unreachable!("refusal always names unpushed or unknown items"),
     }
 }
 
@@ -340,60 +382,58 @@ fn copy_up(
 /// Export scratch in the rental's checkouts, including an empty snapshot for
 /// each Task it still owns so deletions travel back too.
 pub(crate) fn checkout_scratch(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCheckout>> {
+    checkout_scratch_with_home(sqlite, dirs::home_dir().as_deref())
+}
+
+pub(super) fn checkout_scratch_with_home(
+    sqlite: &SqliteStore,
+    user_home: Option<&Path>,
+) -> anyhow::Result<Vec<MovedCheckout>> {
     let tasks: HashMap<_, _> = sqlite
         .task_checkout_paths()?
         .into_iter()
-        .map(|(task, path)| (path, task))
+        .map(|(task, path)| (path.canonicalize().unwrap_or(path), task))
         .collect();
-    let mut repositories: BTreeSet<_> = sqlite.repository_paths()?.into_iter().collect();
-    if let Some(home) = dirs::home_dir() {
-        let src = home.join("src");
-        if src.try_exists()? {
-            for entry in std::fs::read_dir(src)? {
-                let path = entry?.path();
-                if path.join(".git").is_dir() {
-                    repositories.insert(path.canonicalize()?);
-                }
+    let inventory = discover_checkouts(sqlite, user_home)?;
+    let mut checkouts = Vec::new();
+    for checkout in inventory.checkouts {
+        let task = tasks.get(&checkout.path);
+        if let Some(task) = task {
+            let (here, ownership) = sqlite.saved_task_ownership(task)?;
+            if ownership.owner.and_then(|owner| owner.machine.id).as_ref() != Some(&here) {
+                anyhow::ensure!(
+                    sqlite.task_move_in_flight(task)?.is_none(),
+                    "finish moving {} before giving back this checkout",
+                    checkout.path.display()
+                );
+                continue;
             }
         }
-    }
-    let mut checkouts = Vec::new();
-    for repo in repositories {
-        if !repo.join(".git").try_exists()? {
+        let scratch = scratch::read_scratch(&checkout.path)?;
+        if scratch.is_empty() && task.is_none() {
             continue;
         }
-        let repository = sqlite.repository_id(&repo.to_string_lossy())?;
-        for (path, branch) in worktrees::list_porcelain(&repo)? {
-            if !path.join(".git").try_exists()? {
-                continue;
-            }
-            let task = tasks.get(&path);
-            if let Some(task) = task {
-                let (here, ownership) = sqlite.saved_task_ownership(task)?;
-                if ownership.owner.and_then(|owner| owner.machine.id).as_ref() != Some(&here) {
-                    anyhow::ensure!(
-                        sqlite.task_move_in_flight(task)?.is_none(),
-                        "finish moving {} before giving back this checkout",
-                        path.display()
-                    );
-                    continue;
-                }
-            }
-            let scratch = scratch::read_scratch(&path)?;
-            if scratch.is_empty() && task.is_none() {
-                continue;
-            }
-            let branch = branch
-                .with_context(|| format!("{} has notes on a detached HEAD", path.display()))?;
-            checkouts.push(MovedCheckout::read(
-                &path,
-                repository.clone().with_context(|| {
-                    format!("{} has notes but no registered repository", path.display())
-                })?,
-                branch,
-                scratch,
-            )?);
-        }
+        let repository = checkout
+            .repo
+            .as_ref()
+            .map(|repo| sqlite.repository_id(&repo.to_string_lossy()))
+            .transpose()?
+            .flatten()
+            .with_context(|| {
+                format!(
+                    "{} has notes but no registered repository",
+                    checkout.path.display()
+                )
+            })?;
+        let branch = checkout
+            .branch
+            .with_context(|| format!("{} has notes on a detached HEAD", checkout.path.display()))?;
+        checkouts.push(MovedCheckout::read(
+            &checkout.path,
+            repository,
+            branch,
+            scratch,
+        )?);
     }
     Ok(checkouts)
 }
@@ -489,62 +529,12 @@ pub fn check(drain: DrainPlan) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Live agent processes and repositories with work not on any remote.
-const HOLDINGS: &str = r#"pgrep -u "$(id -u)" -x lf | wc -l
-pgrep -u "$(id -u)" -x claude | wc -l
-for d in "$HOME"/src/*/; do
-  [ -e "$d/.git" ] || continue
-  [ -n "$(git -C "$d" status --porcelain 2>/dev/null)" ] && echo "unpushed $d uncommitted changes"
-  n=$(git -C "$d" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)
-  [ "$n" != 0 ] && echo "unpushed $d $n commit(s) not on a remote"
-done
-true"#;
-
-fn remote_holdings(machine: &Machine) -> anyhow::Result<Holdings> {
-    let output = Command::new("ssh")
-        .args(crate::machine_route::bounded_ssh_args(
-            &machine.route,
-            false,
-        )?)
-        .arg(HOLDINGS)
-        .stdin(Stdio::null())
-        .output()
-        .context("could not run ssh")?;
-    if !output.status.success() {
-        anyhow::bail!("SSH could not check unpushed work ({})", output.status);
-    }
-    Ok(read_holdings(&String::from_utf8_lossy(&output.stdout)))
-}
-
-fn read_holdings(text: &str) -> Holdings {
-    let mut lines = text.lines();
-    let mut count = || {
-        lines
-            .next()
-            .and_then(|line| line.trim().parse::<usize>().ok())
-            .unwrap_or(0)
-    };
-    let live_processes = count() + count();
-    let unpushed = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("unpushed "))
-        .map(str::to_string)
-        .collect();
-    Holdings {
-        placed: false,
-        tasks: Vec::new(),
-        live_processes,
-        finished_at: None,
-        unpushed,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{end, read_holdings, reconcile, refresh};
+    use super::{end, reconcile, refresh};
     use crate::rental::sandbox::Sandboxes;
     use loopflow_model::durable::MachineId;
     use loopflow_storage::rental::{
@@ -773,13 +763,29 @@ mod tests {
     }
 
     #[test]
-    fn holdings_count_agents_and_name_unpushed_work() {
-        let holdings = read_holdings(
-            "1\n2\nunpushed /home/lf/src/loopflow/ uncommitted changes\n\
-             unpushed /home/lf/src/loopflow/ 3 commit(s) not on a remote\n",
+    fn reconcile_keeps_by_hand_rental_before_soft_deadline_without_ssh() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, rental, _, _) = booting(dir.path());
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE rentals SET by_hand=1 WHERE id=?1",
+                [rental.id.as_str()],
+            )
+            .unwrap();
+        let id = MachineId::new();
+        // Port 1 refuses immediately; if reconcile opened SSH, it would log/refuse.
+        crate::store::machines::add_machine(&store, &id, "ssh://lf@127.0.0.1:1", "code-1").unwrap();
+        let rental = store.attach_rental(&rental.id, &id).unwrap();
+        let (api, log) = answering(r#"{"id": "sb-1", "gone": false, "route": null}"#);
+
+        reconcile(&store, &api, &rental, |_, _| Ok(())).unwrap();
+        assert!(!deleted(&log));
+        assert_eq!(
+            store.rental(&rental.id).unwrap().state,
+            RentalState::Running
         );
-        assert_eq!(holdings.live_processes, 3);
-        assert_eq!(holdings.unpushed.len(), 2);
-        assert!(holdings.unpushed[1].contains("3 commit(s)"));
     }
 }

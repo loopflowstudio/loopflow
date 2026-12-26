@@ -77,6 +77,15 @@ fn prepare(
     ))
 }
 
+pub fn check_execution_ownership(
+    store: &SqliteStore,
+    task: &TaskId,
+) -> StoreResult<OwnershipFacts> {
+    let facts = acquire(store, store.task_scope(task)?)?;
+    store.check_execution_ownership(task, &facts)?;
+    Ok(facts)
+}
+
 pub fn claim_task(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskOwnershipEntry>> {
     loop {
         let scope = store.task_scope(task)?;
@@ -360,15 +369,22 @@ pub(crate) fn apply_tracker_event(
     task_id: &TaskId,
     event: &loopflow_storage::planning::TrackerEvent,
     observed_at: time::OffsetDateTime,
-    planning_connected: bool,
+    tracker: Option<loopflow_storage::planning_sync::TrackerKind>,
 ) -> StoreResult<loopflow_storage::work::task::TrackerEventOutcome> {
     let mut names = machine_names(store)?;
     names.insert(
         crate::store::machines::local_machine(store)?.id,
         local_label(),
     );
-    store.apply_tracker_event_prepared(task_id, event, observed_at, planning_connected, &names)
+    store.apply_tracker_event_prepared(task_id, event, observed_at, tracker, &names)
 }
 
 #[cfg(test)]
 mod tests;
+
+impl super::Store {
+    pub async fn task_owned(&self, task: &TaskId) -> StoreResult<bool> {
+        let task = task.clone();
+        super::run_sqlite(&self.sqlite, move |store| store.task_owned(&task)).await
+    }
+}

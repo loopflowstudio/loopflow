@@ -8,7 +8,7 @@ use super::{Error, ErrorCode, Result};
 use crate::store::SharedStore;
 use loopflow_model::id::SteerId;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::steer::SteerDeliveryMode;
+use loopflow_storage::steer::{ScopeAddress, SteerMessage};
 
 /// Whose Sessions a steer reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,8 +26,7 @@ pub async fn steer(
     store: &SharedStore,
     directory: &Path,
     scope: SteerScope<'_>,
-    message: &str,
-    delivery: SteerDeliveryMode,
+    message: SteerMessage<'_>,
     participant: Option<&str>,
     read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerDelivery>,
 ) -> Result<SteerReceipt> {
@@ -39,6 +38,7 @@ pub async fn steer(
             local.as_deref().unwrap_or("attribution unresolved")
         }
     };
+    let save = |address: ScopeAddress<'_>| store.sqlite.save_scope_steer(address, author, message);
     let steer = match scope {
         SteerScope::Session(id) => {
             let session = crate::ops::session::session_by_id(store, id)
@@ -66,27 +66,23 @@ pub async fn steer(
                 return Err(Error::new(ErrorCode::Invalid, message)
                     .with(serde_json::json!({ "session": session.id })));
             }
-            store
-                .sqlite
-                .save_session_steer(&session.id, author, message, delivery)
-                .map_err(written)
+            save(ScopeAddress::Session(&session.id))
         }
-        SteerScope::Wave(wave) => {
-            crate::steer::save_steer(store, directory, wave, author, message, delivery)
+        SteerScope::Wave(name) => {
+            let wave = crate::work::wave::context::resolve_in(store, directory, Some(name))
                 .await
-                .map_err(written)
+                .map_err(written)?;
+            save(ScopeAddress::Wave(wave.id()))
         }
         SteerScope::Repository => {
             let root = crate::repo::discover_repo_root(directory)
                 .map_err(written)?
                 .unwrap_or_else(|| directory.to_path_buf());
             let repo = crate::repository::discover(&root).map_err(written)?;
-            store
-                .sqlite
-                .save_repository_steer(&repo, author, message, delivery)
-                .map_err(written)
+            save(ScopeAddress::Repository(&repo))
         }
-    }?;
+    }
+    .map_err(written)?;
     Ok(SteerReceipt {
         identifier: None,
         delivery: SteerDelivery::saved(&steer.id, read_delivery(&store.sqlite, &steer.id)),

@@ -262,15 +262,15 @@ struct Measured {
     gaps: Vec<String>,
 }
 
-fn read_context_artifact(dir: &Path) -> std::io::Result<ContextArtifact> {
-    let bytes = std::fs::read(dir.join("context.json"))?;
+fn read_context_artifact(path: &Path) -> std::io::Result<ContextArtifact> {
+    let bytes = std::fs::read(path)?;
     serde_json::from_slice(&bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 /// Read only recorded instruction decisions; missing captures are unavailable evidence.
 pub fn read_instructions(dir: &Path) -> std::io::Result<Vec<ContextDecision>> {
-    Ok(read_context_artifact(dir)?
+    Ok(read_context_artifact(&dir.join("context.json"))?
         .context
         .decisions
         .into_iter()
@@ -298,8 +298,18 @@ pub fn render_instructions(decisions: &[ContextDecision]) -> String {
 
 fn read_capture(dir: &Path) -> Measured {
     let mut measured = Measured::default();
-    match read_context_artifact(dir) {
-        Ok(artifact) => measured.read_context(artifact.context),
+    match read_context_artifact(&dir.join("context.json")) {
+        Ok(artifact) => {
+            measured.steers = Some(0);
+            measured.read_context(artifact.context);
+            match read_context_artifact(&dir.join("hook-context.json")) {
+                Ok(hook) => measured.read_context(hook.context),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => measured
+                    .gaps
+                    .push(format!("hook-context.json is unreadable: {error}")),
+            }
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => measured
             .gaps
             .push("no context.json: assembled sources were not captured".to_string()),
@@ -312,15 +322,17 @@ fn read_capture(dir: &Path) -> Measured {
 
 impl Measured {
     fn read_context(&mut self, context: RecordedContext) {
-        let mut assembled = BTreeMap::new();
+        let assembled = self.assembled.get_or_insert_with(BTreeMap::new);
+        let mut has_steers = false;
         for asset in context
             .system
             .iter()
             .flat_map(|channel| &channel.assets)
             .chain(&context.task.assets)
         {
-            let entry: &mut (u64, u64) =
-                assembled.entry(ContextSource::of(asset.kind)).or_default();
+            let source = ContextSource::of(asset.kind);
+            has_steers |= source == ContextSource::Steers;
+            let entry = assembled.entry(source).or_default();
             entry.0 += asset.attributed_tokens;
             entry.1 += 1;
         }
@@ -334,19 +346,15 @@ impl Measured {
                     .is_some_and(|path| path.starts_with("steer:"))
             })
             .collect::<Vec<_>>();
-        if !steers.is_empty() {
-            self.steers = Some(steers.len() as u64);
-            self.authors = steers
-                .iter()
-                .map(|decision| decision.label.clone())
-                .collect();
-        } else if !assembled.contains_key(&ContextSource::Steers) {
-            self.steers = Some(0);
-        } else {
+        if steers.is_empty() && has_steers {
+            self.steers = None;
             self.gaps
                 .push("steers were submitted without recorded count or authors".to_string());
+        } else {
+            self.steers = self.steers.map(|count| count + steers.len() as u64);
+            self.authors
+                .extend(steers.iter().map(|decision| decision.label.clone()));
         }
-        self.assembled = Some(assembled);
     }
 
     /// Sum one step's provider turns: the first turn's first request, the
@@ -625,6 +633,60 @@ mod tests {
             .find(|usage| usage.source == source)
             .unwrap()
             .tokens
+    }
+
+    #[test]
+    fn first_request_includes_hook_sources_and_both_sets_of_steers() {
+        let dir = tempfile::tempdir().unwrap();
+        let launch = PreparedTurnContext::from_attributed_prompts(
+            "",
+            "first",
+            vec![spec(ContextAssetKind::Steer, "first")],
+            vec![steer(1, "one")],
+        );
+        let hook = PreparedTurnContext::from_attributed_prompts(
+            "memory",
+            "second",
+            vec![
+                ContextAssetSpec {
+                    channel: ContextChannel::System,
+                    ..spec(ContextAssetKind::Memory, "memory")
+                },
+                spec(ContextAssetKind::Steer, "second"),
+            ],
+            vec![steer(2, "two")],
+        );
+        for (name, context) in [("context.json", &launch), ("hook-context.json", &hook)] {
+            std::fs::write(
+                dir.path().join(name),
+                serde_json::json!({"schema_version":1,"context":context}).to_string(),
+            )
+            .unwrap();
+        }
+        let result = step(
+            dir.path(),
+            vec![Some(TurnContext {
+                first_request_tokens: Some(100),
+                ..TurnContext::default()
+            })],
+        );
+        let total = launch.total_tokens() + hook.total_tokens();
+        assert_eq!(result.assembled_tokens, Some(total));
+        assert_eq!(tokens(&result, ContextSource::Carried), Some(100 - total));
+        assert_eq!(
+            tokens(&result, ContextSource::Memory),
+            Some(hook.system.unwrap().tokens)
+        );
+        let steers = result
+            .sources
+            .iter()
+            .find(|row| row.source == ContextSource::Steers)
+            .unwrap();
+        assert_eq!(steers.count, Some(2));
+        assert_eq!(steers.authors, ["one", "two"]);
+        assert!(result.gaps.is_empty());
+        std::fs::write(dir.path().join("hook-context.json"), "{").unwrap();
+        assert!(read_capture(dir.path()).gaps[0].contains("hook-context.json"));
     }
 
     #[test]

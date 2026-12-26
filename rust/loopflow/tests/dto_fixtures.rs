@@ -572,6 +572,12 @@ fn graph_compositions_round_trip_distinct_compositions_and_required_children() {
     let entry: GraphCatalogEntry = serde_json::from_str(json).unwrap();
     let value: serde_json::Value = serde_json::from_str(json).unwrap();
     assert_eq!(serde_json::to_value(&entry).unwrap(), value);
+    let mut missing = value.clone();
+    missing["workflow"]
+        .as_object_mut()
+        .unwrap()
+        .remove("delivery");
+    assert!(serde_json::from_value::<GraphCatalogEntry>(missing).is_err());
     let mut missing = value;
     missing["composition"]["items"][2]
         .as_object_mut()
@@ -1336,18 +1342,6 @@ fn work_creation_receipt_carries_one_work_row() {
     );
     assert_eq!(
         serde_json::to_value(&created).unwrap(),
-        serde_json::from_str::<serde_json::Value>(json).unwrap()
-    );
-}
-
-#[test]
-fn wave_graph_reports_its_default_with_or_without_a_wave() {
-    let json = include_str!("../../../tests/fixtures/dto/wave_graph.json");
-    let graphs: Vec<loopflow_execution::ops::task::WaveGraph> = serde_json::from_str(json).unwrap();
-    assert_eq!(graphs[0].default.source.as_str(), "repository");
-    assert!(graphs[1].wave.is_none());
-    assert_eq!(
-        serde_json::to_value(&graphs).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
 }

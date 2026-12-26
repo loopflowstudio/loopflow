@@ -1914,7 +1914,6 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "ctor",
- "dirs",
  "fs2",
  "hex",
  "libc",

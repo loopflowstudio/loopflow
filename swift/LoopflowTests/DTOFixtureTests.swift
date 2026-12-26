@@ -7,6 +7,18 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func workflowDeliveryIsRequiredEvenWhenNull() throws {
+        let data = try loadFixtureData("graph_catalog.json")
+        let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let composition = try loadFixture("graph_composition.json")
+        for (entry, expected) in [(entries[0], Optional(GraphDelivery.land)), (composition, nil)] {
+            let workflow = try #require(entry["workflow"] as? [String: Any])
+            let outline = try roundTrip(WorkflowOutline.self, workflow)
+            #expect(outline.delivery == expected)
+            try requireKeys(WorkflowOutline.self, in: workflow, ["delivery"])
+        }
+    }
+
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
         let files = try loadFixture("task_files.json")
         let changes = try #require(files["changes"] as? [String: Any])
@@ -164,6 +176,26 @@ struct DTOFixtureTests {
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(TaskGraph.self, from: JSONSerialization.data(withJSONObject: wire))
         }
+    }
+
+    @Test func linearTeamClaimRoundTrips() throws {
+        struct Claim: Codable {
+            let teamId: String
+            let key: String
+            let repository: String
+            let configured: Bool
+            let configYaml: String
+
+            enum CodingKeys: String, CodingKey {
+                case teamId = "team_id"
+                case key, repository, configured
+                case configYaml = "config_yaml"
+            }
+        }
+        let wire = try loadFixture("linear_team_claim.json")
+        let claim = try roundTrip(Claim.self, wire)
+        #expect(claim.configYaml.contains(claim.teamId))
+        try requireKeys(Claim.self, in: wire, Array(wire.keys))
     }
 
     @Test func providerTransitionRoundTrips() throws {

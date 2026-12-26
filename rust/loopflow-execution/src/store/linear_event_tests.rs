@@ -24,14 +24,14 @@ fn linear_edits_and_comments_stream_into_task_control_exactly_once() {
     let restored = edit("2026-07-15T02:00:00.000Z", &task.title, &task.description);
     let event = edit("2026-07-15T01:00:00.000Z", "New title", "New body");
     let outcome =
-        crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, false).unwrap();
+        crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, None).unwrap();
     assert!(!outcome.baselined);
     assert!(outcome.content_steer_applied);
     let steers = store.task_steers(&task.id).unwrap();
     assert_eq!(steers.len(), 1);
     assert!(steers[0].text.contains("New title"));
     assert!(
-        !crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, false)
+        !crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, None)
             .unwrap()
             .content_steer_applied
     );
@@ -47,7 +47,7 @@ fn linear_edits_and_comments_stream_into_task_control_exactly_once() {
     });
     for expected in [1, 0] {
         let outcome =
-            crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, false)
+            crate::store::ownership::apply_tracker_event(&store, &task.id, &event, now, None)
                 .unwrap();
         assert_eq!(outcome.follow_ups_created.len(), expected);
     }
@@ -61,7 +61,7 @@ fn linear_edits_and_comments_stream_into_task_control_exactly_once() {
 
     let stale = edit("2026-07-15T00:30:00.000Z", &task.title, &task.description);
     assert!(
-        !crate::store::ownership::apply_tracker_event(&store, &task.id, &stale, now, false)
+        !crate::store::ownership::apply_tracker_event(&store, &task.id, &stale, now, None)
             .unwrap()
             .content_steer_applied
     );
@@ -69,7 +69,7 @@ fn linear_edits_and_comments_stream_into_task_control_exactly_once() {
     assert_eq!(cursor.last_title, "New title");
     assert_eq!(cursor.last_revision, "2026-07-15T01:00:00.000Z");
     assert!(
-        crate::store::ownership::apply_tracker_event(&store, &task.id, &restored, now, false)
+        crate::store::ownership::apply_tracker_event(&store, &task.id, &restored, now, None)
             .unwrap()
             .content_steer_applied
     );

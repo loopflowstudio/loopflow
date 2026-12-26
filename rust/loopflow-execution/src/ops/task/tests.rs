@@ -549,7 +549,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     let graph = fixture.store.sqlite.test_graph(
         "code",
         adopted.path().to_str().unwrap(),
-        &[("implement", None)],
+        &[("implement", Some("succeeded"))],
         None,
     );
     // The Task, with no checkout here, takes the one the Graph is running in.
@@ -583,11 +583,6 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     ];
     conn.execute(
         "UPDATE run_attempts SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
-        live,
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE run_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
         live,
     )
     .unwrap();
@@ -639,8 +634,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     )
     .unwrap();
     assert_running(crate::ops::task_execution::TaskExecutionState::Unknown);
-    // The Graph run's end is the end of its execution in the Task's work; a
-    // step still running is a Session of its own.
+    // Once the carrier ends, the adopted checkout has no live execution.
     conn.execute(
         "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
         [&graph],
@@ -1820,7 +1814,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         let repairs = repairs.clone();
         let store = store.clone();
         let phase = phase.clone();
-        Arc::new(move |landing, _, _| {
+        Arc::new(move |_, landing, _, _| {
             repairs.fetch_add(1, Ordering::SeqCst);
             started.lock().unwrap().take().unwrap().send(()).unwrap();
             held.lock().unwrap().recv().map_err(super::task_error)?;
@@ -1885,25 +1879,18 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
     }
     tokio::time::advance(Duration::from_secs(24 * 60 * 60)).await;
     assert!(!waiter.is_finished());
+    let repairing = store.get_pr_landing(&landing.id).await.unwrap().unwrap();
+    assert_eq!(repairing.state, PrLandingState::Repairing);
     let competing = reconcile_pr_landing(
         store.clone(),
-        landing.clone(),
+        repairing.clone(),
         LandingIo::scripted(observe, repair),
     )
     .await
     .unwrap();
     assert_eq!(
-        competing, landing,
+        competing, repairing,
         "the competing observer cannot claim the landing"
-    );
-    assert_eq!(
-        store
-            .get_pr_landing(&landing.id)
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        PrLandingState::Repairing
     );
     assert_eq!(repairs.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();

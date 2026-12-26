@@ -138,6 +138,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_path.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_doctor.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_file_access.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_pause.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_continue.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_add.json"),
@@ -216,6 +217,12 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json"
+    ),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/mobile_status_request.json"
@@ -319,6 +326,21 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_detail",
         "work.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
+    ),
+    (
+        "portfolio_get_answer",
+        "portfolio.get",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get_answer.json"),
+    ),
+    (
+        "portfolio_set_answer",
+        "portfolio.set",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json"),
+    ),
+    (
+        "usage_repositories_answer",
+        "usage.repositories",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json"),
     ),
     (
         "usage_report",
@@ -751,12 +773,36 @@ mod tests {
     }
 
     #[test]
-    fn protocol_p1_pins_and_handoff_fields_round_trip_and_require_keys() {
+    fn machine_file_access_round_trips_and_accepts_null_off_macos() {
+        use crate::server::wire::ClientMessage;
+
+        let fixture = fixtures().remove("machine_file_access").unwrap();
+        let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+
+        let schema = describe();
+        let operation = &operations(&schema)["machine.file_access"];
+        assert_eq!(operation["x-subscribable"], false);
+        let result = validator(&schema, &operation["x-result"]);
+        assert!(result.is_valid(&Value::Null));
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/contract_file_access.json"
+        ))
+        .unwrap();
+        for access in cases {
+            assert!(result.is_valid(&access), "{access}");
+        }
+    }
+
+    #[test]
+    fn machine_pins_and_handoff_fields_round_trip_and_require_keys() {
         use crate::server::wire::ClientMessage;
 
         let mut fixtures = fixtures();
         for (name, fields) in [
             ("checkpoint_get", &["work_id", "machine"][..]),
+            ("portfolio_set", &["machine"][..]),
+            ("portfolio_set_relocate", &["machine"][..]),
             (
                 "session_reading_handoff",
                 &["machine", "draft", "expected_draft_revision"][..],

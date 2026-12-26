@@ -477,7 +477,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
 
     let checkpoint = wait_for(|| {
         let ready: MachineState = serde_json::from_value(
-            json_cli(path, &home, &["ready", "--json"])[0]["reading"]["value"].take(),
+            json_cli(path, &home, &["ready", "--json"])["machines"][0]["reading"]["value"].take(),
         )
         .unwrap();
         assert!(ready
@@ -557,7 +557,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert_eq!(waiting.steps.last().unwrap().exit_code, None);
     check_listing(&waiting);
 
-    let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
+    let inventory = json_cli(path, &home, &["work", "ls", "--state", "waiting", "--json"]);
     let state = json_cli(path, &home, &["machine", "state", "--json"]);
     let id = admitted.work_id.as_str();
     let row = inventory
@@ -565,8 +565,9 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         .unwrap()
         .iter()
         .find(|row| row["task"]["id"] == id)
-        .expect("the waiting Run is active in its Work inventory");
-    let execution = state[0]["reading"]["value"]["works"]
+        .expect("a checkpoint for a person is waiting in the Work inventory");
+    assert_eq!(row["lifecycle"], "waiting");
+    let execution = state["machines"][0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -771,7 +772,8 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         let admitted = json_cli(path, home, &args);
         let ready = wait_for(|| {
             let ready: MachineState = serde_json::from_value(
-                json_cli(path, home, &["ready", "--json"])[0]["reading"]["value"].take(),
+                json_cli(path, home, &["ready", "--json"])["machines"][0]["reading"]["value"]
+                    .take(),
             )
             .unwrap();
             ready
@@ -1018,6 +1020,21 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         ready().is_empty(),
         "a checkpoint for a Session is not the person's"
     );
+    let working = json_cli(path, &home, &["work", "ls", "--state", "working", "--json"]);
+    let row = working
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == child)
+        .expect("a Run waiting on a Session is still working");
+    assert_eq!(row["lifecycle"], "working");
+    assert_eq!(row["execution"]["primary_run"]["state"], "waiting");
+    let waiting_rows = json_cli(path, &home, &["work", "ls", "--state", "waiting", "--json"]);
+    assert!(waiting_rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["task"]["id"] != child));
     let answered: CheckpointReplyResult =
         serde_json::from_value(reply(&review, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {
@@ -1588,7 +1605,7 @@ exec {lf} server connect
     viewer
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
-    let initial = one(&mut viewer, machines_ready());
+    let initial = one(&mut viewer, machines_ready())["machines"].take();
     assert_eq!(viewer.query(&readback).unwrap().result["kind"], "waiting");
     assert_eq!(initial.as_array().unwrap().len(), 2, "{initial}");
     assert_eq!(initial[0]["machine"], laptop_id.as_str());
@@ -1622,7 +1639,7 @@ exec {lf} server connect
         &laptop,
         &["machine", "state", "--json", "--subscribe"],
     );
-    assert_eq!(cli["body"][0]["reading"]["kind"], "live");
+    assert_eq!(cli["body"]["machines"][0]["reading"]["kind"], "live");
     let waiting = |entry: &Value| {
         entry["reading"]["value"]["works"][0]["checkpoints"][0]["question"] == "review"
     };
@@ -1631,8 +1648,8 @@ exec {lf} server connect
     let state_feed = viewer.subscribe(machines_state()).unwrap();
     let next = |connection: &mut Connection, feed: &str, kind: &str| loop {
         let frame = connection.reading(feed).unwrap().unwrap();
-        if frame["body"][1]["reading"]["kind"] == kind {
-            break frame["body"][1].clone();
+        if frame["body"]["machines"][1]["reading"]["kind"] == kind {
+            break frame["body"]["machines"][1].clone();
         }
     };
     let ready = next(&mut viewer, &ready_feed, "live");
@@ -1651,7 +1668,7 @@ exec {lf} server connect
         next(&mut viewer, &state_feed, "cached")["reading"]["value"],
         state["reading"]["value"]
     );
-    assert_eq!(one(&mut viewer, machines_ready())[1], cached);
+    assert_eq!(one(&mut viewer, machines_ready())["machines"][1], cached);
     let unavailable = refusal(
         viewer.request(reply_here()).unwrap_err(),
         ErrorCode::Unavailable,
@@ -1661,18 +1678,19 @@ exec {lf} server connect
     assert!(unavailable.contains(&peer.route), "{unavailable}");
     drop(viewer);
 
+    assert_eq!(
+        one(&mut Connection::open().unwrap(), machines_ready())["machines"][1],
+        cached
+    );
+    drop(laptop_server);
+    let laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
     let mut fresh = Connection::open().unwrap();
-    let gone = wait_for(|| {
-        let view = one(&mut fresh, machines_ready());
-        (view[1]["reading"]["kind"] == "unreachable").then(|| view[1].clone())
-    });
-    assert_eq!(gone["machine"], mini_id.as_str());
-    assert!(gone["reading"]["last_seen_at"].is_i64());
+    assert_eq!(one(&mut fresh, machines_ready())["machines"][1], cached);
     fresh
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
     let feed = fresh.subscribe(machines_ready()).unwrap();
-    next(&mut fresh, &feed, "unreachable");
+    assert_eq!(next(&mut fresh, &feed, "cached"), cached);
     let _mini_server = MachineServer::start(lf, &mini);
     fs::remove_file(homes.join("down")).unwrap();
     assert!(has_waiting(
@@ -1686,7 +1704,7 @@ exec {lf} server connect
     }
     loop {
         let frame = fresh.reading(&feed).unwrap().unwrap();
-        if frame["body"]
+        if frame["body"]["machines"]
             .as_array()
             .is_some_and(|readings| readings.len() == 4)
         {
@@ -1697,15 +1715,17 @@ exec {lf} server connect
     let state_feed = fresh.subscribe(machines_state()).unwrap();
     let first = fresh.reading(&state_feed).unwrap().unwrap();
     assert!(began.elapsed() < Duration::from_secs(2), "{first}");
-    assert_eq!(first["body"][0]["reading"]["kind"], "live");
-    assert!(first["body"]
+    assert_eq!(first["body"]["machines"][0]["reading"]["kind"], "live");
+    assert!(first["body"]["machines"]
         .as_array()
         .unwrap()
         .iter()
         .any(|entry| entry["reading"]["reason"] == "Connecting…"));
 
     let began = Instant::now();
-    let all = one(&mut fresh, machines_ready());
+    let fleet = one(&mut fresh, machines_ready());
+    assert_eq!(fleet["set_aside"]["state"], "unknown");
+    let all = &fleet["machines"];
     assert!(began.elapsed() < Duration::from_secs(4), "{all}");
     assert_eq!(all[0]["reading"]["kind"], "live");
     let all_readings = all.as_array().unwrap();
@@ -1718,7 +1738,8 @@ exec {lf} server connect
     assert_eq!(
         all_readings
             .iter()
-            .filter(|entry| entry["reading"]["kind"] == "unreachable")
+            .filter(|entry| entry["reading"]["kind"] == "unreachable"
+                && entry["reading"]["last_seen_at"].is_i64())
             .count(),
         2,
         "{all}"
@@ -1739,7 +1760,7 @@ exec {lf} server connect
     };
     let output = laptop_cli(&["ready", "--json"]);
     let offline: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(offline
+    assert!(offline["machines"]
         .as_array()
         .unwrap()
         .iter()
@@ -1876,7 +1897,7 @@ fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
         .unwrap();
     wait_for(|| {
         let reading = viewer.query(machines_ready()).unwrap().result;
-        (reading[0]["reading"]["value"]["works"][0]["work_id"] == work).then_some(())
+        (reading["machines"][0]["reading"]["value"]["works"][0]["work_id"] == work).then_some(())
     });
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let step: String = db
@@ -1895,7 +1916,8 @@ fn a_provider_wait_expires_on_the_shared_machine_feed_without_a_write() {
 
     let ready = viewer.subscribe(machines_ready()).unwrap();
     let state = viewer.subscribe(machines_state()).unwrap();
-    let limit = |frame: &Value| frame["body"][0]["reading"]["value"]["provider_limits"].clone();
+    let limit =
+        |frame: &Value| frame["body"]["machines"][0]["reading"]["value"]["provider_limits"].clone();
     for feed in [&ready, &state] {
         let before = viewer.reading(feed).unwrap().unwrap();
         assert_eq!(limit(&before)[0]["reason"], "test provider wait");

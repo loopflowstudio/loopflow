@@ -16,7 +16,7 @@ struct WorkAction: Identifiable {
     let run: (WorkStore) -> Void
 
     static let search = Self(id: "search", title: "Command Palette", defaultKey: .init(.character("k"), .command)) { $0.switcher.open(.search, in: $0) }
-    static let allWork = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .allWork)) }
+    static let portfolio = Self(id: "all-work", title: "Portfolio", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .portfolio)) }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
         $0.preferences.sidebarCollapsed.toggle()
     }
@@ -34,10 +34,6 @@ struct WorkAction: Identifiable {
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
                                   enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
-    static let unattend = Self(id: "unattend", title: "Unattend Work", defaultKey: .init(.character("w"), .command),
-                            enabled: { store in !store.triaging && store.selectedAttendedWork.map { store.canSetAttended($0) } == true }) {
-        if let work = $0.selectedAttendedWork { $0.unattend(work) }
-    }
     static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKey: .init(.character("z"), .command),
                            enabled: { $0.canUndoTriage }) { store in
         Task { await store.undoTriage() }
@@ -66,11 +62,10 @@ struct WorkAction: Identifiable {
     static let zoom = Self(id: "zoom-pane", title: "Zoom Pane", defaultKey: .init(.return, [.command, .shift]),
                            enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
 
-    private static let navigation = [search, openFile, shell, zoom, allWork, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    private static let triage = [unattend, undo]
-    static let all = navigation + triage + numbered
+    private static let navigation = [search, openFile, shell, zoom, portfolio, sidebar, back, forward, recent, reverse, nextWaiting] + modes
+    static let all = navigation + [undo] + numbered
     static let go = navigation.filter { $0.id != reverse.id }
-    static let commands = go.filter { $0.id != search.id } + triage
+    static let commands = go.filter { $0.id != search.id } + [undo]
 
     // A menu or palette choice has no modifier release to commit a held switch.
     func choose(in store: WorkStore) {
@@ -88,7 +83,6 @@ struct WorkAction: Identifiable {
 
 struct WorkKeyMonitor: NSViewRepresentable {
     let store: WorkStore
-    let sidebarFocused: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
@@ -98,9 +92,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.sidebarFocused = sidebarFocused
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
 
@@ -127,7 +119,6 @@ struct WorkKeyMonitor: NSViewRepresentable {
         private weak var view: NSView?
         private var monitor: Any?
         private var heldModifier: NSEvent.ModifierFlags = []
-        var sidebarFocused = false
 
         init(store: WorkStore) { self.store = store }
 
@@ -173,6 +164,11 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 return false
             }
 
+            // Close before a switcher or embedded terminal can consume the key.
+            if DesktopKeyBinding.closeWindow.matches(event) {
+                window.performClose(nil)
+                return true
+            }
             let responder = window.firstResponder
             guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
             if store.switcher.mode != nil {
@@ -191,10 +187,9 @@ struct WorkKeyMonitor: NSViewRepresentable {
             let actions = store.switcher.mode == nil ? WorkAction.all : [.recent, .reverse]
             for action in actions {
                 let binding = action.key
-                guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
-                                      specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
-                if action.id == WorkAction.allWork.id, binding.modifiers.isEmpty,
-                   sidebarFocused || Self.acceptsTyping(responder) { continue }
+                guard binding.matches(event) else { continue }
+                if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
+                   Self.acceptsTyping(responder) { continue }
                 if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }
                 guard action.perform(store) else { continue }
                 if store.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
@@ -275,7 +270,7 @@ struct WorkGoActions: View {
                 }
             }
         } else {
-            Button(WorkAction.allWork.title, action: openWork)
+            Button(WorkAction.portfolio.title, action: openWork)
         }
     }
 

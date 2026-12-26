@@ -1,9 +1,9 @@
 //! Store upkeep on the server's clock. Planner statistics: unanalyzed, SQLite
 //! guesses every table holds a million rows and can pick a scan over an index;
 //! a bounded `PRAGMA optimize` measures the tables that changed, once when the
-//! server starts and then about once a day. Retention: the store prune that
-//! `lf machine doctor --prune` runs, at start and then every hour, so `history.db`
-//! keeps 90 days and history an earlier lf wrote into `loopflow.db` moves out.
+//! server starts and then about once a day. At startup and every hour, apply
+//! the same store, Home file, worktree and build cleanup as `lf doctor --prune`
+//! without measuring disk usage.
 //! Neither runs per connection or per command. Failures are logged and retried
 //! at the next tick.
 use std::path::Path;
@@ -58,13 +58,23 @@ fn maintain() {
 
 fn retain(path: &Path) -> anyhow::Result<()> {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let policy = loopflow_execution::store::retention::HistoryPolicy::from_home(
+        path.parent().expect("database has a parent"),
+    );
+    if let Some(warning) = policy.warning {
+        tracing::warn!("{warning}");
+    }
     if path.exists() {
-        let report = loopflow_execution::store::retention::prune(path, now)?;
+        let report = loopflow_execution::store::retention::prune(path, now, policy.retention)?;
         tracing::info!(?report, "store retention");
     }
-    let files = loopflow_execution::store::file_retention::prune(path, now)?;
+    let files =
+        loopflow_execution::store::file_retention::prune(path, now, policy.retention, false)?;
     if files.any() {
         tracing::info!(?files, "file retention");
+    }
+    if path.exists() {
+        loopflow_execution::disk::prune_checkouts(path);
     }
     Ok(())
 }

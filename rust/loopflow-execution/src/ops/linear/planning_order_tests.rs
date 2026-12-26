@@ -95,11 +95,12 @@ async fn remote_order(state: &Arc<tokio::sync::Mutex<PlanningState>>) -> Vec<Str
 }
 
 async fn deliver(store: &Store, repo: &Path, task: &Task) -> crate::ops::OpsResult<()> {
-    let owner = ActionOwner::Project(task.project_id.clone().unwrap());
+    let owner = ActionOwner::Project(store.sqlite.project_work(task.project_id.as_ref().unwrap()));
     crate::ops::tracker::drain::drain_repository(
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(&owner),
+        None,
     )
     .await
     .map(|_| ())
@@ -112,7 +113,7 @@ fn order_action(
 ) -> Option<TrackerAction> {
     store
         .sqlite
-        .tracker_actions_for(&ActionOwner::Project(project.clone()))
+        .tracker_actions_for(&ActionOwner::Project(store.sqlite.project_work(project)))
         .unwrap()
         .into_iter()
         .rfind(|action| {

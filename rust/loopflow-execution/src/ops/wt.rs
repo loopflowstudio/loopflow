@@ -7,8 +7,8 @@ use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
 };
 use crate::git::{
-    acquire_worktree_lease, delete_local_branch, get_default_branch, is_clean, ref_exists, ref_tip,
-    worktree_remove_owned,
+    acquire_worktree_lease, delete_local_branch_at, get_default_branch, is_clean, ref_exists,
+    ref_tip, worktree_remove_owned,
 };
 use crate::ops::{OpsError, OpsResult, Progress};
 
@@ -119,6 +119,7 @@ pub(crate) fn prepare_delete(
         ));
     }
     if let Some((path, _)) = &worktree {
+        crate::git::worktrees::require_no_running_session(path, &[])?;
         if path.try_exists()? && !force && !is_clean(path)? {
             return Err(OpsError::Message(
                 "worktree has uncommitted changes; use --force to discard them".into(),
@@ -146,17 +147,27 @@ pub(crate) fn prepare_delete(
     let remote_scratch = remote_tip(scratch_ref.as_str());
     Ok(BranchDeletion {
         local_head: ref_tip(&repo, &head_ref)?,
-        scratch: Some(scratch::Retirement::observe(
-            &repo,
-            scratch_ref,
-            remote_scratch,
-        )),
+        scratch: Some(scratch::Retirement::observe(&repo, &branch, remote_scratch)),
         repo,
         branch,
         worktree: worktree.map(|(path, _)| path),
         remote_head,
         force,
     })
+}
+
+/// Retire only a checkout whose exact local tip is already on origin.
+pub(crate) fn release_checkout(repo: &Path, branch: &str, checkout: &Path) -> OpsResult<()> {
+    let mut deletion = prepare_delete(repo, branch, false)?;
+    deletion.require_checkout(branch, checkout)?;
+    if deletion.local_head.is_some() && deletion.local_head != deletion.remote_head {
+        return Err(OpsError::Message(format!(
+            "origin/{branch} does not match the local head; retained checkout"
+        )));
+    }
+    deletion.remote_head = None;
+    deletion.scratch = None;
+    apply_delete(deletion, &super::NullProgress)
 }
 
 /// Delete exactly the branch copies observed at these heads, with no checkout.
@@ -223,6 +234,9 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         }
     }
     if let Some(head) = remote_head {
+        if let Some(path) = &worktree {
+            crate::git::worktrees::require_no_running_session(path, &[])?;
+        }
         retarget_dependents(&repo, &branch, progress)?;
         progress.status("Deleting remote branch...");
         // A changed remote is new work, not permission to delete it on this retry.
@@ -237,6 +251,8 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         )?;
     }
     if let Some(path) = worktree {
+        // A Session can start during the push without taking the worktree lease.
+        crate::git::worktrees::require_no_running_session(&path, &[])?;
         progress.status("Removing worktree...");
         worktree_remove_owned(
             &repo,
@@ -246,8 +262,10 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         )?;
     }
     // A branch absent when observed and created since is new work.
-    if local_head.is_some() && ref_exists(&repo, &format!("refs/heads/{branch}"))? {
-        delete_local_branch(&repo, &branch)?;
+    if let Some(head) = local_head {
+        if ref_exists(&repo, &format!("refs/heads/{branch}"))? {
+            delete_local_branch_at(&repo, &branch, &head)?;
+        }
     }
     if let Some(scratch) = scratch {
         scratch.delete(&repo);

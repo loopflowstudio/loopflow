@@ -112,7 +112,7 @@ public final class TaskFilesTree {
     /// A Task without a checkout shows **No Workspace yet**, and Files fills in once it
     /// has one. An outage keeps what was listed and says which Machine is away.
     public func follow() async {
-        let machines = client.observeMachines()
+        let machines = client.observeMachines(status: nil)
         var files: Task<Void, Never>?
         var watched: TaskCheckout?
         var seen: [String]?
@@ -122,11 +122,11 @@ public final class TaskFilesTree {
         }
         do {
             for try await frame in machines.updates {
-                guard let readings = frame.body else {
+                guard let fleet = frame.body else {
                     unavailable = frame.unavailable ?? "Live file observation unavailable"
                     continue
                 }
-                let next = placement(readings)
+                let next = placement(fleet.machines)
                 if next == seen { continue }
                 do {
                     let current = try await client.checkout(task: issue)

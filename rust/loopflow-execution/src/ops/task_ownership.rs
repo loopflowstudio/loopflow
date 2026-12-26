@@ -1,6 +1,7 @@
 //! Claim, move and unassign a Task. Commands already run on the Task's
 //! writer: entry dispatch forwards them over `lf --machine` before they arrive.
 use std::path::Path;
+use tokio::time::Instant;
 
 use crate::ops::{OpsError, OpsResult};
 use crate::store::{StoreError, StoreResult};
@@ -54,39 +55,24 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
                 crate::store::ownership::claim_task(&store.sqlite, &task.id).map_err(message)?;
             }
             OwnershipChange::Unassign => {
-                super::task::pause::settle_if_idle(&store.sqlite, &task)?;
-                if crate::store::ownership::unassign_task(&store.sqlite, &task.id)
-                    .map_err(message)?
-                    .is_none()
-                {
-                    store
-                        .sqlite
-                        .assign_task_owner(&task.id, None)
-                        .map_err(message)?;
-                }
+                super::task::unassign::release(&store, &task.id, &repository).await?;
             }
         }
         // The assignee and its sync run after a served answer, as one job.
         let (repo, id) = (repository.clone(), task.id.clone());
-        let now = crate::journal::request::after_reply(move || {
+        if crate::journal::request::after_reply(move || {
             super::planning_sync::after_reply(|store| async move {
-                assert_assignee(&store.sqlite, &repo, &id).await;
-                super::planning_sync::sync_after_save(
-                    &store,
-                    &repo.to_string_lossy(),
-                    Some(&ActionOwner::Task(id)),
-                )
-                .await;
+                sync_claim(&store, &repo, &id).await;
             })
-        });
-        if now.is_some() {
-            assert_assignee(&store.sqlite, &repository, &task.id).await;
-            super::planning_sync::sync_after_save(
+        })
+        .is_some()
+        {
+            sync_claim(&store, &repository, &task.id).await;
+            super::planning_sync::report_pending(
                 &store,
                 &repository.to_string_lossy(),
                 Some(&ActionOwner::Task(task.id.clone())),
-            )
-            .await;
+            );
         }
         crate::store::ownership::task_ownership(&store.sqlite, &task.id).map_err(message)
     })
@@ -140,28 +126,66 @@ fn sync_ownership(store: &crate::store::Store, task: &TaskId, repo: &Path) {
     ));
 }
 
+pub(crate) async fn sync_claim(store: &crate::store::Store, repository: &Path, task: &TaskId) {
+    let until = super::planning_sync::save_deadline();
+    assert_assignee(&store.sqlite, repository, task, until).await;
+    super::planning_sync::sync_saved(
+        store,
+        &repository.to_string_lossy(),
+        Some(&ActionOwner::Task(task.clone())),
+        until,
+    )
+    .await;
+}
+
 /// While this Machine holds an unsuperseded claim, Linear shows its person as
 /// assignee. The person is the Linear viewer on this Machine, which is also
 /// who this Machine belongs to (`people` id `linear:<viewer>`). Without a viewer
 /// the assignee is left alone; ownership is already saved.
-pub(crate) async fn assert_assignee(store: &SqliteStore, repository: &Path, task: &TaskId) {
+pub(crate) async fn assert_assignee(
+    store: &SqliteStore,
+    repository: &Path,
+    task: &TaskId,
+    until: Instant,
+) {
     if crate::ops::tracker::local_tracker(store, repository)
         != Some(loopflow_storage::planning_sync::TrackerKind::Linear)
     {
         return;
     }
-    match store.task_claimed_here(task) {
+    ensure_linear_viewer(store, repository, until).await;
+    if let Err(error) = store.assert_linear_assignee(task) {
+        tracing::warn!(%task, %error, "Linear assignee was not queued");
+    }
+}
+
+pub(super) async fn refresh_linear_viewer(store: &SqliteStore, repository: &Path) {
+    ensure_linear_viewer(
+        store,
+        repository,
+        Instant::now() + std::time::Duration::from_secs(5),
+    )
+    .await;
+}
+
+async fn ensure_linear_viewer(store: &SqliteStore, repository: &Path, until: Instant) {
+    match store.needs_linear_viewer() {
         Ok(true) => {}
         Ok(false) => return,
         Err(error) => {
-            tracing::warn!(%task, %error, "ownership unreadable; Linear assignee unchanged");
+            tracing::warn!(%error, "could not check Linear identity");
             return;
         }
     }
-    let viewer = match super::linear::issue_client(repository).await {
-        Ok(client) => client.viewer_id().await.map_err(message),
-        Err(error) => Err(error),
-    };
+    let viewer = tokio::time::timeout_at(until, async {
+        super::linear::issue_client(repository)
+            .await?
+            .viewer_id()
+            .await
+            .map_err(message)
+    })
+    .await
+    .unwrap_or_else(|_| Err(message("request timed out")));
     match viewer {
         Ok(viewer) => {
             let name = crate::config::participant_name_in(repository)
@@ -171,9 +195,6 @@ pub(crate) async fn assert_assignee(store: &SqliteStore, repository: &Path, task
                 store.record_local_person(&format!("linear:{viewer}"), name.as_deref())
             {
                 tracing::warn!(%error, "the Linear viewer was not recorded as this Machine's person");
-            }
-            if let Err(error) = store.assign_task_owner(task, Some(viewer.as_str())) {
-                tracing::warn!(%task, %error, "Linear assignee was not queued");
             }
         }
         Err(error) => {

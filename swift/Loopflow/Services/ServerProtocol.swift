@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Reports file editability and limits moves to personal settings.
-    public static let revision = 36
-    public static let minRevision = 36
+    /// Returns fleet-wide repository visibility alongside Machine readings.
+    public static let revision = 37
+    public static let minRevision = 37
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -133,6 +133,10 @@ extension ServerError {
         return fields["reason"] == .string("not_started")
     }
 
+    public var needsAgentChoice: Bool {
+        code == .unavailable && data["reason"] == .string("agent_selection")
+    }
+
     public var ticketExpired: Bool {
         code == .conflict && data["reason"] == .string("ticket_expired")
     }
@@ -220,11 +224,8 @@ public enum ServerOperation: Encodable, Sendable {
     case read(ServedRead)
     case measuredRead(ServedRead)
     case measuredWrite(ServedWrite)
-    case measuredSubmission(JSONValue)
     case command(ServedWrite)
     case config(ConfigOperation)
-    /// The unchanged payload of a submitted creation; never arbitrary command replay.
-    case submittedCreation(JSONValue)
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
@@ -268,16 +269,11 @@ public enum ServerOperation: Encodable, Sendable {
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("performance.write", forKey: .kind)
             try box.encode(change, forKey: .change)
-        case .measuredSubmission(let payload):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("performance.write", forKey: .kind)
-            try box.encode(payload, forKey: .change)
         case .command(let change): try change.encode(to: encoder)
         case .requestUpload(let bytes):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("request.upload", forKey: .kind)
             try box.encode(bytes, forKey: .bytes)
-        case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
         case .sessionDraftSet(let session, let task, let seat, let text, let machine):
             try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])

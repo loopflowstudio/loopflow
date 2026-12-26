@@ -10,6 +10,7 @@ mkdir -p .lf/scratch
 capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
 uv run python scripts/test_ios.py \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobilePagesScreenshot \
   -resultBundlePath "$capture/screens.xcresult"
 xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
   --output-path "$capture/screens"
@@ -18,30 +19,40 @@ xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
 Match the scene names to PNGs in `screens/manifest.json`. The runner creates
 and deletes its own Simulator.
 
-# iPhone app in a Simulator, against the live Machine
+To capture recovery, add another SessionChatTests selector. Find the current
+methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 
-Needs `lf server mobile --status` to say `"ready":true` and
-`~/.lf/mobile-same-device` to exist; both are the person's settings, so read
-them and stop if they are off. Paired that way, the phone talks to the
-installed server and the real store.
+For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
+default). Check `axe describe-ui` frames against a screenshot before tapping.
+Adjacent panels stay mounted.
 
-To put a branch server behind the phone, give a private Machine its own
-listener: start the branch `lf server run` with that `LF_HOME` (and `HOME`),
-`touch $LF_HOME/mobile-same-device`, then run the same binary's `lf server
-mobile`. Its server already answers with the same executable, so no launchd
-job is registered; the listener takes another port on the same tailnet name,
-and `lf server mobile --status` in that home prints the endpoint to type.
-Machine settings for the phone to read (`theme:`) go in `$LF_HOME/config.yaml`;
-the default portfolio discovers repositories under `$HOME/src`. A private
-repository outside it appears in the feed after
-`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global` on the
-private Machine. "Forget Machine"
-in the Machine menu unpairs; the pairing survives `simctl uninstall`.
+# Pair a Simulator
+
+**Live Machine.** Use the real store only if `lf server mobile --status` reports
+`"ready":true` and `~/.lf/mobile-same-device` exists. Leave both settings alone.
+
+**Private Machine.** For recovery tests, use fresh `HOME` and `LF_HOME`.
+Choose one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
+for all commands. Clone under `$HOME/src/<name>` with `insteadOf` pointing at
+the local origin. For repos elsewhere, use
+`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`.
+
+1. In the private clone, seed the Machine with `lf work create 'Check the harvest'`.
+   With several harnesses, set `lf config set default_agent <harness> --global`
+   in the private home so Create & start can file. Put `theme:` in `$LF_HOME/config.yaml`.
+2. Start `lf server run` with `tailscale` on `PATH` and save its PID.
+3. When `lf server status` reports ready, run `touch "$LF_HOME/mobile-same-device"`
+   and `lf server mobile` for a separate tailnet port.
+
+“Forget Machine” unpairs. Pairing survives `simctl uninstall`.
+
+Build the app in a separate shell with `LF_*` unset. No Simulator window is needed.
 
 ```sh
 brew install cameroncooke/axe/axe          # taps, typing, swipes and the accessibility tree, headless
 U=$(xcrun simctl create "QA SE" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-26-2)
 xcrun simctl boot $U
+xcodegen generate --spec swift/ios.yml
 xcodebuild build -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS \
   -destination "platform=iOS Simulator,id=$U" -derivedDataPath swift/.build/ios \
   -skipPackagePluginValidation CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- < /dev/null
@@ -49,52 +60,39 @@ xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/Lo
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
 
-A wire-shape change also needs `xcodebuild test` with the same arguments:
-`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
-keys by name.
+Wire-shape changes also need `xcodebuild test` with the same flags.
+`swift test` skips `LoopflowiOSTests`, whose fake server reads operation keys by name.
 
-Run `xcodebuild` with `LF_*` unset. Run
-`xcodegen generate --spec swift/ios.yml` before building. A project generated
-before a sync can miss Swift files added on main. No Simulator window is needed.
-
-Drive it with `axe … --udid $U`: `describe-ui` (JSON tree with labels,
-identifiers and frames in points), `tap --label` / `--id` / `-x -y`, `type`,
-`swipe`, `button home`. `xcrun simctl io $U screenshot f.png`,
-`xcrun simctl ui $U appearance dark`, `xcrun simctl ui $U content_size
-accessibility-large`. `axe type` types through the hardware keyboard, so the
-software keyboard stays down.
+Use `axe … --udid $U` for `describe-ui`, `tap`, `type` and `swipe`. Capture with
+`xcrun simctl io "$U" screenshot screen.png`. Try `xcrun simctl ui "$U" appearance
+dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
 
 - Pair: tap "Enter address", type the endpoint from `lf server mobile
   --status` (`configuration.endpoint`; read it into a file, don't print it),
-  tap `machine-address-continue`, then "Connect Machine". Relaunching goes
-  straight to the list.
-- Menus (filter, Task actions, Machine) appear in the tree as Buttons once
-  open. The New Task sheet and its repository picker do not appear in the
-  tree at all: tap by coordinates from a screenshot.
+  tap `machine-address-continue`, then "Connect Machine".
+- Open menus expose Buttons. Tap New Work sheet and picker controls by
+  screenshot coordinates. Expand “N without a conversation” to see seeded Tasks.
+  For Backlog, tap the filter by coordinates, then use `--label Backlog`.
 - A swipe from x=330 to x=120 on a row shows "Complete".
 
 ## Disposable Tasks on the live Machine
 
-New Task lists the Machine's portfolio (`lf config get portfolio --json`). In
-`folder` mode a clone placed in that folder joins it and leaves when deleted;
-a repository under `/tmp` never appears. Give the clone a local bare origin, a
-local Git identity, `graph: qa` and a Graph whose agent steps cannot do
-anything:
+Give the clone a local bare origin and Git identity. New Work lists the
+Machine’s portfolio (`lf config get portfolio --json`). In folder mode, put
+the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
+and use a Flow with no agent steps.
 
 ```yaml
-# .lf/skills/pause.md: "Reply with the single line "pause reached" and stop."
-# .lf/graphs/qa.yaml
+# .lf/flows/qa.yaml
 - cmd: help work
-- breakpoint: first-stop
-- pause
-- breakpoint: second-stop
+- checkpoint: first-stop
+- cmd: help work
+- checkpoint: second-stop
 ```
 
-Do not put a single terminal breakpoint with nothing after it there: continuing
-past the last breakpoint ends the Graph and requests completion. `lf task
-create '<words>'` in the clone (stdin closed) seeds an unstarted Task for
-Backlog; Create & start on the phone makes one with a conversation, on the
-repository's default agent.
+Stop at the first checkpoint. Continuing past the last requests completion.
+`lf work create '<words>'` with stdin closed seeds an unstarted Task. On the
+phone, Create & start also opens a conversation on the default agent.
 
 Never open a personal Task's conversation from the phone: the view touched
 last sizes the terminal. Changes and the workflow sentence of a Task with no
@@ -106,10 +104,8 @@ phone shows the Session; the phone resumes drawing when that view leaves.
 
 To see a refused action, `mv` a started Task's checkout out of the folder
 while its screen shows: Run and Auto-Ship grey and the reason appears under
-the sentence within seconds; `mv` it back to clear it. Auto-Ship on an
-unstarted Task starts it and runs this Graph to its end in under a minute.
-The provider stops at its trust prompt for the new clone; Return from the
-key row answers "No, exit" and ends the conversation.
+the sentence within seconds. Move it back to clear the refusal.
+If a provider asks whether to trust the clone, decline to exit.
 
 iPad: the same build installs on any iPad Simulator (`simctl list devices`),
 which pairs the same way and shows the full workflow line. `simctl uninstall`
@@ -120,21 +116,25 @@ Do not list processes with `pgrep -fl`: it prints every agent's whole prompt.
 Use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
 
 Clean up: type `/exit` and Return into each conversation through a PTY
-`lf session resume <id>`, `lf task abandon <id>` each Task that is not done,
+`lf session resume <id>`, `lf work abandon <id>` each Task that is not done,
 delete the clone, its `.<task>` checkouts and `.ready`, then `xcrun simctl
 shutdown` and `delete` the Simulator by UDID. Done Tasks cannot be abandoned
 and stay in the store as Done.
 
-## A branch server on a private Machine, step by step
+## Creation recovery on a private Machine
 
-`lf server mobile` needs `tailscale` on `PATH` (`~/.local/bin` here); with it
-the private home gets its own port on the Mac's tailnet name. The phone lists
-only repositories in the portfolio, `$HOME/src` of the private `HOME`: clone
-the fake origin there (`git clone …/origin.git $HOME/src/<name>`, then the
-`insteadOf` rewrite) and create Tasks in that clone, or the list stays empty.
-Backlog is under the filter button (tap 38,42, then `--label Backlog`); Tasks
-without a conversation sit under "N without a conversation", collapsed. The
-expanded Notice's "Show" opens the Task; `--label Show` also matches the
-filter button, so tap the Notice's action by coordinates. Restarting the
-private server leaves the app "away" until `simctl terminate` and `launch`.
-`lf server mobile --off` in the private home when done.
+For each trial use a unique request. Before reconnecting, record its UUID
+from `Loopflow/submissions/<machineID>/<uuid>.json`.
+
+1. In Work, tap **+** and **Create & start**. Kill the
+   private server by PID as soon as its `creation_receipts` row commits.
+   Expect `Waiting for <Machine>`. Restart the server with Work visible.
+2. Repeat, relaunching the app while offline. Switch from Waiting to Work
+   to see the restored request before restarting the server.
+3. For a silent peer, `kill -STOP <pid>` during the send. Close the sheet to
+   watch **Starting…** change to `Waiting for <Machine>` within 25 seconds,
+   then `kill -CONT <pid>`.
+
+Each case should settle without Retry. Match that UUID to one receipt and one
+Task. The file clears even if the interrupted Run shows Stopped. Run
+`lf server mobile --off` and stop the private server by its saved PID.

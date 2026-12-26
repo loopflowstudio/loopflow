@@ -3,6 +3,22 @@ pub use loopflow_storage::test_fixture::record_captured_start;
 use rusqlite::params;
 use serde_json::json;
 #[test]
+fn usage_work_labels_are_bare_for_tasks_and_waves() {
+    let home = tempfile::tempdir().unwrap();
+    let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+    let input = "run_00000000000000000000000000000001";
+    store.test_session("conversation", input);
+    let mut history = super::input_history(&store, input).unwrap();
+    assert_eq!(history.work_label(), "-");
+    history.wave_id = Some(loopflow_model::id::WaveId::new());
+    history.wave_name = Some("flow".into());
+    assert_eq!(history.work_label(), "flow");
+    history.task_id = Some(loopflow_model::durable::TaskId::new());
+    history.task_identifier = Some("LOO-1267".into());
+    assert_eq!(history.work_label(), "LOO-1267");
+}
+
+#[test]
 fn first_provider_attempt_follows_original_input_order_after_import() {
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();

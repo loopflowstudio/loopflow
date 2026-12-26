@@ -449,11 +449,21 @@ fn execute_target(
     binding: Option<&loopflow_execution::ops::WorkBinding>,
     launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
+    use loopflow::lf::commands::run;
     use loopflow_execution::definition::Target;
+    use loopflow_execution::engine::Error;
 
+    let repo_root = loopflow_execution::repo::working_directory().map_err(Error::preflight)?;
+    let checkout = if binding.is_none() {
+        run::implicit_binding(cli).map_err(Error::preflight)?
+    } else {
+        None
+    };
+    let binding = binding.or(checkout.as_ref());
     match target {
         Target::Skill(skill) => {
-            let repo_root = loopflow_execution::repo::working_directory()?;
+            run::check_launch_agents(cli, &repo_root, binding, &[&skill])
+                .map_err(Error::preflight)?;
             let name = skill.name.as_str();
             let mut selected = cli.process_options();
             selected.resolved_invocation.get_or_insert_with(|| {
@@ -466,28 +476,14 @@ fn execute_target(
             with_runtime(&repo_root, args, || {
                 loopflow_execution::engine::skill::carry(name)?;
                 with_skill_runtime(&repo_root, name, || {
-                    let shared = binding.is_some()
-                        || loopflow::lf::commands::run::implicit_binding(cli)?.is_some();
                     match binding {
-                        Some(binding) => loopflow::lf::commands::run::run_bound(
-                            kind,
-                            Some(name),
-                            message,
-                            cli,
-                            binding,
-                            launch_lock,
-                        )?,
-                        None => loopflow::lf::commands::run::run(
-                            kind,
-                            &repo_root,
-                            Some(name),
-                            message,
-                            cli,
-                            launch_lock,
-                        )?,
+                        Some(binding) => {
+                            run::run_bound(kind, Some(name), message, cli, binding, launch_lock)?
+                        }
+                        None => run::run(kind, &repo_root, Some(name), message, cli, launch_lock)?,
                     }
                     // Shared contributions leave checkpoint composition to the caller.
-                    if !shared
+                    if binding.is_none()
                         && !loopflow_execution::journal::has_caller()
                         && loopflow_execution::repo::discover_repo_root(&repo_root)?.is_some()
                     {
@@ -502,10 +498,17 @@ fn execute_target(
         }
         composed => {
             let graph = composed.into_graph();
-            let repo_root = loopflow_execution::repo::working_directory()?;
+            let items = loopflow_execution::graph::compile_graph(&graph, &repo_root)
+                .map_err(Error::preflight)?;
+            let skills =
+                loopflow_execution::task_graph::reachable_skills(&items, &Default::default());
+            run::check_launch_agents(cli, &repo_root, binding, &skills)
+                .map_err(Error::preflight)?;
             with_runtime(&repo_root, args, || {
                 loopflow_execution::engine::graph::carry(&graph.name)?;
-                loopflow::lf::commands::graph::run(&graph, message, cli, &repo_root, binding)
+                loopflow::lf::commands::graph::run(
+                    &graph, &items, message, cli, &repo_root, binding,
+                )
             })
         }
     }
@@ -865,6 +868,9 @@ fn dispatch_repository(
     use loopflow::lf::RepoCommand;
     match cmd {
         RepoCommand::Reconcile(_) => unreachable!("offline repair precedes Work preparation"),
+        RepoCommand::Tracker { cmd: Some(cmd), .. } => in_directory_runtime(args, |directory| {
+            loopflow::lf::commands::tracker::claim(directory, cmd, json)
+        }),
         RepoCommand::Tracker {
             requests: true,
             since,
@@ -883,6 +889,12 @@ fn dispatch_repository(
         RepoCommand::Path { id: None } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
+        RepoCommand::Survival { since, git_ref } => loopflow::lf::commands::survival::run(
+            &std::env::current_dir()?,
+            git_ref,
+            since.as_deref(),
+            json,
+        ),
         RepoCommand::Ci { since, wave, repo } => {
             loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), json)
         }
@@ -904,39 +916,60 @@ fn run_work_status(
     json: bool,
     subscribe: bool,
 ) -> anyhow::Result<()> {
-    let status = loopflow_execution::ops::task::task_status(
+    let mut status = loopflow_execution::ops::task::task_status(
         repo,
         issue,
         loopflow::lf::navigation::command_merges,
     )?;
+    let tracker_state = || {
+        serde_json::to_value(status.tracker_state.state).map(|state| {
+            format!(
+                "Tracker state: {}",
+                state.as_str().expect("planning state is a string")
+            )
+        })
+    };
+    let Some(task) = status.task.take() else {
+        if !json {
+            eprintln!("{}", tracker_state()?);
+            if let Some(at) = status.tracker_state.synced_at {
+                eprintln!("Synced at: {at}");
+            }
+            if let Some(error) = &status.planning_error {
+                eprintln!("Planning: {error}");
+            }
+        }
+        return Err(loopflow::lf::commands::work::not_found(
+            issue.context("this checkout has no Work")?,
+        ));
+    };
     // A Task another Machine runs is read where it runs.
     let mut remote_line = None;
-    if let Some(task) = &status.task {
-        use loopflow::lf::commands::waves::RemoteStatus;
-        match loopflow::lf::commands::waves::print_remote_task_status(task, json, subscribe)? {
-            RemoteStatus::Printed => return Ok(()),
-            RemoteStatus::Here => {}
-            RemoteStatus::Unobserved { runs_on, reason } => {
-                if json {
-                    return loopflow::lf::commands::waves::print_task_detail(status, Some(reason));
-                }
-                remote_line = match status
-                    .execution
-                    .as_ref()
-                    .map(|execution| execution.status.lifecycle(task.state.as_deref()))
-                {
-                    Some(state) if state.is_terminal() => Some(state.to_string()),
-                    _ => Some(loopflow::lf::commands::task_row::unobserved_reason(
-                        &runs_on, &reason,
-                    )),
-                };
+    use loopflow::lf::commands::waves::RemoteStatus;
+    match loopflow::lf::commands::waves::print_remote_task_status(&task, json, subscribe)? {
+        RemoteStatus::Printed => return Ok(()),
+        RemoteStatus::Here => {}
+        RemoteStatus::Unobserved { runs_on, reason } => {
+            if json {
+                return loopflow::lf::commands::waves::print_task_detail(
+                    task,
+                    status,
+                    Some(reason),
+                );
             }
+            remote_line = match status
+                .execution
+                .as_ref()
+                .map(|execution| execution.status.lifecycle(task.state.as_deref()))
+            {
+                Some(state) if state.is_terminal() => Some(state.to_string()),
+                _ => Some(loopflow::lf::commands::task_row::unobserved_reason(
+                    &runs_on, &reason,
+                )),
+            };
         }
     }
     if subscribe {
-        let task = status
-            .task
-            .context("only registered Work can be subscribed")?;
         return loopflow::lf::commands::waves::subscribe_task_status(
             repo,
             task.id.to_string(),
@@ -945,55 +978,41 @@ fn run_work_status(
         .map(drop);
     }
     if json {
-        loopflow::lf::commands::waves::print_task_detail(status, None)?;
+        loopflow::lf::commands::waves::print_task_detail(task, status, None)?;
     } else {
-        if status
-            .task
-            .as_ref()
-            .is_none_or(|work| work.tracker_id.is_some())
-        {
+        if task.tracker_id.is_some() {
+            println!("{}", tracker_state()?);
+        }
+        let label = loopflow::lf::commands::work::label(&task)?;
+        println!("{} · {label}", task.title);
+        println!(
+            "Planning: {} · {}",
+            task.state.as_deref().unwrap_or("unknown"),
+            if status.planning_stale {
+                "stale"
+            } else {
+                "current"
+            }
+        );
+        if let Some(due) = &task.due_date {
+            println!("Due: {due}");
+        }
+        if let Some(ownership) = &status.ownership {
             println!(
-                "Tracker state: {}",
-                serde_json::to_value(status.tracker_state.state)?
-                    .as_str()
-                    .expect("planning state is a string")
+                "{}",
+                loopflow_execution::ops::task_ownership::render(ownership)
             );
         }
-        if let Some(task) = &status.task {
-            let label = loopflow::lf::commands::work::label(task)?;
-            println!("{} · {label}", task.title);
-            println!(
-                "Planning: {} · {}",
-                task.state.as_deref().unwrap_or("unknown"),
-                if status.planning_stale {
-                    "stale"
-                } else {
-                    "current"
-                }
-            );
-            if let Some(due) = &task.due_date {
-                println!("Due: {due}");
-            }
-            if let Some(ownership) = &status.ownership {
-                println!(
-                    "{}",
-                    loopflow_execution::ops::task_ownership::render(ownership)
-                );
-            }
-            if let Some(line) = loopflow::lf::commands::waves::task_conversation_line(&task.id)? {
-                println!("Conversation: {line}");
-            }
-            for session in loopflow_execution::ops::task::task_copied_sessions(&task.id)? {
-                println!(
-                    "Session {} from {}: {}",
-                    session.id,
-                    session.origin_name(),
-                    session.title
-                );
-            }
+        if let Some(line) = loopflow::lf::commands::waves::task_conversation_line(&task.id)? {
+            println!("Conversation: {line}");
         }
-        if status.task.is_none() {
-            println!("No Work saved for this selector.");
+        for session in loopflow_execution::ops::task::task_copied_sessions(&task.id)? {
+            println!(
+                "Session {} from {}: {}",
+                session.id,
+                session.origin_name(),
+                session.title
+            );
         }
         if let Some(at) = status.tracker_state.synced_at {
             println!("Synced at: {at}");
@@ -1009,28 +1028,22 @@ fn run_work_status(
         // A move in flight reads as that, with its retry; a Task another
         // Machine runs is read from its ownership. This Machine's records
         // are what it left behind.
-        let elsewhere = match &status.task {
-            Some(task) => {
-                loopflow_execution::ops::task_ownership::moving_here(&task.id, &task.identifier)?
-                    .or(remote_line)
-                    .map(|line| format!("{}  {line}", task.identifier))
-            }
-            _ => None,
-        };
+        let elsewhere =
+            loopflow_execution::ops::task_ownership::moving_here(&task.id, &task.identifier)?
+                .or(remote_line)
+                .map(|line| format!("{}  {line}", task.identifier));
         if let Some(line) = &elsewhere {
             println!("{line}");
         }
-        if let Some(task) = &status.task {
-            if let Some(check) =
-                loopflow_execution::ops::task_ownership::checked_here(&task.id, &task.identifier)?
-            {
-                println!("{}  {check}", task.identifier);
-            }
+        if let Some(check) =
+            loopflow_execution::ops::task_ownership::checked_here(&task.id, &task.identifier)?
+        {
+            println!("{}  {check}", task.identifier);
         }
-        match status.task.as_ref().filter(|task| task.worktree.is_none()) {
+        if task.worktree.is_none() {
             // Under the line naming where it runs, indented; alone, by name.
             // A Task holds its auto setting before it has a checkout.
-            Some(task) => println!(
+            println!(
                 "{}  {}{}",
                 if elsewhere.is_some() {
                     ""
@@ -1044,12 +1057,11 @@ fn run_work_status(
                     .and_then(|execution| execution.auto.as_ref())
                     .map(loopflow::lf::commands::task_row::auto_phrase)
                     .unwrap_or_default()
-            ),
-            None if elsewhere.is_none() => match &status.execution {
-                Some(execution) => print_task_snapshot(execution, false)?,
-                None => println!("No execution allocated."),
-            },
-            None => {}
+            );
+        } else if elsewhere.is_none() {
+            if let Some(execution) = &status.execution {
+                print_task_snapshot(execution, false)?;
+            }
         }
     }
     Ok(())
@@ -1277,7 +1289,16 @@ fn main() -> std::process::ExitCode {
     loopflow_execution::transport::initialize();
     // The holder outlives servers and installs. It writes no journal trace
     // and opens no store, so it runs before any of that is set up.
-    if std::env::args().skip(1).eq(["holder", "run"]) {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().skip(1).eq(["holder", "file-access"]) {
+        let access = loopflow_execution::file_access::probe_current_process();
+        println!(
+            "{}",
+            serde_json::to_string(&access).expect("file access serializes")
+        );
+        return std::process::ExitCode::SUCCESS;
+    }
+    if std::env::args_os().skip(1).eq(["holder", "run"]) {
         return match loopflow_execution::terminal_holder::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
@@ -1385,6 +1406,7 @@ fn verification_command(cli: &Cli) -> bool {
                 cmd:
                     ServerCommand::Hold
                     | ServerCommand::Resume
+                    | ServerCommand::Restart
                     | ServerCommand::Run
                     | ServerCommand::Connect
                     | ServerCommand::Status { .. }
@@ -1400,6 +1422,7 @@ fn verification_command(cli: &Cli) -> bool {
                         planning: false,
                         prune: false,
                         retention: false,
+                        disk: false,
                     }
                     | MachineCommand::State { subscribe: false },
             }
@@ -1679,6 +1702,10 @@ fn run() -> anyhow::Result<()> {
             &cli.command,
             Some(
                 Commands::Memory { .. }
+                    | Commands::Repo {
+                        cmd: Some(loopflow::lf::RepoCommand::Survival { .. }),
+                        ..
+                    }
                     | Commands::Task {
                         cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }
@@ -1797,6 +1824,10 @@ fn run() -> anyhow::Result<()> {
     {
         let cwd = std::env::current_dir()?;
         if loopflow_execution::repo::discover_repo_root(&cwd)?.is_none() {
+            // Outside Git we return before dispatch_here takes the launch report.
+            if matches!(cli.command, Some(Commands::Skill { .. })) {
+                loopflow_execution::engine::launch::expect();
+            }
             // No inherited execution receipt belongs to this conversation.
             std::env::remove_var(journal::LF_EXECUTION_ID_ENV);
             let invocation = definition_invocation(&cli)?;
@@ -1813,28 +1844,6 @@ fn run() -> anyhow::Result<()> {
                     .or(inline.as_deref()),
                 &cli,
             ));
-        }
-    }
-    // Read the saved plan before ordinary Work commands reconcile locators or
-    // open a ledger. Those paths can initialize a missing history database.
-    if !cli.explain {
-        if matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::List(_)
-            })
-        ) {
-            loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
-        }
-        if let Some(Commands::Task {
-            cmd:
-                command @ (TaskCommand::Show { .. }
-                | TaskCommand::List(_)
-                | TaskCommand::ClosedTasks { .. }
-                | TaskCommand::SyncStatus { .. }),
-        }) = &cli.command
-        {
-            return run_task_command(&cli, &std::env::current_dir()?, command);
         }
     }
     let reads_work = cli.may_launch_agent()
@@ -1880,6 +1889,21 @@ fn run() -> anyhow::Result<()> {
         );
     }
     if let Some(Commands::Machine {
+        cmd: loopflow::lf::MachineCommand::Resync { issue },
+    }) = &cli.command
+    {
+        journal::admit_process(&std::env::current_dir()?, &args);
+        let reports = loopflow_execution::ops::pr_resync::run(issue.as_deref())?;
+        if cli.json {
+            println!("{}", serde_json::to_string(&reports)?);
+        } else {
+            for report in reports {
+                println!("{} PR #{} {:?}", report.work, report.number, report.outcome);
+            }
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Machine {
         cmd: loopflow::lf::MachineCommand::Cleanup { issue },
     }) = &cli.command
     {
@@ -1912,11 +1936,14 @@ fn run() -> anyhow::Result<()> {
             loopflow::lf::MachineCommand::Doctor {
                 planning: false,
                 prune: false,
+                disk,
                 retention,
             },
     }) = &cli.command
     {
-        return if *retention {
+        return if *disk {
+            loopflow::lf::commands::machine::disk(cli.json, false)
+        } else if *retention {
             loopflow::lf::commands::history_transcript::retention(cli.json)
         } else {
             loopflow::lf::commands::doctor::run(cli.json)
@@ -1942,11 +1969,13 @@ fn run() -> anyhow::Result<()> {
                 preview,
                 stable,
                 hold,
+                version,
+                revision,
                 cmd,
             },
     }) = &cli.command
     {
-        use loopflow::lf::commands::install::Stream;
+        use loopflow::lf::commands::install::{Selection, Stream};
         let stream = [
             (*dev, Stream::Dev),
             (*preview, Stream::Preview),
@@ -1954,7 +1983,12 @@ fn run() -> anyhow::Result<()> {
         ]
         .into_iter()
         .find_map(|(chosen, stream)| chosen.then_some(stream));
-        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), *hold, cli.json);
+        let selection = version
+            .as_deref()
+            .map(Selection::Release)
+            .or_else(|| revision.as_deref().map(Selection::Revision))
+            .or_else(|| stream.map(Selection::Stream));
+        return loopflow::lf::commands::install::run(selection, cmd.as_ref(), *hold, cli.json);
     }
 
     {
@@ -2423,19 +2457,9 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
-    let standalone = match &cli.command {
-        Some(Commands::Task {
-            cmd: TaskCommand::Reply(args),
-        }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
-            .map(|(attempt, decision)| (attempt, decision, args.reason.clone())),
-        _ => None,
-    };
-    if let Some((run, decision, reason)) = standalone {
-        let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
-            &run,
-            decision,
-            reason.as_deref(),
-        )?;
+    if let Some(continuation) =
+        finish_command(loopflow::lf::commands::run_target::resolve_run(&mut cli))?
+    {
         let _cwd = CwdGuard::enter(&continuation.cwd)?;
         journal::admit_process(&continuation.cwd, args);
         loopflow_execution::config::remote::receive(Some(&continuation.cwd))?;
@@ -2760,7 +2784,15 @@ fn dispatch_launch(
     binding: Option<&loopflow_execution::ops::WorkBinding>,
     launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
-    match resolve_cli_target(cli)? {
+    let target = resolve_cli_target(cli).map_err(|error| {
+        // finish_command prints lookup errors as usage and reports NotFound.
+        if missing_target(&error) || error.is::<clap::Error>() {
+            error
+        } else {
+            loopflow_execution::engine::Error::preflight(error).into()
+        }
+    })?;
+    match target {
         Some((target, message)) => execute_target(
             kind,
             target,
@@ -2893,11 +2925,12 @@ fn execute_command(
                     repo,
                 },
         }) => loopflow::lf::commands::ops::run_sync_skills(*yes, *no_prune, *repo),
-        // Local document access owns no Run lifecycle. Placement and the recorded
-        // Git base come from the Task registry inside these operations.
+        // These reads can answer from the saved plan outside a Git checkout.
         Some(Commands::Task {
             cmd:
-                cmd @ (TaskCommand::Diff { .. }
+                cmd @ (TaskCommand::List(_)
+                | TaskCommand::SyncStatus { .. }
+                | TaskCommand::Diff { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }),
@@ -2942,6 +2975,17 @@ fn execute_command(
     }
 }
 
+fn missing_target(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<loopflow_execution::error::LoadError>(),
+        Some(
+            loopflow_execution::error::LoadError::TargetNotFound(_)
+                | loopflow_execution::error::LoadError::SkillNotFound(_)
+                | loopflow_execution::error::LoadError::GraphNotFound(_)
+        )
+    )
+}
+
 fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
     if let Err(error) = &result {
         if let Some(error) = error.downcast_ref::<clap::Error>() {
@@ -2949,14 +2993,7 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
             let _ = error.print();
             return Err(loopflow_execution::process::CommandExit(code).into());
         }
-        if matches!(
-            error.downcast_ref::<loopflow_execution::error::LoadError>(),
-            Some(
-                loopflow_execution::error::LoadError::TargetNotFound(_)
-                    | loopflow_execution::error::LoadError::SkillNotFound(_)
-                    | loopflow_execution::error::LoadError::GraphNotFound(_)
-            )
-        ) {
+        if missing_target(error) {
             // A server waiting on this launch gets the refusal, not the exit status.
             loopflow_execution::engine::launch::report::<()>(Err(
                 &loopflow_execution::engine::Error::new(
@@ -2965,14 +3002,13 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
                 )
                 .into(),
             ));
-            // Clap prints a raw message verbatim, so it carries its own newline.
-            let error = clap::Error::raw(
+            // Keep the lookup refusal in the journal even though Clap already printed it.
+            let diagnostic = error.to_string();
+            let exit = usage_exit(clap::Error::raw(
                 clap::error::ErrorKind::InvalidSubcommand,
-                format!("{error}\n"),
-            );
-            let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
-            let _ = error.print();
-            return Err(loopflow_execution::process::CommandExit(code).into());
+                format!("{diagnostic}\n"),
+            ));
+            return Err(anyhow::Error::new(exit).context(diagnostic));
         }
     }
     result

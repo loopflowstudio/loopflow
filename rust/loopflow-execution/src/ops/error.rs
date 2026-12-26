@@ -4,6 +4,8 @@ use crate::error::{CoreError, GitError, LoadError};
 
 pub type OpsResult<T> = Result<T, OpsError>;
 
+pub(super) const MANUAL_SYNC: &str = "Run `lf sync --manual` in the checkout, resolve and stage the conflicts, then run `lf sync --continue` and `lf commit` to push.";
+
 #[derive(Debug, Error)]
 pub enum OpsError {
     #[error(transparent)]
@@ -36,6 +38,8 @@ pub enum OpsError {
     /// The commit landed in the checkout; only its push failed.
     #[error("{0}\nThe commit stays local; the next `lf commit` pushes it")]
     PushFailed(String),
+    #[error("sync onto {onto} needs judgment: {summary}\n{MANUAL_SYNC}")]
+    SyncNeedsJudgment { onto: String, summary: String },
     #[error("sync onto {onto} failed ({detail})")]
     SyncConflict {
         onto: String,

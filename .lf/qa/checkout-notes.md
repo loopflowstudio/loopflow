@@ -53,3 +53,23 @@ same `user.name` to place the same branch. `lf wt create` fetches
 PR-less Task keeps its checkout, branch and scratch ref (`lf wt delete`
 removes them). Write settings nested (`scratch: {backup: true}`): a dotted
 YAML key is skipped as unknown.
+
+## Local prune snapshots (`refs/lf/pruned-scratch/<branch>`)
+
+With `scratch.backup` off (the default) against a bare `origin`:
+
+- Create a worktree (`lf worktree create notes`), write `.lf/scratch/plan.md`,
+  age its commit and note past 7 days, and run `lf worktree prune`. Confirm the
+  worktree and local branch are gone, `git show refs/lf/pruned-scratch/<branch>:plan.md`
+  matches the note, and `git ls-remote origin 'refs/lf/*'` is empty.
+- Re-create with `lf worktree create notes` (both when the branch was pushed and
+  when it was never pushed) and confirm `.lf/scratch/plan.md` returns with exact
+  bytes while `git status --porcelain` stays clean.
+- Unfinished Tasks protect live checkouts. Before placing a Task, prune a stale
+  checkout of its unpushed branch with a note. Run `lf worktree create --work <ID>`
+  and confirm the note returns even after the fetch prunes `refs/lf/scratch/*`.
+- Clear all notes before a second prune and confirm re-creating the checkout
+  does not resurrect them.
+- Verify `lf worktree rm <branch>` (using the full branch name even after the
+  worktree and branch are gone), `lf work abandon <ID>`, and completed Task
+  retirement all delete `refs/lf/pruned-scratch/<branch>`.

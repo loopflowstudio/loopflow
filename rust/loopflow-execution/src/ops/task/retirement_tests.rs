@@ -6,7 +6,7 @@ use std::sync::Arc;
 use loopflow_test_support::TestRepo;
 use rusqlite::params;
 
-use super::{advance, now, sweep};
+use super::{advance, now, sweep, NullProgress, SqliteStore};
 use crate::store::{SharedStore, StorageConfig};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, TerminalId};
@@ -30,6 +30,46 @@ impl Drop for Child {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+fn visiting_session(checkout: &Path) -> (SqliteStore, TerminalId) {
+    let store = crate::store::opening::open_ephemeral(&crate::store::default_db_path()).unwrap();
+    store.test_session("visitor", &crate::session_record::new_artifact_key());
+    let terminal = held_terminal(&store.conn.lock().unwrap());
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET cwd=?1,held_terminal_id=?2 WHERE id='visitor'",
+            params![checkout.to_str().unwrap(), terminal],
+        )
+        .unwrap();
+    (store, terminal)
+}
+
+#[test]
+fn live_checkout_defers_retirement_for_an_unrelated_terminal() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        let (store, terminal) = visiting_session(&fixture.checkout);
+        let error = crate::ops::wt::delete_worktree(
+            fixture.repo.path(),
+            &fixture.branch,
+            true,
+            &NullProgress,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Session visitor"), "{error}");
+        fixture.due();
+        advance(&fixture.store, &fixture.task).await.unwrap();
+        fixture.assert_retained();
+        assert!(fixture.diagnostics().0.unwrap().contains("Session visitor"));
+        store.end_terminal(&terminal, Some(0)).unwrap();
+        advance(&fixture.store, &fixture.task).await.unwrap();
+        assert!(!fixture.checkout.exists());
+    });
 }
 
 #[test]
@@ -595,6 +635,8 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         let notes = crate::git::scratch::ensure(&fixture.checkout).unwrap();
         std::fs::write(notes.join("plan.md"), "retain until retirement").unwrap();
         crate::git::scratch::back_up(&fixture.checkout);
+        crate::git::scratch::save_pruned(&fixture.checkout, &fixture.branch).unwrap();
+        let pruned = format!("refs/lf/pruned-scratch/{}", fixture.branch);
         assert_eq!(
             git(&fixture.remote, &["show", &format!("{scratch}:plan.md")]),
             "retain until retirement"
@@ -630,6 +672,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         .is_empty());
         assert!(fixture.checkout.join("discard-me").exists());
         assert!(!git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
+        assert!(!git(fixture.repo.path(), &["for-each-ref", &pruned]).is_empty());
         assert_eq!(
             fixture
                 .store
@@ -661,6 +704,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         assert!(!fixture.checkout.exists());
         assert!(git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
         assert!(git(fixture.repo.path(), &["for-each-ref", &scratch]).is_empty());
+        assert!(git(fixture.repo.path(), &["for-each-ref", &pruned]).is_empty());
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
         assert!(fixture.repo.path().join(".git").exists());
         assert!(fixture
@@ -1073,6 +1117,12 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
             .sql()
             .execute("UPDATE task_retirements SET retry_at=0", [])
             .unwrap();
+        let (visitor, held) = visiting_session(&fixture.checkout);
+        let error = sweep(&fixture.store, &pending()).await.unwrap_err();
+        assert!(error.to_string().contains("Session visitor"), "{error}");
+        fixture.assert_retained();
+        visitor.end_terminal(&held, Some(0)).unwrap();
+        fixture.sql().execute("UPDATE task_retirements SET retry_at=0", []).unwrap();
         let error = sweep(&fixture.store, &pending()).await.unwrap_err();
         assert!(error.to_string().contains("uncommitted changes"), "{error}");
         fixture.assert_retained();
@@ -1111,5 +1161,41 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
             .unwrap()
             .is_none());
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
+    });
+}
+
+#[test]
+fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let _gh = stub_gh(ledger.home(), "#!/bin/sh\necho '[]'\n");
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        fixture
+            .sql()
+            .execute_batch(
+                "DELETE FROM pull_requests;
+             UPDATE tasks SET planning_state='canceled',planning_completed_at=NULL,abandoned_at=1;",
+            )
+            .unwrap();
+        fixture.due();
+        let pending = || fixture.store.sqlite.pending_retirements().unwrap();
+        let error = sweep(&fixture.store, &pending()).await.unwrap_err();
+        assert!(error.to_string().contains("uncommitted changes"), "{error}");
+        fixture.assert_retained();
+
+        std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
+        fixture
+            .sql()
+            .execute("UPDATE task_retirements SET retry_at=0", [])
+            .unwrap();
+        sweep(&fixture.store, &pending()).await.unwrap();
+        assert_eq!(fixture.intent().phase, "retired");
+        assert!(!fixture.checkout.exists());
+        assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
+        assert!(git(
+            fixture.repo.path(),
+            &["ls-remote", "--heads", "origin", &fixture.branch]
+        )
+        .is_empty());
     });
 }

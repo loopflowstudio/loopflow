@@ -1,31 +1,12 @@
 import Foundation
 import Observation
-import SwiftUI
 
-/// A Task or Session change someone made that the Machine has not shown yet.
-/// The client never decides list membership beyond this table; the next
-/// reading that covers the change replaces whatever it shows.
-public enum PendingCommand: Equatable, Sendable {
-    /// Gone from every list; the next row is selected.
-    case complete(task: String)
-    case abandon(task: String)
-    case reopen(task: String)
-    case claim(task: String)
-    case pause(task: String)
-    case auto(task: String, on: Bool)
-    case attend(task: String, on: Bool)
-    /// The workflow control says the run is starting or the step is stopping;
-    /// rows wait for the Machine.
-    case run(task: String)
-    case interrupt(task: String)
-    case unassign(task: String)
-    case memory(id: String?, retiring: Bool)
-
-    public var task: String? {
+private extension ServedWrite {
+    // Complete and Reopen share a delivery order, even if the tracker label changes.
+    var completionWork: WorkId? {
         switch self {
-        case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task), .unassign(let task),
-             .pause(let task), .auto(let task, _), .attend(let task, _), .run(let task), .interrupt(let task): task
-        case .memory: nil
+        case .workComplete(let work, _), .workReopen(let work): work
+        default: nil
         }
     }
 }
@@ -41,7 +22,7 @@ public final class PendingChanges {
 
     public struct Change: Equatable, Sendable {
         public let requestID: String
-        public let command: PendingCommand
+        public let write: ServedWrite
         /// The revision to wait for, absent until the Machine answers.
         public fileprivate(set) var answer: Revisions?
     }
@@ -57,7 +38,7 @@ public final class PendingChanges {
     public private(set) var changes: [Change] = []
     public private(set) var link = Link.connected
     /// Whether change controls are enabled: not while the Machine is away.
-    public var acceptsChanges: Bool { link != .away }
+    public var acceptsChanges: Bool { !invalidated && link != .away }
 
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let describe: ((any Error) -> String)?
@@ -66,6 +47,9 @@ public final class PendingChanges {
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
     @ObservationIgnored private var centers: [WeakNoticeCenter] = []
     @ObservationIgnored private var away: Task<Void, Never>?
+    @ObservationIgnored private var tails: [WorkId: (id: String, answer: AsyncStream<Bool>)] = [:]
+    @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
+    private var invalidated = false
 
     /// `describe` words a failure that is not the Machine's; by default its description.
     public init(send: @escaping Send, describe: ((any Error) -> String)? = nil, transportReportsLink: Bool = false) {
@@ -76,81 +60,102 @@ public final class PendingChanges {
 
     // MARK: Making changes
 
-    public static let pausing = "Pausing…"
-    public static let starting = "Starting…"
-    public static let interrupting = "Interrupting…"
-
-    /// The workflow control's change the Machine is settling, or answered with
-    /// no reading showing it yet. A second click waits for that reading.
-    public func controlRequest(for issue: String) -> String? {
-        for change in changes.reversed() where change.command.task == issue {
-            switch change.command {
-            case .pause: return Self.pausing
-            case .run: return Self.starting
-            case .interrupt: return Self.interrupting
-            default: continue
+    /// Keep Run controls disabled until a reading covers the command.
+    public func hasPendingRunControl(for work: WorkId) -> Bool {
+        changes.contains { change in
+            switch change.write {
+            case .runPause(work, _, _, _), .runContinue(work, _, _, _, _): true
+            default: false
             }
         }
-        return nil
     }
 
-    /// Show `command` on every list now and send `write` under its request ID,
+    /// Preview `write` on every list now and send it under its request ID,
     /// again while the link is lost. A refusal posts a notice and rolls back
     /// immediately unless the Machine returned a planning revision to wait for.
     @discardableResult
-    public func make(_ command: PendingCommand, subject: String, verb: String, write: ServedWrite, notices: NoticeCenter,
-                     show: Notice.Action?,
-                     answered: @escaping @MainActor () async throws -> Void = {},
+    public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
+                     show: Notice.Action? = nil,
+                     answered: @escaping @MainActor () async -> Void = {},
                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
+        guard !invalidated else { return Task {} }
         let requestID = UUID().uuidString
-        changes.append(Change(requestID: requestID, command: command, answer: nil))
-        return Task {
+        let work = write.completionWork
+        // Register in tap order. Only the immediate successor consumes this answer.
+        let previous = work.flatMap { tails[$0]?.answer }
+        let result = work.map { _ in AsyncStream<Bool>.makeStream() }
+        if let work, let result { tails[work] = (requestID, result.stream) }
+        changes.append(Change(requestID: requestID, write: write, answer: nil))
+        let task = Task {
+            defer { deliveries[requestID] = nil }
+
+            @MainActor func release(_ succeeded: Bool) {
+                if let work, tails[work]?.id == requestID { tails[work] = nil }
+                result?.continuation.yield(succeeded)
+                result?.continuation.finish()
+            }
+            if var predecessor = previous?.makeAsyncIterator(), await predecessor.next() != true {
+                recordAnswer(nil, for: requestID)
+                release(false)
+                return
+            }
             let revisions: Revisions?
             do {
                 revisions = try await deliver(write, requestID: requestID)
             } catch {
-                let notice = Notice("\(subject) couldn't be \(verb): \(message(for: error))", key: requestID, action: show)
-                notices.post(notice)
-                refused()
+                release(false)
+                guard !invalidated else { return }
                 let failure = error as? ServerError
+                let uncertain = work != nil && (failure?.mayHaveHappened == true || error is CancellationError)
+                let text = uncertain
+                    ? "The Machine didn’t confirm whether \(subject) was \(verb). Check Work before trying again."
+                    : "\(subject) couldn't be \(verb): \(message(for: error))"
+                notices.post(Notice(text, key: requestID, action: show))
+                refused()
                 recordAnswer(failure?.revisions, for: requestID)
-                if failure?.revisions != nil { try? await answered() }
+                if uncertain || failure?.revisions != nil { await answered() }
                 return
             }
+            release(true)
+            guard !invalidated else { return }
+            // An earlier answer without revisions may still be refreshing. Its
+            // preview must not resurface after this newer one is covered.
+            if let work, let index = changes.firstIndex(where: { $0.requestID == requestID }),
+               let earlier = changes[..<index].lastIndex(where: { $0.write.completionWork == work && $0.answer == nil }) {
+                changes.remove(at: earlier)
+            }
             if let revisions { recordAnswer(revisions, for: requestID) }
-            do { try await answered() }
-            catch { notices.post(Notice(error.localizedDescription)) }
+            await answered()
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
         }
+        deliveries[requestID] = task
+        return task
     }
 
-    /// A request with nothing to show on a row, such as answering a tracker: the
-    /// Notice says "LOO-5 Keep theirs requested" in the click and the Machine's
-    /// readings show the rest. A refusal posts over it.
-    public func request(_ name: String, subject: String, write: ServedWrite, notices: NoticeCenter,
-                        answered: @escaping @MainActor () async -> Void = {}) {
-        let requestID = UUID().uuidString
-        notices.post(Notice("\(subject) \(name) requested", key: requestID))
-        Task {
-            do {
-                _ = try await deliver(write, requestID: requestID)
-                await answered()
-            } catch {
-                notices.post(Notice("\(subject) \(name) couldn't be requested: \(message(for: error))", key: requestID))
-            }
-        }
+    /// Forget ends this pairing. Backgrounding only ends its subscriptions.
+    public func invalidate() {
+        invalidated = true
+        away?.cancel()
+        for task in deliveries.values { task.cancel() }
+        deliveries.removeAll()
+        tails.removeAll()
+        changes.removeAll()
     }
 
     private func message(for error: any Error) -> String {
         (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
     }
 
-    /// Send `write` until the Machine answers it. A lost link sends it again under
-    /// the same request ID, so the Machine runs it once.
+    /// The server remembers keyed answers for one day from execution.
     private func deliver(_ write: ServedWrite, requestID: String) async throws -> Revisions? {
+        let expires = ContinuousClock.now + .seconds(24 * 60 * 60)
         var delay = Duration.milliseconds(250)
         while true {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < expires else {
+                throw ServerError(code: "outcome_unknown", message: "The retry window expired", data: .null)
+            }
             do {
                 let revisions = try await send(write, requestID)
                 if !transportReportsLink { linkReturned() }
@@ -160,7 +165,7 @@ public final class PendingChanges {
                 throw error
             } catch where ServerLink.lostLink(error) && !Task.isCancelled {
                 if !transportReportsLink { linkLost() }
-                try? await Task.sleep(for: delay)
+                try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }
         }
@@ -189,7 +194,7 @@ public final class PendingChanges {
 
     /// A write or subscription lost the Machine: a blip, away after ten seconds.
     public func linkLost() {
-        guard link == .connected else { return }
+        guard !invalidated, link == .connected else { return }
         link = .blip
         away = Task { [weak self] in
             try? await Task.sleep(for: Self.awayAfter)
@@ -239,7 +244,11 @@ public final class PendingChanges {
     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
         for change in uncovered(at: readAt).reversed() {
-            if case .memory(let entry, let retiring) = change.command, entry == id { return retiring }
+            switch change.write {
+            case .memoryRetire(_, id): return true
+            case .memoryEdit(_, id, _), .memoryPromote(_, id, _): return false
+            default: continue
+            }
         }
         return nil
     }

@@ -103,8 +103,8 @@ pub fn lock_with_timeout_verified(
 }
 
 /// Remove `path` only while holding its exclusive lock on the current inode.
-/// Returns `Ok(true)` if removed, `Ok(false)` if missing, busy, or already replaced.
-pub fn try_remove_if_unlocked(path: &Path) -> io::Result<bool> {
+/// Returns `Ok(true)` if removed (or removable in a dry run), `Ok(false)` if missing, busy, or already replaced.
+pub fn try_remove_if_unlocked(path: &Path, dry_run: bool) -> io::Result<bool> {
     let file = match OpenOptions::new().read(true).write(true).open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -117,6 +117,9 @@ pub fn try_remove_if_unlocked(path: &Path) -> io::Result<bool> {
     }
     if !same_inode(&file, path)? {
         return Ok(false);
+    }
+    if dry_run {
+        return Ok(true);
     }
     match std::fs::remove_file(path) {
         Ok(()) => Ok(true),
@@ -134,10 +137,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("owner.lock");
         let held = lock_exclusive_verified(&path).unwrap();
-        assert!(!try_remove_if_unlocked(&path).unwrap());
+        assert!(!try_remove_if_unlocked(&path, false).unwrap());
         assert!(path.exists());
         drop(held);
-        assert!(try_remove_if_unlocked(&path).unwrap());
+        assert!(try_remove_if_unlocked(&path, false).unwrap());
         assert!(!path.exists());
     }
 
@@ -151,7 +154,7 @@ mod tests {
         let acquired = super::lock_verified(&path, |file| {
             // Replace the path after the waiter opens it and before it acquires the lock.
             if replace {
-                assert!(try_remove_if_unlocked(&path)?);
+                assert!(try_remove_if_unlocked(&path, false)?);
                 drop(super::open_lock(&path)?);
                 replace = false;
             }

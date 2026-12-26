@@ -19,9 +19,9 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own Workspace (worktree and branch). Nothing
 is hosted: conversations stay on your machine, and only the plan, work memory,
-and daily usage rollups travel through your own hub Machine over SSH. In a
-Linear or Asana repository the hub is also the one Machine that talks to the
-tracker.
+and usage rollups (daily and hourly) travel through your own hub Machine over
+SSH. In a Linear or Asana repository the hub is also the one Machine that talks
+to the tracker.
 
 **1. A Task is a conversation with a Flow behind it.**
 
@@ -187,7 +187,7 @@ Each page picks up where the previous one leaves off:
 ~/.lf/                    # Global config, skills, managed Workspaces, and local SQLite stores
   workspaces/             # Managed Git worktrees (<repo>/<slot>; override with workspaces_dir)
   loopflow.db             # Active state: Work, Runs, Workspaces, work memory, Sessions, rollups
-  history.db              # Turns (kept) and Session history (90 days)
+  history.db              # Turns (kept) and Session history (default 90 days; history.retention_days)
 ```
 
 ## Context at a glance

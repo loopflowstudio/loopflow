@@ -105,9 +105,7 @@ struct ThemeWorkflowTests {
     @Test func aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() async throws {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
-            let source = paths.config.deletingLastPathComponent().appending(path: "Midnight")
-            try Data("background=171924\nforeground=CAD2EF".utf8).write(to: source)
-            store.importTheme(source)
+            try store.importTheme("background=171924\nforeground=CAD2EF", name: "Midnight")
             try paths.writeConfig("theme: Signal\n")
             await store.apply()
             #expect(store.editing && store.canApply)
@@ -161,12 +159,7 @@ enum ThemeFixture: String, CaseIterable {
         case .lightImport: contents = "background=fff4df\nforeground=34291f"
         case .darkImport: contents = "background=171924\nforeground=CAD2EF"
         }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let source = directory.appendingPathComponent(rawValue)
-        try Data(contents.utf8).write(to: source)
-        appearance.importTheme(source)
+        try appearance.importTheme(contents, name: rawValue)
         #expect(appearance.notice == nil)
     }
 }

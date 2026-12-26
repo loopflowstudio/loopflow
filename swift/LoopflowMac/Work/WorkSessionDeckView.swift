@@ -699,7 +699,7 @@ private struct WorkSessionPane: View {
                     }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,
-                        works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
+                        projection: store.projection, attended: store.attendedWork, pullRequest: self.checkout?.pullRequest)
                 case .skill:
                     guard let checkout, directory != nil else {
                         return ChatCompletions([], note: "Skill completion needs a local checkout.")
@@ -878,7 +878,7 @@ extension WorkStore {
         case .defaultApp(let url):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
         case .externalScheme(let url):
-            notices.post(Notice("Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"))
+            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
         case .work(let url):
             openDeepLink(url, using: query)
         case .file(let file):

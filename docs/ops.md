@@ -33,26 +33,96 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds until the PR merges or closes.
-It launches `ci-fix` for a failed required check or a merge request GitHub
-evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
-stop watching and keep the merge request. Run `lf land` again from the same
-checkout to resume. If you push a different head and run `lf land` again, the
-old watcher stops and the new attempt watches the same PR. An admitted
-`ci-fix` re-arms its existing attempt. A new Workspace at the same path cannot
-repair the old Workspace's landing.
+The watcher checks GitHub every 15 seconds. When a required check fails,
+GitHub requires integration, or a merge request leaves the queue, the watcher
+checks who holds the checkout.
+
+- A Flow Run, batch Session, or unresolved Process makes repair wait, even
+  with an idle chat open. The clock keeps counting across changes of blocker
+  until repair starts, a Session takes over, or the failure clears.
+- If only interactive Sessions remain, the watcher sends one `after_turn`
+  steer per incident to the Task's primary conversation if present. Otherwise
+  it chooses the most recently opened chat, including in unbound checkouts.
+  The steer waits for the current turn to end. With no unsent terminal
+  draft, `lf server` can wake an idle Session.
+- If nobody holds the checkout, the watcher launches a detached `ci-fix`.
+  This includes the next check after the last chat closes without a fix.
+
+If the Session running `lf land` receives the repair, the command exits non-zero and prints
+the failed head and checks. The landing stays in `Watching`. Fix and test,
+then run `lf commit` and `lf land` again to resume watching. If a separate
+watcher sent the steer, it keeps watching. Run `lf commit` and
+`lf land --no-wait` to re-arm the same landing.
+
+```text
+$ lf work show LOO-12
+PR #1972 repair waiting 4 min on Graph run 4a1bc152-6e3d-4cc7-8fdb-68a6aaf0b692.
+
+$ lf land
+PR #1972: handed repair to Session session_21fe…
+```
+
+To inspect the queued instructions, run
+`lf session steers <session-id> --json` and read `items[].steer.text`.
+The message names the failed head and checks and asks the conversation to
+verify the failure still applies before editing. When the incident settles,
+Loopflow retracts any unclaimed repair steer.
+
+Handed-off and deferred landings also appear on `lf land` stderr,
+`lf machine state` (including unbound checkouts), `lf worktree ls --json`,
+Loopflow Desktop, and Loopflow Mobile, showing which Session owns the repair or
+which Process it has waited on and for how long. The watch ends when the PR
+merges and Task settlement finishes, or when the PR closes.
+
+Press `Ctrl+C` to stop watching and keep the merge request. Run `lf land`
+again from the same checkout to resume. If you push a different
+head and run `lf land` again, the old watcher stops and the new attempt
+watches the same PR. An admitted `ci-fix` or the holding conversation owning
+an incident re-arms its existing landing.
+A new Workspace at the same path cannot repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 
 ```text
-PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
+PR #1972 armed for auto-merge at a1b2c3d. No new watcher started. Run `lf land` to watch and repair CI.
 ```
 
-If a Task's Run dies, the Machine server starts it again within a minute,
-up to five times. Repeated failed repairs back off from 1
-to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
-startup retries per repair. To stop repairs on one Task, use
-`lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
+`lf land` records the cause, stops watching, and exits with code `3` when
+three checks in one watch report the same problem.
+
+- `ci-fix` cannot launch or exits before opening a Session.
+- Someone removed the PR from the merge queue or disabled auto-merge.
+  One removal is enough if all three checks see it.
+
+```text
+$ lf work show LOO-12
+Landing blocked: landing watch stopped after 3 identical failures: ci-fix exited before opening a Session: unknown setting agents in [REDACTED_PATH]; run `lf land` to resume
+```
+
+The blocker also appears in `lf ready`, `lf machine state`, Loopflow Desktop
+and Loopflow Mobile. In a Flow the Run waits at the `land` step. Stopping the
+watch leaves the Task's pause and auto settings alone and keeps any existing
+GitHub merge request in place.
+
+**To resume**, fix the cause and run `lf land` in the checkout, or
+`lf run LOO-12` for a Flow. A new watch starts at zero. During a watch, a
+new head, passing or pending checks, or a repair that opens a Session clears
+the count. A different failure starts a new count at one.
+
+GitHub request errors, including timeouts, rate limits and server errors,
+retry without changing the count. Waiting on live work in the checkout or a
+holding conversation closing without pushing a fix never counts toward the
+three-failure limit. After merge, the watcher keeps retrying
+Task settlement. Elapsed time alone never ends the watch.
+
+If a Task's Run dies unexpectedly, the Machine server starts it again within
+a minute, up to five times. Exit code `3` leaves the Run waiting.
+Failed repair attempts back off from 1 to 30 minutes. Set
+`automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
+repair. To prevent new detached repairs on a Task, use
+[`lf work unassign LOO-12`](work.md#unassign-a-task). Unassigning pushes the
+branch, removes the local checkout, and returns the Task to unstarted.
+Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,
 then rebase). Set `merge_method` in `.lf/config.yaml` to prefer one. GitHub
@@ -95,15 +165,51 @@ gh pr ready --undo                               # turn the published PR into a 
 gh pr close                                      # close the PR and keep the Task
 ```
 
+### Keep open PRs mergeable
+
+Every five minutes, `lf server` checks for changes to the checkout head or
+the remote tip of `main` or the stack parent. For an open, unarmed Task PR
+that GitHub marks `DIRTY`, Loopflow merges the base, resolves mechanical
+conflicts, verifies the result, and pushes. Running
+`lf machine resync LOO-12 --json` does the same check immediately and can
+also push.
+
+Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
+closed, or unassigned (which have no local checkout). The checkout must be clean, including
+untracked files, with no unpushed commits. The Task conversation must be
+idle and no other Session or Flow Run can be working in the checkout.
+Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
+creates no CI incidents. `lf land` handles armed PRs and active landings.
+
+If a conflict needs a decision or the resolver fails, Loopflow aborts any
+open merge and leaves an update for the next conversation turn. It waits
+for a new PR head before trying again.
+
+```text
+$ lf session steers session_21fe…
+pending (waits for next turn):
+  Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d.
+  Should manual dequeue block or re-arm auto-merge in pr_landing.rs?
+  Run `lf sync --manual` in the checkout, resolve and stage the conflicts,
+  then run `lf sync --continue` and `lf commit` to push.
+```
+
+To opt out while keeping your checkout, convert the PR to a draft
+(`gh pr ready --undo`) or pause the Run (`lf run pause <RUN_ID>`). To hand the
+Task back to unstarted (pushing its branch and removing the local checkout),
+[unassign it](work.md#unassign-a-task) (`lf work unassign LOO-12`).
+
 ### Working notes
 
 ```bash
-# In the Task checkout for LOO-12
+# After prune removes alice/notes, inspect the saved plan or restore the checkout
+git show refs/lf/pruned-scratch/alice/notes:plan.md
+lf worktree create notes
+
+# In a Task checkout, optionally back up notes to origin for other Machines
 lf set --local scratch.backup true
 printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
-
-# From a fresh clone or after removing the local worktree
 lf worktree create --work LOO-12         # restore notes into an empty .lf/scratch/
 ```
 
@@ -114,24 +220,38 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
+- **Local snapshot.** Before removing a named checkout, `lf worktree prune`
+  and `lf work unassign` save untracked regular files under `.lf/scratch/` to
+  `refs/lf/pruned-scratch/<branch>` in the local clone before removing the
+  worktree. This requires no setting or push. Detached checkouts pruned with
+  `--all` skip note saving. If saving fails (for example, a
+  symlinked `.lf/scratch/`, an unreadable note, or more than 2,000 entries),
+  Loopflow retains the worktree and reports the failure (`lf worktree rm --force
+  <branch>` discards it).
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. With backup enabled, publishing a feature or
   Task branch from its checkout snapshots untracked `.lf/scratch/` files to
   `refs/lf/scratch/<branch>` on `origin`.
   This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
-  `lf land`, or a Task move checkpoint. The backup leaves the index, working
-  tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
-  notes records an empty snapshot so a fresh checkout does not resurrect them.
-- **Restore and cleanup.** Any clone can restore notes from `origin` when
-  placing that branch with `lf worktree create`. Restore fills an empty `.lf/scratch/`
-  and leaves existing notes and tracked files untouched.
+  `lf land`, a Task move checkpoint, or `lf work unassign`. The backup leaves
+  the index, working tree, and PR diff untouched.
+- **Restore and cleanup.** `lf worktree create` (for a named branch or
+  `--work <ID>`) restores notes into an empty `.lf/scratch/` and leaves
+  existing notes and tracked files untouched. A new standalone branch uses
+  only the local snapshot. Other checkouts prefer `refs/lf/scratch/<branch>`
+  on `origin` and fall back to the local snapshot. Both kinds of backup skip
+  unchanged notes and record an empty snapshot when you clear all notes.
+  If the local copy is newer, list snapshots with
+  `git for-each-ref refs/lf/pruned-scratch/` and read them with `git show` as above.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
-  Checkout retirement deletes the remote ref even if GitHub already removed the
-  branch head. This includes `lf worktree rm` and checkout cleanup after Task
-  completion or abandonment. A merge keeps the backup while the checkout stays
-  open. To clear a backup after manual branch and checkout removal, run
+  Checkout retirement deletes both `refs/lf/pruned-scratch/<branch>` and any
+  `refs/lf/scratch/<branch>` backup even if GitHub already removed the branch
+  head. This includes `lf worktree rm` (pass the full `<branch>` name once the
+  checkout is already gone) and checkout cleanup after Task completion or
+  abandonment. A merge keeps the backup while the checkout stays open. To clear
+  a remote backup after manual branch and checkout removal, run
   `git push origin --delete refs/lf/scratch/<branch>`.
 - **Direct carry between Machines.** Task moves
   (`lf work move`), Session send and receive with a checkout, remote launches,
@@ -189,7 +309,12 @@ existing branch commits too.
 
 Automatic sync checkpoints staged and unstaged edits before merging while
 leaving generated `.lf/tmp/` telemetry local. Resolve merge conflicts normally,
-then run `lf sync --continue` (or `lf sync --abort`).
+then run `lf sync --continue` (or `lf sync --abort`). When automated conflict
+resolution meets a policy or design conflict instead of a mechanical merge, it
+aborts cleanly back to the original `HEAD` and reports the decision needed
+before you retry. Run `lf sync --manual` to reopen the merge without the
+resolver. Resolve and stage the files, run `lf sync --continue` to finish the
+merge, then run `lf commit` to push.
 
 In a checkout created with `--stack`, run `lf sync main` to follow the default
 branch for future syncs and new PRs. The base changes when the sync completes.
@@ -262,6 +387,9 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
+lf machine ls                                    # registered Machines, defaults, held Tasks, and this Machine
+lf machine ls --check mini                       # check reachability and compare builds
+lf machine update mini                           # update mini to this Machine's exact build
 lf machine auth login codex mini                 # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini
 lf --machine mini -b run API-12                         # run a Task on mini
@@ -282,8 +410,26 @@ changes, shells and Sessions from mini through your local server. `lf work show`
 the saved plan and execution on the Machine answering. `lf machine state` and
 `lf ready` read this Machine and every live registered Machine together
 (including mini's Runs, Sessions, and checkpoints), and `lf attend` and
-`lf run` forward straight to the Machine running the Work. `lf machine rm mini`
-forgets the connection without stopping work running there.
+`lf run` forward straight to the Machine running the Work. `lf machine rm mini` forgets the connection without stopping work running there.
+
+`lf machine ls` shows each registered Machine and this Machine alongside its hub
+marker, held Tasks, and configured `machine.tasks` / `machine.session` defaults
+(merging stored Work settings with `.lf/config.local.yaml` and resolving Machine
+labels as well as IDs). When a default names a Machine not registered here, text
+output lists it under `Unregistered defaults` (`lf machine ls --json` returns
+only registered and local Machines):
+
+```text
+$ lf machine ls
+mini  mini  home_11111111111111111111111111111111
+  hub
+  Wave product Tasks
+  LOO-12 since Nov 18 14:02
+laptop (this machine)  local  home_22222222222222222222222222222222
+  repository app Session
+Unregistered defaults
+  Wave billing Tasks  home_99999999999999999999999999999999
+```
 
 ```text
 $ lf work move LOO-12 --to mini
@@ -313,6 +459,15 @@ ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival
 receipt together, so an interruption mid-receive (such as a failed transcript
 import) leaves no half-placed Task on the destination; retrying
 `lf work move LOO-12 --to mini` reuses the staged worktree and completes once.
+
+If the destination removed the repository from its portfolio, arrival restores
+the checkout at the saved path or clones from the supplied origin and reattaches
+it. If a registered checkout is missing, the move stops and shows the relocation
+command so you can reconnect a moved folder. If the owning Machine is unregistered here,
+`lf work move` stops and names that Machine. Register it with `lf machine add`
+and retry the move to transfer its checkout, or run `lf work claim <ID>` to
+take ownership locally without transferring the old checkout.
+
 The source settles only after receiving that exact arrival receipt: if the reply
 is lost after send, the source stays fenced (`sent, arrival unknown`), and
 retrying the same move settles the source from the stored receipt without
@@ -397,6 +552,22 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf machine ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
+- The first Modal rental creates a **shared build cache** on Modal Volume v2
+  `loopflow-build-cache`. Every Modal rental mounts it at `/cache/build`.
+  If a v1 Volume already has that name, rename or delete it before renting.
+  Modal bills storage separately from `--max-usd` and `--max-usd-per-hour`.
+  The 20 GB cache limit applies to each sandbox's view of the Volume.
+
+  Rust builds reuse registry dependencies and proc macros through `sccache`.
+  Expect workspace crates and binaries to rebuild. Crate downloads,
+  `CARGO_HOME`, and `target/` stay local. If the write probe fails at boot,
+  SSH still starts and builds use plain `rustc`. The same compiler fallback
+  applies if the cache server is unreachable.
+
+  To check for hits, build the same project in a second rental and run
+  `sccache --show-stats`. Look for `Cache hits` and the cache location
+  `/cache/build/sccache`. All rentals in the account can write to this cache.
+  See [Security](security.md#stored-and-transmitted-data) before running untrusted code.
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
 - If a remote launch fails, Loopflow asks the destination whether a Flow
@@ -421,19 +592,78 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   sandbox disappears, `lf session ls` names the origin (`from modal-1`) and
   says why the rental could not start a Session, when it could not.
   Search the collected text with `lf session search <text> --work <id>`.
-  Read the last collected transcript with `lf session show <id> --transcript`
+  Read the last collected transcript with `lf session transcript <id>`
   and its token and cost totals with `lf usage <id>`.
 - A Task sent directly to a rental brings its checkout notes. A rental
   requested through a hub starts from the hub's checkout of the repository.
-  Task rentals return 15 minutes after their last Task finishes. Give-back
+  Task rentals return automatically 15 minutes after their last Task finishes,
+  or 15 minutes before their hard deadline (the soft deadline). Give-back
   copies Session history and checkout notes to the Machine that rented it
-  and drains unsent plan records. Unpushed work or a failed copy blocks
-  return unless you pass `--force`. A rental preempted before the final copy
-  can lose notes still on the sandbox.
+  and drains unsent plan records.
+- **Give-back protection.** Before deleting a rental — on either
+  `lf machine ondemand end <label>` or automatic return — Loopflow inspects
+  every registered repository, live Workspace, and linked Git worktree on
+  the sandbox. Unforced return is refused when any checkout holds uncommitted
+  edits, untracked files, local-only commits (including on a linked checkout,
+  detached `HEAD`, unchecked-out local branch, or `refs/lf/pruned/*`), or Git
+  stashes; when the rental's checkout inventory cannot be verified (for
+  example, an unreachable sandbox, broken `.git` directory, or missing/prunable
+  worktree); or when the final copy fails:
+
+  ```text
+  $ lf machine ondemand end modal-1
+  modal-1 holds the only copy of: /home/ubuntu/.lf/workspaces/app/loo-570 1 commit(s) not on a remote; push it, or `lf machine ondemand end modal-1 --force` discards it
+
+  $ lf machine ondemand end modal-2
+  modal-2 could not verify clean inventory: /home/ubuntu/.lf/workspaces/app/loo-571 prunable worktree; check it, or `lf machine ondemand end modal-2 --force` discards it
+  ```
+
+  Gitignored working notes under `.lf/scratch/` (which are copied home from
+  every inspected checkout before deletion) and internal `refs/lf/scratch/*`,
+  `refs/lf/pruned-scratch/*`, and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
+  listed unpushed or unverified work and delete the sandbox anyway. Refusal
+  keeps the sandbox running only until its provider hard deadline or spending
+  cap; a provider deadline or preemption still ends the sandbox and can lose
+  unpushed work or uncopied notes.
 - If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`
   and `lf machine ondemand ls` still show them.
+
+### Keep remote Machines on the same build
+
+Run `lf machine ls --check <name>` to compare builds. If they differ or protocol
+negotiation fails, Loopflow suggests a command for each direction.
+
+```text
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+0c85961b1 / local lf 0.17.0+e7966415a
+lf versions differ: remote 0.17.0+0c85961b1, local 0.17.0+e7966415a.
+  Update mini: lf machine update mini
+  Or install mini's build here: lf install --revision 0c85961b1
+
+$ lf machine update mini
+mini: 0.17.0+0c85961b1 → 0.17.0+e7966415a
+
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
+```
+
+`lf machine update <name>` installs this build on an added Mac, Linux host,
+or live rental over SSH, even if the remote runs a newer build. The remote
+runs `lf install promote` to refresh its server. If its store has migrations
+this build cannot read, promotion leaves the installation unchanged.
+
+To match the remote here, use the suggested `lf install --version <tag>` or
+`lf install --revision <sha>`. Neither direction changes the recorded update
+stream. If the remote build cannot be identified, the hint suggests plain
+`lf install`, which follows your stream and may select a different build.
+
+A Mac with `Loopflow.app` needs a signed `Loopflow.dmg` from a release or
+a `Packages (main)` run. Use the Mac's main Home. If the matching disk image
+is unavailable, run `lf install --dev` here first. For CLI-only Machines with
+the same OS and architecture, Loopflow can copy this Machine's own `lf`
+when the development package is unavailable.
 
 ## Updates and scheduling
 
@@ -480,12 +710,13 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 |---|---|
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
-| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
+| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and repair failures until merged (`--no-wait` arms and returns) |
 | `lf work update <WORK> --auto on\|off [--reason TEXT]` | Set or hold [auto](orchestration.md#auto) on a Work (`off` also disarms auto-merge; `lf run` starts the Run) |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
+| `lf repo survival [--since D] [--ref REF]` | Report merged-PR [source line survival](telemetry.md#pr-line-survival) at 7, 30, and 90 days by Flow |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …`, `lf worktree …` | Local Git worktrees (`lf wt`) and current-checkout delivery with Task and stack awareness |
-| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
+| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, remote updates, pools, and cloud rentals |
 | `lf machine auth [login\|logout\|ls\|forward]` | Manage provider logins and refresh `forward.files` on a Machine |
 | `lf server status [--diagnostics]`, `lf install` | Local client server, runtime counters, and updates |
 

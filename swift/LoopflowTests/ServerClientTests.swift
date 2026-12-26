@@ -7,6 +7,29 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test func reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() async throws {
+        let peer = try ServerPeer()
+        let requests = Mutex(0)
+        peer.serve { message, respond in
+            guard message["type"] as? String == "request" else { return true }
+            let result: [String: Any] = ["harnesses": [], "observed_at": requests.increment()]
+            respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
+                     "trace_id": "trace", "result": result])
+            return true
+        }
+        func reopen(_ transport: isolated LiveWorkTransport) async throws {
+            // Start both reads on the transport actor before it can receive a response.
+            let first = Task.immediate { try await transport.harnessCatalog() }
+            let reopened = Task.immediate { try await transport.harnessCatalog() }
+            first.cancel()
+            #expect(try await reopened.value.observedAt == 1)
+            _ = try? await first.value
+            #expect(try await transport.harnessCatalog().observedAt == 2)
+            #expect(requests.get() == 2)
+        }
+        try await reopen(LiveWorkTransport(location: peer.location))
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() async throws {
         let first = try ServerPeer()
@@ -28,14 +51,16 @@ struct ServerClientTests {
         var fleet = transport.observeFleet().makeAsyncIterator()
         #expect(try await fleet.next()?.failure?.contains("Offline at launch") == true)
         #expect(try await fleet.next()?.failure == ServerLink.disconnected)
+        let baseline = try loadFixtureData("contract_fleet_known.json")
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
                 respond(["type": "reading", "id": message["id"]!, "resume": "work",
-                         "frame": ["answers": 0, "unavailable": NSNull(), "body": [], "read_at": NSNull()]])
+                         "frame": ["answers": 0, "unavailable": NSNull(), "read_at": NSNull(),
+                                   "body": try! JSONSerialization.jsonObject(with: baseline)]])
             }
             return true
         }
-        #expect(try await fleet.next()?.current == [])
+        #expect(try await fleet.next()?.current == JSONDecoder().decode(FleetState.self, from: baseline))
 
         let opens = Mutex(0)
         let dropped = try ServerPeer()
@@ -158,7 +183,8 @@ struct ServerClientTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func sixWorkPanesUseOneFleetSubscription() async throws {
         let fleet = try loadFixtureData("contract_machine_reading.json")
-        let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
+        let state = try JSONDecoder().decode(FleetState.self, from: fleet)
+        let machine = try #require(state.machines.first?.machine)
         let peer = try ServerPeer(machine: machine)
         let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
         let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]
@@ -226,6 +252,8 @@ struct ServerClientTests {
             var mounted: Set<String> = []
             for _ in ids { mounted.insert(try #require(await responses.next())) }
             #expect(mounted == Set(ids))
+            let detail = try #require(store.projection.unreportedDetail)
+            #expect(state.setAside == .unknown(sentence: detail))
             #expect(fleetReads.get() == 1)
             #expect(sessionReads.get() == 6)
         }
@@ -264,8 +292,7 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let change = ServedWrite.workCreate(creationID: "creation-one", parent: WorkId("repo_fixture"), title: nil,
             request: "A bounded request", flow: nil, session: nil, run: true)
-        let payload = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(change))
-        let result = try await link.request(.submittedCreation(payload))
+        let result = try await link.write(change, requestID: "creation-one").result
         await link.close()
         return String(decoding: result.bytes, as: UTF8.self)
     }
@@ -289,6 +316,63 @@ struct ServerClientTests {
         let value = try await ServerClient.write(.flowCustomize(directory: "/", name: "code"), location: peer.location)
         #expect(value == "\"created\"")
         #expect(effects.get() == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func workSteerWithAnUnreadableSuccessStaysUnconfirmed() async throws {
+        let peer = try ServerPeer()
+        peer.serve { message, respond in
+            respond(["type": "response", "revisions": ["planning": 7], "id": message["id"]!,
+                     "trace_id": "trace", "result": NSNull()])
+            return false
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: LiveWorkTransport(location: peer.location), directory: directory)
+        let work = WorkId("task_fixture")
+        let composer = store.composer(for: .work(work))
+        composer.edit("Check again", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
+        await composer.submit(to: store)
+        guard case .unconfirmed("Check again") = composer.receipt else {
+            Issue.record("An unreadable success should leave the original text unconfirmed")
+            return
+        }
+        #expect(composer.draft.isEmpty && composer.draftTarget == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unavailable"])
+    func workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code: String) async throws {
+        let peer = try ServerPeer()
+        let requests = Mutex(0)
+        let target = SteerTarget.session(sessionId: "session_fixture")
+        let change = ServedWrite.steerSend(target: target, body: "Check again", delivery: .afterTurn,
+                                           work: "task_fixture", machine: "studio")
+        let expected = try JSONEncoder().encode(change)
+        @Sendable func check(_ message: [String: Any]) {
+            _ = requests.increment()
+            #expect(message["idempotency_key"] as? String == "retry-steer")
+            let operation = try? JSONSerialization.jsonObject(with: expected) as? NSDictionary
+            #expect(message["operation"] as? NSDictionary == operation)
+        }
+        peer.serve { message, _ in
+            check(message)
+            peer.serve { retry, respond in
+                check(retry)
+                respond(["type": "error", "revisions": NSNull(), "id": retry["id"]!, "code": code,
+                         "message": "Could not confirm delivery", "data": NSNull()])
+                return false
+            }
+            return false
+        }
+        let transport = LiveWorkTransport(location: peer.location)
+        do {
+            _ = try await transport.sendSteer("Check again", to: target, task: WorkId("task_fixture"), on: "studio",
+                                               delivery: .afterTurn, requestID: "retry-steer")
+            Issue.record("An unknown outcome was reported as saved")
+        } catch let error as ServerError {
+            #expect(error.code == .outcomeUnknown)
+        }
+        #expect(requests.get() == 2)
     }
 
     @Test(arguments: ["busy", "outcome_unknown"])
@@ -846,45 +930,6 @@ struct ServerClientTests {
             throw error
         }
         await server.stop()
-    }
-
-    @Test(arguments: 30...(ServerProtocol.revision + 1))
-    func creationRecoveryUsesTheSavedRevision(_ version: Int) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let receipts = try JSONDecoder().decode([CreationLookup].self, from: loadFixtureData("creation_lookup.json"))
-        let complete = try ReadOutput(String(decoding: JSONEncoder().encode(receipts[0]), as: UTF8.self))
-        let sent = Mutex<Data?>(nil)
-        let journal = CreationSubmissions(directory: directory, machine: { "home" }, lookup: { _, _ in
-            sent.get() == nil ? ReadOutput("null") : complete
-        }, send: { data in
-            sent.set(data)
-            return ""
-        })
-        let change = ServedWrite.workCreate(creationID: "complete", parent: WorkId("00000000-0000-4000-8000-000000000004"),
-                                            title: nil, request: "Start", flow: nil, session: nil, run: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
-        let payload = try encoder.encode(change)
-        _ = try await journal.save(SubmittedCreation(requestID: "complete", destination: "home", payload: payload,
-                                                     version: version, submittedAt: Date()))
-        let record = try await journal.record(change, requestID: "complete")
-        if version == 30 || version > ServerProtocol.revision {
-            await #expect(throws: RegistryQueryError.self) { try await journal.reconcile(record) }
-            #expect(sent.get() == nil)
-            #expect(try await journal.pending().count == 1)
-        } else {
-            let receipt = try await journal.reconcile(record)
-            #expect(receipt?.kind == "work.create")
-            #expect(sent.get() == payload)
-        }
-    }
-
-    @Test func creationRecoveryRoutesByWorkID() {
-        let payload = Data(#"{"kind":"run.admit","work_id":"00000000-0000-4000-8000-000000000004"}"#.utf8)
-        let record = SubmittedCreation(requestID: "run", destination: "home", payload: payload,
-                                       version: 33, submittedAt: Date())
-        #expect(record.task == "00000000-0000-4000-8000-000000000004")
     }
 
     @Test func rawOperationForwardsJSONPayloadWithRequestId() async throws {

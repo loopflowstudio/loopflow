@@ -120,7 +120,7 @@ impl SeedLinearSqlite for SqliteStore {
         }
         loopflow::store::sqlite::linear_events::accept_linear_inventory_in(
             self,
-            &input.wave_id,
+            input.wave_id.as_str(),
             &input.snapshot,
             input.synced_at,
         )

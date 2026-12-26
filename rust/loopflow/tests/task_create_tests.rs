@@ -1378,12 +1378,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--work",
         "platform/sync",
         "--state",
-        "idle",
+        "stopped",
         "--json",
     ]);
     let rows = scoped.as_array().unwrap();
     assert_eq!(rows.len(), 1, "{scoped}");
     assert_eq!(rows[0]["task"]["id"], parent_id);
+    assert_eq!(rows[0]["lifecycle"], "stopped");
     assert_eq!(rows[0]["section"], "working");
 
     run(&["work", "update", "work-tree", "--name", "none"]);

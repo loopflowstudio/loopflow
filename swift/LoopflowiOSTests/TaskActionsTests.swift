@@ -23,10 +23,9 @@ final class TaskActionsTests: XCTestCase {
                       run: String? = nil, attended: Bool = false) async throws -> JSONValue {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
                                     attended: attended)
-        let root = MobileDeckView(client: server.client(), machineTheme: MachineTheme(), onForget: {},
-                                  onChangeAddress: {})
+        let feed = TaskFeed(client: server.client())
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         try root.inspect().find(button: "Work").tap()
-        let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }

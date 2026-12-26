@@ -156,7 +156,7 @@ public struct MobileWave: Equatable, Identifiable, Sendable {
     public let repository: String
 }
 
-/// Every Task the paired Machine lists, with the Machines that run them.
+/// Tasks and Waves in visible repositories, with the Machines that run them.
 public struct MobileTaskTree: Equatable, Sendable {
     public let repositories: [RepositoryTasks]
     public let waves: [MobileWave]
@@ -164,7 +164,11 @@ public struct MobileTaskTree: Equatable, Sendable {
 
     /// A Task is Work with a tracker issue, or with nothing under it. A tracker
     /// project, or untracked Work with children, is a Wave.
-    init(works: [Work], machines: [MachineReading<MachineState>]) {
+    init(works: [Work], fleet: FleetState) {
+        let hidden: Set<WorkId> = switch fleet.setAside {
+        case .known(let repositories): Set(repositories)
+        case .unknown: []
+        }
         let byID = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var children: [WorkId: [Work]] = [:]
         for work in works {
@@ -173,7 +177,7 @@ public struct MobileTaskTree: Equatable, Sendable {
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
         var labels: [String: String] = [:]
-        for machine in machines {
+        for machine in fleet.machines {
             labels[machine.machine] = machine.label
             let state: MachineState
             let cachedAt: UnixSeconds?
@@ -205,7 +209,7 @@ public struct MobileTaskTree: Equatable, Sendable {
                 if parent.isRepository { repository = id; break }
                 next = parent.parentId
             }
-            guard let repository else { continue }
+            guard let repository, !hidden.contains(repository) else { continue }
             let below = children[work.id] ?? []
             let tracked = work.tracker.map { $0.kind != "project" }
             if tracked == false || (tracked == nil && !below.isEmpty) {
@@ -238,21 +242,24 @@ extension PendingChanges {
     public func apply(to rows: [MobileTaskRow], readAt: Revisions?) -> [MobileTaskRow] {
         var rows = rows
         for change in uncovered(at: readAt) {
-            guard let task = change.command.task else { continue }
-            for index in rows.indices where rows[index].id.rawValue == task || rows[index].identifier == task {
-                switch change.command {
-                case .complete, .abandon: rows[index].ended = true
-                case .reopen: rows[index].ended = false
-                case .claim: rows[index].owned = true
-                case .unassign: rows[index].owned = false
-                case .auto(_, let on): rows[index].auto = on
-                case .attend(_, let on): rows[index].attended = on
-                case .pause:
+            for index in rows.indices {
+                let work = rows[index].id
+                switch change.write {
+                case .workComplete(work, _), .workAbandon(work): rows[index].ended = true
+                case .workReopen(work): rows[index].ended = false
+                case .workClaim(work): rows[index].owned = true
+                case .workUnassign(work):
+                    let row = rows[index]
+                    rows[index] = MobileTaskRow(id: work, identifier: row.identifier, title: row.title,
+                                                lineage: row.lineage, openChildren: row.openChildren, ended: row.ended)
+                case .workAuto(work, let on, _, _): rows[index].auto = on
+                case .workAttend(work, let on, _): rows[index].attended = on
+                case .runPause(work, _, false, _):
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .stopped
                         rows[index].placements[placement].execution.failed = false
                     }
-                case .run, .interrupt, .memory: break
+                default: break
                 }
             }
         }

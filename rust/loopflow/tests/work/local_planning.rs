@@ -1450,6 +1450,22 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         }
         let project_id = store.seed_project(wave.id()).unwrap().id;
         let conn = rusqlite::Connection::open(&path).unwrap();
+        let update = command(
+            repo.path(),
+            home.path(),
+            &[
+                "work",
+                "update",
+                "product",
+                "--description",
+                "Product brief",
+            ],
+        )
+        .output()
+        .unwrap();
+        let stderr = String::from_utf8_lossy(&update.stderr);
+        assert!(update.status.success(), "{stderr}");
+        assert!(!stderr.contains("Saved locally;"), "{stderr}");
         let create = || {
             let output = command(
                 repo.path(),
@@ -1474,8 +1490,10 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                 String::from_utf8_lossy(&output.stderr)
             );
             assert_eq!(
-                String::from_utf8_lossy(&output.stderr).contains("pending Linear sync"),
-                connected
+                String::from_utf8_lossy(&output.stderr)
+                    .matches("pending Linear sync")
+                    .count(),
+                usize::from(connected)
             );
             let created: Value = serde_json::from_slice(&output.stdout).unwrap();
             let task = &created["task"];
@@ -1550,7 +1568,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             unconfirmed(
                 &store,
                 loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
-                    store.task(&second).unwrap().unwrap().project_id.unwrap()
+                    store.project_work(&store.task(&second).unwrap().unwrap().project_id.unwrap())
                 ),
                 loopflow_storage::sqlite::tracker_actions::ActionKind::Order,
             )
@@ -1648,7 +1666,9 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .unwrap();
             let order = unconfirmed(
                 &store,
-                loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project_id.clone()),
+                loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
+                    store.project_work(&project_id),
+                ),
                 loopflow_storage::sqlite::tracker_actions::ActionKind::Order,
             )
             .unwrap();
@@ -1845,7 +1865,9 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         }
         assert_eq!(
             changes[0].value,
-            serde_json::json!(WorkValue::TaskProject(Some(destination.id.to_string())))
+            serde_json::json!(WorkValue::TaskProject(Some(
+                destination.wave_id.to_string()
+            )))
         );
         // Repeating the move cannot enqueue another tracker action.
         let before = store.task(&task.id).unwrap().unwrap();
@@ -2316,6 +2338,71 @@ fn work_link_makes_only_its_own_project() {
             .collect();
         assert_eq!(names, ["billing"]);
     });
+}
+
+#[test]
+fn fresh_home_sync_reports_missing_work_or_login_without_creating_a_store() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("loopflow.db");
+    for (args, config, expected) in [
+        (
+            &["task", "sync", "FIX-1"][..],
+            "",
+            "Task \"FIX-1\" not found",
+        ),
+        (
+            &["work", "link", "sync", "FIX-1"],
+            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}",
+            "No Linear credential found. Run `doppler run -- lf machine auth login linear`.",
+        ),
+        (
+            &["work", "sync", "FIX-1"],
+            "tracker: {asana: {team: '1100000000000001'}}",
+            "No Asana credential found. Run `doppler run -- lf machine auth login asana`.",
+        ),
+    ] {
+        repo.create_file(".lf/config.yaml", config);
+        let output = command(repo.path(), home.path(), args).output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(error.contains(expected), "{args:?}: {error}");
+        assert!(!db.exists());
+    }
+}
+
+#[test]
+fn fresh_home_sync_preserves_an_unreadable_store() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("loopflow.db");
+    std::fs::write(&db, "not a database").unwrap();
+    let output = command(repo.path(), home.path(), &["task", "sync", "FIX-1"])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("not a database"), "{error}");
+    assert_eq!(std::fs::read(db).unwrap(), b"not a database");
+}
+
+#[test]
+fn fresh_home_sync_with_no_hub_leaves_the_store_absent() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let output = command(repo.path(), home.path(), &["machine", "hub", "sync"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "nothing unsent"
+    );
+    assert!(!home.path().join("loopflow.db").exists());
 }
 
 #[test]
@@ -3187,7 +3274,6 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
     let sibling = create(repo.path(), "ops", "none");
     let other = create(outside.path(), "platform", "none");
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
     let now = time::OffsetDateTime::now_utc().unix_timestamp() - 60;
     for (offset, (name, task, wave, cost)) in [
         ("area", None, Some(&area), Some(1.0)),
@@ -3212,8 +3298,8 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
                 rusqlite::params![session.id.as_str(), task.or(wave)],
             )
             .unwrap();
-        history
-            .execute(
+        store
+            .execute_history(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,wave_id,
                  started_at,ended_at,usage_at,total_input_tokens,usage_final,usage_partial,cost_usd)
              VALUES(?1,?1,?1,?2,?3,?4,?4,?4,10,1,0,?5)",

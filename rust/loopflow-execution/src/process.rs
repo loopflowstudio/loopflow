@@ -27,10 +27,27 @@ pub struct CommandExit(pub u8);
 #[error("{0}")]
 pub struct GraphHeld(pub String);
 
+#[derive(Debug)]
+pub(crate) enum RecordedHold<'a> {
+    Blocked(&'a str),
+    Held(&'a str),
+}
+
 impl GraphHeld {
     pub const EXIT: u8 = 3;
     /// Distinguishes a blocked decision from a waiting handoff in recorded errors.
     pub const BLOCKED_PREFIX: &'static str = "Graph is blocked:";
+
+    pub(crate) fn recorded(code: Option<i32>, error: &str) -> Option<RecordedHold<'_>> {
+        if code != Some(Self::EXIT.into()) {
+            return None;
+        }
+        let reason = error.trim_end_matches('.');
+        Some(match reason.strip_prefix(Self::BLOCKED_PREFIX) {
+            Some(block) => RecordedHold::Blocked(block),
+            None => RecordedHold::Held(reason),
+        })
+    }
 }
 
 pub mod diagnosis;

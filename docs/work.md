@@ -75,7 +75,7 @@ lf work show LOO-12 --json                     # saved brief, active run_id, and
 lf run pause <RUN_ID> --stop                   # stop its running Flow; stay in Working
 lf run pause <RUN_ID>                          # pause the Run and keep the conversation open
 lf run LOO-12                                  # continue from the saved step
-lf work unassign LOO-12                        # release ownership; stops CI repair
+lf work unassign LOO-12                        # push branch, remove checkout, return to unstarted
 ```
 
 `lf steer` names the running Flow step or batch first.
@@ -138,9 +138,11 @@ delivery state. Each reader still has its own ID and sentence in
 until it has a Session.
 Read the thread with `lf work show LOO-12 --json`.
 
-`lf work claim LOO-12` takes ownership without starting a Run; `lf run`
-claims and starts. To jump into the conversation directly, run
-`lf resume LOO-12` ([Sessions](sessions.md)).
+`lf work claim LOO-12` takes ownership without starting a Run. `lf run`
+claims an unowned Task or continues a Task you already hold. If a teammate
+holds the Task, you need to
+[take it over explicitly](#take-over-a-teammates-task). To jump into the
+conversation directly, run `lf resume LOO-12` ([Sessions](sessions.md)).
 
 ### Pause a Task
 
@@ -169,8 +171,9 @@ paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,
 PR, and auto setting (any auto-merge Loopflow armed on GitHub is disarmed
 without writing a hold mark). Worker retries stay quiet across Machine restarts.
-Paused Tasks appear as **Idle** in **Working** and stay out of Ready.
-`lf work ls --json` marks them with `held: true`.
+Paused Tasks appear as **Stopped** (`Stopped · Held` in `lf work ls`, matching
+`--state stopped`) and stay out of `lf ready` and **Waiting**.
+`lf work ls --json` marks them with `lifecycle: "stopped"` and `held: true`.
 
 Once cleanup settles, `lf run LOO-12` or ▶ continues from the saved
 position. At a checkpoint it accepts the saved decision, or applies the
@@ -181,12 +184,48 @@ At a landing stop with Auto off, turn on Auto (`lf work update LOO-12 --auto on`
 and run `lf run LOO-12` to land. At the end, use
 `lf work complete LOO-12`.
 
-Unassign clears the pause once cleanup settles. Complete, abandon, and reopen
-also clear it. A move carries the pause to the destination, including a pause
-issued while the source is pushing the Workspace. A pause issued after the
-payload was sent can need a retry when the Workspace arrives.
+[Unassigning](#unassign-a-task) clears the pause and releases the checkout.
+Complete, abandon, and reopen also clear it. A move carries the pause to the
+destination, including a pause issued while the source is pushing the
+Workspace. A pause issued after the payload was sent can need a retry when the
+Workspace arrives.
 
 Use `lf run pause <run-id> --stop` to stop the current Run and allow another to start.
+
+### Unassign a Task
+
+Run `lf work unassign LOO-12` from outside the Task's Session to return it to
+the backlog as **Unstarted**. On the Machine holding your claim, Loopflow stops
+the Flow, step processes, bound Sessions, Workspace shells, and landing watches.
+It turns off Auto and disarms GitHub auto-merge.
+
+Loopflow commits outstanding changes and pushes the branch to `origin` before
+removing the local worktree and branch. Any open PR stays open. Working notes
+in `.lf/scratch/` go to `refs/lf/pruned-scratch/<branch>` locally and, with
+[`scratch.backup`](ops.md#working-notes), to `refs/lf/scratch/<branch>` on origin.
+
+The Task loses its Flow position, pause, and attendance and leaves
+`lf machine state`. Read its history with `lf session ls --finished --work LOO-12`
+and `lf run ls --work LOO-12`. Linear and Asana clear the assignee. Linear also
+moves started issues back to an unstarted state.
+
+**If release fails**, fix the reported blocker and repeat `lf work unassign LOO-12`.
+Finish any move or Git operation first. Use a linked worktree on a
+non-default branch with an `origin` remote. Unrelated Sessions must leave the
+checkout. If a process fails to stop or a commit or push fails, you keep the
+claim and checkout. Running the command again also releases a checkout or Run
+left behind by an older build.
+
+**To pick it up again**, `lf work claim LOO-12` takes ownership without creating
+a checkout. Use `lf worktree create --work LOO-12` or `lf run LOO-12` to fetch
+the branch and reattach its open PR. The Flow starts at `start`. Pass
+`--name fresh` to branch from the default branch.
+
+Loopflow remembers the open PR's branch locally. Without local PR history it
+asks GitHub for the head of an open PR in the same repository when online.
+If a custom branch has no PR and differs from the tracker's suggestion,
+unassign prints both names. The next checkout uses the suggestion and the
+custom branch stays on `origin`.
 
 ## See where everything stands
 
@@ -202,25 +241,41 @@ lf work diff LOO-12 --files                    # changed paths so far (`--stat` 
 lf work wait LOO-13                            # block until done or abandoned
 ```
 
-Filter the Work inventory:
+To filter the Work inventory, enter any part of a title, short name, or
+tracker identifier (`60` finds `LOO-60`). Work IDs match only from the start.
+Search ignores case and, for IDs, dashes and an optional `task_`, `repo_`,
+`proj_`, or `lf-` prefix. For example, `c537` and `lf-c537` match the ID
+`c537a0…`, while `37a0` misses it.
 
 ```bash
-lf work ls                                     # open Tasks in this repository
-lf work ls loo-60                              # filter by identifier or title
+lf work ls c537a0                              # match the start of a Work ID
+lf work ls loo-60                              # match part of a tracker identifier
 lf work ls --work platform --depth 2           # limit tree depth under platform
-lf work ls --work platform --state idle        # includes all descendants of platform
+lf work ls --work platform --state working     # filter by Run state across descendants of platform
 lf work ls --attended                          # Work attended on this Machine
 lf work ls --all --work studio --depth 1       # My Work planning tree scoped to studio
 lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
+```text
+$ lf work ls --work platform --state stopped
+loopflow · open Work
+LOO-12 · Stopped · Held · Retry budget
+```
+
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
-closed page). With `--all`, or from any directory outside Git, `lf work ls`
-prints a plain indented `My Work · saved plan` tree (`--json` returns
-`WorkList`). Repo-only filters (`--named`, `--attended`, `--project`, `--state`,
-`--since`, `--after`) require a repository checkout.
+closed page). `--state` filters by the canonical state words shared with
+Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
+local Work, plus `done` and `abandoned` with `--closed`. Each row prints its
+state word and reports the same word in `--json` `lifecycle` (`null` for open
+Work owned by another Machine, whose local execution is unobserved here and
+does not match local open `--state` filters). With `--all`, or from any
+directory outside Git, `lf work ls` prints a plain indented
+`My Work · saved plan` tree (`--json` returns `WorkList`). Repo-only filters
+(`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
+a repository checkout.
 
 `lf ready` shows Work with a checkpoint you can answer or
 a blocked PR landing on one of its live Workspaces. Attended Work appears too.
@@ -258,9 +313,9 @@ where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
 
-A Run that stopped or crashed stays as history; nothing resumes it in place.
-Inspect `lf work show LOO-12` and `lf run show <run-id>`, fix the cause, and
-run `lf run LOO-12` to continue from the step it stopped on. The Task keeps its
+Inspect a stopped Run with `lf work show LOO-12` and `lf run show <run-id>`.
+Fix the cause, then run `lf run LOO-12` or `lf run <run-id>` to resume the
+frozen Flow at the stopped step. The Task keeps its
 Workspace, branch, and PR throughout.
 
 ## Adopt work already in progress
@@ -372,9 +427,10 @@ lf work complete LOO-12                # mark a leaf Task done (reads GitHub fre
 lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
-A Task whose Flow reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land or merge a PR outside its Flow,
-`lf work complete` checks the PR fresh from GitHub and marks the Task done
+At `end`, a named primary Flow requests Work completion if it includes
+`land` or ends at a checkpoint. Completion waits for any PR to merge.
+Other Flows, including `pursue` and `redesign`, leave the Work open.
+`lf work complete` checks any PR fresh from GitHub and marks the Task done
 (failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
 
@@ -439,11 +495,12 @@ Run, clears `attended` on its Machine, and removes its waiting checkpoints from
 `lf ready`. A Workspace or Session can still keep the Task in
 `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
-`lf work reopen` works on both done and abandoned Tasks. It restores the Task
-to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
-was parked mid-Flow and no newer primary Run exists, reopening restores the
-Run with a fresh step ID and the Work's next generation. A delayed reply to
-the old checkpoint cannot advance it. The abandoned attempt's closed PR stays
+`lf work reopen` works on both done and abandoned Tasks. It turns auto off
+and restores owned Tasks to `started` and unowned Tasks to `unstarted`. If the
+Task ended mid-Flow, reopening restores its parked Run unless it was released
+or a newer primary Run exists. The restored checkpoint has a fresh step ID
+and the Work's next generation. A late reply to the old checkpoint cannot
+advance it. The abandoned attempt's closed PR stays
 in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
 are scoped strictly to one Workspace, so a fresh Workspace never inherits an
 unsettled PR from a retired predecessor; if an unsettled PR for the same Work is
@@ -468,8 +525,32 @@ own hub (`Hub this Machine.`).
 lf repo tracker                    # how this repository's plan travels, and what's unsent
 lf machine hub sync                # ask the local server to exchange the plan with its hub now
 lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
-lf work unassign LOO-12            # clear ownership; history stays intact
+lf work unassign LOO-12            # push branch, remove checkout, clear ownership; history stays intact
 ```
+
+### Take over a teammate's Task
+
+If a teammate has claimed the Task in Loopflow, `lf run` stops before
+creating a checkout, enabling Auto, or allocating a pool or rental Machine.
+To take over, claim the Task and retry.
+
+```console
+$ lf run LOO-12
+Error: LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over
+$ lf work claim LOO-12
+$ lf run LOO-12
+```
+
+The previous owner's Sessions receive a steer. Their live Run continues
+and their work stays in their checkout. They can move or unassign their
+local claim, but must reclaim the Task before starting or continuing a Run.
+If you later run `lf work unassign LOO-12` and the previous owner's claim
+is still open, their Machine reclaims the Task on the next sync.
+
+Checkout, `lf session bind`, and `lf work update --auto on` also require
+an explicit takeover. You can still read and steer the Task. Work you hold
+on another Machine still routes there over SSH. A Linear or Asana assignment
+alone doesn't count as a Loopflow claim.
 
 ### Through a hub Machine
 
@@ -531,16 +612,39 @@ Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
 planning tree from `My Work` down. The tree prunes ended subtrees by default
 and includes an explicitly requested `--work` root even if it has ended. Use
 `--work <selector>` and `--depth <n>` to limit scope and depth (default and
-maximum depth are 64). Add `--json` for `WorkList` JSON (the `work.ls` server
-RPC also supports `include_ended` for Desktop and Mobile clients).
+maximum depth are 64).
+
+The plain listing moves repositories the fleet has set aside to a closing
+`Set aside (N)` section. Each line gives the repository selector and the
+reporting Machines' reasons. Pass that selector to `--work` to see the
+repository and its children, even when the checkout is missing.
 
 ```text
 $ lf work ls --all --depth 2
 My Work · saved plan
-  studio
-    loopflow
-    website
+  studio · Studio
+    loopflow · Loopflow
+    website · Website
+
+Set aside (1)
+  repo_0a62204b9a1846c6b45a747c4e96431b — Temporary checkout at /tmp/probe. (Laptop)
+
+$ lf work ls --all --work repo_0a62204b9a1846c6b45a747c4e96431b
+probe · saved plan
+  133e99 · Retained child
 ```
+
+The CLI asks peers in parallel with a three-second deadline per peer.
+If a peer is offline, its [last saved reading](server.md#machine-routing) keeps
+stale repositories set aside across server restarts. If any Machine has no usable
+reading, including after an SSH identity mismatch, the CLI prints the full
+tree followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+If the fleet read itself fails, the tree ends with
+`Set-aside standing unavailable: <error>`.
+
+Add `--json` or `--subscribe` for the planning tree (`WorkList`) with all
+repositories in scope, without waiting on peers. The `work.ls` server RPC
+also supports `include_ended` for Desktop and Mobile clients.
 
 ```bash
 lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON
@@ -577,12 +681,17 @@ across repositories. `lf machine ls` marks the hub.
 local plan. It reports tracker edits last seen queued on the previous hub.
 
 **Local work continues while the hub is offline.** Local plan reads, saves,
-hooks, and agent launches use this Machine's SQLite store. They can use the
-plan while the hub is stopped. The Machine server exchanges on local saves,
-on change notifications from the hub, and when it reconnects. It also polls
-about every 15 seconds and backs off up to 60 seconds on errors.
+hooks, and agent launches use this Machine's SQLite store. They return without
+waiting on the hub and keep working while the hub is stopped. The Machine server
+exchanges on local saves, on change notifications from the hub, and when it
+reconnects. It also polls about every 15 seconds and backs off up to 60 seconds
+on errors.
 
 Run `lf machine hub sync` to ask the local server to exchange with a remote hub now.
+The local server waits up to 5 seconds for the hub's first answer, including
+time queued behind a background exchange. If the hub stays silent, the command
+reports it unavailable. Once the hub answers, multi-page exchanges continue
+as long as each request answers within 5 seconds.
 A Machine that is its own hub already holds the plan. If using a
 remote hub and the local server is stopped, check `lf server status` or run
 `lf install server`.
@@ -878,19 +987,46 @@ and changes stay synchronized both ways:
 lf machine auth login linear                    # or: lf machine auth login asana
 ```
 
-For Linear, use the stable ID of the Team claimed for this repository.
-Merge the following setting into `.lf/config.yaml` and commit the file in Git.
-If you already use `tracker.linear.team` or `planning: {provider: linear, team: …}`,
-keep that spelling.
+For Linear, each repository claims one Linear Team (1:1) by writing a
+`<!-- loopflow-repository: owner/repo -->` marker in that Team's description.
+Run `lf repo tracker claim` on the repository's plan hub to claim an existing
+unmarked Team by key or ID, or pass `--create` to create a new claimed Team:
 
-```yaml
+```text
+$ lf repo tracker claim LOO
+Claimed Linear Team LOO (9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f) for acme/app.
+Add to .lf/config.yaml and commit in Git:
+
 repo:
   tracker:
     linear:
-      team: "<team-id>"
+      team: "9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f"
 ```
 
-For Asana, add your team to the same file.
+```bash
+lf repo tracker claim                              # claim the Team already set in .lf/config.yaml
+lf repo tracker claim LOO                          # claim an existing unmarked Team by key or ID
+lf repo tracker claim --create "App" --key APP     # create a new claimed Team
+lf repo tracker claim LOO --json                   # machine-readable Team ID, key, and YAML snippet
+```
+
+`lf repo tracker claim` never edits `.lf/config.yaml` (the shared config file
+stays read-only to `lf`): merge the printed `repo.tracker.linear.team` block
+into `.lf/config.yaml` and commit it in Git. If you already use
+`tracker.linear.team` or `planning: {provider: linear, team: …}`, keep that
+spelling.
+
+- Claiming an existing Team never creates one — a mistyped key or ID fails
+  instead of adding a Team to your workspace.
+- `--create <NAME> --key <KEY>` requires both values and refuses if `.lf/config.yaml`
+  already binds a Team or if the name or key already exists.
+- Repeating a claim for the same repository is a no-op. If the Team is claimed
+  by another repository (for example after renaming the Git `origin`), the
+  command refuses and names the owning repository; update the
+  `loopflow-repository:` marker in the Team's Linear description to move it.
+
+Asana teams do not need claiming (`lf repo tracker claim` refuses in an
+Asana-configured repository). Commit your team gid or URL in `.lf/config.yaml`:
 
 ```yaml
 # .lf/config.yaml
@@ -906,21 +1042,58 @@ tracker:
 | Leaves a comment | Delivers it to the Task's agents as a steer |
 | Completes, cancels, or reopens it | Updates the Task to match |
 | Makes it a sub-issue of another (Linear) | Lists it as that Task's child |
+| Clears or changes the assignee on an open Linear Task you hold | Restores your assignment on sync if Loopflow knows your Linear identity |
 
 | You in Loopflow… | Coworkers see… |
 |---|---|
 | Create, edit, steer, complete, reorder, or delete | The same change |
 | File a follow-up from a Task | A sub-issue of that Task's issue (Linear) or a subtask (Asana) |
+| Claim an open Linear Task (`lf work claim`, `lf run`) | Issue assigned to you in Linear (for claims made on, or moved from, the hub) |
 | Start work on the Task | Issue moves to In Progress |
+| Unassign the Task (`lf work unassign`) | Assignee clears; issue moves to unstarted (Linear) while keeping its branch and PR |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-Link a [tracker Project](#tracker-links) to place Work there. An unlinked
-descendant inherits the nearest Project. A remote parent issue takes
+To let someone else assign the issue in Linear, first [release your claim](#unassign-a-task)
+with `lf work unassign LOO-12`. This stops the Run and removes the local
+checkout. Loopflow also stops restoring your Linear assignment when someone
+takes over or the Task is completed, abandoned, or deleted.
+
+The hub learns your Linear identity when it connects to Linear. A claim moved
+from the hub to a spoke keeps that identity. The spoke queues the correction
+when it receives the change and uploads it on the next `lf machine hub sync`
+or background exchange. A claim made directly on a spoke with only a local
+identity leaves the Linear assignee alone.
+
+Link a [tracker Project](#tracker-links) to place descendant Work there. A
+Work's own issue belongs to the closest Project linked on a strict ancestor,
+never to a Project linked on the Work itself. A remote parent issue takes
 precedence over Project membership when both are present. Child Work linked
 to the same tracker as its parent can appear as a Linear sub-issue or an
 Asana subtask.
 
 ### Offline tracker queue
+
+Short planning commands (`create`, `update`, `claim`, `unassign`, `complete`,
+`abandon`, `reopen`, `link`, `steer`) write to SQLite first. When this Machine
+handles the tracker, the command makes one exchange attempt with a 5-second
+total budget across the whole command, including filing a Task in a new Wave,
+looking up an assignee on `claim`, or settling `--children`. If the saved item
+is still unconfirmed when the 5 seconds expire — or when filing a new Task from
+a spoke before the hub assigns a tracker ID — the command still exits 0 and
+prints one pending line:
+
+```text
+$ lf work create --parent billing "Meter usage events"
+Saved locally; pending Linear sync. Retry with `lf work link sync 3e1c9a`.
+3e1c9a · Meter usage events
+  parent: billing
+```
+
+Project and unscoped saves print ``Saved locally; planning synchronization
+pending. See `lf repo tracker`.`` instead. If the saved item confirms within
+5 seconds, nothing prints even when older backlog remains queued. Explicit
+syncs (`lf work link sync`) and background polling keep a 15-second timeout per
+request to drain queued work.
 
 When the hub accepts a new title for LOO-412, it saves the title and queues
 the Linear update together. Your laptop can show `nothing unsent` while
@@ -1057,43 +1230,103 @@ including open children of ended Work. Combine `--named`, `--attended`, `--state
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work ls --named` for areas, and `lf work link ls platform/sync` to see
-the nearest tracker link of each kind. Attending Work pins it on this Machine
+the nearest tracker link of each kind (printing `No links on <work>.` in text
+mode and `[]` in `--json` when unlinked). When a matching named area sits
+under an unnamed or ended parent, `lf work ls --named` prints that parent as
+`<label> · <title>` (with ` (ended)` when ended) for tree context while
+`--json` returns only matching rows:
+
+```text
+$ lf work ls --named
+loopflow · open Work
+LOO-40 · Q4 cleanup (ended)
+  platform/sync · Unstarted · Sync delivery
+```
+
+Attending Work pins it on this Machine
 and routes its checkpoints to you: use `lf attend platform/sync`,
 `lf work ls --attended`, and `lf unattend platform/sync`.
 
 ### Tracker links
 
-A Project is an external Linear or Asana object linked to Work. Create a
-Project explicitly with `lf work create --name platform --project` or link it
-after filing the Work.
+A Project is an external Linear or Asana object linked to any Work — a named
+area or a Task that already carries a tracker issue. Create a Project with
+`lf work create --name platform --project` or link one afterward:
 
 ```bash
 lf work link add platform linear:project
 lf work link add platform/sync linear:project "Sync delivery"
 lf work link add platform/sync asana:project 1200000000000099
-lf work link ls platform/sync
+lf work link add LOO-12 linear:project "Retry rollout"
+lf work link ls LOO-12
+lf work link sync LOO-12
 lf work link rm platform/sync linear:project
-lf work link sync platform/sync
+```
+
+```text
+$ lf work link ls LOO-12
+linear:issue https://linear.app/acme/issue/LOO-12
+linear:project https://linear.app/acme/project/retry-rollout-…
 ```
 
 Run link changes on the repository's plan hub using its configured tracker.
-Omit the Project selector to create one. If a create loses its reply, repeat
-`lf work link add` for the same Work. Descendants inherit the nearest Project
-link, so a nested Work can link its own Project when needed. Removing a link
-deletes the direct `work_links` entry in Loopflow and leaves the tracker
-Project intact.
+Omit the Project selector to create a new Project. If a create loses its reply,
+repeat `lf work link add` for the same Work.
 
-Delta sync keeps Work under its existing parent while the remote Project
-matches the nearest linked ancestor. New issues with no Project link go to
-Linear as Team issues or to Asana in the repository's team project.
+Linking a Project to LOO-12 keeps its issue link and moves its descendants
+into the Project. Each issue inherits the closest Project linked above it.
+If a child links its own Project, its issue stays in the outer Project and
+its descendants use the child's Project. With no Project above it, a new issue
+goes to the Linear Team or the Asana repository team project.
 
-Refile with `lf work update <item> --parent <destination>`. The selected Work
-keeps its checkout, Sessions, Flow, and PR.
+Delta sync keeps Work under its current parent while the remote Project
+matches the inherited one. To move Work, run
+`lf work update <item> --parent <destination>`. Descendants whose inherited
+Project changes move too. The Work keeps its checkout, Sessions, Flow, and PR.
+
+Linear syncs Project renames, title, description, status, and child board order.
+Clearing the Work's short name leaves the Project name intact. Asana copies
+Project details at creation and continues to sync membership.
+
+`lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+
+On a fresh Machine, sync tells you how to sign in to the configured tracker.
+Without a tracker, it reports that the Task was not found. Neither case creates
+`~/.lf/loopflow.db`.
+
+Once you sign in to Linear, sync can fetch an issue before you save any Work
+locally. If no Work links its Project, sync shows the `lf work link add`
+command to run first. Asana Tasks must already be saved on this Machine.
+
+`lf work link rm <WORK> <provider>:project` removes the link and retires queued
+Project edits. The remote Project and its issues stay intact.
 
 ### End Work
 
-`lf abandon <WORK>` (`lf work abandon <WORK>`) is the single canceled ending,
-symmetric with `lf work complete`:
+`lf abandon <WORK>` (also `lf work abandon <WORK>`) cancels Work and closes
+any open PRs. Even without a PR, it removes the checkout, local and remote
+branches, local `refs/lf/pruned-scratch/<branch>`, and
+`refs/lf/scratch/<branch>` locally and on `origin`. Successful
+cleanup retires the Workspace immediately. Unstarted Work with no checkout,
+branch, or PR skips Git and GitHub.
+
+**Save commits you want to keep on another branch first.** A clean checkout
+can be removed even if its commits were never pushed.
+
+If cleanup is blocked, cancellation still takes effect. For example, with
+uncommitted changes:
+
+```text
+$ lf abandon LOO-19
+LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
+LOO-19: canceled; checkout and branches retained
+```
+
+Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
+The background sweep also retries cleanup. If `gh` is unavailable or the
+tracker links an unrecorded open PR, resolve that first. If a PR merged
+outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
+checkout check. A running Session or held terminal keeps the checkout until it ends.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1235,7 +1468,7 @@ puts the Task at that marker. See [Orchestration](orchestration.md#where-a-perso
 
 **Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
 under its parent Task, inheriting its parent's settings, memory, and
-tracker links. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --to mini` (`--machine` is an alias) to transfer its Workspace and execution to another Machine. A Task keeps one Workspace and one current PR at a time, with PRs over time:
+tracker links. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --to mini` (`--machine` is an alias) to transfer its Workspace and execution to another Machine, or `lf work unassign LOO-14` to release ownership and its local checkout ([Unassign a Task](#unassign-a-task)). A Task keeps one Workspace and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
 `lf work reopen`), `lf run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.
@@ -1249,11 +1482,9 @@ direct open children up to the nearest open ancestor (or top level) or
 Flow, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work abandon <WORK>` cancels the Work,
-closes its PRs, removes its branches and checkout, and accepts the same
-`--children rehome|abandon` and `--reason` flags (refusing open children without
-`--children` and always refusing the repository root). See [Finish](#finish) for
-reopening.
+when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
+`--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
+for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a
@@ -1267,8 +1498,12 @@ if setup fails, `lf resume <ID>` retries it). See
 **Tracker and hub sync notes.** `lf machine hub sync` asks the local Machine
 server to exchange the repository's plan and [work memory](#memory) with a
 remote hub now. A Machine that is its own hub already holds its plan.
-`lf work link sync LOO-12` also asks the hub to exchange that Task with Linear
-or Asana. The local server exchanges plan edits before the hub checks the Task.
+On a fresh Machine with no store, this command prints `nothing unsent` and
+leaves the store absent.
+
+`lf work link sync <WORK>` asks the hub to exchange that Work's issue and
+Project actions with Linear or Asana. The local server exchanges plan edits
+before the hub checks the Work.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive
@@ -1280,7 +1515,9 @@ A save that stays queued shows in status with its last error when available.
 without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
 local edits queued.
 
-See the [command reference](lf-reference.md) for all flags.
+Run `lf work --help` (or `lf help work`) for the public commands grouped under
+**Inspect**, **Create & edit**, **Lifecycle**, and **Ownership & Machines**, or
+see the [command reference](lf-reference.md) for all flags.
 
 Next: [Sessions](sessions.md): persistent conversations, multi-view attach,
 and crash recovery.

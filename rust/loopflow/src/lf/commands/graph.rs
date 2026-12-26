@@ -20,6 +20,7 @@ use loopflow_execution::graph::ConcreteXor;
 use loopflow_execution::graph::GraphDefinition;
 use loopflow_execution::journal::{self, LfEventFields, LfEventType, LfNode};
 use loopflow_execution::ops::task::TaskRunStart;
+use loopflow_execution::ops::task_execution::TASK_RUN_ATTEMPTS;
 use loopflow_execution::ops::WorkBinding;
 use loopflow_execution::ops::{graph_process, tracker_events};
 use loopflow_execution::output::Colors;
@@ -38,27 +39,21 @@ use std::path::{Path, PathBuf};
 /// Run a graph: print pipeline header, then execute each skill sequentially.
 pub fn run(
     graph: &GraphDefinition,
+    items: &[ConcreteStep],
     message: Option<&str>,
     cli: &Cli,
     repo: &Path,
     binding: Option<&WorkBinding>,
 ) -> Result<()> {
-    let checkout = if binding.is_none() {
-        crate::lf::commands::run::implicit_binding(cli)?
-    } else {
-        None
-    };
-    let binding = binding.or(checkout.as_ref());
-    let items = compile_graph(graph, repo)?;
     // A named Graph runs here with the checkout's context; only `task run`
     // advances the Task's Graph and requires admission to start Task work.
-    print_pipeline_header(&graph.name, &items);
+    print_pipeline_header(&graph.name, items);
     let bound_message = binding
         .filter(|binding| !matches!(binding.work, WorkRef::Task(_)))
         .map(|binding| crate::lf::commands::run::bound_message(binding, message));
     execute(
         &graph.name,
-        &items,
+        items,
         ExecutionCursor::default(),
         bound_message.as_deref().or(message),
         cli,
@@ -117,41 +112,56 @@ pub struct StandaloneContinuation {
 }
 
 impl StandaloneContinuation {
-    /// Validate the requested move before claiming the parked run.
-    pub fn read(
-        run: &LfProcessId,
+    pub(super) fn read(
+        previous: LfProcessId,
+        cwd: PathBuf,
+        saved: &str,
+        waiting: bool,
         decision: Option<GraphDecision>,
         reason: Option<&str>,
     ) -> Result<Self> {
-        let parked = block_on(open_graph_store())?
-            .sqlite
-            .parked_graph(run)?
-            .with_context(|| format!("Run {run} is not parked at a checkpoint"))?;
-        if let Some(next) = parked.continued_by {
-            anyhow::bail!("Graph run {run} has already been continued by {next}");
-        }
-        let mut checkpoint: GraphCheckpoint = serde_json::from_str(&parked.checkpoint)?;
+        let mut checkpoint: GraphCheckpoint =
+            serde_json::from_str(saved).context("Cannot read the saved Flow position")?;
         let reason = reason.filter(|text| !text.trim().is_empty());
-        checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(
-            &checkpoint.graph.steps,
-            decision,
-            reason,
-        )?;
+        if waiting {
+            checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(
+                &checkpoint.graph.steps,
+                decision,
+                reason,
+            )?;
+        } else if let Some(reason) = reason {
+            let handoff = checkpoint
+                .cursor
+                .leaf_mut()
+                .progress
+                .handoff
+                .get_or_insert_default();
+            if !handoff.is_empty() {
+                handoff.push_str("\n\n");
+            }
+            handoff.push_str(reason);
+        }
         Ok(Self {
-            cwd: parked.cwd,
-            previous: run.clone(),
+            cwd,
+            previous,
             checkpoint,
         })
     }
 
     pub fn run(self, cli: &Cli) -> Result<()> {
-        let binding = crate::lf::commands::run::implicit_binding(cli)?;
+        use loopflow_execution::engine::Error;
+        let binding = crate::lf::commands::run::implicit_binding(cli).map_err(Error::preflight)?;
         let GraphCheckpoint {
             graph,
             cursor,
             message,
             ..
         } = self.checkpoint;
+        if let Some(place) = graph.place_of(&cursor) {
+            let skills = loopflow_execution::task_graph::reachable_skills(&graph.steps, &place);
+            super::run::check_launch_agents(cli, &self.cwd, binding.as_ref(), &skills)
+                .map_err(Error::preflight)?;
+        }
         loopflow_execution::engine::graph::carry(&graph.name)?;
         print_pipeline_header(&graph.name, &graph.steps);
         execute(
@@ -196,8 +206,12 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
         other => other.into(),
     };
     if json {
-        let entry =
-            loopflow_execution::graph::compiled::graph_catalog_entry(name, repo).map_err(error)?;
+        let entry = loopflow_execution::graph::compiled::graph_catalog_entry(
+            name,
+            repo,
+            crate::lf::navigation::command_delivery,
+        )
+        .map_err(error)?;
         println!("{}", serde_json::to_string(&entry)?);
     } else {
         let graph = loopflow_execution::graph::load_authored_graph(name, repo).map_err(error)?;
@@ -211,7 +225,10 @@ pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
 
 /// `lf flow ls [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
-    let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
+    let catalog = loopflow_execution::graph::compiled::graph_catalog(
+        repo,
+        crate::lf::navigation::command_delivery,
+    )?;
     if json {
         println!("{}", serde_json::to_string(&catalog)?);
         return Ok(());
@@ -243,17 +260,18 @@ fn catalog_lines(
                 (None, Some(description)) => description.clone(),
                 (None, None) => String::new(),
             };
-            if detail.is_empty() {
-                entry.name.clone()
-            } else {
-                format!("{:width$}  {detail}", entry.name)
-            }
+            use loopflow_execution::task_graph::GraphDelivery;
+            let delivery = match entry.workflow.as_ref().and_then(|outline| outline.delivery) {
+                Some(GraphDelivery::Land) => "lands",
+                Some(GraphDelivery::Publish) => "publishes",
+                _ => "",
+            };
+            format!("{:width$}  {delivery:9}  {detail}", entry.name)
+                .trim_end()
+                .to_owned()
         })
         .collect()
 }
-
-/// How many times one `lf task run` starts its Graph before giving up.
-const TASK_RUN_ATTEMPTS: u32 = 3;
 
 /// A Task run that must stop rather than retry, auto on or not.
 #[derive(Debug, thiserror::Error)]
@@ -848,7 +866,25 @@ fn execute(
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
         drop(admission);
-        let outcome = drive(&running, &mut cursor).await?;
+        if task_run.is_none() {
+            running.save_position(&cursor)?;
+        }
+        let result = drive(&running, &mut cursor).await;
+        if task_run.is_none()
+            && !matches!(
+                result,
+                Ok(GraphOutcome::Completed | GraphOutcome::StoppedAt(_))
+            )
+        {
+            if let (Some(step), Ok(Some(run))) = (
+                cursor.current_step(items),
+                running.store.sqlite.run_id_for_attempt(&running.process),
+            ) {
+                let step = loopflow_execution::task_graph::step_name(step);
+                eprintln!("Retry at {step} with `lf run {run}`.");
+            }
+        }
+        let outcome = result?;
         if let (Some(carrier), Some(task)) = (task_run, &running.task) {
             let current = cursor.current_step(items);
             let step = match (&outcome, current) {
@@ -1082,6 +1118,29 @@ enum StepKind<'a> {
 }
 
 impl RunningGraph<'_> {
+    fn position(&self, cursor: &ExecutionCursor) -> Result<String> {
+        Ok(serde_json::to_string(&GraphCheckpoint {
+            graph: CapturedGraph {
+                name: self.graph.to_owned(),
+                steps: self.steps.to_vec(),
+                ephemeral: false,
+                leaves_work_open: false,
+            },
+            cursor: cursor.clone(),
+            message: self.message.map(str::to_owned),
+            position: (cursor.index < self.steps.len())
+                .then(|| location(self.steps, cursor))
+                .transpose()?,
+        })?)
+    }
+
+    fn save_position(&self, cursor: &ExecutionCursor) -> Result<()> {
+        self.store
+            .sqlite
+            .save_standalone_position(&self.process, &self.position(cursor)?)?;
+        Ok(())
+    }
+
     /// Reserve the step about to spawn under the id minted for it, so the
     /// step finds its row however fast it ends.
     fn reserve_step(&self, step: &LfProcessId, cursor: &ExecutionCursor) -> Result<()> {
@@ -1314,6 +1373,7 @@ impl RunningGraph<'_> {
         }
         match status.code() {
             Some(0) => Ok((StepExit::Finished, step)),
+            Some(130) if !agent => Ok((StepExit::Interrupted, step)),
             // A turn someone else interrupted, such as a native takeover, is held.
             Some(3 | 130) => Ok((StepExit::Held, step)),
             _ => {
@@ -1677,31 +1737,17 @@ impl SkillExecutor for &RunningGraph<'_> {
                 .task_auto(task)?
                 .is_some_and(|mark| mark.state == AutoState::On));
         }
-        let checkpoint = GraphCheckpoint {
-            graph: CapturedGraph {
-                name: self.graph.to_owned(),
-                steps: self.steps.to_vec(),
-                ephemeral: false,
-            },
-            cursor: cursor.clone(),
-            message: self.message.map(str::to_owned),
-            position: Some(location(self.steps, cursor)?),
-        };
         let review = self.breakpoint_review(&stop.name, cursor)?;
         self.store
             .sqlite
-            .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
+            .park_graph(&self.process, &self.position(cursor)?)?;
         eprintln!("{review}");
         let run = self
             .store
             .sqlite
             .run_id_for_attempt(&self.process)?
             .context("a parked attempt belongs to a Run")?;
-        let (_, stop) = self
-            .store
-            .sqlite
-            .parked_attempt_for_run(&run)?
-            .context("a parked attempt is waiting")?;
+        let stop = self.store.sqlite.standalone_generation(&run)?;
         eprintln!("Continue with `lf run {run}@{stop}`.");
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
@@ -1725,6 +1771,8 @@ impl SkillExecutor for &RunningGraph<'_> {
             ) {
                 tracing::warn!(%task, %error, "could not record where the Task run goes on");
             }
+        } else if let Err(error) = self.save_position(cursor) {
+            tracing::warn!(%error, "could not save standalone Flow position");
         }
         Ok(())
     }

@@ -251,6 +251,167 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
+    use loopflow_execution::machine::{client::Connection, socket_path_at, ssh::sh_quote};
+    use loopflow_execution::store::{machines, opening::open_ephemeral};
+    use loopflow_storage::test_fixture::{bind_repository, repository};
+    use loopflow_test_support::MachineServer;
+    use serde_json::json;
+
+    let homes = tempfile::tempdir().unwrap();
+    let root = homes.path().canonicalize().unwrap();
+    let laptop = root.join("laptop");
+    let mini = root.join("mini");
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let ssh = format!(
+        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
+        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
+    );
+    let _env = EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
+    std::env::set_var("LF_HOME", &laptop);
+    let path = std::env::var("PATH").unwrap();
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    let local = open_ephemeral(&laptop.join("loopflow.db")).unwrap();
+    let remote = open_ephemeral(&mini.join("loopflow.db")).unwrap();
+    let peer = machines::local_machine(&remote).unwrap().id;
+    machines::add_machine(&local, &peer, "mini", "Mini").unwrap();
+    let stale = repository(&local, laptop.join("missing").to_str().unwrap());
+    bind_repository(&remote, mini.join("missing").to_str().unwrap(), &stale);
+
+    let repo = TestRepo::new();
+    let cli = |args: &[&str]| -> Value {
+        serde_json::from_str(&read(repo.path(), &laptop, args, None)).unwrap()
+    };
+    let server = MachineServer::start_with_path(lf, &laptop, &path);
+    let peer_server = MachineServer::start(lf, &mini);
+    // The peer can answer status before its background identity read finishes.
+    let socket = socket_path_at(&mini).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
+        connection
+            .welcome()
+            .machine
+            .as_ref()
+            .and_then(|machine| machine["id"].as_str())
+            == Some(peer.as_str())
+    }) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Mini did not advertise its Machine identity"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let known = json!({"state":"known", "repositories":[stale]});
+    let live = cli(&["machine", "state", "--json"]);
+    assert_eq!(live["set_aside"], known);
+    let reading = &live["machines"][1]["reading"];
+    assert_eq!(reading["kind"], "live", "{live}");
+    let cached =
+        json!({"kind":"cached", "at":reading["value"]["observed_at"], "value":reading["value"]});
+    let check = |fleet: &Value| {
+        assert_eq!(fleet["machines"][1]["reading"], cached, "{fleet}");
+        assert_eq!(fleet["set_aside"], known);
+    };
+    fs::write(mini.join("down"), "").unwrap();
+    drop(peer_server);
+    drop(server);
+    let offline = std::process::Command::new(lf)
+        .env_clear()
+        .env("HOME", &laptop)
+        .env("LF_HOME", &laptop)
+        .env("PATH", &path)
+        .current_dir(repo.path())
+        .args(["machine", "state", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        offline.status.success(),
+        "{}",
+        String::from_utf8_lossy(&offline.stderr)
+    );
+    check(&serde_json::from_slice(&offline.stdout).unwrap());
+
+    let _server = MachineServer::start_with_path(lf, &laptop, &path);
+    check(&cli(&["machine", "state", "--json"]));
+    check(&cli(&["ready", "--json"]));
+    let listing = read(repo.path(), &laptop, &["work", "ls", "--all"], None);
+    assert!(
+        listing.contains("Set aside (1)")
+            && listing.contains(stale.as_str())
+            && listing.contains("Mini"),
+        "{listing}"
+    );
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let feed = viewer
+        .subscribe(loopflow::lf::commands::read::Read::MachinesState { status: None })
+        .unwrap();
+    check(&viewer.reading(&feed).unwrap().unwrap()["body"]);
+}
+
+#[test]
+fn machines_state_filters_after_protecting_attended_work() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::{contract::WorkExecutionStatus, id::WorkId, plan::PlanField};
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let missing = home.path().join("missing");
+    let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
+    let repository = WorkId::parse(id.as_str()).unwrap();
+    let work = WorkId::new();
+    store
+        .save_work(&work, &[PlanField::Parent(Some(repository.clone()))], None)
+        .unwrap();
+    store.set_work_attended(&work, true, None).unwrap();
+    let cli = |args: &[&str]| -> Value {
+        serde_json::from_str(&read(repo.path(), home.path(), args, None)).unwrap()
+    };
+    let known = json!({"state":"known","repositories":[]});
+    let offline = cli(&["machine", "state", "--json"]);
+    assert_eq!(
+        offline["machines"][0]["reading"]["value"]["works"][0]["work_id"],
+        json!(work)
+    );
+    assert_eq!(offline["set_aside"], known);
+
+    let _server = Server::start(repo.path(), home.path());
+    let ready = cli(&["ready", "--json"]);
+    assert_eq!(ready["machines"][0]["reading"]["value"]["works"], json!([]));
+    assert_eq!(ready["set_aside"], known);
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let feed = viewer
+        .subscribe(Read::MachinesState {
+            status: Some(vec![WorkExecutionStatus::Waiting]),
+        })
+        .unwrap();
+    let mut next = || viewer.reading(&feed).unwrap().unwrap()["body"].take();
+    assert_eq!(next()["set_aside"], known);
+    store.set_work_attended(&work, false, None).unwrap();
+    let after = next();
+    assert_eq!(after["machines"][0]["reading"]["value"]["works"], json!([]));
+    assert_eq!(
+        after["set_aside"],
+        json!({"state":"known","repositories":[repository]})
+    );
+    assert_eq!(
+        cli(&["machine", "state", "--json"])["set_aside"],
+        after["set_aside"]
+    );
+}
+
+#[test]
 fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     use std::io::Write;
 
@@ -640,6 +801,294 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
 }
 
 #[test]
+fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::MeasuredOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
+    use loopflow_storage::steer::SteerDeliveryMode;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let database = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let session = "session_00000000000040008000000000000000";
+    store.test_session(
+        session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let ledger = rusqlite::Connection::open(&database).unwrap();
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
+            [session],
+        )
+        .unwrap();
+    let change = Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.into(),
+        },
+        body: "Keep it readable".into(),
+        delivery: SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: None,
+    };
+    let send = || {
+        Connection::open()
+            .unwrap()
+            .request_with_key(&change, "one")
+            .unwrap()
+    };
+    let server = Server::start(repo.path(), home.path());
+    let (first, again) = std::thread::scope(|scope| {
+        let first = scope.spawn(send);
+        let again = send();
+        (first.join().unwrap(), again)
+    });
+    assert_eq!(again.result, first.result);
+    assert_eq!(again.revisions, first.revisions);
+    assert!(first.revisions.is_some());
+    let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
+    store.deliver_session_steers(session, &[id]).unwrap();
+    let private: String = ledger
+        .query_row(
+            "SELECT request_id FROM creation_receipts WHERE kind='steer.send'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(loopflow_execution::engine::creation::lookup(&private)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        Connection::open()
+            .unwrap()
+            .query(Read::CreationGet {
+                creation_id: private,
+                work_id: None,
+                machine: None,
+            })
+            .unwrap()
+            .result,
+        Value::Null
+    );
+
+    let measured = MeasuredOperation::Write {
+        change: change.clone(),
+    };
+    let replay_measured = || {
+        let reply = Connection::open()
+            .unwrap()
+            .request_with_key(&measured, "one")
+            .unwrap();
+        assert_eq!(reply.result["result"], first.result);
+        assert!(reply.result["work"].is_object());
+        assert_eq!(reply.revisions, first.revisions);
+    };
+    let replay_plain = || {
+        let reply = send();
+        assert_eq!(reply.result, first.result);
+        assert_eq!(reply.revisions, first.revisions);
+    };
+    let invalid = |operation: Value| {
+        let err = Connection::open()
+            .unwrap()
+            .request_with_key(operation, "one")
+            .unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<Error>().unwrap().code,
+            ErrorCode::Invalid
+        );
+    };
+    replay_measured();
+    replay_plain();
+    drop(server);
+    drop(store);
+    ledger
+        .execute_batch(
+            "UPDATE agent_sessions SET agent_ended_at=42;
+        UPDATE store_revisions SET revision=revision+1 WHERE domain='planning';
+        UPDATE command_answers SET answered_at=answered_at-86400;",
+        )
+        .unwrap();
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let _server = Server::start(repo.path(), home.path());
+    // Another write sweeps the stale answer, even when that write is refused.
+    assert!(Connection::open()
+        .unwrap()
+        .request_with_key(&change, "fresh")
+        .is_err());
+    assert_eq!(
+        ledger
+            .query_row(
+                "SELECT COUNT(*) FROM command_answers WHERE request_id='one'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    for (field, value) in [
+        ("body", serde_json::json!("Keep it readable ")),
+        ("delivery", serde_json::json!("after_turn")),
+        (
+            "work_id",
+            serde_json::json!(loopflow_model::durable::TaskId::new()),
+        ),
+        (
+            "machine",
+            serde_json::json!(store.saved_local_machine().unwrap().id),
+        ),
+        (
+            "target",
+            serde_json::json!({"kind":"session","session_id":"session_00000000000040008000000000000001"}),
+        ),
+    ] {
+        let mut other = serde_json::json!(change);
+        other[field] = value;
+        invalid(other);
+        assert!(store.command_answer("one").unwrap().is_none());
+    }
+    replay_measured();
+    replay_plain();
+    assert_ne!(
+        first.revisions,
+        Some(loopflow_model::revisions::Revisions::planning(
+            store.planning_revision().unwrap()
+        ))
+    );
+    assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
+    assert!(!store.has_undelivered_steers(session).unwrap());
+}
+
+#[test]
+fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
+    use loopflow_model::id::WorkId;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let registered =
+        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let store = &registered.store.sqlite;
+    let task = &registered.task;
+    let ledger = rusqlite::Connection::open(&registered.database).unwrap();
+    ledger
+        .execute("DELETE FROM task_primary_sessions", [])
+        .unwrap();
+    let events = || store.task_events_after(&task.id, 0).unwrap().len();
+    let before = events();
+    let comments = || store.task_comment_thread(&task.id).unwrap().thread.comments;
+    let existing = comments().len();
+    let _server = Server::start(repo.path(), home.path());
+    // The private socket accepts peer frames from Machine clients. Neither
+    // an unrelated repository nor a different origin can reuse a local key.
+    let check_peer = |change: &Write, key: &str| {
+        use loopflow::server::wire::REVISION;
+        use loopflow_execution::machine::wire::{Secrets, Selection, Sender, MACHINE_CLIENT};
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        let mut socket = UnixStream::connect(loopflow::server::socket_path().unwrap()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut reader = BufReader::new(socket.try_clone().unwrap());
+        let mut exchange = |frame: Value| -> Value {
+            writeln!(socket, "{frame}").unwrap();
+            let mut answer = String::new();
+            reader.read_line(&mut answer).unwrap();
+            serde_json::from_str(&answer).unwrap()
+        };
+        let welcome = exchange(
+            serde_json::json!({"type":"hello","revision":REVISION,"min_revision":REVISION,
+            "client":{"kind":MACHINE_CLIENT,"platform":"test","name":"peer","version":"0"}}),
+        );
+        assert_eq!(welcome["type"], "welcome");
+        for (repository, expected) in [
+            (loopflow_model::durable::RepositoryId::new(), "not_found"),
+            (task.repository_id.clone(), "invalid"),
+        ] {
+            let sender = Sender {
+                repository,
+                selection: Selection::origin_only().unwrap(),
+                secrets: Secrets::default(),
+            };
+            let refused = exchange(
+                serde_json::json!({"type":"peer_request","id":"peer","operation":change,
+                "sender":sender,"idempotency_key":key}),
+            );
+            assert_eq!(refused["code"], expected, "{refused}");
+        }
+    };
+    for key in [
+        task.id.as_str(),
+        task.wave_id.as_ref().unwrap().as_str(),
+        task.repository_id.as_str(),
+    ] {
+        let change = Write::SteerSend {
+            target: SteerTarget::Work {
+                work_id: WorkId::parse(key).unwrap(),
+            },
+            body: "After this turn".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            work_id: None,
+            machine: None,
+        };
+        let send = || {
+            Connection::open()
+                .unwrap()
+                .request_with_key(&change, key)
+                .unwrap()
+        };
+        let first = send();
+        if key == task.id.as_str() {
+            check_peer(&change, key);
+        }
+        let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
+        assert!(matches!(
+            store.retract_steer(&id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+        ledger
+            .execute("DELETE FROM command_answers WHERE request_id=?1", [key])
+            .unwrap();
+        if key == task.id.as_str() {
+            check_peer(&change, key);
+        }
+        let again = send();
+        assert_eq!(again.result, first.result);
+        assert_eq!(again.revisions, first.revisions);
+    }
+    assert_eq!(events(), before + 1);
+    let comments = comments();
+    assert_eq!(comments.len(), existing + 1);
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment.body.starts_with("After this turn"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        ledger
+            .query_row(
+                "SELECT COUNT(*) FROM steers WHERE delivery_mode='after_turn'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        3
+    );
+}
+
+#[test]
 fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
@@ -839,7 +1288,6 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 #[test]
 fn session_turn_diff_endpoints_open_in_task_diff() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::git::turn_snapshots::{self, Boundary};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::SessionTurnDiff;
 
@@ -848,9 +1296,6 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let repo = TestRepo::new();
     let cwd = repo.path().canonicalize().unwrap();
-    repo.create_file("source.txt", "before\n");
-    repo.stage_all();
-    repo.commit("Snapshot base");
     let registered = support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let session = store.test_session(
@@ -858,10 +1303,41 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         &loopflow_storage::session_record::new_artifact_key(),
     );
     store.relocate_session(session.id.as_str(), &cwd).unwrap();
-    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::Start, None);
+    // Exercise the read endpoints with published snapshots without relying
+    // on the live capture deadline under CI load.
+    let base = repo.head_sha();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let snapshot = |boundary, sequence| {
+        repo.stage_all();
+        repo.commit(
+            &serde_json::json!({
+                "version": 1,
+                "session_id": session.id,
+                "boundary": boundary,
+                "recorded_at": now.as_secs(),
+                "head_oid": base,
+            })
+            .to_string(),
+        );
+        let reference = format!("refs/lf/turns/{}/{sequence:020}", session.id);
+        let output = std::process::Command::new("git")
+            .current_dir(&cwd)
+            .args(["update-ref", &reference, "HEAD"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    repo.create_file("source.txt", "before\n");
+    snapshot("start", now.as_nanos());
     repo.create_file("source.txt", "after\n");
     repo.create_file("new.txt", "new\n");
-    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::End, None);
+    snapshot("end", now.as_nanos() + 1);
     drop(store);
 
     let _server = Server::start(&cwd, home.path());
@@ -1757,7 +2233,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         .create_named_worktree("delivery")
         .canonicalize()
         .unwrap();
-    let task: Value = serde_json::from_str::<serde_json::Value>(&read(
+    let created: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
         &[
@@ -1771,8 +2247,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         ],
         None,
     ))
-    .unwrap()["task"]
-        .clone();
+    .unwrap();
     let session: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
@@ -1782,18 +2257,26 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     .unwrap();
     assert_ne!(session["cwd"], destination.to_str().unwrap());
     let _server = Server::start(repo.path(), home.path());
-    let before = processes(&home.path().join("loopflow.db"));
+    let database = home.path().join("loopflow.db");
+    let before = processes(&database);
     let bound = server_write(Write::SessionBind {
         session_id: session["id"].as_str().unwrap().into(),
         work_id: None,
         machine: None,
-        task: task["id"].as_str().unwrap().into(),
+        task: created["task"]["id"].as_str().unwrap().into(),
         preview: false,
     });
     assert_eq!(bound["id"], session["id"]);
     assert_eq!(bound["cwd"], session["cwd"]);
     assert_eq!(bound["primary_scope"], "task");
-    assert_eq!(processes(&home.path().join("loopflow.db")), before);
+    assert_eq!(bound.get("agent_process_id"), Some(&Value::Null));
+
+    // The server must leave this prepared Session alone even after any recovery backoff.
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let due = loopflow_execution::ops::recovery::due_task_conversations(&store, i64::MAX).unwrap();
+    assert!(due.now.is_empty(), "{due:?}");
+    assert_eq!(due.next_at, None);
+    assert_eq!(processes(&database), before);
 }
 
 /// The repository's own Work, which top-level Work is filed under.
@@ -2513,6 +2996,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::RunList { .. }
         | Read::SessionInventory { .. }
         | Read::RepoPath { .. }
+        | Read::MachineFileAccess {}
         | Read::MachineDoctor {}
         | Read::RepoCi { .. } => (
             [
@@ -2594,6 +3078,7 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
+        Read::PortfolioGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
@@ -2667,15 +3152,20 @@ fn server_operations_match_their_lf_commands() {
             continue;
         };
         if matches!(query, Read::MachineDoctor {}) {
-            // The CLI and server read the Machine's PTY usage at different times.
+            assert_eq!(
+                served["file_access"],
+                server_read(Read::MachineFileAccess {})
+            );
+            // PTY usage and free disk space can change between the two reads.
             for report in [&mut served, &mut printed] {
-                let ptys = report["checks"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|check| check["name"] == "ptys")
-                    .expect("machine doctor reports PTY usage");
-                *ptys = serde_json::json!({"name": "ptys"});
+                let checks = report["checks"].as_array_mut().unwrap();
+                for name in ["ptys", "disk"] {
+                    let check = checks
+                        .iter_mut()
+                        .find(|check| check["name"] == name)
+                        .unwrap_or_else(|| panic!("machine doctor reports {name}"));
+                    *check = serde_json::json!({"name": name});
+                }
             }
         }
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");
@@ -2763,6 +3253,7 @@ fn server_operations_match_their_lf_commands() {
         // repository and its remote; their spellings are compared below.
         | Write::FlowRun { .. }
         | Write::SkillRun { .. }// configuration_edits_use_the_server_without_work_processes covers settings.
+        | Write::PortfolioSet { .. }
         | Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
@@ -3409,6 +3900,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             (path(directory), spelled)
         }
 
+        Write::PortfolioSet { .. } => {
+            unreachable!("portfolio membership is exercised over the wire")
+        }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
@@ -3673,8 +4167,11 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     );
 }
 
-// A cold SSH relay goes through ensure(), just like install server.
-fn verification_relay(repo: &Path, home: &Path) -> std::process::Command {
+fn verification_server_command(
+    repo: &Path,
+    home: &Path,
+    subcommand: &str,
+) -> std::process::Command {
     use std::os::unix::fs::PermissionsExt;
 
     let tool = |name: &str, script: &str| {
@@ -3694,7 +4191,7 @@ fn verification_relay(repo: &Path, home: &Path) -> std::process::Command {
     let probe = tool("ssh", "touch \"$HOME/unexpected-probe\"; exit 1");
     let mut command = isolated_lf::isolated_command(repo, home);
     command
-        .args(["server", "connect"])
+        .args(["server", subcommand])
         .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
         .env("SHELL", probe)
         .env("LF_BIN", launcher);
@@ -3841,8 +4338,7 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
         conn.execute(r#"INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
              VALUES('edit',?1,'task_title','field','{"field":"task_title","value":"Pending"}','queued','linear')"#,
              [work.as_str()]).unwrap();
-        rusqlite::Connection::open(&history)
-            .unwrap()
+        loopflow_storage::history::fixture_writer(&db)
             .execute_batch("DROP INDEX IF EXISTS turns_usage; PRAGMA user_version=6;")
             .unwrap();
     }
@@ -3886,9 +4382,10 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
             name: "Verified".into(),
         })
     };
-    let mut relay = verification_relay(repo, home);
+    // A cold SSH relay goes through ensure(), just like install server.
+    let mut relay = verification_server_command(repo, home, "connect");
     let mut last = None;
-    for _ in 0..2 {
+    for attempt in 0..2 {
         check_held_peer(&mut relay);
         let running = status().unwrap();
         assert!(running.ready);
@@ -3911,22 +4408,44 @@ fn held_server_verifies_the_store_across_ordinary_starts() {
         assert_eq!(doctor["checks"][0]["status"], "ok", "{doctor}");
         assert_eq!(doctor["checks"][1]["name"], "verification-hold");
         assert_eq!(doctor["checks"][1]["status"], "warn");
+        assert!(doctor["file_access"].is_null(), "{doctor}");
         verify(&["work", "ls", "--json"]);
         let machines = verify(&["machine", "state", "--json"]);
-        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
         assert_eq!(
-            machines[1]["reading"]["reason"], "held for store verification",
+            machines["machines"][0]["reading"]["kind"], "live",
+            "{machines}"
+        );
+        assert_eq!(
+            machines["machines"][1]["reading"]["reason"], "held for store verification",
             "{machines}"
         );
         verify(&["ready", "--json"]);
         verify(&["session", "ls", "--json"]);
         verify(&["worktree", "ls", "--json"]);
         verify(&["config", "show", "--json"]);
-        let rejected = isolated_lf(repo, home, &["work", "create", "should-fail"])
-            .wait_with_output()
-            .unwrap();
-        assert!(!rejected.status.success());
-        assert!(String::from_utf8_lossy(&rejected.stderr).contains("lf server resume"));
+        for args in [
+            ["work", "create", "should-fail"],
+            ["machine", "doctor", "--disk"],
+        ] {
+            let rejected = isolated_lf(repo, home, &args).wait_with_output().unwrap();
+            assert!(!rejected.status.success(), "{args:?}");
+            assert!(String::from_utf8_lossy(&rejected.stderr).contains("lf server resume"));
+        }
+        if attempt == 0 {
+            let restarted = verification_server_command(repo, home, "restart")
+                .output()
+                .unwrap();
+            assert!(
+                restarted.status.success(),
+                "{}",
+                String::from_utf8_lossy(&restarted.stderr)
+            );
+            assert!(home.join("verification-hold").exists());
+            assert!(!home.join("unexpected-probe").exists());
+            assert_eq!(versions(), before);
+            assert_eq!(fs::read(&history).unwrap(), bytes);
+            continue;
+        }
         let pid = fs::read_to_string(home.join("pid")).unwrap();
         assert!(std::process::Command::new("/bin/kill")
             .args(["-TERM", pid.trim()])
@@ -4021,11 +4540,6 @@ fn work_reads_with_absent_or_empty_history() {
             fs::write(&history, []).unwrap();
         }
         cli(&["work", "create", "--title", "Probe history", "--json"]);
-        assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
-        fs::remove_file(&history).unwrap();
-        if empty {
-            fs::write(&history, []).unwrap();
-        }
         let check_work = || {
             assert!(cli(&["work", "ls", "--json"]).contains("Probe history"));
             if empty {
@@ -4036,11 +4550,13 @@ fn work_reads_with_absent_or_empty_history() {
         };
         check_work();
 
-        // Ordinary Machine and Session reads can initialize history.
-        // Under the hold they must leave even an empty file untouched.
+        // Held verification reads leave missing and empty history untouched.
         cli(&["server", "hold"]);
         let machines: Value = serde_json::from_str(&cli(&["machine", "state", "--json"])).unwrap();
-        assert_eq!(machines[0]["reading"]["kind"], "live", "{machines}");
+        assert_eq!(
+            machines["machines"][0]["reading"]["kind"], "live",
+            "{machines}"
+        );
         cli(&["session", "ls", "--json"]);
         check_work();
     }

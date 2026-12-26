@@ -23,6 +23,7 @@ struct SettingsWork: Equatable {
 @MainActor @Observable
 final class ScopedSettingsModel {
     let location: ServerLocation
+    var fileAccess: Result<FileAccess?, Error>?
     var work = SettingsWork() {
         didSet {
             guard work != oldValue else { return }
@@ -58,6 +59,15 @@ final class ScopedSettingsModel {
     func select(checkout: String?, wave: WorkId? = nil) {
         guard checkout != work.checkout || wave != work.wave else { return }
         work = SettingsWork(checkout: checkout, wave: wave)
+    }
+
+    func refreshFileAccess() async {
+        do {
+            let access = try await ServerClient.read(.machineFileAccess, location: location).decode(FileAccess?.self)
+            if !Task.isCancelled { fileAccess = .success(access) }
+        } catch {
+            if !Task.isCancelled { fileAccess = .failure(error) }
+        }
     }
 
     func refresh() {

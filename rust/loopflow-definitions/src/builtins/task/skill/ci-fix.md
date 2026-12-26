@@ -8,7 +8,7 @@ Fix failing CI checks and leave the repaired PR published with auto-merge enable
 
 Nobody is here to answer questions. Done means the fixed head is published and armed — a local commit isn't done.
 
-1. **Sync first:** `lf commit` if needed, then `lf sync` and resolve any conflicts before reading CI. Keep the failed SHA you were given even when local `HEAD` moves.
+1. **Sync first:** `lf commit` if needed, then `lf sync` and resolve any conflicts before reading CI. If `lf sync` reports `needs judgment`, stop and report blocked with its summary instead of forcing a manual resolution. Keep the failed SHA you were given even when local `HEAD` moves.
 2. **Read the published head's failures** (from provided details or):
    ```bash
    gh pr view --json number,headRefName,headRefOid,url

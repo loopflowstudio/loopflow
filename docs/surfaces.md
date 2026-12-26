@@ -153,80 +153,154 @@ Machine is live and healthy.
 ┌───────────────────────────┬────────────────────────────────────────────────────────┐
 │ ● ● ●                  ◧  │ ‹ ›  Studio / Delivery  Wire server         ● 3   ⚠ 1  │
 │ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2      │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
-│                           │ ├──────────────────────────────┤ ├───────────────────┤ │
-│ ▾ platform                │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
-│   ● wire-server     mini  │ │ the transport suite.         │ │                   │ │
-│     Wire server transport │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│ Portfolio              M  │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
+│ Waiting 3 Working 2 Att.  │ ├──────────────────────────────┤ ├───────────────────┤ │
+│                           │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
+│ ▾ platform                │ │ the transport suite.         │ │                   │ │
+│   ● wire-server           │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
 │   ○ delivery              │ │                              │ │ ▸ Proof-of-work   │ │
-│     Ship PR landing       │ ├──────────────────────────────┤ │   receipts · 4    │ │
-│ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
+│ ▸ billing                 │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│                           │ │ Checkpoint · ship-review     │ │                   │ │
 │                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
 │                           │ ├──────────────────────────────┤ │ Children,         │ │
 │                           │ │ Steer …                      │ │ Workspaces,       │ │
-│ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
+│ ⚙             4 set aside │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Open a Work from the sidebar or press **⌘K** to find it. Use **Companion**
-to review changes, read files and follow the workflow beside your conversation.
+Desktop starts on **Portfolio** (`M`) unless it has a saved visit to restore.
+Projects appear at the top level with right-aligned counts. The default view
+sets aside inactive temporary and missing checkouts. Expand a project in
+**Portfolio** or the sidebar, or press **⌘K** to search. Opening Work shows
+its existing conversation without changing attendance or starting a Session
+or Run. Use **Companion** to review changes, read files and follow the workflow
+beside your conversation.
 
-- **Sidebar tree and quiet status.** The sidebar lists your attended Work under
-  its parent hierarchy (unattended ancestors appear as quiet group rows so
-  collapse and status rollup keep working; with none attended, the sidebar
-  reads **Nothing attended.**). Each row shows its short name (or title when
-  unnamed), with the full title below in Comfortable density. Remote Work
-  shows its owning Machine on the right when space permits. Healthy
-  rows carry no trailing status words. A single leading `6 pt` dot marks state
-  from live Machine reports: **amber** for **Waiting** (an unanswered checkpoint
-  addressed to you or a blocked PR landing), **red** for failed **Stopped**
-  (a failed Run or CI incident), a **hollow neutral dot** for **Working**
-  (a live Run moving with no open reply or stop), a **muted neutral dot** for
-  normal **Stopped** (held or interrupted), and blank for **Idle**. Pausing Work
-  clears its failure dot on that Machine. Expanded parents show only their own
-  state. Collapsed parents roll up the highest-priority descendant dot and show
-  a subtle marker when they contain the active Work. Hover any dot for the full
-  status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
-  or prefix type-ahead. The sidebar footer holds Settings (**⌘,**).
-- **Attend and Unattend.** Click **Attend** to add Work to your sidebar.
-  Press **⌘W** on an attended page or hover its row and click **×** to stop
-  attending it. The row can still appear if it groups attended children or
-  matches a status filter.
+- **Portfolio (`M`).** Switch between **Projects** and **All records**,
+  filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
+  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  title, short name, or tracker identifier and only the start of a Work ID,
+  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+  and pickers, a title or short name match also includes descendants.
+  When space is tight, the filters share one menu.
 
-  Unattending the current Work opens the nearest attended ancestor or
-  **All Work**. If you attend both **platform** and **wire-server** above,
-  **⌘W** on **wire-server** opens **platform**. Press **⌘[** to return to
-  your draft without attending **wire-server** again.
+  ```text
+  [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
+
+  Work                            Open  Waiting  Working  Stopped  State
+  ────────────────────────────────────────────────────────────────────────────────────
+  ▾ loopflow                        11        2        1
+    ▾ platform                       2        1        1
+      ● wire-server                                                Waiting
+      ○ delivery                                                   Working
+    ▸ billing                        7        1
+  ▸ api  loopflowstudio/api          3
+  ▸ docs                             1
+  ```
+
+  - **Columns and drill-down.** A canvas at least `700 pt` wide shows **Work**,
+    **Open**, **Waiting**, **Working**, **Stopped** and **State**. **Open**
+    counts unended descendants at every depth. Zero counts stay blank.
+    **State** shows the leaf status, a Machine's `as of` time for Work known
+    only from cached reports, or a reason in **All records**. Clicking a
+    row's **Waiting**, **Working**, or **Stopped** count drills down
+    into that branch. Choose **All** to return to the tree with your
+    expansions intact. Narrower canvases keep **Work**,
+    **Open**, and **State**, folding counts into phrases such as
+    `2 waiting · 1 stopped`. **Waiting** counts each Work once. The header
+    `● N` trigger counts live stops.
+  - **Names and disambiguation.** Each row shows the short name or title on
+    one line. Hover the name for the full title and tracker identifier. Open
+    the Work to see its title in the window header. When projects share a name,
+    Desktop adds a label beside each name in **Portfolio**, the sidebar,
+    **⌘K** and **⌃Tab**. For example, `api  north/api` and `api  south/api`
+    both match `api`. Search ignores the added labels. Desktop uses the first
+    detail that distinguishes the projects in view, trying remote `owner/repo`,
+    checkout parent folder, reporting Machine label, short Work ID and full
+    ID in that order.
+  - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
+    `→`, collapse or step out with `←`, and press `Return` to open the Work.
+    Press **⌘[** (Back) to return to **Portfolio** with your scroll position
+    and cursor restored. Right-click a row to **Attend** or **Unattend**.
+    Unbound Workspaces and Sessions appear at the bottom under **All**, where
+    a local unbound Session can be bound to Work from its Page. Provider limits
+    appear above the table. Machines reporting an identical limit share one
+    callout with their names and any cached reading times.
+  - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
+    share the [server's set-aside list](server.md#machine-routing).
+    A registered repository stays in **Projects** if any Machine reports a
+    current checkout or execution in its subtree (attended or held Work,
+    live or dormant Sessions, live Workspaces, or an unended primary Run).
+    Open plans alone do not keep a missing or temporary checkout visible.
+    Unreadable checkouts stay current unless removed, excluded by manual
+    membership, or superseded by another ID. Deleted temporary checkouts
+    report `temporary`.
+    If a Machine has no live or cached reading, every repository stays
+    visible and the footer names each missing Machine.
+    Switch to **All records** or click **N set aside** in the sidebar footer
+    to see each Machine's reason. Hover a clipped reason to read it in full.
+    Searching in **Projects** with zero matches
+    offers a one-click jump (**N matches in set-aside records**) when set-aside
+    records match. Your **Projects │ All records** scope persists in window
+    preferences without entering Back/Forward history.
+- **Sidebar tree and quiet status.** The sidebar renders the same recursive
+  project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
+  a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
+  filter chips. Expansion and selection are shared with **Portfolio**, so
+  expanding a branch in either keeps it open in both, and opening any Work
+  reveals its ancestors in the tree without altering attendance. The sidebar
+  always lists **Projects**; set-aside records stay in **Portfolio → All
+  records**. Each row is single-line with its short name (plus any project
+  disambiguator) and carries no trailing status words when healthy. Attended
+  rows show a quiet trailing bell icon; hover or keyboard focus reveals a bell
+  button to **Attend** or **Unattend**. A single leading `6 pt` dot marks state
+  from live Machine reports: **amber** for **Waiting** (an unanswered
+  checkpoint addressed to you or a blocked PR landing), **red** for failed
+  **Stopped** (a failed Run or CI incident), a **hollow neutral dot** for
+  **Working** (a live Run moving with no open reply or stop), a **muted neutral
+  dot** for normal **Stopped** (held or interrupted), and blank for **Idle**.
+  Pausing Work clears its failure dot on that Machine. Expanded parents show
+  only their own state. Collapsed parents roll up the highest-priority
+  descendant dot and show a subtle marker when they contain the active Work.
+  Hover any dot for the full status sentence and Machine. Navigate the tree
+  with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The Portfolio
+  shortcut takes precedence over type-ahead. The sidebar footer holds Settings
+  (**⌘,**) on the left. **N set aside** opens **Portfolio → All records** and
+  clears the Portfolio search and status filters. If a Machine hasn't reported,
+  the footer shows **Nothing set aside** and names that Machine.
+- **Attend and Unattend.** Attendance controls who receives checkpoints and
+  which conversations wake automatically. Click the bell in the **Brief**
+  header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
+  You can also right-click a row in **Portfolio**. Changing attendance keeps
+  the current Work open. Closing the window leaves attendance unchanged.
+
+  - **Attending** a Work routes its checkpoints to you on the owning Machine.
+    Its primary conversation can answer for unattended Work beneath it.
+  - **Unattending** stops waking this Work's conversation automatically.
+    The nearest attended ancestor with an open, interactive primary conversation
+    on the same Machine receives its checkpoints. If none qualifies, they
+    still come to you.
 
   If the Machine refuses, Desktop restores attendance unless another window
-  already stopped attending that Work. Desktop reopens the previous page
-  unless you selected another page or reselected **All Work**.
-  See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
-- **Sidebar filters.** **Waiting** carries the live waiting count and lists
-  that exact set: every unended Work across live reports in `waiting` state (an
+  already changed it. See
+  [who receives checkpoints](orchestration.md#where-a-person-takes-part).
+- **Sidebar filters.** **Waiting** lists unended Work in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching
-  `lf ready`), including Work you aren't attending yet. Checkpoints addressed to
+  `lf ready`), including Work you aren't attending. Checkpoints addressed to
   a parent's Session stay out of Waiting. **Working** lists live working Runs
-  outside Waiting. Failed Runs and CI incidents stay out of **Waiting** and
-  appear under **Stopped** in **All Work** (while keeping their failure dot in
-  the sidebar and posting notifications when newly failing). When multiple
-  Machines are registered, a **Machine** menu filters by Machine (hidden on
-  single-Machine setups). Clearing filters returns to your attended Work tree.
-- **All Work.** **All Work** (`M`) shows the full Work tree plus unbound
-  Sessions and Workspaces in a column-aligned table (replacing the retired
-  **Ready** route; saved preferences referencing Ready open **All Work**).
-  Search by title, ID, or Area, or filter by **All**, **Waiting**, **Working**,
-  **Stopped**, or **Idle** (sharing the same status filter as the sidebar).
-  A status match needs a live Machine report. The table keeps the matching
-  rows’ ancestors for context. Provider limits appear
-  in an inline callout above the table. Empty cells stay blank rather than
-  showing `—`, and clicking a row opens its Work. You can bind a local unbound
-  Session to its Work from its Page.
+  outside Waiting. The counts cover the fleet, with each Work counted once.
+  **Attended** narrows the tree to attended Work and its ancestors and can
+  combine with the status and Machine filters. Failed Runs and CI incidents
+  stay out of **Waiting** and appear under **Stopped** in **Portfolio**.
+  Their failure dot remains in the sidebar and new failures trigger
+  notifications. If you have multiple Machines, use the **Machine** menu to
+  narrow the tree to one. Clearing filters returns to the full project tree.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
   sidebar search trigger. It carries icon buttons for Back/Forward (`‹ ›`),
-  clickable muted ancestors (`Studio / Delivery`, dropping left ancestors when
-  narrow) beside the active Work title once in crisp semibold sans, a trailing
+  clickable muted ancestors (starting at **Portfolio** and using short names,
+  dropping left ancestors when narrow) beside the active Work's full title once
+  in crisp semibold sans, a trailing
   `● N` waiting trigger (opening the Waiting popover listing every live
   checkpoint and blocked landing across Machines), and a compact warning icon
   plus count when any Machine has a disk notice or cached/unreachable report
@@ -240,6 +314,18 @@ to review changes, read files and follow the workflow beside your conversation.
 - **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
   modes, files in the selected bound Workspace and available commands. **Esc**
   returns focus to the previous pane or terminal.
+  - **⌘K** lists only Work that matches directly. Exact tracker identifiers
+    and Work IDs come first, ahead of recent visits and commands, before
+    Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
+    to open `LOO-12` even when `LOO-120` also matches.
+  - **⌘K** skips repositories and Work set aside by **Projects**, even when
+    Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
+    You can still find `My Work` and ended Work under current projects.
+  - Choose **N matches in set-aside records** to open **Portfolio → All
+    records** with your search and no status or branch filters. This row
+    appears before files when fewer than 80 catalog results match. The count
+    includes open matches and open descendants of matching titles or short
+    names. It excludes ended Work and ancestors shown only for context.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
   backward. Release **Control** to open the selection or press **Esc** to cancel.
@@ -274,10 +360,12 @@ to review changes, read files and follow the workflow beside your conversation.
   the split. Desktop remembers it across Work. Below 840 pt of canvas width,
   use the pane header to switch between **Conversation**, **Companion** and
   an open **Shell**. Resizing and zooming keep terminals mounted.
-  - **Brief (⌥⌘1)** shows the brief, children, Run status, Workspaces,
-    Sessions, verification receipts and routing costs. Use the header to
-    attend Work or manage [memory](work.md#memory). A local unbound Session
-    offers **Bind to Work…**.
+  - **Brief (⌥⌘1)** shows the brief, children (as a single-line list defaulting
+    to **All children**, with a **Reporting here │ All children** switch on
+    attended Work), Run status, Workspaces, Sessions, verification receipts and
+    routing costs. Use the header bell control to **Attend** or unattend Work,
+    or manage [memory](work.md#memory). A local unbound Session offers **Bind
+    to Work…**.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
@@ -330,9 +418,11 @@ to review changes, read files and follow the workflow beside your conversation.
   children and zero Sessions, docks cleanly in the **Brief** pane footer for
   subtree Steer): it previews Sessions in reach, names any unconfirmed Machines,
   sends **Steer** or **Queue**, and tracks delivery with **Take it back**
-  (`steer.retract`) while retraction is available. If another reply settles the
-  checkpoint first, the card shows the winning receipt and keeps your composer
-  draft intact.
+  (`steer.retract`) while retraction is available. **Outcome unconfirmed**
+  keeps the submitted text visible and leaves a newer draft in place.
+  Check the Task or Session before sending a new steer. If another reply
+  settles the checkpoint first, the card shows the winning receipt and keeps
+  your composer draft intact.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
@@ -346,13 +436,13 @@ to review changes, read files and follow the workflow beside your conversation.
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
 | **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
-| `M` | Switch to **All Work** |
+| `M` | Switch to **Portfolio** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
-| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden. The count includes **My Work** when its row is hidden above its children. |
-| **⌘W** | Unattend the current Work and open the nearest attended ancestor or **All Work**. On **All Work** or a Page you aren't attending, close the window. |
+| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden |
+| **⌘W** | Close the window. Attendance stays the same. Click the Dock icon to reopen the same Work or restore a minimized window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
@@ -495,9 +585,8 @@ Checkpoint · ship-review                         Steer instead
   options (never hiding them) and reports the winning receipt
   (`Answered <value> · by <who>`, without promising Undo after the Run
   advances). On iPhone, checkpoint replies require a live reading from the
-  owning Machine (no offline hold). An unconfirmed reply shows **Reply
-  unconfirmed** with **Check status** (reading back via `checkpoint.get` / live
-  `MachineState`) and never retries automatically.
+  reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
+  after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
@@ -562,7 +651,8 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
-  Work and the Session checkout’s pull request. `$` searches Skills in a local
+  Work (skipping repositories and Work set aside from **Projects**, matching
+  **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local
   checkout. You can type any reference by hand. Use `↑` and `↓` to choose,
   `Tab` or `Enter` to accept, and `Esc`
   to dismiss.
@@ -597,10 +687,11 @@ Each completed reference stays editable at the caret and travels as typed.
   confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
-  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID and delivery mode, even if you changed the default.
-  The Machine that saved the steer remembers its receipt for one day.
-  Resending after a Task moves can save a second steer on the new Machine.
+  if the composer is empty. For **Delivery unconfirmed**, choose **Resend**
+  to retry with the original request ID, text and delivery mode. Your next
+  draft stays in place. [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
+  recovers a saved steer even after the Task moves. Sending the same text as
+  a new message creates a second steer.
 
 #### Switch harness or model
 
@@ -734,13 +825,29 @@ the pane that started them. Each attaching viewer records its own host
 placement so `lf open --focus` can find the view and agents can open sibling
 tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
+### Copy in terminal panes
+
+In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
+(text or a Shell command block) to this Mac, even while the terminal is
+paused or reconnecting. **Shift-drag** selects text in the terminal even
+when a program captures the mouse.
+
+If the terminal has no selection, Desktop forwards **⌘C** to programs that
+capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
+a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
+Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
+a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
+
+**For Sessions on another Machine**, programs that don't send OSC 52 can
+confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
+then **⌘C** to copy directly to this Mac.
+
 ### Changes show at once
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
-Machine refuses, the row returns and a single bottom Notice explains why
-(auto-dismissing after 6 seconds; **Complete** posts a Notice with **Undo**,
-which reopens the Task).
+Machine refuses, the row returns and a Notice explains why for six seconds.
+After **Complete**, choose **Undo** to reopen the Task.
 
 Completing a parent with open children asks before writing. In Desktop,
 **Complete Work…** opens a dialog naming the open children: when any open
@@ -750,14 +857,96 @@ descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
 already has a merged PR, **Complete & Finish Children** is the default with
 **Complete & Move Children to …** beside it. On iOS, swiping a parent left and
 tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. **Reopen Work** works on both done and abandoned
-Work.
+Up** and **Abandon Children**. The Notice then offers **Reopen** for the
+parent only. Children stay moved or abandoned. **Reopen Work** works on both
+done and abandoned Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. On Mobile and Desktop's Work memory editor, mutation controls
 disable after ~10 seconds offline until the connection returns; Desktop Task
 edits retry lost links up to a 60-second wall-clock cap before surfacing
 `outcome_unknown`. See [Connect clients](server.md) for connection recovery.
+
+### Repositories
+
+Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
+The window shows the same repositories as **Portfolio → Projects**. It opens
+on the repository with the most measured tokens in the last 24 hours, or the
+first in display order if none were measured.
+
+Click a card or use **↑** and **↓** then **Return** to swap repositories.
+Cards show 30-day totals and move above the graph in narrow windows. Each
+refresh sorts them by waiting and stopped Work, then by weekly usage, monthly
+usage and name. Answering a checkpoint leaves the cards in place.
+
+#### Read the graph
+
+Switch between **Last 24 hours**, **Last week** and **Last month**. Cached
+reads rise above the line. New tokens (uncached input plus output) extend
+below it. The caption gives the multiplier for the lower bars. Hover a bar
+for its time range and total. The strip underneath highlights the selected
+period within the month.
+
+Unmetered turns count toward the summary but contribute no bar. The footer
+reports missing hourly detail, Machines that haven't reported, sync errors,
+and turns from set-aside or unknown repositories. Usage and membership
+refresh when you open or focus the window, press **⌘R**, or edit membership.
+Work counts update live.
+
+#### Act on Work
+
+**Open Work window** takes you to the selected repository. **Waiting for you**
+lists checkpoints and blocked landings first, then stopped Work. Choose a
+title to open that Work or **Show N more** to see rows beyond the first four.
+**Reply** opens a checkpoint inline and holds your answer if its Machine is
+offline. **Steer instead** opens the Work window. Use **Run again** for a
+failed Run or **Continue** for an interrupted Run.
+
+#### Fix or remove a missing checkout
+
+Suppose you rename `~/src/payments` to `~/src/payments-api`. Open
+**Go → Repositories** and look for the old path.
+
+- If the card is visible, open **Setup → Checkouts**. Each Machine that
+  reports a checkout has its own row, with this Mac first.
+- If the repository is set aside, find **1 checkout is missing on this Mac.**
+  in the footer and choose **Fix or remove**. The footer groups missing
+  checkouts by Machine. **Show N more** reveals up to four more at a time.
+  Deleted temporary checkouts don't count.
+
+Choose **Locate…** and select `~/src/payments-api`. On a connected peer,
+enter the new path on that Machine and choose **Move**. Loopflow reconnects
+the checkout to its Work history. If the original checkout is still there
+or another repository owns the destination, the row explains the conflict.
+For an offline Machine, the last report stays visible with actions disabled.
+
+If the checkout is gone for good, choose **Remove** on its row. Only that
+Machine stops reporting it as missing. Files and Work history stay.
+**N set aside** opens **Portfolio → All records** with each Machine's reason.
+
+If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
+in the error message. Starting a Run never clones a repository.
+
+#### Manage checkouts on this Mac
+
+- **Add repo** registers one or more checkouts, including empty ones. Adding
+  a moved checkout with its original Git locator reconnects it, even after
+  **Remove**.
+- **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
+  Option-click to change folders. If the footer lists `payments-api` as
+  untracked, **Add them** reconnects it and adds every other checkout listed.
+- In **Setup → Checkouts**, use the folder button to reveal the local checkout
+  in Finder. **Use a manual list** saves the displayed local checkouts and
+  switches off folder discovery. Choose **Remove from this Mac** to drop an
+  entry from that list. **Show every repository again** restores folder mode.
+- Before you confirm removal, Loopflow tells you whether the card stays in
+  Repositories or is set aside. A current checkout on another Machine,
+  live or cached activity, or a missing Machine report keeps the card visible.
+
+**Default agent** and **New Runs start on** save personal overrides for the
+repository's Work. **Tracker** shows the configured tracker even without a
+local checkout. With a local checkout, choose **Open in Settings** to edit
+the tracker or **Connect Linear** to set one up.
 
 ### Settings
 
@@ -823,24 +1012,45 @@ inherit **Squash** again.
   values arrive.
   Settings and the CLI share the same [configuration files](config.md).
 
-**Appearance** selects themes, sets **Interface density** (**Compact** by
-default, or **Comfortable** for roomier strips, padding, and controls at the
-same text size; also in the **View** menu), adjusts **Content size**
-(`11–20 pt`, default `13 pt`) and **Code size** (`11–18 pt`, default `12 pt`)
-independently across transcripts, Work pages, Markdown blocks, and code views
-(keeping pane headings larger than content text and chrome sized to density),
-or opens the color editor.
+**Appearance** selects built-in or personal themes, imports Ghostty themes, sets
+**Interface density** (**Compact** by default, or **Comfortable** for roomier
+strips, padding, and controls at the same text size; also in the **View** menu),
+adjusts **Content size** (`11–20 pt`, default `13 pt`) and **Code size**
+(`11–18 pt`, default `12 pt`) independently across transcripts, Work pages,
+Markdown blocks, and code views (keeping pane headings larger than content text
+and chrome sized to density), or opens the color editor.
+
+Under **Yours**, choose **Import file…** to preview a Ghostty theme. Try
+`/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`.
+The window changes color immediately. Under the theme name, the editor lists
+any text colors it adjusted for contrast. **Apply** saves the complete theme to
+`~/.lf/themes/<name>`. **Cancel** restores the previous theme.
+
+Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
+automatically. Selecting a card applies the same repairs silently. See the
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
+and color mapping rules.
+
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
 saved by action name so they survive default-key updates. When two actions
 share a key in the same window and scope, both rows show a conflict warning.
 Pane-over-window sharing such as **⌘[** for window Back and Files’ Previous
 File Location displays `Also used by <Title>`. Newly captured shortcuts include
-Command, Control, or Option to keep them clear of typing.
+Command, Control, or Option to keep them clear of typing. **⌘W** is reserved
+for **Close Window**.
 **Mobile** shows a green dot and pairing code when
-[phone access](server.md#phone-access) is ready. While **Machines** is open,
-it checks up to four registered identities at once and distinguishes
-connection errors from ended rentals.
+[phone access](server.md#phone-access) is ready.
+
+**Machines → File access** shows which app macOS associates with agents on
+this Mac and whether [Full Disk Access](security.md#macos-file-access-tcc)
+is on. Search for *File access*, *Full Disk Access*, *Desktop*, or *Privacy*.
+When access is off for the app, **Open System Settings** takes you to
+**Privacy & Security → Full Disk Access**. The row refreshes when you return
+to Desktop.
+
+While **Machines** is open, it checks up to four registered identities at
+once and distinguishes connection errors from ended rentals.
 
 ## Loopflow Mobile
 
@@ -848,18 +1058,28 @@ Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
 and choose an answer, or tap a blocked PR landing to see what needs attention.
 **Open Work** takes you to the full conversation and Companion.
 
-Your reply goes to the reporting Machine and shows as
-**Sending** immediately. If another device answered first, you see its winning
-answer. A refused reply restores the draft and shows the Machine's message. If
-a reply drops before confirmation, it shows **Reply unconfirmed** with **Check
-status** and queries the origin Machine automatically when the link
-returns—resolving to the recorded answer, clearing if the step moved on, or
-re-enabling the buttons without ever auto-resending.
+Suppose you tap **Continue** and lose the connection while the card says
+**Sending**. Return to **Waiting** or open the Work in **Chat**. Even if the
+Run has reached another checkpoint, the original question stays with your
+choice. On reconnect or relaunch, Mobile checks that question on the Machine
+that reported it. If another answer arrived first, that’s the one you’ll see.
+The receipt shows your choice alongside the recorded choice, who answered
+(you or a Session) and the source Machine. Mobile keeps the question on this
+phone until you see the result. Tap **Dismiss** to clear it from both
+**Waiting** and **Chat**.
+
+**Reply unconfirmed** means your answer may still go through. Tap **Check
+status** to look again without resending. If the question is still open, a
+live report lets you choose again. Mobile never resends an answer automatically.
+If the Machine refuses an answer, you’ll see why. If it reports the original
+question as stale or missing, the card says it’s no longer waiting.
 
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status.
+**Stopped** and **Idle** use live Run status. Mobile's repository and Wave
+lists omit repositories that the fleet has set aside. You can still open a
+Task in one of those repositories through a direct Task link.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,
@@ -882,12 +1102,50 @@ steering and switching Work preserve the terminal grid on your Machine.
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
   Run step when available. Tap a tile to open its Chat.
+- **Create Work.** Tap **+** in the Work list or **New Work** on an empty
+  list. Write or dictate a request, choose a repository and tap
+  **Create & start**. The Task opens when the Machine answers. If the reply
+  is lost or you close the sheet first, look for your words at the top of
+  the list.
+
+  ```text
+  Add retry metrics for webhook delivery
+  Waiting for Laptop
+  ```
+
+  **Starting…** and **Waiting for Laptop** need no action. Mobile checks
+  automatically on launch, on reconnect and when you pull to refresh. The
+  Task replaces the request when it appears. Search and repository filters
+  apply. **Done** and individual Waves hide pending requests.
+- **Choose a default agent.** If several harnesses are installed and the
+  Machine has no default, **New Work** keeps your draft. Tap a harness to
+  save it as the default for that Machine and start this Work. If saving
+  fails, tap again. If no harness is installed or Mobile can’t read the
+  list, the sheet shows the Machine’s explanation.
+- **Retry a refused request.** If **New Work** is still open, edit your
+  draft there. Otherwise tap **Not started** to edit and retry, or swipe
+  left and tap **Delete**. **Create & start** offers the harnesses again
+  if the Machine still needs a default. If the Machine refuses again, the
+  row keeps your latest request and shows the new reason. Any separate
+  draft stays intact.
+- **Check an unconfirmed start.** Before the Task appears in a live list
+  reading, the pending row shows **Start unconfirmed** with the Machine’s
+  explanation. Once listed, the Task stays outside the collapsed conversation
+  group and carries that explanation on its row until you open it or a primary
+  Run starts. If the Task has ended or been removed, the explanation appears in
+  a Notice instead.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
   **Attend** routes checkpoints to you.
+- **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
+  **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
+  The row returns immediately. If the connection drops, Mobile waits for the
+  Machine to confirm completion before reopening the Work. If you quit before
+  it reconnects, check **All** and **Done** when you return. Mobile reads the
+  Machine’s state on launch without replaying either action.
 - **Read a conversation.** Switch activity between **Grouped**, **Full**, and
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
@@ -907,15 +1165,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   stays). Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
   one page. **Close** or a downward drag on the sheet header dismisses it.
-- **Checkpoints, review cards, turn diffs, and proof receipts.** Work Chat on
-  iPhone renders the same inline Flow Checkpoint card (tap a `44 pt` neutral
-  option or press `1`–`9` with a hardware keyboard, or toggle **Steer instead**
-  without losing your draft) gated on the same live Machine report as
-  **Waiting**—cached checkpoints are not surfaced for answering while offline
-  or waking, replies pin the reporting Machine, and an unconfirmed reply
-  resolves via **Check status** or automatic reconnect readback without
-  auto-resending. Chat also renders inline `lf page` cards with **Open full
-  page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
+- **Checkpoints, review cards, turn diffs, and proof receipts.** Chat and
+  **Waiting** share the same checkpoint receipt, even for Work without a
+  Session. Tap a live option or press `1`–`9` with a hardware keyboard.
+  **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
+  with **Open full page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
   observed between snapshots** diff cards with intraline highlights and
   line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
@@ -944,16 +1198,22 @@ steering and switching Work preserve the terminal grid on your Machine.
   The phone uploads each image to the Session’s Machine over Tailscale. While the
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
   Image chips stay on this device for the current app session.
-- **Unconfirmed steers never auto-replay.** Each submission is saved on the
-  phone with its Work and request ID before sending. If the link drops or a
-  reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
-  relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
-  to clear it. The Machine that saved a steer remembers its receipt for one
-  day. Resending after the Work moves can save a second steer on the new
-  Machine. A rejected first send restores your draft.
-  Switching to another paired Machine blocks resending steers saved under the
-  previous pairing until you reconnect it, and forgetting a Machine deletes its
-  cached transcripts, drafts, and unconfirmed steers from the phone.
+- **Keep writing after you send.** Send “Run the tests” and start typing
+  “Check the logs.” If the Machine rejects the first message, the second
+  stays editable. You can copy the first from **Steer failed** until you tap
+  **Dismiss**, even after relaunch. If the composer is empty, Chat puts the
+  rejected message back there.
+- **Recover a saved draft.** If Chat can’t read the saved draft or steers,
+  you can keep typing, but the phone can’t save your changes or submit a
+  message yet. Tap **Retry** to restore earlier text below your edits.
+  Once the draft loads, you can hold or send the message yourself.
+- **Check an unconfirmed steer.** If the connection drops before a receipt
+  arrives, **Delivery unconfirmed** stays with the saved message across
+  relaunches. Only **Resend** retries it, using the original request ID and
+  delivery mode. Reconnect to the same paired Machine first. The Machine
+  that saved the steer remembers its receipt for one day. Resending after
+  the Work moves can save a second steer on the new Machine. **Dismiss**
+  clears the local copy.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
   and shows when the visible data was last read, if known. A longer outage
   shows **Retry**. Chat and Files keep their cached contents. The live tail clears,
@@ -972,8 +1232,35 @@ steering and switching Work preserve the terminal grid on your Machine.
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening Overview, switching Work, or backgrounding the app closes
-  the terminal link.
+  panel, opening a file sheet, opening Overview, switching Work, or
+  backgrounding the app closes the terminal link.
+- **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
+  tap a printed URL or an OSC 8 hyperlink. The tap sends nothing to the
+  running program.
+
+  | Link | What happens |
+  |---|---|
+  | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
+  | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
+  | Absolute path or `file://…` inside the Task’s checkout | Opens the file sheet. A suffix like `#L12` jumps to line 12. Without a line, changed files open in the diff. |
+  | File outside the checkout, missing Workspace, malformed link or other app scheme | A Notice explains why the link can’t open. |
+
+  Links work when a program captures clicks. They pause while it tracks
+  every mouse move (DEC mode 1003). A tap that misses a link focuses the
+  terminal only with a hardware keyboard connected.
+- **Recover a terminal reply.** If you switch apps just after sending from
+  **Reply**, the command may already have run. If delivery is uncertain,
+  open that Work’s **Chat** to see the full text and its original Session or
+  Shell, even offline. You can copy or **Dismiss** it without opening the
+  terminal. Check the result before entering it again. Mobile never replays
+  terminal input and keeps no recovery copy of individual keystrokes.
+- **Clear saved replies.** Recovery copies stay on this device across
+  relaunches. In the Work list, **Machine → Forget Machine** deletes that
+  pairing’s cached transcripts, drafts, failed and unconfirmed messages,
+  terminal replies and pending checkpoint receipts. If deletion fails, the
+  Machine stays listed. Choose **Forget Machine** again to finish cleanup.
+  Pending Work requests stay on the phone until you re-pair the original
+  Machine and Mobile checks their status.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
   Work moves, the live
@@ -1084,11 +1371,14 @@ filters; see [Work](work.md#see-where-everything-stands)).
 
 - **Inside a Git checkout without `--all`:** returns an array of repository
   inventory rows carrying saved planning in `task`, the local execution reading
-  in `execution` (the same Work entry as in `lf machine state --json`), the last
-  published PR in `pr`, and any local hold in `held`. A claim on another Machine
-  appears in `runs_on`; its execution is unobserved here, so `lifecycle` is null
-  for that open Work and it does not match a local `--state` filter. Closed
-  pages wrap the same rows in `{ "tasks": […], "next": … }`.
+  in `execution` (the same Work entry as in `lf machine state --json`), the
+  row's canonical state word in `lifecycle` (`waiting`, `working`, `stopped`,
+  `idle`, or `unstarted` for open local Work; `done` or `abandoned` for closed
+  Work; matching `--state`), the last published PR in `pr`, and any local hold
+  in `held`. A claim on another Machine appears in `runs_on`; its execution is
+  unobserved here, so `lifecycle` is `null` for that open Work and it does not
+  match a local `--state` filter. Closed pages wrap the same rows in
+  `{ "tasks": […], "next": … }`.
 - **Outside Git or with `--all`:** returns the saved `My Work` planning tree as
   `WorkList` (`{ "works": […], "revisions": {…} }`, matching server `work.ls`)
   and rejects search and inventory filters (`--named`, `--attended`, `--state`,

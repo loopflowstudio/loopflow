@@ -2,6 +2,21 @@
 import AppKit
 import Testing
 
+@MainActor
+func preservePasteboard(_ pasteboard: NSPasteboard) -> () -> Void {
+    let savedItems = (pasteboard.pasteboardItems ?? []).map { item in
+        let saved = NSPasteboardItem()
+        for type in item.types {
+            if let data = item.data(forType: type) { saved.setData(data, forType: type) }
+        }
+        return saved
+    }
+    return {
+        pasteboard.clearContents()
+        pasteboard.writeObjects(savedItems)
+    }
+}
+
 func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [],
                       type: NSEvent.EventType = .keyDown, unmodified: String? = nil,
                       repeating: Bool = false, windowNumber: Int = 0) throws -> NSEvent {

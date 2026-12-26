@@ -1,12 +1,23 @@
 //! Selected planning identity, separate from a machine's local repository path.
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity, TaskId};
 use loopflow_model::plan::PlanField;
 
 use super::SqliteStore;
+
+/// The plan can carry a clone URL before this Machine has a registration.
+#[derive(Debug)]
+pub struct RepositoryCheckoutRecord {
+    pub path: Option<String>,
+    pub removed: bool,
+    pub remote_url: Option<String>,
+}
 
 /// Saved execution destination; configuration explains an unclaimed destination above SQL.
 #[derive(Debug)]
@@ -22,22 +33,44 @@ pub struct SavedTaskRoute {
 pub struct RepositoryRegistration {
     pub machine: loopflow_model::durable::MachineId,
     pub selected: Option<RepositoryId>,
+    /// The selected identity needs a write even when its ID is unchanged.
+    removed: bool,
     pub identities: Vec<RepositoryId>,
     pub checkouts: Vec<(String, String)>,
+}
+
+fn refusing_store<'a>(conn: &'a Connection, repo: &Path) -> Option<&'a str> {
+    let database = conn.path().filter(|path| !path.is_empty())?;
+    let roots = crate::address::TemporaryRoots::new(|path| path.canonicalize().ok());
+    (roots.contains_resolving_links(repo) && !roots.contains_resolving_links(Path::new(database)))
+        .then_some(database)
 }
 
 pub(super) fn registration_in(
     conn: &Connection,
     repo: &str,
 ) -> StoreResult<RepositoryRegistration> {
-    let mut identities =
-        conn.prepare_cached("SELECT id FROM repository_plans WHERE repo=?1 ORDER BY id")?;
-    let identities = identities
-        .query_map([repo], |row| row.get::<_, String>(0))?
-        .map(|row| {
-            RepositoryId::parse(&row?).map_err(|error| StoreError::InvalidData(error.to_string()))
-        })
-        .collect::<StoreResult<Vec<_>>>()?;
+    if let Some(database) = refusing_store(conn, Path::new(repo)) {
+        return Err(StoreError::InvalidData(format!(
+            "refusing to register temporary checkout {repo} in persistent store {database}. Move the checkout out of temporary storage or point LF_HOME at a temporary directory"
+        )));
+    }
+    let mut plans = conn.prepare_cached(
+        "SELECT id,selected,removed_at IS NOT NULL FROM repository_plans WHERE repo=?1 ORDER BY id",
+    )?;
+    let mut rows = plans.query([repo])?;
+    let mut identities = Vec::new();
+    let mut selected = None;
+    let mut removed = false;
+    while let Some(row) = rows.next()? {
+        let id = RepositoryId::parse(&row.get::<_, String>(0)?)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        if row.get(1)? {
+            selected = Some(id.clone());
+            removed = row.get(2)?;
+        }
+        identities.push(id);
+    }
     // Start from the bounded repository aliases even when measured history
     // makes the planner prefer scanning Tasks or checkouts.
     let mut checkouts = conn.prepare_cached(
@@ -51,7 +84,8 @@ pub(super) fn registration_in(
     checkouts.sort_unstable();
     Ok(RepositoryRegistration {
         machine: super::task_ownership::local_machine_in(conn)?,
-        selected: repository_id_in(conn, repo)?,
+        selected,
+        removed,
         identities,
         checkouts,
     })
@@ -92,7 +126,8 @@ pub(super) fn register_in(
     }
     conn.execute(
         "INSERT INTO repository_plans(repo,id,selected) VALUES(?1,?2,1)
-             ON CONFLICT(id) DO UPDATE SET selected=1 WHERE selected=0",
+             ON CONFLICT(id) DO UPDATE SET selected=1,removed_at=NULL
+             WHERE selected=0 OR removed_at IS NOT NULL",
         params![repo, id.as_str()],
     )?;
     Ok(true)
@@ -124,10 +159,41 @@ pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>
 /// Routing and transactional preparation use the same sharing boundary.
 /// Shared mutation routes are planning evidence, never an execution reservation.
 impl SqliteStore {
+    pub fn refuses_temporary_checkout(&self, repo: &Path) -> bool {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        refusing_store(&conn, repo).is_some()
+    }
+
+    /// Forget a missing path on this Machine while retaining every ID for recovery.
+    /// Returns false only when the path has no registration.
+    pub fn remove_registration(&self, repo: &str) -> StoreResult<bool> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE repository_plans SET removed_at=unixepoch() WHERE repo=?1 AND removed_at IS NULL",
+            [repo],
+        )?;
+        let found = changed > 0
+            || tx
+                .prepare_cached("SELECT 1 FROM repository_plans WHERE repo=?1")?
+                .exists([repo])?;
+        tx.commit()?;
+        Ok(found)
+    }
+
     /// Move current addresses together. Captures and provider history retain
     /// the paths at which they were recorded.
     pub fn relocate_repository(&self, id: &RepositoryId, destination: &str) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
+        // Reconciliation of an unchanged checkout should only read.
+        if conn
+            .prepare_cached(
+                "SELECT 1 FROM repository_plans WHERE id=?1 AND repo=?2 AND removed_at IS NULL",
+            )?
+            .exists(params![id.as_str(), destination])?
+        {
+            return Ok(());
+        }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Planning routes reference destination addresses. Move both sides
         // before checking the retained relationship at commit.
@@ -137,16 +203,20 @@ impl SqliteStore {
             [id.as_str()],
             |row| row.get(0),
         )?;
-        if source == destination {
-            return Ok(());
-        }
-        if repository_id_in(&tx, destination)?.is_some() {
+        if source != destination && repository_id_in(&tx, destination)?.is_some() {
             return Err(StoreError::InvalidData(format!(
                 "{destination} already retains another repository; no Work was moved"
             )));
         }
+        tx.execute(
+            "UPDATE repository_plans SET repo=?2,removed_at=NULL WHERE repo=?1",
+            params![source, destination],
+        )?;
+        if source == destination {
+            tx.commit()?;
+            return Ok(());
+        }
         for table in [
-            "repository_plans",
             "waves",
             "agent_sessions",
             "tracker_projects",
@@ -289,7 +359,7 @@ impl SqliteStore {
                     .exists([id.as_str()])?)
         };
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if inputs.selected.as_ref() == Some(id) {
+        if !inputs.removed && inputs.selected.as_ref() == Some(id) {
             let snapshot = conn.savepoint()?;
             if !needs_remote(&snapshot)? {
                 return Ok(registration_in(&snapshot, repo)? == *inputs);
@@ -388,6 +458,28 @@ impl SqliteStore {
         Ok(repos)
     }
 
+    pub fn repository_checkout_record(
+        &self,
+        id: &RepositoryId,
+    ) -> StoreResult<RepositoryCheckoutRecord> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.query_row(
+            "SELECT r.repo, r.removed_at IS NOT NULL, t.remote_url
+             FROM (SELECT ?1 AS id) key
+             LEFT JOIN repository_plans r ON r.id=key.id
+             LEFT JOIN tasks t ON t.id=key.id",
+            [id.as_str()],
+            |row| {
+                Ok(RepositoryCheckoutRecord {
+                    path: row.get(0)?,
+                    removed: row.get(1)?,
+                    remote_url: row.get(2)?,
+                })
+            },
+        )
+        .map_err(Into::into)
+    }
+
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
@@ -420,6 +512,92 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_keeps_identities_and_invalidates_registration_once() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("db")).unwrap();
+        let id = crate::test_fixture::repository(&store, "/app");
+        let alias = RepositoryId::new();
+        assert!(store.locate_repository("/app", &alias).unwrap());
+        let inputs = store.repository_registration("/app").unwrap();
+        let before = store.planning_revision().unwrap();
+        assert!(!store.remove_registration("/unknown").unwrap());
+        assert_eq!(store.planning_revision().unwrap(), before);
+        assert!(store.remove_registration("/app").unwrap());
+        let removed = store.planning_revision().unwrap();
+        assert!(removed > before);
+        assert!(store.remove_registration("/app").unwrap());
+        assert_eq!(store.planning_revision().unwrap(), removed);
+        assert_eq!(store.repository_id("/app").unwrap(), Some(id.clone()));
+        assert_eq!(
+            store.repository_path(&alias).unwrap().as_deref(),
+            Some("/app")
+        );
+        let facts = store.repository_plan_facts().unwrap();
+        assert_eq!(facts.len(), 2);
+        assert!(facts.iter().all(|row| row.removed_at.is_some()));
+
+        // A registration prepared before removal must reacquire its inputs.
+        assert!(!store
+            .register_repository("/app", &inputs, &id, false, None)
+            .unwrap());
+        let refreshed = store.repository_registration("/app").unwrap();
+        assert!(store
+            .register_repository("/app", &refreshed, &id, false, None)
+            .unwrap());
+        assert!(store.planning_revision().unwrap() > removed);
+        assert_eq!(store.repository_registration("/app").unwrap(), inputs);
+    }
+
+    #[test]
+    fn temporary_checkout_registration_rechecks_prepared_writes() {
+        use crate::test_fixture::{build, key, observers, open};
+        use crate::work::wave::Wave;
+        use loopflow_model::id::WaveId;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        let repo = repo.to_str().unwrap();
+        let disposable = open(&temp.path().join("db")).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        crate::migration_runner::apply_sqlite(&build(), &conn, &observers()).unwrap();
+        let memory = SqliteStore::with_history(conn, key, None);
+        let id = RepositoryId::new();
+        let wave = Wave::new(WaveId::new(), "sample".into(), repo.into());
+        for store in [&memory, &disposable] {
+            let inputs = store.wave_bootstrap_inputs(repo, &[]).unwrap();
+            assert!(store
+                .register_repository(repo, &inputs.repository, &id, false, None)
+                .unwrap());
+            let saved = store.repository_registration(repo).unwrap();
+            assert!(store
+                .upsert_wave_prepared(&wave, Some((&saved, &id)))
+                .unwrap());
+        }
+
+        let Some(home) = crate::test_fixture::persistent_home() else {
+            return;
+        };
+        let store = open(&home.path().join("db")).unwrap();
+        let link = home.path().join("link");
+        std::os::unix::fs::symlink(temp.path(), &link).unwrap();
+        assert!(store.refuses_temporary_checkout(&link.join("missing")));
+        let inputs = store.wave_bootstrap_inputs("/normal", &[]).unwrap();
+        let registration = Some((&inputs.repository, &id));
+        for result in [
+            store.register_repository(repo, &inputs.repository, &id, false, None),
+            store.upsert_wave_prepared(&wave, registration),
+            store.commit_wave_bootstrap(repo, &inputs, registration, &[], &[], None),
+        ] {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("temporary checkout"));
+        }
+        assert!(store.repository_paths().unwrap().is_empty());
+    }
 
     #[test]
     fn relocation_rolls_back_and_moves_nested_checkouts() {
@@ -449,7 +627,11 @@ mod tests {
             .unwrap();
             conn.execute_batch("CREATE TRIGGER interrupt_move BEFORE UPDATE OF path ON workspaces BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
         }
+        assert!(store.remove_registration("/before").unwrap());
         assert!(store.relocate_repository(&id, "/after").is_err());
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_some());
         assert_eq!(
             store.repository_path(&id).unwrap().as_deref(),
             Some("/before")
@@ -462,7 +644,17 @@ mod tests {
             .execute_batch("DROP TRIGGER interrupt_move;")
             .unwrap();
         store.relocate_repository(&id, "/after").unwrap();
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_none());
+        assert!(store.remove_registration("/after").unwrap());
         store.relocate_repository(&id, "/after").unwrap();
+        assert!(store.repository_plan_facts().unwrap()[0]
+            .removed_at
+            .is_none());
+        let restored = store.planning_revision().unwrap();
+        store.relocate_repository(&id, "/after").unwrap();
+        assert_eq!(store.planning_revision().unwrap(), restored);
         let conn = store.conn.lock().unwrap();
         let worktree: String = conn
             .query_row(

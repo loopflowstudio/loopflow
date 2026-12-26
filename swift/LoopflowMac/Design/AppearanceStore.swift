@@ -44,6 +44,7 @@ private struct ThemeDraft {
     var theme: ThemeDefinition?
     var selection: AppearanceSelection
     var original: [ConfigurationEntry]?
+    var diagnostics: [String] = []
 }
 
 /// All windows share one theme choice from `theme:` in `~/.lf/config.yaml`, your theme files and
@@ -60,7 +61,7 @@ final class AppearanceStore {
     private(set) var previewSide: AppearanceMode = .light
     private(set) var effectiveTheme = ThemeDefinition.light
     private(set) var systemDark: Bool
-    private(set) var diagnostics: [String] = []
+    var diagnostics: [String] { draft?.diagnostics ?? [] }
     /// What Choose Theme can fix: an unknown name, an unreadable theme file.
     var notice: String?
     /// The server couldn't read or write `theme:`; choosing again sends the same request.
@@ -220,7 +221,6 @@ final class AppearanceStore {
 
     func customize() {
         guard !editing else { return }
-        diagnostics = []
         let theme = selectedTheme
         draft = ThemeDraft(name: theme.name, theme: theme, selection: selection, original: declaration)
         update(theme)
@@ -258,8 +258,8 @@ final class AppearanceStore {
             previewSide = theme.isDark ? .dark : .light
             if choice.mode != .system { choice.mode = previewSide }
             choice.setName(theme.name, dark: theme.isDark)
-            draft = ThemeDraft(name: theme.name, theme: theme, selection: choice, original: declaration)
-            diagnostics = file.diagnostics
+            draft = ThemeDraft(name: theme.name, theme: theme, selection: choice, original: declaration,
+                               diagnostics: file.diagnostics)
             update(theme)
         } catch { notice = error.localizedDescription }
     }
@@ -353,7 +353,6 @@ final class AppearanceStore {
         selection = draft.selection
         self.draft = nil
         readFailure = nil
-        diagnostics = []
         library = ThemeLibrary.load(paths)
         notice = library.problems.isEmpty ? nil : library.problems.joined(separator: "\n")
         update(resolved(selection, in: library), keepingNotice: true)
@@ -361,7 +360,6 @@ final class AppearanceStore {
 
     func cancel() {
         draft = nil
-        diagnostics = []
         previewSide = selection.isDark(systemDark: systemDark) ? .dark : .light
         update(resolved(selection, in: library))
     }

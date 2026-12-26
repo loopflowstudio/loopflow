@@ -7,7 +7,6 @@ struct ChatComposerView: View {
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
-    var readyCheckpoint: WaitingStop?
     var checkpointShortcuts = true
     var stageFocused = true
 
@@ -23,11 +22,10 @@ struct ChatComposerView: View {
                                        connected: canSend && model.awaitingFirstLive == nil, labelStyle: compactSwitcher ? .compact : .full)
     }
 
-    private var openCheckpoint: Checkpoint? {
-        guard !isReadOnly, canSend, actions.mobileCheckpoint != nil,
-              let checkpoint = model.openReadyCheckpoint(readyCheckpoint),
-              !model.isSteeringInstead(of: checkpoint) else { return nil }
-        return checkpoint
+    private var openCheckpoint: SessionChatActions.MobileCheckpoint? {
+        guard !isReadOnly, canSend, model.acceptsSubmission, let action = actions.mobileCheckpoint,
+              !model.isSteeringInstead(of: action.checkpoint) else { return nil }
+        return action
     }
 
     var body: some View {
@@ -41,9 +39,7 @@ struct ChatComposerView: View {
 
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
-        let hasMobileReceipt = model.checkpointReply != nil && actions.mobileCheckpoint != nil
-        let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
-            || model.checkpointNotices.current != nil || hasMobileReceipt || isReadOnly
+        let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
             || openCheckpoint != nil || hasComposerAnnex
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -58,30 +54,15 @@ struct ChatComposerView: View {
                             LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
                         }
                     }
-                    .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
-                }
-                if let notice = model.checkpointNotices.current {
-                    HStack {
-                        Text(verbatim: notice.text)
-                        Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
-                    }
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .padding(.horizontal, Spacing.sm)
-                }
-                if let reply = model.checkpointReply, let mobile = actions.mobileCheckpoint {
-                    MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
-                        .padding(.horizontal, Spacing.sm)
+                    .frame(maxHeight: Spacing.xxxl * (model.submissions.contains(where: \.needsRecovery) ? 6 : 4),
+                           alignment: .top)
                 }
                 if isReadOnly {
                     Text("Ended · read-only")
                         .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
-                } else if let checkpoint = openCheckpoint, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint {
-                    ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
-                                       shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
-                        await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: mobile.submit)
-                    }
+                } else if let action = openCheckpoint {
+                    checkpointCard(action)
                 } else {
                     composerAnnex
                 }
@@ -91,6 +72,22 @@ struct ChatComposerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(stageFocused ? palette.stage : Color.clear)
         }
+    }
+
+    private func checkpointCard(_ action: SessionChatActions.MobileCheckpoint) -> some View {
+        let checkpoint = action.checkpoint
+        return CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
+            options: checkpoint.options.map(\.label),
+            allowsAnswer: model.canSubmitLive,
+            shortcuts: checkpointShortcuts && !model.hasReadingOverlay,
+            select: { index in
+                Task {
+                    guard model.canSubmitLive, !model.isSteeringInstead(of: checkpoint) else { return }
+                    await action.answer(checkpoint.options[index].value)
+                }
+            },
+            steer: { model.steerInstead(of: checkpoint) }
+        ))
     }
 
     private var hasComposerAnnex: Bool {
@@ -133,7 +130,7 @@ struct ChatComposerView: View {
     }
 
     private var canReturnToCheckpoint: Bool {
-        guard canSend, actions.mobileCheckpoint != nil, let checkpoint = model.openReadyCheckpoint(readyCheckpoint) else { return false }
+        guard canSend, let checkpoint = actions.mobileCheckpoint?.checkpoint else { return false }
         return model.isSteeringInstead(of: checkpoint)
     }
 
@@ -158,11 +155,9 @@ struct ChatComposerView: View {
     }
 
     private func receipt(_ submission: SessionChatModel.Submission) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: submission.body)
-                .font(Typography.text)
-                .lineLimit(2)
-                .textSelection(.enabled)
+        let message = Text(verbatim: submission.body).font(Typography.text).textSelection(.enabled)
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            if !submission.needsRecovery { message.lineLimit(2) }
             switch submission.state {
             case .held:
                 Text("Held until the Machine answers")
@@ -199,10 +194,22 @@ struct ChatComposerView: View {
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
+            if submission.needsRecovery {
+                message.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(Typography.meta)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.sm)
+    }
+}
+
+private extension SessionChatModel.Submission {
+    var needsRecovery: Bool {
+        switch state {
+        case .failed, .unconfirmed: true
+        case .held, .submitting, .saved: false
+        }
     }
 }
 

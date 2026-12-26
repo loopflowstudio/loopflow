@@ -5,7 +5,6 @@ use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
 use loopflow_model::durable::{WorkRef, WorkStatus};
-use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
 
@@ -46,21 +45,6 @@ pub fn notice_retained_task(repo: &Path, branch: &str, progress: &impl Progress)
     })
 }
 
-pub async fn record_abandoned_pr(repo: &Path, branch: &str) -> OpsResult<()> {
-    let Some((store, task)) = branch_task(repo, branch).await? else {
-        return Ok(());
-    };
-    if let Some(mut pr) = store.active_task_pr(&task.id).await.map_err(task_error)? {
-        if pr.branch == branch && pr.is_active() {
-            let now = time::OffsetDateTime::now_utc();
-            pr.abandoned_at = Some(now);
-            pr.updated_at = now;
-            store.settle_task_pr(&pr).await.map_err(task_error)?;
-        }
-    }
-    Ok(())
-}
-
 async fn resolve_task(
     store: &SharedStore,
     repo: Option<&str>,
@@ -81,13 +65,19 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
+#[derive(Debug)]
+pub struct AbandonOutcome {
+    pub label: String,
+    pub cleaned: bool,
+}
+
 pub fn task_abandon(
     repo: &Path,
     selector: &str,
     force: bool,
     children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     reason: Option<&str>,
-) -> OpsResult<String> {
+) -> OpsResult<AbandonOutcome> {
     let repo = task_repository(repo, Some(selector))?;
     block_on_task(abandon(&repo, selector, force, children, reason)).map_err(|error| {
         // A refusal wrote nothing, so there is nothing to retry.
@@ -106,7 +96,7 @@ async fn abandon(
     force: bool,
     children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     reason: Option<&str>,
-) -> OpsResult<String> {
+) -> OpsResult<AbandonOutcome> {
     use loopflow_storage::sqlite::children::ChildPolicy;
 
     let store = task_store().await?;
@@ -151,14 +141,20 @@ async fn abandon(
     if let Some(settled) = &settled {
         super::settle_children(&store, &settled.children).await;
     }
+    if let Err(error) = super::sync_completion(&store, &task).await {
+        tracing::warn!(%error, "could not sync abandoned Task");
+    }
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
-    if let Err(error) = cleanup {
+    if let Err(error) = &cleanup {
         crate::journal::request::diagnostic(format_args!(
             "{label} is canceled; retained checkout/PR: {error}"
         ));
     }
-    Ok(label)
+    Ok(AbandonOutcome {
+        label,
+        cleaned: cleanup.is_ok(),
+    })
 }
 
 pub(super) async fn cleanup_abandoned(
@@ -187,12 +183,6 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
     }
     let close = super::retirement::close_conversations(&store.sqlite, &task.id);
     let repo = repository_for_task(store, task)?;
-    crate::ops::planning_sync::sync_after_save(
-        store,
-        &repo.to_string_lossy(),
-        Some(&ActionOwner::Task(task.id.clone())),
-    )
-    .await;
     let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
     let cleanup = cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await;
     close.and(cleanup.map(drop))
@@ -215,28 +205,30 @@ async fn abandon_delivery(
         return Err(task_error("completed Tasks cannot be abandoned"));
     }
     require_idle(store, task)?;
-    if pr.is_some() && super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
+    // A retirement keeps the branch pinned even after the checkout is gone.
+    let branch = match (&pr, intent) {
+        (Some(pr), _) if pr.merge_commit.is_some() => return Ok(()),
+        (Some(pr), _) => &pr.branch,
+        (None, Some(intent)) => &intent.branch,
+        (None, None) => return Ok(()),
+    };
+    if super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
         if let Some(issue) = &task.tracker_id {
             require_known_prs(repo, pr.as_ref(), issue.as_str()).await?;
         }
     }
-
-    // Merged history is never recast as abandonment.
-    if let Some(pr) = pr.filter(|pr| pr.merge_commit.is_none()) {
-        let deletion = crate::ops::wt::prepare_delete(repo, &pr.branch, force)?;
-        let prs = crate::ops::abandon::branch_prs(repo, &pr.branch)?;
-        if prs.iter().any(|(_, state)| state == "MERGED") && pr.is_active() {
-            return Err(task_error(format!(
-                "{} merged outside Loopflow; reconcile its Task before abandoning",
-                pr.branch
-            )));
-        }
-        if let Some(intent) = intent {
-            deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
-        }
-        crate::ops::abandon::abandon_prepared(deletion, &NullProgress).await?;
+    let deletion = crate::ops::wt::prepare_delete(repo, branch, force)?;
+    if let Some(intent) = intent {
+        deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
     }
-    Ok(())
+    crate::ops::abandon::close_prs(repo, branch, pr.as_ref())?;
+    if let Some(mut pr) = pr.filter(TaskPr::is_active) {
+        let now = time::OffsetDateTime::now_utc();
+        pr.abandoned_at = Some(now);
+        pr.updated_at = now;
+        store.settle_task_pr(&pr).await.map_err(task_error)?;
+    }
+    crate::ops::wt::apply_delete(deletion, &NullProgress)
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {
@@ -297,8 +289,7 @@ async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> Ops
     Ok(())
 }
 
-/// Resolve placed Task operations through retained Wave ownership, even after
-/// their checkout is gone. Unplaced planning work uses the caller's repository.
+/// Resolve a saved Task to its main checkout. Unplaced Work uses the caller’s repository.
 pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<std::path::PathBuf> {
     let current = crate::repo::discover_repo_root(directory).map_err(task_error)?;
     let scope = current
@@ -308,14 +299,18 @@ pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<st
         .map_err(task_error)?;
     if let Some(selector) = selector {
         let retained = block_on_task(async {
-            let store = task_store().await?;
+            let Some(store) = super::existing_task_store().await? else {
+                return Ok(None);
+            };
             let Some(task) = resolve_task(&store, scope.as_deref(), selector).await? else {
                 return Ok(None);
             };
-            Ok(Some(repository_for_task(&store, &task)?))
+            crate::repository::location::require_checkout(&store.sqlite, &task.repository_id)
+                .map(Some)
+                .map_err(task_error)
         })?;
         if let Some(repo) = retained {
-            return main_repo_root(&repo).map_err(Into::into);
+            return Ok(repo.as_path().to_owned());
         }
     }
     current.ok_or_else(|| task_error("unplaced Work needs a repository. Run from its repository."))

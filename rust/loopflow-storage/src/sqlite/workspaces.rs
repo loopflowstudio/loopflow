@@ -207,6 +207,11 @@ fn sync_workspace_in(
 }
 
 impl SqliteStore {
+    pub fn live_workspaces(&self) -> StoreResult<Vec<WorkspaceRecord>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        all_live_workspaces_in(&conn)
+    }
+
     pub fn live_workspace(&self, id: &WorkspaceId) -> StoreResult<Option<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         live_workspace_in(&conn, id)
@@ -481,6 +486,19 @@ impl SqliteStore {
         Ok(())
     }
 
+    pub fn end_pruned_workspace(&self, id: &WorkspaceId) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            &format!(
+                "UPDATE workspaces SET ended_at=unixepoch()
+             WHERE id=?1 AND ended_at IS NULL AND (work_id IS NULL OR EXISTS (
+             SELECT 1 FROM tasks t WHERE t.id=workspaces.work_id AND NOT {}))",
+                super::durable::task_open_sql("t")
+            ),
+            [id.as_str()],
+        )?;
+        Ok(())
+    }
+
     pub fn end_unowned_workspace(&self, id: &WorkspaceId) -> StoreResult<bool> {
         let changed = self.conn.lock().expect("store mutex poisoned").execute(
             "UPDATE workspaces SET ended_at=unixepoch()
@@ -701,6 +719,21 @@ impl SqliteStore {
         task_pr_on(&conn, pr_id)
     }
 
+    /// A closed, unmerged stack parent follows its Task's current PR.
+    pub fn current_parent_pr(&self, id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let Some(parent) = task_pr_on(&tx, id)? else {
+            return Ok(None);
+        };
+        if parent.abandoned_at.is_some() && parent.merge_commit.is_none() {
+            return Ok(Some(
+                active_task_pr_on(&tx, &parent.task_id)?.unwrap_or(parent),
+            ));
+        }
+        Ok(Some(parent))
+    }
+
     pub fn active_task_pr(&self, task_id: &TaskId) -> StoreResult<Option<TaskPr>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         active_task_pr_on(&conn, task_id)
@@ -821,6 +854,20 @@ pub(super) fn claim_workspace_pr(
 pub(super) fn validate_task_pr(pr: &TaskPr) -> StoreResult<()> {
     pr.validate()
         .map_err(|error| StoreError::InvalidData(error.to_string()))
+}
+
+pub(super) fn release_task_workspace_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+    let id = [task.as_str()];
+    tx.execute(
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1 AND ended_at IS NULL",
+        id,
+    )?;
+    tx.execute(
+        "UPDATE pull_requests SET historical=1 WHERE task_id=?1 AND historical=0
+         AND workspace_id IS NOT NULL AND merge_commit IS NULL AND abandoned_at IS NULL",
+        id,
+    )?;
+    Ok(())
 }
 
 pub(super) fn archive_abandoned_prs(conn: &Connection, task: &TaskId) -> StoreResult<()> {

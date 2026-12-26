@@ -427,3 +427,39 @@ fn clearing_a_saved_tracker_restores_the_checkout_selection() {
         assert_eq!(pair.history()[0].tracker, TrackerKind::Linear);
     });
 }
+
+#[test]
+fn a_moved_claim_restores_the_missing_assignee_through_the_spokes_next_exchange() {
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        let pair = Pair::new(&fixture.store.sqlite, repo, &task.id);
+        let config = Path::new(&pair.repo).join(".lf");
+        fs::create_dir_all(&config).unwrap();
+        fs::copy(repo.join(".lf/config.yaml"), config.join("config.yaml")).unwrap();
+        pair.hub.record_local_person("linear:lee", None).unwrap();
+        let mut facts = loopflow_storage::test_fixture::ownership(
+            pair.hub,
+            pair.hub.task_scope(pair.task).unwrap(),
+        );
+        facts.planning_connected = true;
+        let target = pair.spoke.saved_local_machine().unwrap().id;
+        pair.hub
+            .move_claim_prepared(pair.task, &target, &facts)
+            .unwrap()
+            .unwrap();
+
+        pair.sync().unwrap();
+        assert!(pair.spoke.task_claimed_here(pair.task).unwrap());
+        let assignee = loopflow_model::plan::PlanField::Assignee(Some("lee".into()));
+        assert!(pair
+            .page()
+            .records
+            .iter()
+            .any(|record| record.fields.contains(&assignee)));
+        pair.sync().unwrap();
+        runtime.block_on(tracker_events::sync_repository(
+            &fixture.store,
+            repo.to_str().unwrap(),
+        ));
+        assert_eq!(state.blocking_lock().issues[0]["assignee"]["id"], "lee");
+    });
+}

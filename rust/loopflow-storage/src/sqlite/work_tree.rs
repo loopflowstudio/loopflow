@@ -61,12 +61,19 @@ const TASK_CLOSED_AT: &str = "CASE WHEN w.abandoned_at IS NOT NULL
     THEN strftime('%Y-%m-%dT%H:%M:%SZ',w.abandoned_at,'unixepoch')
     ELSE COALESCE(w.planning_completed_at,strftime('%Y-%m-%dT%H:%M:%SZ',w.updated_at,'unixepoch')) END";
 
+#[derive(Debug)]
+pub struct ContextParent {
+    pub label: String,
+    pub title: String,
+    pub ended: bool,
+}
+
 /// The planning facts and recorded claim behind one Work inventory row.
 #[derive(Debug)]
 pub struct ListedWork {
     pub work: WorkRow,
     pub closed: Option<TaskState>,
-    pub ended_parent: bool,
+    pub context_parent: Option<ContextParent>,
     pub held: bool,
     pub owner: Option<TaskOwner>,
     pub runs_on: Option<TaskRunsOn>,
@@ -283,10 +290,26 @@ impl SqliteStore {
         };
         let address = named_address();
         let area = crate::work::ancestry::nearest_area("w.id");
+        let text = query.text.unwrap_or_default();
+        let lower = text.to_lowercase();
+        let id_prefix = text.is_ascii().then(|| {
+            ["task_", "repo_", "proj_", "lf-"]
+                .into_iter()
+                .find_map(|prefix| lower.strip_prefix(prefix))
+                .unwrap_or(&lower)
+                .replace('-', "")
+        });
+        let id_body = "CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_')
+                            THEN substr(w.id,6) ELSE w.id END";
+        // Unlinked issue identifiers repeat the ID in synthetic labels like lf-<hex> and work:<id>.
         let sql = format!(
             "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
-                    parent.id IS NOT NULL AND NOT {parent_open} AS ended_parent,
+                    parent.id IS NOT parent.repository_id AND
+                        (NOT {parent_open} OR (?3 AND parent.short_name IS NULL)) AS context_parent,
+                    NOT {parent_open} AS ended_parent,
+                    COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
+                    COALESCE(parent.issue_title,parent.issue_identifier) AS parent_title,
                     w.planning_pull_request,
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
@@ -295,8 +318,9 @@ impl SqliteStore {
              AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
              AND (NOT ?3 OR w.short_name IS NOT NULL)
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
-             AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)
-                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))
+             AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)
+                OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))
+                OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
             crate::work::ancestry::subtree("?1"),
         );
@@ -309,7 +333,7 @@ impl SqliteStore {
                     query.named,
                     query.pinned,
                     query.project,
-                    query.text.unwrap_or_default().to_lowercase(),
+                    lower,
                     after,
                     query.since,
                     query.closed.then_some(query.state).flatten(),
@@ -317,13 +341,22 @@ impl SqliteStore {
                         i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX)
                     ),
                     query.depth,
+                    id_prefix,
                 ],
                 |row| {
                     Ok((
                         work_row(row)?,
                         row.get::<_, Option<String>>("named_address")?,
                         row.get::<_, bool>("abandoned")?,
-                        row.get::<_, bool>("ended_parent")?,
+                        if row.get::<_, bool>("context_parent")? {
+                            Some(ContextParent {
+                                label: row.get("parent_label")?,
+                                title: row.get("parent_title")?,
+                                ended: row.get("ended_parent")?,
+                            })
+                        } else {
+                            None
+                        },
                         row.get::<_, Option<String>>("planning_pull_request")?,
                         row.get::<_, bool>("held")?,
                     ))
@@ -341,11 +374,19 @@ impl SqliteStore {
         rows.into_iter()
             .zip(ids)
             .map(
-                |((mut work, address, abandoned, ended_parent, pr, held), id)| {
+                |((mut work, address, abandoned, mut context_parent, pr, held), id)| {
                     work.identifier = match address {
                         Some(address) => address,
                         None => super::children::shorten_task_label(&conn, &id, work.identifier)?,
                     };
+                    if let (Some(parent), Some(parent_id)) = (&mut context_parent, &work.parent_id)
+                    {
+                        parent.label = super::children::shorten_task_label(
+                            &conn,
+                            &TaskId::from_raw(parent_id.as_str()),
+                            std::mem::take(&mut parent.label),
+                        )?;
+                    }
                     let ownership = owners.remove(&id);
                     Ok(ListedWork {
                         work,
@@ -354,7 +395,7 @@ impl SqliteStore {
                         } else {
                             TaskState::Done
                         }),
-                        ended_parent,
+                        context_parent,
                         held,
                         runs_on: ownership
                             .as_ref()
@@ -609,4 +650,62 @@ pub(super) fn work_links_in(
         links.entry(id).or_default().push(link);
     }
     Ok(links)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work::task::NewTask;
+
+    #[test]
+    fn work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere() {
+        let (_dir, store, tracked, pr) = crate::test_fixture::task();
+        store.seed_task(&tracked, &pr, None).unwrap();
+        let finds = |term: &str, id: &str| {
+            store
+                .work_list(
+                    "/repo",
+                    &WorkListQuery {
+                        text: Some(term),
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+                .iter()
+                .any(|row| row.work.id.as_str() == id)
+        };
+
+        let cases: HashMap<WorkId, HashMap<String, bool>> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/work_id_search.json"
+        ))
+        .unwrap();
+        for (id, terms) in cases {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::from_raw(id.as_str()),
+                    repository_id: tracked.repository_id.clone(),
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Queue".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            for (term, expected) in terms {
+                assert_eq!(finds(&term, id.as_str()), expected, "{term:?} in {id}");
+            }
+        }
+
+        assert!(finds("obe-1", tracked.id.as_str()));
+        assert!(finds("xecu", tracked.id.as_str()));
+
+        // Migrated Areas use a second synthetic identifier format.
+        let area = tracked.wave_id.unwrap();
+        store.conn.lock().unwrap().execute(
+            "UPDATE tasks SET issue_identifier='work:' || id, external_issue_id=NULL WHERE id=?1",
+            [area.as_str()],
+        ).unwrap();
+        assert!(!finds("work:", area.as_str()));
+        assert!(finds("rob", area.as_str()));
+    }
 }

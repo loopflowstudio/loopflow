@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use loopflow_execution::git::build_cleanup::BuildCleanupPolicy;
 
 pub mod commands;
 pub mod navigation;
@@ -659,7 +660,7 @@ pub enum Commands {
     #[command(name = "__step", hide = true)]
     Step(StepArgs),
     /// Create and inspect Work in the repository tree
-    #[command(name = "work", alias = "task")]
+    #[command(name = "work", alias = "task", defer(navigation::work_help))]
     Task {
         #[command(subcommand)]
         cmd: TaskCommand,
@@ -903,12 +904,19 @@ impl Commands {
             }
             | Self::Server {
                 cmd:
-                    ServerCommand::Status { .. }
+                    ServerCommand::Restart
+                    | ServerCommand::Status { .. }
                     | ServerCommand::Receipt { .. }
                     | ServerCommand::Describe { .. },
             }
             | Self::Repo {
-                cmd: None | Some(RepoCommand::Tracker { .. } | RepoCommand::Ci { .. }),
+                cmd:
+                    None
+                    | Some(
+                        RepoCommand::Tracker { .. }
+                        | RepoCommand::Ci { .. }
+                        | RepoCommand::Survival { .. },
+                    ),
                 ..
             }
             | Self::Config {
@@ -984,7 +992,9 @@ impl Commands {
                     cmd: MachineAuthCommand::List { .. }
                 } | MachineCommand::Doctor { .. }
                     | MachineCommand::Cleanup { .. }
+                    | MachineCommand::Resync { .. }
                     | MachineCommand::Id { .. }
+                    | MachineCommand::Holdings { .. }
                     | MachineCommand::State { .. }
                     | MachineCommand::Run { .. }
                     | MachineCommand::Runs { .. }
@@ -1020,6 +1030,22 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
+#[derive(Subcommand, Debug)]
+pub enum TrackerCommand {
+    /// Claim an existing Linear Team for this Git origin, or create one
+    Claim {
+        /// Existing Team ID or key. Defaults to the configured Team
+        #[arg(conflicts_with = "create")]
+        team: Option<String>,
+        /// Create a new Team with this name
+        #[arg(long, value_name = "NAME", requires = "key")]
+        create: Option<String>,
+        /// Issue prefix for the new Team
+        #[arg(long, requires = "create")]
+        key: Option<String>,
+    },
+}
+
 /// One repository’s planning exchange, CI, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
@@ -1027,9 +1053,12 @@ pub enum RepoCommand {
     Reconcile(commands::repo_reconcile::Reconcile),
     /// Show the repository's hub, tracker, and pending changes
     #[command(
+        args_conflicts_with_subcommands = true,
         after_help = "--requests reads where this Machine's Linear requests went. They are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
     )]
     Tracker {
+        #[command(subcommand)]
+        cmd: Option<TrackerCommand>,
         /// Print a JSON line now and each time the status changes, until stdin closes
         #[arg(short = 's', long, conflicts_with = "requests")]
         subscribe: bool,
@@ -1046,6 +1075,15 @@ pub enum RepoCommand {
     Path {
         /// Look up this registered repository ID on the current Machine
         id: Option<loopflow_model::durable::RepositoryId>,
+    },
+    /// Report merged PR line survival at 7, 30 and 90 days by Flow
+    Survival {
+        /// Relative window from the tip (7d, 24h, 30m) or RFC3339 start
+        #[arg(long)]
+        since: Option<String>,
+        /// Git ref whose first-parent history to measure
+        #[arg(long = "ref", value_name = "REF", default_value = "HEAD")]
+        git_ref: String,
     },
     /// Show how failed CI is detected, repaired, and landed across this Machine
     Ci {
@@ -1084,7 +1122,15 @@ impl Commands {
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Ready { .. } => false,
-            Self::Repo { bind, relocate, .. } => bind.is_some() || relocate.is_some(),
+            Self::Repo {
+                bind,
+                relocate,
+                cmd,
+            } => {
+                bind.is_some()
+                    || relocate.is_some()
+                    || matches!(cmd, Some(RepoCommand::Tracker { cmd: Some(_), .. }))
+            }
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
@@ -1166,6 +1212,9 @@ impl SkillCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum HolderCommand {
+    /// Report macOS file access without starting a session.
+    #[cfg(target_os = "macos")]
+    FileAccess,
     /// Hold PTYs and their agents until the last one ends.
     Run,
 }
@@ -1235,6 +1284,8 @@ pub enum ServerCommand {
     Hold,
     /// End the verification hold and start normal service, including recovery and sync.
     Resume,
+    /// Restart the local Machine server and refresh its login-shell environment snapshot.
+    Restart,
     /// Report local readiness without registering or starting anything.
     Status {
         /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
@@ -1259,6 +1310,7 @@ impl MachineCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Id { .. }
+            | Self::Holdings { .. }
             | Self::Run { .. }
             | Self::Runs { .. }
             | Self::State { .. }
@@ -1289,9 +1341,12 @@ impl MachineCommand {
                 clear,
                 cmd,
             } => machine.is_some() || *clear || cmd.is_some(),
-            Self::Cleanup { .. } | Self::Auth { .. } | Self::Add { .. } | Self::Remove { .. } => {
-                true
-            }
+            Self::Cleanup { .. }
+            | Self::Resync { .. }
+            | Self::Auth { .. }
+            | Self::Add { .. }
+            | Self::Remove { .. }
+            | Self::Update { .. } => true,
         }
     }
 }
@@ -1766,17 +1821,18 @@ impl LinkCommand {
 }
 
 impl TaskCommand {
-    /// `lf run` that names a stop (a Run, a step or `--generation`) answers
-    /// it. A plain Work starts or continues its Run.
+    /// Run IDs need a state read before they can become checkpoint answers.
     fn answer_checkpoint(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
         use loopflow_model::id::{RunId, RunStepId};
         let Self::Run(run) = self else {
             return Ok(());
         };
-        let names_stop = run.issue.as_deref().is_some_and(|target| {
-            target.contains('@') || RunId::parse(target).is_ok() || RunStepId::parse(target).is_ok()
-        });
-        if !names_stop && run.generation.is_none() {
+        let target = run.issue.as_deref().unwrap_or_default();
+        let (head, fence) = target.split_once('@').unzip();
+        let names_run = RunId::parse(head.unwrap_or(target)).is_ok();
+        let names_stop =
+            fence.is_some() || run.generation.is_some() || RunStepId::parse(target).is_ok();
+        if !names_run && !names_stop {
             return Ok(());
         }
         let launches = run.graph.is_some()
@@ -1797,6 +1853,16 @@ impl TaskCommand {
                 "continuing a checkpoint takes only --decision, --generation and --reason\n",
             ));
         }
+        if names_run {
+            return Ok(());
+        }
+        self.make_reply(work)
+    }
+
+    fn make_reply(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
+        let Self::Run(run) = self else {
+            unreachable!("only a run can answer a checkpoint")
+        };
         let (target, work) = match run.issue.take() {
             Some(target) => (target, work.take()),
             None => (
@@ -2011,7 +2077,7 @@ pub struct TaskListArgs {
     /// Number of levels below the displayed root
     #[arg(long, conflicts_with = "closed")]
     pub depth: Option<u32>,
-    /// Only Work whose title or identifier contains this text
+    /// Match text in titles, short names, or tracker identifiers, or the start of a Work ID
     pub query: Option<String>,
     /// List named areas
     #[arg(long)]
@@ -2026,7 +2092,7 @@ pub struct TaskListArgs {
     #[arg(long)]
     pub project: Option<String>,
     /// Only Work in this state
-    #[arg(long, value_parser = ["unstarted", "idle", "active", "moving", "done", "abandoned"])]
+    #[arg(long, value_parser = loopflow_execution::ops::work::INVENTORY_STATES)]
     pub state: Option<String>,
     /// Page closed (done or abandoned) Work instead, most recently closed first
     #[arg(long)]
@@ -2046,6 +2112,16 @@ pub struct TaskListArgs {
     #[command(flatten)]
     pub selection: crate::lf::Selection,
 }
+
+const WORK_GROUPS: &[(&str, &[&str])] = &[
+    ("Inspect", &["ls", "show", "diff", "wait"]),
+    ("Create & edit", &["create", "update", "link"]),
+    ("Lifecycle", &["complete", "reopen", "abandon"]),
+    (
+        "Ownership & Machines",
+        &["attend", "unattend", "claim", "unassign", "move"],
+    ),
+];
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
@@ -2186,8 +2262,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
-    /// Unassign the Work: nobody owns it and its tracker shows no assignee; nothing
-    /// moves it until someone claims or runs it. History stays intact
+    /// Push the branch, remove the local checkout, and release the Work back to unstarted
     Unassign {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2248,7 +2323,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Why, kept with the Work
         #[arg(long)]
         reason: Option<String>,
-        /// Remove the checkout even though it holds unpushed work, which is lost
+        /// Discard uncommitted changes when removing the checkout
         #[arg(short = 'f', long)]
         force: bool,
     },
@@ -2320,7 +2395,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
-    /// Wait without polling an LM
+    /// Wait for Work to change
     Wait {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2484,10 +2559,12 @@ pub enum InstallCommand {
 /// Manage the installed artifacts and exported skills.
 #[derive(Debug, Subcommand)]
 pub enum SelfCommand {
-    /// Install the newest Loopflow on your stream from any directory
+    /// Install Loopflow from any directory
     #[command(
+        args_conflicts_with_subcommands = true,
         after_help = "Without a stream flag, follows the stream recorded in ~/.lf/config.yaml \
-(`stable` when none is recorded). A flag switches the stream and records it. \
+(`stable` when none is recorded). A stream flag switches and records the stream. \
+--version and --revision install one build without changing that stream. \
 A stream whose build cannot open this Machine's store keeps the installed lf until it can."
     )]
     Install {
@@ -2503,6 +2580,12 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
         /// Follow GitHub's Latest stable release
         #[arg(long, group = "stream")]
         stable: bool,
+        /// Install an exact release or candidate, without switching streams
+        #[arg(long, group = "stream", value_parser = commands::install::parse_release_pin)]
+        version: Option<String>,
+        /// Install an exact green main build, without switching streams (needs `gh` auth)
+        #[arg(long, group = "stream", value_parser = commands::install::parse_revision_pin)]
+        revision: Option<String>,
         #[command(subcommand)]
         cmd: Option<InstallCommand>,
     },
@@ -2604,6 +2687,8 @@ pub enum MachineCommand {
         #[arg(long)]
         check: bool,
     },
+    /// Install this build on one added remote Machine
+    Update { label: String },
     /// Forget a connection without touching remote work
     #[command(name = "rm")]
     Remove { label: String },
@@ -2630,18 +2715,19 @@ pub enum MachineCommand {
     },
     /// Diagnose installation, storage and stray lf processes
     #[command(
-        after_help = "--prune ends runs and agents nobody saw exit, expires Session history past 90 \
-                      days and reclaims the space. The Machine server runs it every hour. Turns are \
-                      kept; history an earlier lf wrote into loopflow.db moves to history.db."
+        after_help = "Loopflow keeps its own history for history.retention_days (default 90, 0 keeps forever). Turns are permanent. At startup and every hour, the Machine server prunes abandoned worktrees and idle build output in completed worktrees. Use --disk to preview cleanup."
     )]
     Doctor {
         /// Diagnose repository planning without changing it
         #[arg(long = "plan")]
         planning: bool,
-        /// Show how much Session history providers still keep, and what they remove next
+        /// Show provider history retention and what providers remove next
         #[arg(long, conflicts_with = "planning")]
         retention: bool,
-        /// Apply store retention now
+        /// Preview disk usage and cleanup without changing files
+        #[arg(long, conflicts_with_all = ["planning", "retention", "prune"])]
+        disk: bool,
+        /// Reclaim expired history, stale Home files and abandoned worktrees
         #[arg(long, conflicts_with_all = ["planning", "retention"])]
         prune: bool,
     },
@@ -2661,6 +2747,12 @@ pub enum MachineCommand {
         #[command(subcommand)]
         cmd: MachineCredentialCommand,
     },
+    /// Re-sync conflicting unarmed PRs on this Machine
+    #[command(hide = true)]
+    Resync {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+    },
     /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
     #[command(hide = true)]
     Cleanup {
@@ -2670,6 +2762,9 @@ pub enum MachineCommand {
     /// Print this Machine's identity; other Machines read it over SSH
     #[command(hide = true)]
     Id {},
+    /// Inspect local repositories, Workspaces, worktrees, and live processes before rental give-back
+    #[command(hide = true)]
+    Holdings {},
     /// Show one Run and every step it took or stopped at
     #[command(hide = true)]
     Run { run_id: String },
@@ -2896,7 +2991,9 @@ pub enum WorktreeCommand {
                       have no Work or PR and sat untouched for a week, and names why each other \
                       checkout is kept. Recent working notes also keep a checkout. \
                       Unpushed commits and source changes are saved under \
-                      refs/lf/pruned/<branch>/ before removal."
+                      refs/lf/pruned/<branch>/ before removal. On named branches, prune saves \
+                      .lf/scratch/ notes locally under refs/lf/pruned-scratch/<branch>. \
+                      Recreating the checkout restores them if origin has no backup."
     )]
     Prune {
         /// Remove every checkout no unfinished Work or running process holds
@@ -2912,13 +3009,13 @@ pub enum WorktreeCommand {
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Keep output modified within this many hours
-        #[arg(long, requires = "builds", default_value_t = 24)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().retention.as_secs() / 3600)]
         retention_hours: u64,
         /// Maximum generated roots removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 8)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_roots)]
         maximum_roots: usize,
         /// Maximum allocated bytes removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 64 * 1024 * 1024 * 1024)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_bytes)]
         maximum_bytes: u64,
     },
     /// Remove a Workspace and its local and remote branch, retaining PR and Work outcomes
@@ -3284,6 +3381,34 @@ mod tests {
     }
 
     #[test]
+    fn tracker_claim_is_a_mutation_and_excludes_status_options() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["lf", "repo", "tracker"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(!parse(&[]).unwrap().command.unwrap().changes_work());
+        for args in [
+            &["claim"][..],
+            &["claim", "loo", "--json"],
+            &["claim", "--create", "App", "--key", "APP"],
+        ] {
+            assert!(parse(args).unwrap().command.unwrap().changes_work());
+        }
+        for args in [
+            &["claim", "--key", "APP"][..],
+            &["claim", "--create", "App"],
+            &["claim", "LOO", "--create", "App", "--key", "APP"],
+            &["--requests", "claim"],
+            &["--subscribe", "claim", "--json"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn server_access_is_separate_from_machine_routing_and_installation() {
         let args = crate::lf::navigation::normalize_args(
             ["lf", "server", "status"].map(str::to_owned).to_vec(),
@@ -3312,13 +3437,21 @@ mod tests {
             .find_subcommand("install")
             .unwrap();
         assert!(install.find_subcommand("server").unwrap().is_hide_set());
-        let (machine, remote) = crate::lf::navigation::machine_invocation(
-            &["lf", "--machine", "worker", "server", "status"].map(str::to_owned),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(machine, "worker");
-        assert_eq!(remote, ["server", "status"]);
+        for verb in ["status", "restart"] {
+            let (machine, remote) = crate::lf::navigation::machine_invocation(
+                &["lf", "--machine", "worker", "server", verb].map(str::to_owned),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(machine, "worker");
+            assert_eq!(remote, ["server", verb]);
+            let command = Cli::try_parse_from(["lf", "server", verb, "--json"])
+                .unwrap()
+                .command
+                .unwrap();
+            assert!(command.supports_json());
+            assert!(!command.changes_work());
+        }
     }
 
     #[test]
@@ -3404,7 +3537,8 @@ mod tests {
                     preview: false,
                     stable: false,
                     hold: false,
-                    cmd: None
+                    cmd: None,
+                    ..
                 }
             })
         ));
@@ -3424,12 +3558,56 @@ mod tests {
                     preview: true,
                     stable: false,
                     hold: false,
-                    cmd: None
+                    cmd: None,
+                    ..
                 }
             })
         ));
         assert!(Cli::try_parse_from(["lf", "self", "install", "--dev", "--stable"]).is_err());
         assert!(Cli::try_parse_from(["lf", "self", "install", "--main"]).is_err());
+    }
+
+    #[test]
+    fn install_pins_are_validated_and_exclude_other_selections() {
+        for (flag, value, expected) in [
+            ("--version", "0.17.0-rc.2", "v0.17.0-rc.2"),
+            ("--version", "v0.17.0", "v0.17.0"),
+            ("--revision", "ABCD1234A", "abcd1234a"),
+        ] {
+            let command = Cli::try_parse_from(["lf", "self", "install", flag, value]).unwrap();
+            let Some(Commands::Self_ {
+                cmd:
+                    crate::lf::SelfCommand::Install {
+                        version, revision, ..
+                    },
+            }) = command.command
+            else {
+                panic!("expected install");
+            };
+            assert_eq!(version.or(revision).as_deref(), Some(expected));
+            assert!(Cli::try_parse_from(["lf", "self", "install", flag, value, "--dev"]).is_err());
+            assert!(
+                Cli::try_parse_from(["lf", "self", "install", flag, value, "preflight"]).is_err()
+            );
+        }
+        for (flag, value) in [
+            ("--version", "v0.17.0+6de5599a"),
+            ("--version", "latest/download"),
+            ("--revision", "main"),
+            ("--revision", "123456"),
+        ] {
+            assert!(Cli::try_parse_from(["lf", "self", "install", flag, value]).is_err());
+        }
+        assert!(Cli::try_parse_from([
+            "lf",
+            "self",
+            "install",
+            "--version",
+            "0.17.0",
+            "--revision",
+            "abcd1234a",
+        ])
+        .is_err());
     }
 
     #[test]

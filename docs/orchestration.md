@@ -167,8 +167,11 @@ the whole change.
     - concept-review       # reviews built area, updates plan targets, decides advance|iterate|blocked
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
-- review-and-publish
 ```
+
+`build` (and `pursue`, which runs `plan` then `build`) leaves commits on the
+branch without opening a PR, so a calling Flow decides whether to publish,
+review, iterate, or land.
 
 Any Skill can be the deciding step of a loop: it returns `advance`, `iterate`
 (with direction), or `blocked` (with a reason).
@@ -285,6 +288,7 @@ has two such stops.
 - flow: plan
 - loop:
     - flow: build
+    - review-and-publish
     - step: ship-review
     - checkpoint          # review the PR before delivery
 - flow: deliver
@@ -440,9 +444,14 @@ an existing YAML file path or parses inline YAML directly through the same Flow
 compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
 never re-read `.lf/scratch/migrate-flow.yaml`. `lf run show <run-id> --json`
-(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
-of an ephemeral Flow finishes the Run without completing the Work. A primary
-Run of a named Flow still requests Work completion when it reaches the end.
+(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. A named primary
+Flow requests Work completion at `end` if it includes `land` (`code`, `feature`,
+`quick`, `deliver`) or ends at a checkpoint (`research`). Admission checks the
+compiled Flow, so a `land` on any XOR path counts even if the Run takes another
+path. All other Flows, including ephemeral and publish-only Flows, leave the
+Work open. After `lf run <ID> pursue`, you can publish with `lf publish`, land
+with `lf run <ID> deliver`, or finish with `lf work complete <ID>`.
+
 Pass `--request-id` to retry admission and recover the same Run ID (on the
 socket, `run.admit` carries `creation_id` in the operation body with a `null`
 envelope `idempotency_key`, takes `work_id` with no `directory`, and selects
@@ -458,10 +467,10 @@ waiting at a checkpoint or recovering after a carrier exit — until it ends,
 fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Standalone
 Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
-primary Run without moving its cursor. When a standalone Run parks, it prints
-`lf run <run-id>@1`; pass `--reason "…"` to steer its next pass,
-or stop a live standalone attempt with `lf run pause <run-id> --stop` (plain
-`pause` is refused on standalone Runs because there is no Work hold).
+primary Run without moving its cursor. A standalone Run prints
+`lf run <run-id>@1` at its first checkpoint and `lf run <run-id>` on
+[failure or interruption](#failure-and-retries). To stop a live standalone
+attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
 
 ### Build and customize review pages
 
@@ -730,7 +739,7 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `feature` | Choose a direction after `explore`, then review the built change after `ship-review` |
 | `code` | Same as `feature`, starting at `plan` (default when no Flow is configured) |
 | `quick` | loop(`sync` → `implement`) → `qa` → `land` |
-| `pursue` | `plan` then `build` from request to published PR |
+| `pursue` | `plan` then `build`, leaving commits on the branch with no PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
 
@@ -748,13 +757,16 @@ lf flow show feature                     # inspect the resolved Flow definition
 
 ### Describe a Flow
 
+Compose `pursue` with your own checks. Here `ship-web` waits until after the
+audit to open a PR, then pauses for review before landing.
+
 ```yaml
-# .lf/flows/ship-api.yaml
-description: Build the endpoint, audit it, then deliver.
+# .lf/flows/ship-web.yaml
+description: Build the site, audit it, then deliver.
 steps:
-- implement
+- flow: pursue
 - audit
-- demo
+- review-and-publish
 - checkpoint
 - flow: deliver
 ```
@@ -762,23 +774,30 @@ steps:
 ```console
 $ lf flow ls
 # reading .lf/flows/
-code       Build and deliver. You review the change before it merges.
+code       lands      Build and deliver. You review the change before it merges.
 my-flow
-ship-api   Build the endpoint, audit it, then deliver.
+pursue                Plan, then build on the branch with no PR.
+redesign   publishes  Rethink a started Task. You settle the new design, then it is planned, built and published.
+ship-web   lands      Build the site, audit it, then deliver.
 ```
 
 `description:` is one line saying what running the Flow gets you. Desktop's
 Start menu shows it beside the Flow's name and counts its checkpoints. A Flow
 written as a bare list still runs and appears under **More ›**.
 
-This command shows the compiled step structure, including checkpoints in
-composed Flows and branches:
+`lf flow ls` shows `lands` if any path includes `cmd: land`. Otherwise it shows
+`publishes` for `review-and-publish`, `cmd: publish`, or `cmd: submit` and leaves
+the column blank for other Flows.
+
+Inspect the compiled steps, checkpoints, and `delivery` (`"land"`, `"publish"`,
+or `null`) with this command.
 
 ```bash
 lf flow ls --json | jq '.[] | select(.name=="code") | .workflow'
 ```
 
-A Flow whose definition cannot load has a null `workflow`.
+A Flow whose definition cannot load has a null `workflow` (and a blank delivery
+column in `lf flow ls`).
 
 ### Auto
 
@@ -820,11 +839,49 @@ lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 
 ### Failure and retries
 
-- A failed step is tried again, up to three attempts, starting at that step (earlier steps stay done).
-  Pre-launch failures (such as a missing harness CLI) fail immediately so you
-  can fix them and run `lf run`.
-- If a headless OpenCode or Pi agent asks a question, the Run stops and prints
-  it; answer with `lf steer LOO-12 "…"` and continue with `lf run LOO-12`.
+```console
+$ lf run show run_019a4f8c
+ship-api failed at land.
+  1. implement (Succeeded) · Session session_8e2b · exit 0
+  2. audit (Succeeded) · Session session_91c0 · exit 0
+  3. land (Failed) · exit 1
+     gh pr checks failed
+
+$ lf run run_019a4f8c                   # or `lf run LOO-12` for a Work's current Run
+# skips implement and audit, retries land, then runs any remaining steps
+```
+
+Retry with `lf run <RUN_ID>` or, for a Work's current Run, `lf run <WORK>`.
+A superseded ID reports the latest Run ID. Retry keeps the same Run history,
+Workspace, PR, and Sessions. It resumes the frozen Flow at the same step,
+`xor:` branch, loop pass, and direction even if you edit `.lf/flows/`.
+
+Use `--reason "…"` to steer the next attempt or `lf run <WORK> --from <step>`
+to jump elsewhere. Only waiting checkpoints accept `@N`, `--generation`, or
+`--decision`.
+
+Standalone Flows print the retry command and wait for you. A primary Run gets
+up to three attempts per launch, including the first. Automatic retries stop
+on an interrupt, hold, worker block, retained stash edits, pre-launch failure,
+exhausted provider refusal, or unanswered agent question. Answer a question
+with `lf steer LOO-12 "…"`, then run `lf run LOO-12`.
+
+Retry requires confirmation that the previous step process has exited.
+Check the effects of interrupted custom commands first. Only steps recorded
+as complete are skipped. If GitHub already merged the PR, `land` confirms
+the merge and proceeds without creating or arming another PR.
+
+`lf work show`, `lf run show`, `lf run ls`, and `lf machine state` report the
+stop. Run history also labels repeated passes, such as `implement · pass 2`.
+
+| Stop | Exit | Step state |
+|---|---|---|
+| Failed | Other failure | Failed |
+| Blocked by a worker | 3 | Failed |
+| Held for handoff | 3 | Interrupted |
+| Interrupted | 130 without an error | Interrupted |
+
+### Task states
 
 | Task state | Meaning |
 |---|---|

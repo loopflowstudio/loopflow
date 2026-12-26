@@ -233,7 +233,7 @@ fn write_record(
                 // Nobody is there to hear a tracker's or another Machine's
                 // parent refused: the Task keeps the parent it has.
                 if origin != WriteOrigin::Tracker {
-                    return Err(StoreError::InvalidAuthority(refusal.into()));
+                    return Err(refusal);
                 }
                 continue;
             }
@@ -642,7 +642,7 @@ pub(super) fn parent_refusal(
     conn: &Connection,
     task: &str,
     parent: &str,
-) -> StoreResult<Option<&'static str>> {
+) -> StoreResult<Option<StoreError>> {
     let found: Option<(bool, bool)> = conn
         .prepare_cached(
             "WITH RECURSIVE up(id) AS (
@@ -656,9 +656,15 @@ pub(super) fn parent_refusal(
         .query_row(params![task, parent], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     Ok(match found {
-        None => Some("parent Work is not known to this Machine"),
-        Some((false, _)) => Some("parent Work belongs to another repository"),
-        Some((true, true)) => Some("Work cannot be its own ancestor"),
+        None => Some(StoreError::InvalidAuthority(
+            "parent Work is not known to this Machine".into(),
+        )),
+        Some((false, _)) => Some(StoreError::InvalidAuthority(
+            "parent Work belongs to another repository".into(),
+        )),
+        Some((true, true)) => Some(StoreError::InvalidData(
+            "Work cannot be its own ancestor".into(),
+        )),
         Some((true, false)) => None,
     })
 }
@@ -750,7 +756,7 @@ fn ensure_record(
             )?;
             if let Some(parent) = parent {
                 if let Some(refusal) = parent_refusal(conn, id, parent)? {
-                    return Err(StoreError::InvalidAuthority(refusal.into()));
+                    return Err(refusal);
                 }
             }
             save_released_wave(conn, id)?;

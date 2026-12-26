@@ -16,8 +16,9 @@ use crate::store::Store;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::{StateHistory, TrackerEvent, TrackerItem, TrackerProject};
+use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
 
@@ -365,7 +366,7 @@ impl Tracker {
             Self::Linear(client) => client.send_action(store, repo, action).await,
             Self::Asana(client) => client.send_action(store, repo, action).await,
             #[cfg(test)]
-            Self::Fake(fake) => fake.send(action),
+            Self::Fake(fake) => fake.send(action).await,
         }
     }
 
@@ -381,7 +382,7 @@ impl Tracker {
             Self::Linear(client) => client.look_action(store, repo, action).await,
             Self::Asana(client) => client.look_action(store, repo, action).await,
             #[cfg(test)]
-            Self::Fake(fake) => fake.look(action),
+            Self::Fake(fake) => fake.look(action).await,
         }
     }
 
@@ -583,12 +584,12 @@ pub(crate) async fn remote_parent(
 /// The tracker id of a bound Project.
 pub(crate) async fn remote_project(
     store: &Store,
-    project: &loopflow_model::durable::ProjectId,
+    work: &str,
     tracker: TrackerKind,
 ) -> OpsResult<String> {
-    let project = project.clone();
+    let work = WorkId::parse(work).map_err(message)?;
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        sqlite.project_destination(&project, tracker)
+        sqlite.work_project(&work, tracker)
     })
     .await
     .map_err(message)?
@@ -703,7 +704,15 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
-    ingest_task_readback(store, repo, issue, project, observed_at, None).await
+    ingest_task_readback(
+        store,
+        repo,
+        issue,
+        project,
+        observed_at,
+        IssueRead::Snapshot,
+    )
+    .await
 }
 
 pub(crate) async fn ingest_task_readback(
@@ -712,7 +721,7 @@ pub(crate) async fn ingest_task_readback(
     issue: &TrackerItem,
     project: Option<&TrackerProject>,
     observed_at: i64,
-    state_history: Option<(String, StateHistory)>,
+    read: IssueRead,
 ) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
@@ -732,9 +741,7 @@ pub(crate) async fn ingest_task_readback(
             project.as_ref(),
             observed_at,
             tracker,
-            state_history
-                .as_ref()
-                .map(|(id, history)| (id.as_str(), *history)),
+            read,
         )
     })
     .await
@@ -779,6 +786,7 @@ pub(crate) mod fake {
     /// A tracker that confirms every send and answers looks from `held`.
     #[derive(Debug)]
     pub struct Fake {
+        pub delay: std::time::Duration,
         pub idempotent: Vec<ActionKind>,
         pub held: Mutex<Option<Observed>>,
         pub requests: AtomicUsize,
@@ -787,6 +795,7 @@ pub(crate) mod fake {
     impl Fake {
         pub fn new() -> Self {
             Self {
+                delay: std::time::Duration::ZERO,
                 idempotent: Vec::new(),
                 held: Mutex::new(None),
                 requests: AtomicUsize::new(0),
@@ -797,16 +806,26 @@ pub(crate) mod fake {
             self.requests.load(Ordering::SeqCst)
         }
 
-        pub(super) fn send(&self, action: &TrackerAction) -> Sent {
+        async fn request(&self) {
             self.requests.fetch_add(1, Ordering::SeqCst);
+            if !self.delay.is_zero() {
+                tokio::time::sleep(self.delay).await;
+            }
+        }
+
+        pub(super) async fn send(&self, action: &TrackerAction) -> Sent {
+            self.request().await;
             Sent::acknowledged(
                 Some("2026-11-16T00:00:00Z".into()),
                 Some(format!("remote-{}", action.id)),
             )
         }
 
-        pub(super) fn look(&self, _action: &TrackerAction) -> Result<Option<Observed>, String> {
-            self.requests.fetch_add(1, Ordering::SeqCst);
+        pub(super) async fn look(
+            &self,
+            _action: &TrackerAction,
+        ) -> Result<Option<Observed>, String> {
+            self.request().await;
             Ok(self.held.lock().unwrap().clone())
         }
     }

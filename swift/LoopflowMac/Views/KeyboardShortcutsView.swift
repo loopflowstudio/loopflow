@@ -16,6 +16,7 @@ struct KeyboardShortcutsView: View {
                 rows(WorkAction.all.map(\.shortcut))
             }
             SettingsGroup("Built-in") {
+                SettingRow("Close Window") { Keycap(DesktopKeyBinding.closeWindow.display) }
                 SettingRow("Settings") { Keycap(DesktopKeyBinding.settings.display) }
             }
         }
@@ -105,6 +106,7 @@ private struct ShortcutCapture: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.window, window.acceptsPaneEvent(from: event.window) else { return event }
+                if DesktopKeyBinding.closeWindow.matches(event) { return event }
                 if !event.isARepeat { self.capture?(event) }
                 return nil
             }

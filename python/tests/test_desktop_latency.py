@@ -132,6 +132,7 @@ def _native_trials(tmp_path, monkeypatch, measurements):
         trial = json.loads((directory / "trial.json").read_text())
         snapshot = json.loads((directory / "desktop-snapshot.json").read_text())
         assert trial["cachedWorks"] == len(snapshot["work"]["works"])
+        assert snapshot["setAside"] == {"state": "known", "repositories": ["repo_old"]}
         assert trial["terminalCount"] == 6
         assert tmp_path / f"NSIRD_{trial['processName']}_" in prefixes
         assert not any("capture" in key.lower() for key in trial)
@@ -156,7 +157,7 @@ def _native_trials(tmp_path, monkeypatch, measurements):
         {"local": tmp_path / "local.sock", "rtt_50ms": tmp_path / "relay.sock"},
         "owned",
         {"works": [{}]},
-        [],
+        {"machines": [], "set_aside": {"state": "known", "repositories": ["repo_old"]}},
         2,
         rows,
     )

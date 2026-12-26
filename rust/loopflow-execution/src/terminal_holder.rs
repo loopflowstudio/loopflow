@@ -54,6 +54,27 @@ thread_local! {
         const { std::cell::Cell::new(Duration::from_secs(if cfg!(test) { 2 } else { 60 })) };
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub const TEST_BUILD: &str = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+
+/// Serve a holder under the test's pinned LF_HOME until the check returns or panics.
+#[cfg(any(test, feature = "test-support"))]
+pub fn with_test_holder(check: impl FnOnce(&Place)) {
+    let place = &Place::of(TEST_BUILD).unwrap();
+    std::thread::scope(|threads| {
+        // Dropping the watched directory stops the holder before the scope joins.
+        let watched = tempfile::tempdir().unwrap();
+        let path = watched.path().to_owned();
+        let (ready, listening) = mpsc::channel();
+        threads.spawn(move || {
+            TEST_IDLE.set(Duration::from_secs(60));
+            serve_for_home(place, TEST_BUILD, Some(&path), || ready.send(()).unwrap()).unwrap();
+        });
+        listening.recv_timeout(Duration::from_secs(5)).unwrap();
+        check(place);
+    });
+}
+
 /// Where one build's holder lives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -352,7 +373,7 @@ pub fn serve(place: &Place, build: &str, ready: impl FnOnce()) -> Result<Served>
 /// Like [`serve`], also exiting and closing every PTY (delivering SIGHUP to
 /// children) once `home` is definitively removed (not found or replaced by a
 /// new inode). Never triggers on transient I/O errors.
-pub(crate) fn serve_for_home(
+fn serve_for_home(
     place: &Place,
     build: &str,
     home: Option<&Path>,

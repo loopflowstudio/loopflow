@@ -36,12 +36,12 @@ use super::wire::{
     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
 use crate::lf::commands::read::Read;
+use crate::lf::commands::write::{WriteContext, WriteResult};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::revisions::Revisions;
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -383,6 +383,7 @@ pub(super) async fn run(
             .inspect_err(|error| tracing::warn!(%error, "Browser review pages are unavailable"))
             .map_err(|error| format!("{error:#}"));
         super::maintenance::start();
+        super::pr_resync::start();
         // Covers a hand-edited file, and a `config set` that ran before the store existed.
         if let Err(error) = loopflow_execution::store::copy_public_name() {
             tracing::warn!(%error, "machine.public was not copied into the store");
@@ -1718,7 +1719,7 @@ async fn shell_here(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and restart the Machine server",
+        "this server hosts no held terminals; see logs/lf.log and run `lf server restart`",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }
@@ -2328,10 +2329,10 @@ async fn request(
     }
 }
 
-fn measured_result(
+pub(super) fn measured_result<E>(
     measured: bool,
-    run: impl FnOnce() -> Result<serde_json::Value>,
-) -> Result<serde_json::Value> {
+    run: impl FnOnce() -> Result<serde_json::Value, E>,
+) -> Result<serde_json::Value, E> {
     if !measured {
         return run();
     }
@@ -2352,9 +2353,13 @@ async fn operate(
     hosted: Arc<super::HostedSessions>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
-    let remembered = idempotency_key
-        .as_ref()
-        .map(|key| Remembered::new(key.clone(), &operation));
+    let remembered = idempotency_key.map(|key| {
+        let peer = match &origin {
+            Origin::Peer(PeerScope::Sender(sender)) => Some(&sender.repository),
+            _ => None,
+        };
+        Remembered::new(key, &operation, peer)
+    });
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
@@ -2362,42 +2367,48 @@ async fn operate(
                 Ok(target) => target,
                 Err(error) => return Answer::read(Err(unavailable(error))),
             };
-            return effect(
-                target,
-                remembered,
-                id,
-                instance,
-                trace_id,
-                measured,
-                move |owner| {
-                    let _held = reservation;
-                    let steering = hosted.steering();
-                    Ok(serde_json::to_value(match origin {
-                        Origin::Local { peers, .. } => change.run_with(
-                            steering,
-                            idempotency_key.as_deref(),
-                            |machine, sender, write| {
-                                let mut response = peers.as_ref().context(HELD)?.save(
-                                    machine,
-                                    sender,
-                                    write,
-                                    idempotency_key.clone(),
-                                )?;
-                                *owner = response.revisions.take();
-                                Ok(response)
-                            },
-                        )?,
-                        Origin::Peer(PeerScope::Sender(sender)) => {
-                            change.run_here(&sender, steering, idempotency_key.as_deref())?
+            let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
+            return tokio::task::spawn_blocking(move || {
+                let _held = reservation;
+                if let Origin::Peer(PeerScope::Sender(sender)) = &origin {
+                    if let Err(error) = change.check_peer_steer(sender) {
+                        return Answer::read(Err(Error::written(&error)));
+                    }
+                }
+                effect(
+                    target,
+                    remembered.as_ref(),
+                    &id,
+                    &instance,
+                    &trace_id,
+                    measured,
+                    |context| {
+                        let steering = hosted.steering();
+                        match origin {
+                            Origin::Local { peers, .. } => {
+                                let key = context.key;
+                                change.run_with(steering, context, |machine, sender, write| {
+                                    peers.as_ref().context(HELD)?.save(
+                                        machine,
+                                        sender,
+                                        write,
+                                        key.map(str::to_owned),
+                                    )
+                                })
+                            }
+                            Origin::Peer(PeerScope::Sender(sender)) => {
+                                change.run_here(&sender, steering, context)
+                            }
+                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering),
+                            Origin::Peer(PeerScope::Repository(_)) => {
+                                unreachable!("peer_read rejects writes")
+                            }
                         }
-                        Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
-                        Origin::Peer(PeerScope::Repository(_)) => {
-                            unreachable!("peer_read rejects writes")
-                        }
-                    })?)
-                },
-            )
-            .await;
+                    },
+                )
+            })
+            .await
+            .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
         }
         operation => operation,
     };
@@ -2726,7 +2737,7 @@ async fn served(
                                 let pool = peers.as_deref();
                                 if let Read::MachinesState { status } = &query {
                                     super::machines::read(status.as_deref(), pool, || {
-                                        subscriptions.held_machines()
+                                        subscriptions.held_local()
                                     })
                                 } else {
                                     query.read_with(
@@ -3165,35 +3176,28 @@ async fn session_boundary(
 /// disconnection releases the client; the effect finishes, and a repeat under
 /// its request ID gets this answer. Diagnostics the shared functions print go
 /// to the request's log.
-async fn effect(
+fn effect(
     target: serde_json::Value,
-    remembered: Option<Remembered>,
+    remembered: Option<&Remembered>,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value> + Send + 'static,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult>,
 ) -> Answer {
-    let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
-    tokio::task::spawn_blocking(move || {
-        super::answers::write(remembered, |owner| {
-            let mut diagnostics = Vec::new();
-            let result = measured_result(measured, || {
-                loopflow_execution::journal::request::run(&trace_id, &target, || {
-                    loopflow_execution::journal::request::answer_first(|| {
-                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
-                    })
-                })
-            });
-            for line in String::from_utf8_lossy(&diagnostics).lines() {
-                tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
-            }
-            tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
-            result.map_err(|error| Error::written(&error))
-        })
+    super::answers::write(remembered, measured, |context| {
+        let mut diagnostics = Vec::new();
+        let result = loopflow_execution::journal::request::run(trace_id, &target, || {
+            loopflow_execution::journal::request::answer_first(|| {
+                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(context))
+            })
+        });
+        for line in String::from_utf8_lossy(&diagnostics).lines() {
+            tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
+        }
+        tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
+        result.map_err(|error| Error::written(&error))
     })
-    .await
-    .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))))
 }
 
 fn busy(id: &str, limit: &str, max: usize) -> ServerMessage {
@@ -3524,6 +3528,346 @@ mod tests {
             .expect("a stalled bridge must fail");
             assert_eq!(error.code, ErrorCode::Conflict);
             assert_eq!(error.data.unwrap()["reason"], "ticket_expired");
+        });
+    }
+
+    #[test]
+    fn portfolio_forwards_relocation_as_a_resident_write() {
+        use crate::lf::commands::write::{Write, WriteContext, WriteResult};
+        use loopflow_execution::engine::steer::SteerDeliveryContext;
+        use loopflow_execution::machine::{client::Response, wire::MACHINE_CLIENT};
+        use loopflow_execution::{portfolio::PortfolioCommand, store::machines};
+        use loopflow_model::durable::{MachineId, RepositoryId};
+        use loopflow_test_support::TestRepo;
+
+        with_empty_home(async {
+            let store = create_store();
+            let peer = MachineId::new();
+            let Some(root) = loopflow_storage::test_fixture::persistent_home() else {
+                return;
+            };
+            let repo = TestRepo::new_in(root.path());
+            let path = repo.path().canonicalize().unwrap();
+            let source = root.path().join("missing");
+            // A peer may retain only a locator, with no selected local ID.
+            let repository = RepositoryId::new();
+            assert!(store
+                .locate_repository(source.to_str().unwrap(), &repository)
+                .unwrap());
+            std::fs::write(
+                loopflow_execution::store::lf_home_dir().join("config.yaml"),
+                format!(
+                    "portfolio: {{mode: manual, paths: [{}]}}\n",
+                    source.display()
+                ),
+            )
+            .unwrap();
+
+            machines::add_machine(&store, &peer, "studio-ssh", "studio").unwrap();
+            let mut client = Client::peer(&Server::fixture());
+            client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+            let command = Write::PortfolioSet {
+                machine: Some(peer.clone()),
+                change: PortfolioCommand::Relocate {
+                    repository: repository.clone(),
+                    path: path.clone(),
+                },
+            };
+            // Substitute a private socket for SSH, keeping both the routing
+            // decision and the receiving server's peer admission in the test.
+            let answer =
+                tokio::task::spawn_blocking(move || {
+                    command
+                        .run_with(
+                            SteerDeliveryContext::Offline,
+                            &mut WriteContext::default(),
+                            |machine, sender, forwarded| {
+                                assert_eq!(machine.id, peer);
+                                assert!(sender.is_none());
+                                assert!(matches!(
+                                    forwarded,
+                                    Write::PortfolioSet { machine: None, .. }
+                                ));
+                                let reply = tokio::runtime::Handle::current().block_on(
+                                    write_request(&mut client, "move", forwarded.clone()),
+                                );
+                                let ServerMessage::Response {
+                                    trace_id,
+                                    result,
+                                    revisions,
+                                    ..
+                                } = reply
+                                else {
+                                    panic!("{reply:?}")
+                                };
+                                Ok(Response {
+                                    trace_id,
+                                    result,
+                                    revisions,
+                                })
+                            },
+                        )
+                        .unwrap()
+                })
+                .await
+                .unwrap();
+            let WriteResult::PortfolioSet(portfolio) = answer else {
+                panic!("{answer:?}")
+            };
+            assert_eq!(portfolio.repos.len(), 1);
+            assert_eq!(portfolio.repos[0].path, path.to_str().unwrap());
+            assert_eq!(
+                store.repository_id(&portfolio.repos[0].path).unwrap(),
+                Some(repository.clone())
+            );
+            let mut local = Client::connect();
+            local.hello(REVISION, REVISION).await;
+            let state = request(&mut local, "restored", empty()).await;
+            assert_eq!(
+                state["repositories"][0]["repository_id"],
+                repository.as_str()
+            );
+            assert_eq!(state["repositories"][0]["standing"], "current");
+
+            std::fs::rename(&path, &source).unwrap();
+            let removed = write_request(
+                &mut local,
+                "remove",
+                Write::PortfolioSet {
+                    machine: None,
+                    change: PortfolioCommand::Remove { path: path.clone() },
+                },
+            )
+            .await;
+            assert!(
+                matches!(removed, ServerMessage::Response { .. }),
+                "{removed:?}"
+            );
+            let state = request(&mut local, "forgotten", empty()).await;
+            assert_eq!(state["repositories"][0]["standing"], "not_selected");
+            assert_eq!(
+                state["repositories"][0]["sentence"],
+                format!(
+                    "Removed from this Machine's portfolio ({}).",
+                    path.display()
+                )
+            );
+        });
+    }
+
+    #[test]
+    fn portfolio_writes_register_empty_checkouts_without_starting_work() {
+        use crate::lf::commands::write::Write;
+        use loopflow_execution::{config::files::Destination, portfolio::PortfolioCommand};
+        use loopflow_test_support::TestRepo;
+        with_empty_home(async {
+            let store = create_store();
+            let discovered = TestRepo::new();
+            let authored = TestRepo::new();
+            authored.create_file(".lf/wave/demo/GOAL.md", "Demo");
+            let root = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(authored.path(), root.path().join("authored")).unwrap();
+            std::os::unix::fs::symlink(discovered.path(), root.path().join("discovered")).unwrap();
+            std::fs::write(
+                loopflow_execution::store::lf_home_dir().join("config.yaml"),
+                format!("repo_root: {}\n", root.path().display()),
+            )
+            .unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let initial = request(&mut client, "initial", Read::PortfolioGet {}).await;
+            assert_eq!(initial["configured"], false);
+            for repo in [&discovered, &authored] {
+                let path = repo.path().canonicalize().unwrap();
+                assert!(
+                    initial["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path.to_str().unwrap()
+                            && r["explicitly_added"] == false)
+                );
+                assert!(!path.join(".git/loopflow").exists());
+            }
+
+            let outside = TestRepo::new();
+            let manual = TestRepo::new();
+            for (mode, repo, change) in [
+                (
+                    "folder",
+                    &outside,
+                    Write::PortfolioSet {
+                        machine: None,
+                        change: PortfolioCommand::Add {
+                            paths: vec![outside.path().to_owned()],
+                        },
+                    },
+                ),
+                (
+                    "manual",
+                    &manual,
+                    Write::ConfigSet {
+                        destination: Destination::PersonalGlobal {},
+                        key: "portfolio".into(),
+                        value: format!("{{mode: manual, paths: [{}]}}", manual.path().display()),
+                    },
+                ),
+            ] {
+                let reply = write_request(&mut client, mode, change).await;
+                let ServerMessage::Response { result, .. } = reply else {
+                    panic!("{reply:?}")
+                };
+                let portfolio =
+                    request(&mut client, &format!("read-{mode}"), Read::PortfolioGet {}).await;
+                if mode == "folder" {
+                    assert_eq!(result, portfolio);
+                }
+                assert_eq!(portfolio["mode"], mode);
+                let path = repo.path().canonicalize().unwrap();
+                let path = path.to_str().unwrap();
+                assert!(
+                    portfolio["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path
+                            && r["explicitly_added"] == true
+                            && r["error"].is_null()),
+                    "{portfolio}"
+                );
+                let id = store.repository_id(path).unwrap().unwrap();
+                let work = request(
+                    &mut client,
+                    &format!("work-{mode}"),
+                    Read::WorkList {
+                        root: None,
+                        depth: None,
+                        include_ended: false,
+                    },
+                )
+                .await;
+                assert!(
+                    work["works"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|w| w["id"] == id.as_str()
+                            && w["parent_id"]
+                                == loopflow_model::id::WorkId::personal_root().as_str()
+                            && w["repository"].is_object()),
+                    "{work}"
+                );
+                if mode == "folder" {
+                    let path = authored.path().canonicalize().unwrap();
+                    let id = store
+                        .repository_id(path.to_str().unwrap())
+                        .unwrap()
+                        .unwrap();
+                    let works = work["works"].as_array().unwrap();
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["id"] == id.as_str() && w["repository"].is_object()),
+                        "{work}"
+                    );
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["parent_id"] == id.as_str() && w["short_name"] == "demo"),
+                        "{work}"
+                    );
+                }
+                assert!(!discovered.path().join(".git/loopflow").exists());
+                assert!(store.machine_sessions(None).unwrap().is_empty());
+                assert!(store
+                    .run_headers(None, None, None, None, 1)
+                    .unwrap()
+                    .0
+                    .is_empty());
+            }
+        });
+    }
+
+    #[test]
+    fn repository_usage_serves_partial_personal_exchange() {
+        use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
+        use loopflow_model::plan::{PlanRecordKind, SyncScope};
+        use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+
+        with_empty_home(async {
+            let spoke = create_store();
+            let root = tempfile::tempdir().unwrap();
+            let hub = loopflow_execution::store::opening::open_ephemeral(
+                &root.path().join("loopflow.db"),
+            )
+            .unwrap();
+            let peer = hub.saved_local_machine().unwrap().id;
+            spoke.register_machine(&peer).unwrap();
+            let repo = loopflow_storage::test_fixture::repository(&spoke, "/studio");
+            for store in [&hub, &spoke] {
+                store.execute_history(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at)
+                     VALUES('fixture','native','turn',?1,1796428800)",
+                    [repo.as_str()],
+                ).unwrap();
+                store.refresh_local_usage_rollups().unwrap();
+            }
+            // A pre-upgrade peer supplied the day but no hours.
+            let scope = SyncScope::personal_root();
+            spoke
+                .select_carrier(PERSONAL_CHANNEL, &scope, peer.as_str())
+                .unwrap();
+            let mut page = hub
+                .plan_records_since(PERSONAL_CHANNEL, &scope, 0, usize::MAX)
+                .unwrap();
+            page.records
+                .retain(|r| r.kind != PlanRecordKind::UsageHourlyRollup);
+            assert!(spoke
+                .apply_replica_page(
+                    PERSONAL_CHANNEL,
+                    &scope,
+                    &page,
+                    &Default::default(),
+                    peer.as_str(),
+                    None
+                )
+                .unwrap()
+                .is_empty());
+
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let response = request(
+                &mut client,
+                "usage",
+                Read::UsageRepositories {
+                    as_of: UnixSeconds(1796428800),
+                },
+            )
+            .await;
+            let usage: RepositoryUsageSeries = serde_json::from_value(response).unwrap();
+            let row = usage
+                .repositories
+                .iter()
+                .find(|r| r.repository_id == repo)
+                .unwrap();
+            for (scale, count, turns) in [
+                (&row.series.hours_24, 24, 1),
+                (&row.series.days_7, 28, 1),
+                (&row.series.days_30, 30, 2),
+            ] {
+                assert_eq!(scale.buckets.len(), count);
+                assert_eq!(scale.buckets[count - 1].totals.turns, turns);
+                assert_eq!(scale.totals.turns, turns);
+                assert_eq!(scale.totals.cached_input_tokens, None);
+                assert_eq!(scale.totals.cost_usd, None);
+            }
+            let machine = usage
+                .machines
+                .iter()
+                .find(|m| m.machine_id == peer)
+                .unwrap();
+            assert_eq!(machine.status, UsageMachineStatus::HourlyMissing);
+            assert_eq!(machine.missing_hourly_turns, 1);
         });
     }
 
@@ -5851,7 +6195,7 @@ mod tests {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "unregistered",
                 Write::MemoryAdd {
@@ -5871,7 +6215,7 @@ mod tests {
 
             create_task(&store, &repo, "Registered");
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "personal",
                 Write::MemoryRetire {
@@ -6001,7 +6345,7 @@ mod tests {
         });
     }
 
-    async fn memory_request(
+    async fn write_request(
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
@@ -6010,7 +6354,7 @@ mod tests {
             .send(&ClientMessage::Request {
                 id: id.into(),
                 operation: Operation::Write(change),
-                idempotency_key: Some(format!("memory-test-{id}")),
+                idempotency_key: Some(format!("write-test-{id}")),
             })
             .await;
         client.receive().await.unwrap()
@@ -6021,7 +6365,7 @@ mod tests {
         id: &str,
         change: crate::lf::commands::write::Write,
     ) -> String {
-        match memory_request(client, id, change).await {
+        match write_request(client, id, change).await {
             ServerMessage::Response {
                 id: of,
                 result,

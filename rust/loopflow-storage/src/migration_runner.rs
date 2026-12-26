@@ -66,6 +66,7 @@ const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
     ("unify_work_tree", 2),
     ("personal_root_key_settings_usage_rollups", 3),
     ("usage_routing", 4),
+    ("usage_hourly_rollups", 5),
 ];
 
 pub fn catalog_planning_epoch() -> u32 {
@@ -1822,7 +1823,7 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "usage_routing";
+        let boundary = "usage_hourly_rollups";
         apply_before_migration(&observers(), &build(), &conn, boundary);
         // If boundaries ship in one batch, its ledger row marks all of them.
         let before = super::PLANNING_EPOCH_MIGRATIONS
@@ -1833,7 +1834,7 @@ mod tests {
             .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(5));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1841,7 +1842,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(5));
     }
 
     #[test]
@@ -2678,6 +2679,41 @@ mod tests {
                 [],
             )
             .is_err());
+    }
+
+    #[test]
+    fn work_owned_project_actions_preserve_outstanding_moves_and_one_project_queue() {
+        use crate::sqlite::{tracker_actions::ActionOwner, SqliteStore};
+        let conn = upgrade_work_tree(
+            r#"
+            INSERT INTO tracker_actions(id,project_id,subject,kind,value_json,phase,tracker)
+            VALUES('released-order','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa',NULL,'order','[]','sent','linear');
+            INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,base_json,phase,tracker)
+            VALUES('move','task_11111111111111111111111111111111','task_project','field',
+              '{"field":"task_project","value":"proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"}',
+              '{"value":{"field":"task_project","value":"proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"},"sent_project":"remote"}',
+              'sent','linear');
+        "#,
+        );
+        let work = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        conn.execute(
+            "INSERT INTO tracker_actions(id,work_id,kind,value_json,phase,tracker)
+            VALUES('new-order',?1,'order','[]','queued','linear')",
+            [work],
+        )
+        .unwrap();
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let queue = store
+            .tracker_actions_for(&ActionOwner::Project(work.parse().unwrap()))
+            .unwrap();
+        assert_eq!(
+            queue.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["released-order", "new-order"]
+        );
+        let movement = store.tracker_action("move").unwrap().unwrap();
+        assert_eq!(movement.value["value"], work);
+        assert_eq!(movement.base.as_ref().unwrap()["value"]["value"], work);
+        assert_eq!(movement.sent_project(), Some("remote"));
     }
 
     #[test]
@@ -4975,33 +5011,38 @@ mod tests {
 
     #[test]
     fn step6_contract_requires_the_catalog_that_retired_the_tables() {
-        let (_dir, conn) = current_store();
+        let conn = open();
         let build = build();
         let expand = "retire_step6_remnants";
-        let older = &MIGRATIONS[..section(expand).index];
-        let contract = apply_newer_migration(
-            &observers(),
-            &build,
-            &conn,
-            crate::test_fixture::STEP6_CONTRACT,
-        )
-        .unwrap();
+        let index = section(expand).index;
+        let older = &MIGRATIONS[..index];
+        let expanded = &MIGRATIONS[..=index];
+        let contract = Migration {
+            version: "step6_contract",
+            sql: crate::test_fixture::STEP6_CONTRACT,
+            merged: true,
+        };
+        // Later breaking migrations have their own floors.
+        let contracted: Vec<_> = expanded.iter().copied().chain([contract]).collect();
+        apply_set(&observers(), &build, &conn, &contracted, &mut Vec::new()).unwrap();
 
-        assert_eq!(recorded_floor(&conn, &contract).as_deref(), Some(expand));
+        assert_eq!(
+            recorded_floor(&conn, contract.version).as_deref(),
+            Some(expand)
+        );
         let message = apply_set(&observers(), &build, &conn, older, &mut Vec::new())
             .unwrap_err()
             .to_string();
         for expected in [
             expand,
-            &contract,
+            contract.version,
             "lf install",
             older.last().unwrap().version,
         ] {
             assert!(message.contains(expected), "{message}");
         }
-        validate_sqlite(&build, &conn).unwrap();
-        super::check_reader_floor(&conn).unwrap();
-        assert!(!requires_migration_sqlite(&build, &conn).unwrap());
+        apply_set(&observers(), &build, &conn, expanded, &mut Vec::new()).unwrap();
+        validate_foreign_keys(&conn).unwrap();
     }
 
     #[test]

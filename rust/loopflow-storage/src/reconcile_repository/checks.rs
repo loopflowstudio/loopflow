@@ -16,6 +16,7 @@ const ROOT_REFERENCES: &[(&str, &str)] = &[
     ("work_moves", "work_id"),
     ("work_attend_receipts", "work_id"),
     ("usage_daily_rollups", "work_id"),
+    ("usage_hourly_rollups", "work_id"),
     ("task_comments", "task_id"),
     ("task_ownership", "task_id"),
     ("task_creation_intents", "task_id"),

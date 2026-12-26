@@ -227,7 +227,7 @@ pub async fn save(
             receipt,
         )
         .await
-        .map_err(task_error)?;
+        .map_err(super::ownership_error)?;
     drop(source._admission);
     Ok(task)
 }
@@ -259,6 +259,7 @@ fn prepare(main: &Path, root: &Path) -> OpsResult<TaskPlacement> {
 
 /// Bind and select one existing conversation through the adoption transaction.
 pub async fn bind_session(store: &SharedStore, session: &LfSession, task: &Task) -> OpsResult<()> {
+    super::check_execution_ownership(store, task)?;
     let repo = super::repository_for_task(store, task)?;
     let source =
         resolve_checkout(store, &repo, Some(session.clone()), None, Some(&task.id)).await?;

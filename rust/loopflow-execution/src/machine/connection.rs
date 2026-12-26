@@ -1,4 +1,5 @@
-use crate::machine::ssh::lf_remote_path;
+use crate::build_identity;
+use crate::machine::ssh::{lf_remote_path, sh_quote};
 use crate::store::Store;
 use anyhow::{anyhow, Context};
 use loopflow_model::durable::{Machine, MachineId};
@@ -24,10 +25,7 @@ pub struct ConnectionFailure {
 }
 
 pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
-    let ssh = format!(
-        "ssh -o ControlPath=none -- {}",
-        crate::machine::ssh::sh_quote(target)
-    );
+    let ssh = format!("ssh -o ControlPath=none -- {}", sh_quote(target));
     let guidance = match kind {
         FailureKind::NeedsSignIn => format!("needs-sign-in: run `{ssh}` to set up SSH key access, then retry"),
         FailureKind::HostKeyUnknown => format!("host-key unknown: run `{ssh}` and verify the host fingerprint before accepting it"),
@@ -76,13 +74,14 @@ fn transport_failure_kind(detail: &str) -> FailureKind {
     }
 }
 
-pub fn install_command(target: &str) -> String {
-    format!(
-        "ssh -- {} {}",
-        crate::machine::ssh::sh_quote(target),
-        crate::machine::ssh::sh_quote(crate::machine::connection::INSTALL_COMMAND)
-    )
+fn ssh_command(target: &str, command: &str) -> String {
+    format!("ssh -- {} {}", sh_quote(target), sh_quote(command))
 }
+
+pub fn install_command(target: &str) -> String {
+    ssh_command(target, INSTALL_COMMAND)
+}
+
 pub async fn find_machine(store: &Store, selector: &str) -> anyhow::Result<Machine> {
     store
         .machines()
@@ -113,18 +112,34 @@ pub struct Probe {
 }
 
 pub async fn probe(target: &str, forward_agent: bool) -> anyhow::Result<Probe> {
-    probe_as(target, forward_agent, None).await
+    probe_as(target, forward_agent, None, false).await
+}
+
+pub async fn probe_machine(
+    machine: &Machine,
+    forward_agent: bool,
+    private: bool,
+) -> anyhow::Result<Probe> {
+    probe_as(
+        &machine.route,
+        forward_agent,
+        Some(&machine.name()),
+        private,
+    )
+    .await
 }
 
 async fn probe_as(
     target: &str,
     forward_agent: bool,
-    private_name: Option<&str>,
+    label: Option<&str>,
+    private: bool,
 ) -> anyhow::Result<Probe> {
     if target.is_empty() || target.contains('\0') {
         return Err(anyhow!("SSH destination cannot be empty or contain NUL"));
     }
-    let name = private_name.unwrap_or(target);
+    let name = label.unwrap_or(target);
+    let diagnostic_target = if private { name } else { target };
     let command = format!(
         "{}; command -v lf >/dev/null 2>&1 || {{ echo lf-not-installed; exit 127; }}; lf --version && lf machine id",
         lf_remote_path()
@@ -143,46 +158,38 @@ async fn probe_as(
         .await
         .map_err(|_| {
             connection_failure(
-                name,
+                diagnostic_target,
                 FailureKind::Unreachable,
                 "did not answer within 20 seconds",
             )
         })?
         .context("could not run ssh")?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let detail = if private_name.is_some() {
-        ""
-    } else {
-        stderr.trim()
-    };
+    let detail = if private { "" } else { stderr.trim() };
     if output.status.code() == Some(255) || output.status.code().is_none() {
         return Err(connection_failure(
-            name,
+            diagnostic_target,
             transport_failure_kind(&stderr),
             detail,
         ));
     }
     let text = String::from_utf8(output.stdout)?;
     let mut lines = text.lines();
-    // `lf --version` prints the build version, then a label such as
-    // `(build 3f3153d95 on v0.15.3)`; only the version compares.
-    let version = lines
-        .next()
-        .and_then(|line| line.strip_prefix("lf "))
-        .and_then(|line| line.split_whitespace().next());
+    let version = lines.next().and_then(build_identity::parse_version);
     if text.trim() == "lf-not-installed" && output.status.code() == Some(127) {
         return Err(connection_failure(
-            name,
+            diagnostic_target,
             FailureKind::MissingLf,
-            detail.trim(),
+            detail,
         ));
     }
+    let update = || label.map_or_else(|| ssh_update_command(target), update_command);
     let version = version
         .ok_or_else(|| {
             anyhow!(
                 "machine {name:?} did not return its lf version: {}; update with `{}`",
-                detail.trim(),
-                update_command(name)
+                detail,
+                update()
             )
         })?
         .to_string();
@@ -192,42 +199,67 @@ async fn probe_as(
     } else {
         Err(anyhow!(
             "machine {name:?} identity probe failed: {}; update with `{}`",
-            detail.trim(),
-            update_command(name)
+            detail,
+            update()
         ))
     };
     Ok(Probe { id, version })
 }
 
-pub fn report_version(target: &str, remote: &str) {
-    let local = crate::build_identity::version();
+pub fn report_version(name: &str, remote: &str) {
+    let local = build_identity::version();
     if remote == local {
         return;
     }
-    let update = if release_number(remote) > release_number(local) {
-        "Update this one with `lf install`".to_string()
+    eprintln!(
+        "lf versions differ: remote {remote}, local {local}.\n{}",
+        repair_commands(name, Some(remote), false)
+    );
+}
+
+pub(crate) fn repair_commands(name: &str, version: Option<&str>, local_first: bool) -> String {
+    let remote = update_command(name);
+    let (install, update) = if local_first {
+        ("Install", "Update")
     } else {
-        format!("Update the remote with `{}`", update_command(target))
+        ("install", "update")
     };
-    eprintln!("lf versions differ: remote {remote}, local {local}. {update}");
+    let local = match version.and_then(pinned_install_command) {
+        Some(command) => format!("{install} {name}'s build here: {command}"),
+        None => format!("{update} this Machine: lf install"),
+    };
+    if local_first {
+        format!("  {local}\n  Or update {name}: {remote}")
+    } else {
+        format!("  Update {name}: {remote}\n  Or {local}")
+    }
 }
 
-/// Numeric release components; build metadata and suffixes do not order.
-fn release_number(version: &str) -> Vec<u64> {
-    version
-        .split(['-', '+'])
-        .next()
-        .unwrap_or_default()
-        .split('.')
-        .map(|part| part.parse().unwrap_or(0))
-        .collect()
+pub fn pinned_install_command(version: &str) -> Option<String> {
+    if let Some((tag, sha)) = version.split_once('+') {
+        build_identity::release_tag(tag)?;
+        return build_identity::revision_pin(sha).then(|| format!("lf install --revision {sha}"));
+    }
+    build_identity::release_tag(version)?;
+    Some(format!("lf install --version {version}"))
 }
 
-pub fn update_command(target: &str) -> String {
-    format!(
-        "ssh -- {} 'lf install'",
-        crate::machine::ssh::sh_quote(target)
-    )
+pub fn update_command(name: &str) -> String {
+    machine_command("update", name)
+}
+
+pub(crate) fn status_command(name: &str) -> String {
+    machine_command("ls --check", name)
+}
+
+fn machine_command(verb: &str, name: &str) -> String {
+    let separator = if name.starts_with('-') { " --" } else { "" };
+    let label = shlex::try_quote(name).unwrap_or_else(|_| sh_quote(name).into());
+    format!("lf machine {verb}{separator} {label}")
+}
+
+fn ssh_update_command(target: &str) -> String {
+    ssh_command(target, &format!("{}; lf install", lf_remote_path()))
 }
 
 pub async fn resolve_target(
@@ -265,20 +297,15 @@ async fn verify_target_as(
     forward_agent: bool,
     private: bool,
 ) -> anyhow::Result<()> {
-    let name = machine.name();
-    let probe = probe_as(
-        &machine.route,
-        forward_agent,
-        private.then_some(name.as_str()),
-    )
-    .await?;
-    report_version(if private { &name } else { &machine.route }, &probe.version);
-    verify_identity(&machine.id, probe.id?)
+    let probe = probe_machine(machine, forward_agent, private).await?;
+    verify_identity(&machine.id, &probe.id?)?;
+    report_version(&machine.name(), &probe.version);
+    Ok(())
 }
 
-pub fn verify_identity(expected: &MachineId, reached: MachineId) -> anyhow::Result<()> {
+pub fn verify_identity(expected: &MachineId, reached: &MachineId) -> anyhow::Result<()> {
     anyhow::ensure!(
-        reached == *expected,
+        reached == expected,
         "remote machine identity changed: expected {expected}, reached {reached}; remove and add the connection again"
     );
     Ok(())
@@ -294,11 +321,39 @@ pub async fn local_machine() -> anyhow::Result<Machine> {
 
 #[cfg(test)]
 mod tests {
-    use super::release_number;
+    use super::{pinned_install_command, ssh_update_command, update_command};
+
     #[test]
-    fn release_numbers_order_by_component() {
-        assert!(release_number("0.14.14") > release_number("0.14.12"));
-        assert!(release_number("0.14.10") > release_number("0.14.9"));
-        assert_eq!(release_number("0.14.14-dev+abc"), release_number("0.14.14"));
+    fn repair_installs_the_exact_release_or_revision_when_known() {
+        for (version, pin) in [
+            ("0.17.0+e7966415a", "--revision e7966415a"),
+            ("0.17.0", "--version 0.17.0"),
+            ("0.17.0-rc.2", "--version 0.17.0-rc.2"),
+        ] {
+            assert_eq!(
+                pinned_install_command(version),
+                Some(format!("lf install {pin}"))
+            );
+        }
+        for version in [
+            "unknown",
+            "0.17.0+abcdef012.dirty",
+            "0.17.0;bad",
+            "0.17.0+bad",
+        ] {
+            assert_eq!(pinned_install_command(version), None, "{version}");
+        }
+    }
+
+    #[test]
+    fn repair_uses_the_machine_name_or_supplies_a_path_to_raw_ssh() {
+        assert_eq!(update_command("mini"), "lf machine update mini");
+        assert_eq!(
+            shlex::split(&update_command("-Jack's mini")).unwrap(),
+            ["lf", "machine", "update", "--", "-Jack's mini"]
+        );
+        let ssh = shlex::split(&ssh_update_command("jack@mini")).unwrap();
+        assert_eq!(ssh[..3], ["ssh", "--", "jack@mini"]);
+        assert_eq!(ssh[3], format!("{}; lf install", super::lf_remote_path()));
     }
 }

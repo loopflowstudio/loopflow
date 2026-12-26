@@ -1,17 +1,17 @@
 //! The completion and landing callers share this durable retirement operation.
 use std::collections::HashSet;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::Path;
 
 use super::{block_on_task, task_error, task_store};
-use crate::ops::{NullProgress, OpsError, OpsResult};
+use crate::ops::{NullProgress, OpsResult};
 use crate::store::{
     sqlite::{SqliteStore, TaskRetirement, ViewerHold},
     SharedStore,
 };
-use fs2::FileExt;
 use loopflow_model::durable::{TaskId, WorkStatus};
 use loopflow_model::id::TerminalId;
+use loopflow_storage::lock_file;
 use loopflow_storage::work::task::Task;
 
 fn now() -> i64 {
@@ -21,20 +21,15 @@ fn now() -> i64 {
 // Completion, landing and each cleanup pass serialize against the same Task.
 // A returning viewer resets the checkout deadline before the next pass.
 pub fn lock(task: &TaskId) -> OpsResult<File> {
-    let file = lock_file(task.as_str())?;
-    file.lock_exclusive()?;
-    Ok(file)
+    Ok(lock_file::lock_exclusive_verified(&lock_path(
+        task.as_str(),
+    )?)?)
 }
 
-pub(super) fn lock_file(name: &str) -> OpsResult<File> {
+pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
     let directory = crate::store::lf_home_dir().join("workspace-locks");
     std::fs::create_dir_all(&directory)?;
-    Ok(OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(directory.join(format!("{name}.lock")))?)
+    Ok(directory.join(format!("{name}.lock")))
 }
 
 /// The server refreshes live viewing evidence every ten seconds. A stopped
@@ -119,7 +114,7 @@ fn conversation_closes(store: &SqliteStore, task: &TaskId) -> OpsResult<Vec<(Ter
             }
             _ => {}
         }
-        if unsettled_work(store, task)?.is_some() {
+        if unsettled_work(store, task, None)?.is_some() {
             return Ok(Vec::new());
         }
     }
@@ -154,21 +149,16 @@ pub fn run(issue: Option<&str>) -> OpsResult<()> {
 }
 
 async fn sweep(store: &SharedStore, tasks: &[TaskId]) -> OpsResult<()> {
-    let guard = lock_file("sweep")?;
-    match guard.try_lock_exclusive() {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
-        Err(error) => return Err(error.into()),
-    }
+    let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path("sweep")?)? else {
+        return Ok(());
+    };
     let mut failures = Vec::new();
     for id in tasks {
         let result = async {
-            let guard = lock_file(id.as_str())?;
-            match guard.try_lock_exclusive() {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
-                Err(error) => return Err(OpsError::from(error)),
-            }
+            let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path(id.as_str())?)?
+            else {
+                return Ok(());
+            };
             if let Some(task) = store.get_task(id).await.map_err(task_error)? {
                 if let Err(error) = advance(store, &task).await {
                     store
@@ -221,7 +211,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
         .is_dir()
         .then(|| super::lock_task_pr_mutation(checkout))
         .transpose()?;
-    if let Some(reason) = unsettled_work(&store.sqlite, &task.id)? {
+    if let Some(reason) = unsettled_work(&store.sqlite, &task.id, Some(checkout))? {
         store
             .sqlite
             .retirement_progress(&intent, &intent.phase, Some(&reason))
@@ -316,7 +306,11 @@ async fn prepare_deletion(
     )
 }
 
-fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
+fn unsettled_work(
+    store: &SqliteStore,
+    task: &TaskId,
+    checkout: Option<&Path>,
+) -> OpsResult<Option<String>> {
     // Work running in one of the Task's shells or conversation terminals ends
     // when that terminal does.
     let mut terminals: HashSet<_> = crate::desktop::shells::hosts(store, task)
@@ -324,6 +318,7 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
         .into_iter()
         .map(|(terminal, _)| terminal)
         .collect();
+    let mut closing = Vec::new();
     for terminal in store.task_session_terminals(task).map_err(task_error)? {
         if store
             .terminal_retention(&terminal)
@@ -333,6 +328,9 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
             return Ok(Some(
                 "Requested work or a pending request still holds this Task".into(),
             ));
+        }
+        if checkout.is_some() {
+            closing.extend(store.terminal_session(&terminal).map_err(task_error)?);
         }
         terminals.insert(terminal);
     }
@@ -346,6 +344,11 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
                 "{} still has live or unresolved work",
                 work.label()
             )));
+        }
+    }
+    if let Some(path) = checkout {
+        if let Err(error) = crate::git::worktrees::require_no_running_session(path, &closing) {
+            return Ok(Some(error.to_string()));
         }
     }
     Ok(None)

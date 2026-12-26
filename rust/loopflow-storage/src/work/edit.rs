@@ -94,8 +94,11 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
     Ok(())
 }
 
-pub(crate) fn validate_work_name(name: &str) -> StoreResult<()> {
-    if name.is_empty() || name.contains(['/', '\\', '\0']) || matches!(name, "." | "..") {
+pub fn validate_work_name(name: &str) -> StoreResult<()> {
+    if name.trim().is_empty() {
+        return Err(StoreError::InvalidData("Work name cannot be empty".into()));
+    }
+    if name.contains(['/', '\\', '\0']) || matches!(name, "." | "..") {
         let mut error = format!("Work name must be one segment: {name:?}");
         if let Some((parent, name)) = work_path_segments(name).and_then(|_| name.rsplit_once('/')) {
             error.push_str(&format!(". Use --name {name} --parent {parent}"));

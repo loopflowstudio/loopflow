@@ -262,7 +262,12 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.xcode-cache.outputs.cache-hit != 'true'
         run: uv run python scripts/swift_cache.py save --build-system xcode
       - name: Test the iOS app on Simulator
-        run: uv run python scripts/test_ios.py -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
+        # The Pages data-path test uses a native renderer. The WebKit screenshot
+        # needs a responsive compositor and runs from .lf/qa/iphone-simulator.md.
+        run: |
+          uv run python scripts/test_ios.py \
+            -skip-testing:LoopflowiOSTests/SessionChatTests/testMobilePagesScreenshot \
+            -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
         timeout-minutes: 20
       - name: Preserve iOS failure results
         if: failure()

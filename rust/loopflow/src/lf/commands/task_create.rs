@@ -244,6 +244,7 @@ pub fn create(
             agent: agent.map(str::to_owned),
             approve,
         },
+        crate::lf::navigation::command_merges,
     );
     let creation::Created {
         receipt,
@@ -260,17 +261,6 @@ pub fn create(
             return Err(error);
         }
     };
-    if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
-        .map(|tracker| tracker.display_name())
-        // An admitted creation exchanges planning after its answer.
-        .filter(|_| receipt.task.tracker_id.is_none() && after.is_none())
-    {
-        writeln!(
-            io.error,
-            "Saved locally; pending {provider} sync. Retry with `lf work link sync {}`.",
-            receipt.task.identifier
-        )?;
-    }
     if json {
         let answer = WorkCreated::read(&receipt.task.id, Some(&receipt), session)?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;

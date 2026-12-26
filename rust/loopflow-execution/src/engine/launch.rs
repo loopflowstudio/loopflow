@@ -182,11 +182,15 @@ fn start_reported<T: DeserializeOwned>(
         if let Some(id) = creation {
             environment.push((CREATION_ENV, id));
         }
-        let process = crate::os_process::detached::start_lf(directory, &argv, &environment)?;
+        let process = crate::os_process::detached::start_lf(directory, &argv, &environment);
         Ok((path, process))
     })();
     let (path, process) = launched.map_err(|error| Error::outcome_unknown(&error))?;
-    wait(&path, args, || process.evidence(), SystemTime::now)
+    match process {
+        Ok(process) => wait(&path, args, || process.evidence(), SystemTime::now),
+        // A Skill outside Git can report a refusal without ever registering a Process.
+        Err(error) => read(&path)?.unwrap_or_else(|| Err(Error::outcome_unknown(&error))),
+    }
 }
 
 fn wait<T: DeserializeOwned>(

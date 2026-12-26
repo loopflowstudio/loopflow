@@ -193,7 +193,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 !work.is_repository(),
                 "the repository root has no Work lifecycle"
             );
-            let identifier = loopflow_execution::ops::task::task_abandon(
+            let outcome = loopflow_execution::ops::task::task_abandon(
                 repo,
                 issue,
                 *force,
@@ -204,10 +204,12 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>, json: bool) 
                 let work = super::work::lookup(repo, work.id.as_str())?.context("unknown Work")?;
                 return super::work::print(&work, true, io);
             }
-            writeln!(
-                io.output,
-                "{identifier}: canceled; PRs and branches removed"
-            )?;
+            let cleanup = if outcome.cleaned {
+                "PRs and branches removed"
+            } else {
+                "checkout and branches retained"
+            };
+            writeln!(io.output, "{}: canceled; {cleanup}", outcome.label)?;
             Ok(())
         }
         TaskCommand::Link {

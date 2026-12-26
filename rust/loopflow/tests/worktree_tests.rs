@@ -890,6 +890,90 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
     assert!(checkout.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
 }
 
+fn create_notes_checkout(home: &Path, repo: &Path) -> PathBuf {
+    let output = lf_stdout(home, repo, &["wt", "create", "notes", "--json"]);
+    let placed: serde_json::Value = serde_json::from_str(&output).unwrap();
+    PathBuf::from(placed["path"].as_str().unwrap())
+}
+
+fn prune_with_notes(home: &Path, repo: &TestRepo, checkout: &Path, pushed: bool) -> String {
+    commit_worktree_at_age(checkout, EIGHT_DAYS);
+    let branch = git_stdout(checkout, &["branch", "--show-current"]);
+    if pushed {
+        git_stdout(checkout, &["push", "-u", "origin", &branch]);
+    }
+    let note = loopflow_execution::git::scratch::ensure(checkout)
+        .unwrap()
+        .join("plan.md");
+    fs::write(&note, b"local notes\r\n").unwrap();
+    fs::File::open(note)
+        .unwrap()
+        .set_modified(SystemTime::now() - EIGHT_DAYS)
+        .unwrap();
+    let report = lf_stdout(home, repo.path(), &["wt", "prune"]);
+    assert!(!checkout.exists(), "{report}");
+    assert!(git_stdout(repo.path(), &["branch", "--list", &branch]).is_empty());
+    assert_eq!(
+        git_stdout(
+            repo.path(),
+            &["show", &format!("refs/lf/pruned-scratch/{branch}:plan.md")]
+        ),
+        "local notes"
+    );
+    assert!(git_stdout(repo.bare_path(), &["for-each-ref", "refs/lf/"]).is_empty());
+    branch
+}
+
+#[test]
+fn cli_restores_pruned_scratch_with_and_without_a_published_branch() {
+    for pushed in [false, true] {
+        let repo = TestRepo::new();
+        let home = tempfile::tempdir().unwrap();
+        let create = || create_notes_checkout(home.path(), repo.path());
+        let branch = prune_with_notes(home.path(), &repo, &create(), pushed);
+        let checkout = create();
+        assert_eq!(
+            fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+            b"local notes\r\n"
+        );
+        assert!(git_stdout(&checkout, &["status", "--porcelain"]).is_empty());
+        if !pushed {
+            lf_stdout(home.path(), repo.path(), &["wt", "prune", "--all"]);
+            assert!(!checkout.exists());
+        }
+        lf_stdout(home.path(), repo.path(), &["wt", "delete", &branch]);
+        assert!(git_stdout(repo.path(), &["for-each-ref", "refs/lf/pruned-scratch/"]).is_empty());
+    }
+}
+
+#[test]
+fn task_checkout_restores_pruned_scratch_after_fetch() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let created: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "create", "Recover notes", "--json"],
+    ))
+    .unwrap();
+    let label = created["task"]["identifier"].as_str().unwrap();
+    // Prune before placement since an unfinished Task protects its live checkout.
+    let branch = format!("jack/{}-notes", label.to_ascii_lowercase());
+    let checkout = repo.create_named_worktree(&branch);
+    prune_with_notes(home.path(), &repo, &checkout, false);
+    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "checkout", label, "--name", "notes", "--json"],
+    ))
+    .unwrap();
+    let checkout = Path::new(placed["worktree"].as_str().unwrap());
+    assert_eq!(
+        fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        b"local notes\r\n"
+    );
+}
+
 #[test]
 fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let repo = TestRepo::new();
@@ -935,13 +1019,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         &["unset", "--local", "scratch.backup"],
     );
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
-    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
-        home.path(),
-        repo.path(),
-        &["wt", "create", "notes", "--json"],
-    ))
-    .unwrap();
-    let checkout = Path::new(placed["path"].as_str().unwrap());
+    let checkout = &create_notes_checkout(home.path(), repo.path());
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
         notes
@@ -1200,4 +1278,211 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
         })
         .unwrap();
     assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
+}
+
+#[test]
+fn task_abandonment_without_a_pr_retires_checkout_and_backups() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+echo "$@" >> "$HOME/gh.log"
+[ "$1 $2" = "pr list" ] || exit 1
+cat "$HOME/prs"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let create = |title: &str| {
+        let created: serde_json::Value = serde_json::from_str(&lf_stdout(
+            home,
+            repo.path(),
+            &["task", "create", title, "--json"],
+        ))
+        .unwrap();
+        created["task"]["id"].as_str().unwrap().to_owned()
+    };
+    let abandon = |id: &str, extra: &[&str], expected: &str| {
+        let output = lf_command(home)
+            .current_dir(repo.path())
+            .env("PATH", &path)
+            .args(["task", "abandon", id])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(expected),
+            "{output:?}"
+        );
+        String::from_utf8(output.stderr).unwrap()
+    };
+    abandon(&create("Unstarted"), &[], "canceled");
+    assert!(!home.join("gh.log").exists());
+
+    for blocked in [false, true] {
+        let id = create("Retire notes");
+        let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
+            home,
+            repo.path(),
+            &["task", "checkout", &id, "--json"],
+        ))
+        .unwrap();
+        let checkout = Path::new(placed["worktree"].as_str().unwrap());
+        let branch = placed["branch"].as_str().unwrap();
+        lf_stdout(
+            home,
+            checkout,
+            &["set", "--local", "scratch.backup", "true"],
+        );
+        loopflow_execution::git::scratch::ensure(checkout).unwrap();
+        fs::write(checkout.join(".lf/scratch/plan.md"), "notes").unwrap();
+        fs::write(checkout.join("work.txt"), "work").unwrap();
+        lf_stdout(home, checkout, &["commit", "-m", "Add work"]);
+        git_stdout(checkout, &["push", "origin", branch]);
+        let head = format!("refs/heads/{branch}");
+        let scratch = format!("refs/lf/scratch/{branch}");
+        let pruned = format!("refs/lf/pruned-scratch/{branch}");
+        git_stdout(repo.path(), &["update-ref", &pruned, &scratch]);
+        let assert_present = |present: bool| {
+            assert_eq!(
+                !git_stdout(repo.path(), &["for-each-ref", &pruned]).is_empty(),
+                present
+            );
+            assert_eq!(checkout.exists(), present);
+            assert_eq!(
+                git_stdout(repo.path(), &["worktree", "list", "--porcelain"]).contains(&head),
+                present
+            );
+            for dir in [repo.path(), repo.bare_path()] {
+                for reference in [&head, &scratch] {
+                    assert_eq!(
+                        !git_stdout(dir, &["for-each-ref", "--format=%(refname)", reference])
+                            .is_empty(),
+                        present,
+                        "{dir:?} {reference}"
+                    );
+                }
+            }
+        };
+        assert_present(true);
+        if blocked {
+            let owner = loopflow_execution::repository::RepoId::discover(repo.path()).unwrap();
+            let merged = serde_json::json!([{
+                "number": 7,
+                "state": "MERGED",
+                "headRepository": {"nameWithOwner": owner.as_str()}
+            }]);
+            fs::write(home.join("prs"), merged.to_string()).unwrap();
+            let retained = "canceled; checkout and branches retained";
+            let error = abandon(&id, &[], retained);
+            assert!(error.contains("merged outside Loopflow"), "{error}");
+            assert_present(true);
+            fs::write(checkout.join("dirty"), "pending").unwrap();
+            let error = abandon(&id, &[], retained);
+            assert!(error.contains("uncommitted changes"), "{error}");
+            assert_present(true);
+        }
+        fs::write(home.join("prs"), "[]").unwrap();
+        let removed = "canceled; PRs and branches removed";
+        abandon(&id, if blocked { &["--force"] } else { &[] }, removed);
+        assert_present(false);
+        let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        let retired: bool = db
+            .query_row(
+                "SELECT r.phase='retired' AND w.ended_at IS NOT NULL
+             FROM task_retirements r JOIN workspaces w ON w.work_id=r.task_id
+             WHERE r.task_id=?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(retired);
+        // Retry can still find the pinned branch after the Workspace has ended.
+        git_stdout(repo.path(), &["push", "origin", &format!("HEAD:{scratch}")]);
+        abandon(&id, &[], removed);
+        assert_present(false);
+    }
+}
+
+#[test]
+fn prune_session_holds_survive_all_but_dormant_releases_finished_work() {
+    let repo = TestRepo::new();
+    let running = repo.create_named_worktree("running");
+    let idle = repo.create_named_worktree("idle");
+    let done = repo.create_named_worktree("done");
+    for path in [&running, &idle, &done] {
+        commit_worktree_at_age(path, EIGHT_DAYS);
+    }
+    let ownership = WorktreeOwnership {
+        finished_checkouts: HashMap::from([
+            (running.clone(), "LOO-1".into()),
+            (done.clone(), "LOO-2".into()),
+        ]),
+        running_session_checkouts: HashMap::from([(running.join("src"), "live".into())]),
+        dormant_session_checkouts: HashMap::from([
+            (idle.clone(), "idle".into()),
+            (done.clone(), "done".into()),
+        ]),
+        ..WorktreeOwnership::default()
+    };
+    fs::create_dir_all(running.join("src")).unwrap();
+    let preview = prune_worktrees(repo.path(), repo.path(), &ownership, false, true).unwrap();
+    let applied = prune(&repo, &ownership, true);
+    for report in [&preview, &applied] {
+        assert_eq!(
+            kept(report, &running),
+            WorktreeKeepReason::RunningSession {
+                session: "live".into()
+            }
+        );
+        assert_eq!(
+            kept(report, &idle),
+            WorktreeKeepReason::DormantSession {
+                session: "idle".into()
+            }
+        );
+    }
+    assert_eq!(
+        removed(&applied, &done).reason,
+        WorktreePruneReason::FinishedTask {
+            task: Some("LOO-2".into())
+        }
+    );
+}
+
+#[test]
+fn prune_preview_preserves_stale_registration_and_index() {
+    let repo = TestRepo::new();
+    let gone = repo.create_named_worktree("gone");
+    let path = repo.create_named_worktree("kept");
+    commit_worktree_at_age(&path, EIGHT_DAYS);
+    let index =
+        PathBuf::from(git_stdout(&path, &["rev-parse", "--absolute-git-dir"])).join("index");
+    let before = fs::read(&index).unwrap();
+    fs::File::open(path.join("work.txt"))
+        .unwrap()
+        .set_modified(SystemTime::now() - EIGHT_DAYS)
+        .unwrap();
+    fs::remove_dir_all(gone).unwrap();
+    git_stdout(repo.path(), &["config", "gc.worktreePruneExpire", "now"]);
+    let registrations = list_porcelain(repo.path()).unwrap();
+    prune_worktrees(
+        repo.path(),
+        repo.path(),
+        &WorktreeOwnership::default(),
+        false,
+        true,
+    )
+    .unwrap();
+    assert_eq!(list_porcelain(repo.path()).unwrap(), registrations);
+    assert_eq!(fs::read(index).unwrap(), before);
 }

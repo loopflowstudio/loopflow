@@ -77,7 +77,11 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
         );
     }
     if let Some(workspace) = &session.workspace {
-        println!("ws: {}", workspace.worktree.display());
+        let path = workspace.worktree.display();
+        match &workspace.unavailable {
+            Some(reason) => println!("ws: {path} (unavailable: {reason})"),
+            None => println!("ws: {path}"),
+        }
     }
     if let Some(status) = &session.status_line {
         println!("status: {status}");
@@ -245,6 +249,7 @@ pub fn steer(
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
+    let direction = loopflow_storage::steer::SteerMessage::unkeyed(message, delivery);
     let directory = super::work_route::selected_directory(cli)?;
     let (store, session) = loopflow_execution::runtime::block_on(async {
         let store = open_shared_store().await?;
@@ -278,7 +283,15 @@ pub fn steer(
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
-            let receipt = super::write::steer_task(&repo, issue, wave, message, delivery, None, None)?;
+            let receipt = super::write::steer_task(
+                &repo,
+                issue,
+                wave,
+                direction,
+                super::write::SteerSource::Local,
+                None,
+                &mut Default::default(),
+            )?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),
                 false => println!("{}", receipt.delivery.sentence),
@@ -297,8 +310,7 @@ pub fn steer(
             &store,
             &directory,
             scope,
-            message,
-            delivery,
+            direction,
             None,
             super::write::steer_delivery,
         ))?;
@@ -970,12 +982,7 @@ fn print_sessions(
                 line.push_str(&format!("  {}", turn.describe(now)));
             }
             println!("{line}");
-            // A stopped Session says why it is down and what brings it back.
-            if let Some(status) = session
-                .status_line
-                .as_ref()
-                .filter(|_| session.outlook.is_some())
-            {
+            if let Some(status) = session.list_status() {
                 println!("  {status}");
             }
             if let Some(action) = session.action {

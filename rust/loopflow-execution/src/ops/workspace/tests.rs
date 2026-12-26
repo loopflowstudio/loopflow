@@ -95,3 +95,59 @@ fn managed_agent_symlink_still_fails_launch() {
     let error = move_default_agent_to_worktree(&main).unwrap_err();
     assert!(error.to_string().contains("is a symlink"), "{error}");
 }
+
+#[test]
+fn checkout_ownership_releases_only_confirmed_dead_agents() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("loopflow.db");
+    let store = crate::store::opening::open_ephemeral(&path).unwrap();
+    let pid = std::process::id();
+    let started = crate::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    for (id, os_start) in [
+        ("live", Some(started)),
+        ("unknown", None),
+        ("reused", Some(started - 60)),
+    ] {
+        store.test_session(id, &crate::session_record::new_artifact_key());
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET agent_process_id='agent-'||id WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET cwd='/'||id, agent_pid=?2,
+             agent_started_at=?3, agent_os_started_at=?4 WHERE id=?1",
+            rusqlite::params![id, pid, started, os_start],
+        )
+        .unwrap();
+    }
+    let ownership = session_ownership(&home.path().join("absent"), &path, &[]).unwrap();
+    assert_eq!(
+        ownership.running_session_checkouts,
+        std::collections::HashMap::from([
+            (PathBuf::from("/live"), "live".into()),
+            (PathBuf::from("/unknown"), "unknown".into()),
+        ])
+    );
+}
+
+#[test]
+fn temporary_checkout_keeps_default_agent_on_main() {
+    let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+        return;
+    };
+    let _guard = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
+    crate::test_support::seed_store(home.path());
+    let repo = TestRepo::new();
+    assert!(move_default_agent_to_worktree(repo.path())
+        .unwrap()
+        .is_none());
+    assert!(placement_store()
+        .unwrap()
+        .repository_paths()
+        .unwrap()
+        .is_empty());
+}

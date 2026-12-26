@@ -21,11 +21,15 @@ use loopflow_harness::{
 
 mod fs;
 mod models;
+mod tracked;
+pub(crate) use tracked::tracked;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
 pub use models::harness_catalog;
+
+use loopflow_model::contract::FileAccess;
 
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
@@ -78,13 +82,16 @@ impl FactWatcher for tokio::sync::Notify {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Fact {
+    FileAccess,
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
+    GitTracked(PathBuf, PathBuf, PathBuf),
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
+    CanonicalPath(PathBuf),
     FileStamp(PathBuf),
     Process(u32),
     Deadline(i64),
@@ -120,12 +127,15 @@ struct FileMetadata {
 
 #[derive(Debug, Clone)]
 enum Answer {
+    FileAccess(Option<FileAccess>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
+    Tracked(Result<bool, Failure>),
     File(Result<String, Failure>),
     Directory(Result<Vec<PathBuf>, Failure>),
     Bytes(Result<(u64, Vec<u8>), Failure>),
-    Metadata(Result<FileMetadata, Failure>),
+    Metadata(Result<FileMetadata, Failure>, bool),
+    CanonicalPath(Result<PathBuf, Failure>),
     Stamp(StatStamp),
     Bool(bool),
     Time(i64),
@@ -146,10 +156,13 @@ impl PartialEq for Answer {
             }
             (Self::Output(Err(a)), Self::Output(Err(b))) => a == b,
             (Self::CheckoutFiles(a), Self::CheckoutFiles(b)) => a == b,
+            (Self::FileAccess(a), Self::FileAccess(b)) => a == b,
             (Self::File(a), Self::File(b)) => a == b,
             (Self::Directory(a), Self::Directory(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
-            (Self::Metadata(a), Self::Metadata(b)) => a == b,
+            (Self::Tracked(a), Self::Tracked(b)) => a == b,
+            (Self::Metadata(a, al), Self::Metadata(b, bl)) => a == b && al == bl,
+            (Self::CanonicalPath(a), Self::CanonicalPath(b)) => a == b,
             (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
@@ -176,6 +189,7 @@ enum StatStamp {
         symlink_mtime: Option<SystemTime>,
         symlink_ino: u64,
     },
+    DanglingLink,
     Missing(io::ErrorKind),
 }
 
@@ -214,6 +228,7 @@ fn stat_stamp(path: &Path, include_symlink: bool) -> StatStamp {
                 symlink_ino,
             }
         }
+        Err(_) if include_symlink && path.is_symlink() => StatStamp::DanglingLink,
         Err(err) => StatStamp::Missing(err.kind()),
     }
 }
@@ -224,8 +239,9 @@ impl Fact {
             Self::File(path)
             | Self::Bytes(path, _)
             | Self::Directory(path)
+            | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::Metadata(path) => Some(stat_stamp(path, true)),
+            Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
             Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
@@ -257,6 +273,9 @@ impl Fact {
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
             }
+            Self::GitTracked(index, repo, relative) => {
+                Answer::Tracked(retained(tracked::observe(index, repo, relative)))
+            }
             Self::Git(path, args) | Self::Github(path, args) => {
                 record_spawn();
                 let mut command = Command::new(if matches!(self, Self::Git(..)) {
@@ -270,6 +289,7 @@ impl Fact {
                 }
                 Answer::Output(retained(command.output()))
             }
+            Self::FileAccess => Answer::FileAccess(crate::file_access::probe()),
             Self::File(path) => Answer::File(retained(std::fs::read_to_string(path))),
             Self::Directory(path) => Answer::Directory(retained((|| {
                 let mut paths = std::fs::read_dir(path)?
@@ -285,15 +305,25 @@ impl Fact {
                 file.take(*limit as u64).read_to_end(&mut bytes)?;
                 Ok((size, bytes))
             })())),
-            Self::Metadata(path) => Answer::Metadata(retained((|| {
-                let metadata = std::fs::metadata(path)?;
-                Ok(FileMetadata {
-                    kind: metadata.file_type(),
-                    symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
-                    owner: metadata.uid(),
-                    mode: metadata.mode(),
-                })
-            })())),
+            Self::Metadata(path) => {
+                let link = std::fs::symlink_metadata(path);
+                let symlink = link.as_ref().is_ok_and(|meta| meta.is_symlink());
+                let target = if symlink {
+                    std::fs::metadata(path)
+                } else {
+                    link
+                };
+                Answer::Metadata(
+                    retained(target.map(|metadata| FileMetadata {
+                        kind: metadata.file_type(),
+                        symlink,
+                        owner: metadata.uid(),
+                        mode: metadata.mode(),
+                    })),
+                    symlink,
+                )
+            }
+            Self::CanonicalPath(path) => Answer::CanonicalPath(retained(path.canonicalize())),
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
@@ -1061,10 +1091,9 @@ impl Cache {
                     (false, None)
                 }
                 Some(current) => (true, Some(current)),
-                // Unheld Git facts are not background-refreshed or FS-watched;
-                // observe fresh once per reading so explicit diffs/changes
-                // never return a stale answer after a file write.
-                None if matches!(fact, Fact::Git(..)) => {
+                // Explicit reads must see edits and System Settings changes
+                // immediately, even within the refresh interval.
+                None if matches!(fact, Fact::Git(..) | Fact::FileAccess) => {
                     (observed.observed_by_reading != reading_id, None)
                 }
                 // A one-shot OpenCode read must see WAL commits even when the
@@ -1183,6 +1212,7 @@ pub(crate) fn invalidate_path(path: &Path) {
     let facts = [
         Some(Fact::File(path.clone())),
         Some(Fact::Metadata(path.clone())),
+        Some(Fact::CanonicalPath(path.clone())),
         path.parent()
             .map(|parent| Fact::Directory(parent.to_owned())),
     ];
@@ -1337,6 +1367,14 @@ pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<TaskFileInventory>> 
     restored(answer)
 }
 
+/// The access a new holder would have on this Machine.
+pub fn file_access() -> Option<FileAccess> {
+    let Answer::FileAccess(answer) = read(Fact::FileAccess) else {
+        unreachable!("file access returns the holder probe")
+    };
+    answer
+}
+
 pub fn git(path: &Path, args: &[&str]) -> io::Result<Output> {
     let Answer::Output(answer) = read(Fact::Git(
         absolute(path),
@@ -1379,15 +1417,27 @@ pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {
-    let Answer::Metadata(answer) = read(Fact::Metadata(absolute(path))) else {
+    let Answer::Metadata(answer, _) = read(Fact::Metadata(absolute(path))) else {
         unreachable!("metadata returns file type")
     };
     restored(answer)
 }
 
 fn try_metadata(path: &Path) -> io::Result<Option<FileMetadata>> {
-    match metadata(path) {
-        Ok(metadata) => Ok(Some(metadata)),
+    present(metadata(path))
+}
+
+/// Like try_exists, but also observe where the path points if it exists.
+pub(crate) fn try_canonicalize(path: &Path) -> io::Result<Option<PathBuf>> {
+    let Answer::CanonicalPath(answer) = read(Fact::CanonicalPath(absolute(path))) else {
+        unreachable!("canonical path returns a path")
+    };
+    present(restored(answer))
+}
+
+fn present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
         Err(error)
             if matches!(
                 error.kind(),
@@ -1442,7 +1492,10 @@ pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {
 }
 
 pub fn is_symlink(path: &Path) -> bool {
-    metadata(path).is_ok_and(|metadata| metadata.symlink)
+    matches!(
+        read(Fact::Metadata(absolute(path))),
+        Answer::Metadata(_, true)
+    )
 }
 
 /// Observe the database and its WAL without opening either as a settings file.

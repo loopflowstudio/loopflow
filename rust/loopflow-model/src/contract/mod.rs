@@ -1,5 +1,6 @@
 //! Target client DTOs. A type may change until its first producer serves it.
 
+mod file_access;
 mod harness_models;
 mod machine_state;
 mod run;
@@ -17,12 +18,14 @@ mod work;
 mod work_proof;
 mod workspace;
 
+pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
 pub use harness_models::{
     HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
 };
 pub use machine_state::{
-    DiskCondition, DiskNotice, MachineState, ProviderLimit, WorkAttendance, WorkAutoChange,
-    WorkExecution, WorkExecutionStatus,
+    DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,
+    RepositoryRegistration, SetAside, WorkAttendance, WorkAutoChange, WorkExecution,
+    WorkExecutionStatus,
 };
 pub use run::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointOutcome, CheckpointParty,
@@ -51,7 +54,11 @@ pub use system::{
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,
 };
 pub use time::{ProviderTimestamp, UnixMillis, UnixSeconds};
-pub use usage::{SkillUsage, TokenUsage, UsageReport, WorkUsage};
+pub use usage::{
+    RepositoryUsage, RepositoryUsageSeries, SkillUsage, TokenUsage, UsageBucket, UsageBucketTotals,
+    UsageMachineAttribution, UsageMachineStatus, UsageMultiScale, UsageReport, UsageScaleSeries,
+    WorkUsage,
+};
 pub use work::{
     ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
     SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,

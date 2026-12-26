@@ -3,7 +3,7 @@ use anyhow::Result;
 use loopflow_model::durable::{DefaultScope, MachineId};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(schemars::JsonSchema, Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(from = "PlacementInput")]
@@ -84,12 +84,15 @@ pub(crate) fn machine_id(home: &Path, reference: &str) -> Result<MachineId> {
 pub(crate) fn location_at(
     home: &Path,
     scope: Option<&loopflow_storage::sqlite::scope_defaults::ScopeAddress>,
-) -> Result<(PathBuf, Vec<String>)> {
+) -> Result<(super::files::SettingsFile, Vec<String>)> {
     let Some(scope) = scope else {
-        return Ok((home.join("config.yaml"), vec![]));
+        return Ok((
+            super::files::SettingsFile::trusted(home.join("config.yaml")),
+            vec![],
+        ));
     };
     Ok((
-        super::files::private_path(Path::new(&scope.repo))?,
+        super::files::private_file(Path::new(&scope.repo))?,
         match &scope.scope {
             DefaultScope::Repository(_) => vec![],
             DefaultScope::Wave(id) => vec!["waves".into(), id.to_string()],
@@ -101,16 +104,24 @@ pub fn read_at(
     home: &Path,
     scope: Option<&loopflow_storage::sqlite::scope_defaults::ScopeAddress>,
 ) -> Result<Value> {
-    let (path, prefix) = location_at(home, scope)?;
-    let mut value = super::files::read(&path)?;
+    let (file, prefix) = location_at(home, scope)?;
+    read_location(home, &file, &prefix)
+}
+
+pub(crate) fn read_location(
+    home: &Path,
+    file: &super::files::SettingsFile,
+    prefix: &[String],
+) -> Result<Value> {
+    let mut value = file.read()?;
     super::remote::apply_document(
         super::remote::incoming_text().as_deref(),
         home,
-        &path,
+        &file.path,
         &mut value,
     )?;
     for part in prefix {
-        value = value.get(part).cloned().unwrap_or(Value::Null);
+        value = value.get(part.as_str()).cloned().unwrap_or(Value::Null);
     }
     Ok(value)
 }
@@ -159,7 +170,7 @@ pub(crate) fn global_settings_at(home: &Path) -> Result<super::Config> {
 fn resolve_global_settings(outside: &super::settings::Outside) -> Result<super::Config> {
     let declarations =
         super::file_layers(None, None, None, &outside.home, outside.remote.as_deref())?;
-    Ok(super::settings::resolve_with(&declarations, None, outside)?.config)
+    Ok(declarations.resolve(None, outside)?.config)
 }
 
 pub(crate) fn historical_account_labels(home: &Path) -> Result<Value> {

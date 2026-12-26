@@ -78,6 +78,23 @@ fn locate(repo: &Path) -> io::Result<Located> {
     Ok(locate_on_disk(&repo).unwrap_or(Located::AskGit))
 }
 
+/// Check the index containing this directory, including when a standalone
+/// launch starts below the worktree root. Never follow the settings symlink.
+pub(crate) fn is_path_tracked(directory: &Path, name: &Path) -> io::Result<bool> {
+    match locate(directory)? {
+        Located::NotARepository => Ok(false),
+        Located::Found(layout) if std::env::var_os("GIT_INDEX_FILE").is_none() => {
+            let directory = directory.canonicalize()?;
+            let relative = directory
+                .strip_prefix(&layout.root)
+                .map_err(io::Error::other)?
+                .join(name);
+            crate::observe::tracked(Some(&layout.git_dir.join("index")), &layout.root, &relative)
+        }
+        _ => crate::observe::tracked(None, directory, name),
+    }
+}
+
 fn locate_on_disk(repo: &Path) -> io::Result<Located> {
     use crate::observe::{read_to_string, try_exists, try_file_type, try_is_dir, try_is_file};
 
@@ -193,7 +210,11 @@ fn run_git_inheriting(
 }
 
 pub fn git_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
-    successful_stdout(args, run_git(repo, args)?)
+    Ok(String::from_utf8_lossy(&git_stdout_bytes(repo, args)?).into_owned())
+}
+
+pub(crate) fn git_stdout_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    successful_output(args, run_git(repo, args)?)
 }
 
 fn successful_stdout(args: &[&str], output: Output) -> Result<String, GitError> {
@@ -235,7 +256,7 @@ pub(crate) fn find_worktree_for_branch(
 ) -> Result<Option<PathBuf>, GitError> {
     Ok(worktrees::registered_worktrees(repo)?
         .into_iter()
-        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
+        .find_map(|wt| (wt.branch.as_deref() == Some(branch)).then_some(wt.path)))
 }
 
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {

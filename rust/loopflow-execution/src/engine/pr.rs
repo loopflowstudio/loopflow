@@ -85,7 +85,7 @@ pub fn carry_land(
             .as_deref()
             .expect("arming records the exact PR head");
         progress.status(&format!(
-            "PR #{} armed for auto-merge at {head}; nothing is watching. Run `lf land` to watch and repair CI.",
+            "PR #{} armed for auto-merge at {head}. No new watcher started. Run `lf land` to watch and repair CI.",
             armed.pr.number
         ));
     } else {

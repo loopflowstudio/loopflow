@@ -55,6 +55,14 @@ tracker, `plan.apply` returns `unavailable`. The spoke retries the whole page
 with the same sequence. Repositories without a tracker still sync. Personal
 uploads skip the lookup.
 
+`lf machine hub sync`, `lf work move`, `lf ssh`, `lf run --pool/--rent`, and
+spoke `lf work link sync` request an explicit hub sync. `Handle::sync` starts
+a 5-second timer for the hub's first answer before queueing the request. This
+covers time behind a background `tick()`, connection setup, and the first RPC. If the
+caller times out before the worker starts the request, the worker drops it
+without dialing. Once the hub answers, subsequent RPCs in that exchange keep
+their 5-second per-request deadline so multi-page catch-up completes.
+
 When the hub handles the tracker, it commits a linked Task's new title, tracker
 action, and receipt together. Replay returns the receipt without queuing another
 action. Tracker confirmation comes later.
@@ -95,13 +103,29 @@ effective links. The link's owning Work and tracker identify the reorder
 group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
-A Wave sync reads the Linear Team delta and drains pending
-saves. A linked Wave scans its full Project inventory on first sync and when
-the saved inventory is an hour old. Inventory
-pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
-comments, completions, and moves. A tracker event or an exact read confirms removal.
+`lf work link sync <WORK>` opens an existing store only. If the store is
+absent, sync reports missing credentials or a missing Task. If the store
+exists but lacks the Work, sync uses the same `fetch_from_tracker` path as
+`lf run`. Linear registers the repository when it saves the issue. Asana
+requires a locally saved Task.
+
+Linear sync reads the Team delta and drains pending saves. If the Work links
+a Linear Project, it also scans that Project. Inventory pages hold up to 250
+issues and pick up manual reorders. The delta carries edits, comments,
+completions, and moves. A tracker event or an exact read confirms removal.
 
 Each tracker shares a pooled HTTP client with a 5-second connect timeout and a
 15-second timeout per request. The request timeout applies separately to each
-page of a scan. Single-Task display reads fall back to saved planning after
-5 seconds. Credential resolution has its own 5-second deadline.
+page of a scan, and explicit or background tracker syncs (`lf work link sync`,
+`watch_trackers`, `check_directory`) keep this 15-second
+per-request timeout and 20-attempt pass budget.
+
+Short planning saves (`sync_after_save`) make one tracker delivery attempt with
+a 5-second total budget, shared with assignee lookup and across compound
+commands (`--wave <new>`, `--children`). A send cut at that deadline stays
+`sent` with `request timed out` so a later pass reconciles the lost reply, and
+`report_pending` emits one line when the saved owner is still unconfirmed.
+Served commands answer before deferred delivery runs and do not emit the CLI
+pending line.
+Single-Task display reads fall back to saved planning after 5 seconds.
+Credential resolution has its own 5-second deadline.

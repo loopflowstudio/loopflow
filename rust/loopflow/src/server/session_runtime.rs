@@ -158,7 +158,7 @@ pub(super) fn wake(
     let Some((steers, claimed_at)) = steer::claim_launch(store, cwd, adapter, true)? else {
         return Ok(false);
     };
-    let ids = steers.steers.clone();
+    let ids = steers.ids();
     let result = (|| {
         let Some(kept) = terminals.end_for_wake(terminal, *pid)? else {
             return Ok(false);

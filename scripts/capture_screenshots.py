@@ -56,12 +56,14 @@ def _report_wave_status(lf_binary: Path, wave: str) -> None:
     """Informational only: print what live state we know, then capture anyway."""
     try:
         work_id = _read_lf(lf_binary, "work", "show", wave)["work"]["id"]
-        state = _read_lf(lf_binary, "machine", "state")
+        local = _read_lf(lf_binary, "machine", "state")["machines"][0]["reading"]
+        if local["kind"] != "live":
+            raise ValueError(f"local Machine reading is {local['kind']}")
         sentence = next(
-            (work["sentence"] for work in state["works"] if work["work_id"] == work_id),
+            (work["sentence"] for work in local["value"]["works"] if work["work_id"] == work_id),
             "No live execution recorded here.",
         )
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError, TypeError) as exc:
         print(f"capture: {wave} state unavailable ({exc}); capturing anyway")
         return
     print(f"capture: {wave} · {sentence}")

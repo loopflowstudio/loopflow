@@ -380,9 +380,10 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   `facts_only` (`No transcript text was collected from <origin>`); if neither
   turns nor transcript text were collected, `conversation` is `null`. A newer
   rental collection expires earlier cursors with `cursor_expired`. For a
-  collected copy's origin Machine and collection time, read
-  `lf session show <id> --history --json`, `lf usage <id> --json`, or
-  `lf session search --json`.
+  collected copy's origin Machine and collection time, read `session.origin`
+  and `copied_at` from `lf session show <id> --history --json`, or
+  `origin_machine_id` and `collected_at` from `lf usage <id> --json`.
+  Search hits include the origin Machine only.
 
 Loopflow permanently records provider turns in `~/.lf/history.db`. Session
 history (retries, failures, provider switches) and request captures share the

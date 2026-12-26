@@ -720,3 +720,29 @@ pub fn session_fence_file(database: &Path, locator: &str) -> StoreResult<std::fs
 pub fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResult<()> {
     crate::migration_runner::validate_persisted_json(conn)
 }
+
+/// The released adoption migration creates the IDs, including a Project
+/// known only through its chapter receipt.
+pub fn seed_adoption_projects(conn: &rusqlite::Connection, repo: &str) {
+    use crate::migration_runner::{apply_before_migration, apply_released_planning_fixture};
+    apply_before_migration(&observers(), &build(), conn, "0.12.29.001_release");
+    conn.execute(
+        "INSERT INTO waves(id,name,repo,created_at) VALUES
+            ('11111111-2222-4333-8444-555555555555','infra',?1,1),
+            ('22222222-2222-4333-8444-555555555555','ops',?1,1)",
+        [repo],
+    )
+    .unwrap();
+    conn.execute_batch(r#"
+            INSERT INTO pm_snapshots(wave_id,provider,initiative,synced_at,payload)
+            SELECT id,'linear','initiative',3,'{"projects":[
+                {"id":"first","slug":"first","name":"First","summary":"","description":"","workflow":"","initiative_ids":[],"team_ids":[],"krs":[],"metric_targets":[],"revision":"2026-10-10T12:00:00Z"},
+                {"id":"second","slug":"second","name":"Second","summary":"","description":"","workflow":"","initiative_ids":[],"team_ids":[],"krs":[],"metric_targets":[],"revision":"2026-10-10T12:00:00Z"}
+            ],"items":[]}' FROM waves WHERE name='infra';
+            INSERT INTO wave_chapters(wave_id,chapter_id,project_id,current,receipt)
+            SELECT id,'third','third',1,'{"created_at":2}' FROM waves WHERE name='ops';
+        "#).unwrap();
+    apply_released_planning_fixture(&observers(), &build(), conn);
+    conn.execute_batch("INSERT INTO tasks(id,project_id,external_issue_id,issue_identifier,created_at,workspace_slug)
+            SELECT 'task_33333333333333333333333333333333',id,'issue','OPS-1',4,'ops-1' FROM projects WHERE external_project_id='first';").unwrap();
+}

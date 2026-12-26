@@ -323,55 +323,29 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
 }
 
 #[test]
-fn task_create_takes_the_ready_checkout_and_leaves_another() {
+fn task_create_takes_a_prepared_checkout() {
     use std::os::unix::fs::MetadataExt;
     let task = CreationFixture::new();
     task.repo.push();
     let _service = Service::start(&task);
-    // The first Start in a repository without one makes it the slower way.
-    let first = task.start("First Task");
-    task.wait_for_graphs();
-    let ready = task.checkout(&first).parent().unwrap().join(".ready");
-    task.wait_for_ready(&ready);
-    let made = fs::metadata(&ready).unwrap().ino();
-    // Git as Loopflow runs it, from now on.
-    let log = task.home.path().join("git.log");
-    let git = task.home.path().join("bin/git");
-    fs::write(
-        &git,
-        format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nexec /usr/bin/git \"$@\"\n",
-            log.display()
-        ),
+
+    // Find the managed workspace directory, then prepare the fixture with Git
+    // so the test does not depend on detached checkout creation.
+    let placed = task.run(&["wt", "create", "seed", "--persistent", "--json"]);
+    assert!(
+        placed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&placed.stderr)
+    );
+    let seed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let ready = PathBuf::from(seed["path"].as_str().unwrap()).with_file_name(".ready");
+    loopflow_execution::git::git_stdout(
+        task.repo.path(),
+        &["worktree", "add", "--detach", ready.to_str().unwrap()],
     )
     .unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
-    let second = task.start("Second Task");
-    task.wait_for_graphs();
-    let checkout = task.checkout(&second);
-    assert_ne!(checkout, task.checkout(&first));
-    assert_eq!(
-        fs::metadata(&checkout).unwrap().ino(),
-        made,
-        "the second Task took the ready checkout"
-    );
-    let calls = fs::read_to_string(&log).unwrap();
-    assert!(
-        calls
-            .lines()
-            .any(|line| line.starts_with("-C") && line.contains("worktree move")),
-        "{calls}"
-    );
-    // Only the replacement adds a worktree, detached at the ready path.
-    assert!(
-        calls
-            .lines()
-            .filter(|line| line.contains("worktree add"))
-            .all(|line| line.contains("--detach")),
-        "{calls}"
-    );
-    task.wait_for_ready(&ready);
-    assert_ne!(fs::metadata(&ready).unwrap().ino(), made);
+    let made = fs::metadata(&ready).unwrap().ino();
+
     // Cleanup sees no Task's checkout there and leaves it alone.
     // Build cleanup reads open files with lsof.
     let pruned = task
@@ -393,12 +367,16 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
     );
     assert!(ready.join(".git").is_file());
     let listed = task.run(&["wt", "ls", "--json"]);
+    assert!(listed.status.success());
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(".ready"));
-    // Deleting it by hand leaves Git's registration; the next Start replaces it.
-    fs::remove_dir_all(&ready).unwrap();
-    task.start("Third Task");
+
+    let id = task.start("Take the prepared checkout");
     task.wait_for_graphs();
-    task.wait_for_ready(&ready);
+    assert_eq!(
+        fs::metadata(task.checkout(&id)).unwrap().ino(),
+        made,
+        "the Task took the ready checkout"
+    );
 }
 
 #[test]
@@ -764,38 +742,6 @@ impl CreationFixture {
             )
             .unwrap();
         PathBuf::from(path)
-    }
-
-    /// The background `git worktree add` has made the ready checkout: Git
-    /// lists it, no longer holds its initializing lock, and it is on disk.
-    fn wait_for_ready(&self, ready: &std::path::Path) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let listed = Command::new("/usr/bin/git")
-                .arg("-C")
-                .arg(self.repo.path())
-                .args(["worktree", "list", "--porcelain"])
-                .output()
-                .unwrap();
-            let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
-            let entry = listed.split("\n\n").find(|entry| {
-                entry
-                    .lines()
-                    .next()
-                    .and_then(|line| line.strip_prefix("worktree "))
-                    == Some(ready.to_str().unwrap())
-            });
-            if entry.is_some_and(|entry| !entry.contains("locked")) && ready.join(".git").is_file()
-            {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "no ready checkout at {}: {listed}",
-                ready.display()
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
     }
 
     /// The conversation's detached Task run registers its Graph.

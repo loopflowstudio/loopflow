@@ -1609,6 +1609,12 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     } else {
         steer();
     }
+    if exit == ChatWakeExit::Upgrade {
+        // The replacement executable checks the handoff before exiting.
+        success(&wait_for_exit(chat, "exec of upgraded lf"));
+        assert!(OsProcess::read(pid).unwrap().is_none());
+        return;
+    }
     if exit == ChatWakeExit::Stale {
         assert_eq!(idle().unwrap().1, pid);
         assert!(OsProcess::read(pid).unwrap().is_some());
@@ -1639,18 +1645,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         assert!(survivors.is_empty(), "chat wake left {survivors:?}");
     }
     assert_eq!(same_session, session);
-    if exit == ChatWakeExit::Upgrade {
-        assert_ne!(same_invocation, invocation);
-        assert!(db
-            .query_row(
-                "SELECT start_failure IS NULL FROM agent_sessions WHERE id=?1",
-                [&session],
-                |row| row.get::<_, bool>(0)
-            )
-            .unwrap());
-    } else {
-        assert_eq!(same_invocation, invocation);
-    }
+    assert_eq!(same_invocation, invocation);
     assert!(chat.try_wait().unwrap().is_none());
     let wake_thread = wake_thread.unwrap();
     assert_eq!(wake_thread, thread);
@@ -1777,28 +1772,22 @@ fn steer_across_upgrade(
 }
 
 fn install_chat_resumer(entry: &Path) {
-    // Stand in for the newer catalog only at entry. The real resume
-    // must take over an untouched attachment and unclaimed steer.
+    // Stand in for the newer build and check the arguments and store at exec.
+    // The other wake cases exercise provider restart and steer delivery.
     let staged = entry.with_extension("new");
-    let script = format!(
-        r#"#!/usr/bin/python3
+    let script = r#"#!/usr/bin/python3
 import os, sqlite3, sys
 if sys.argv[1:] == ['--version']:
     print('lf 99.0.0+future')
     sys.exit(0)
-if sys.argv[1:3] == ['session', 'resume']:
-    db = sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db')
+assert len(sys.argv) == 4 and sys.argv[1:3] == ['session', 'resume'], sys.argv
+with sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db') as db:
     active = db.execute('''SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL
                            FROM agent_sessions WHERE id=?''', (os.getpid(), sys.argv[3]))
     assert active.fetchone() == (1,)
     assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', (sys.argv[3],)).fetchone()
-    db.execute("DELETE FROM schema_migrations WHERE version='future'")
-    db.commit()
-    db.close()
-os.execv({lf}, sys.argv)
-"#,
-        lf = serde_json::to_string(env!("CARGO_BIN_EXE_lf")).unwrap()
-    );
+    assert db.execute("DELETE FROM schema_migrations WHERE version='future'").rowcount == 1
+"#;
     fs::write(&staged, script).unwrap();
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
     fs::rename(staged, entry).unwrap();

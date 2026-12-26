@@ -1,0 +1,200 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-missing-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-missing",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Missing on this Mac",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-missing-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-missing",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Missing on this Mac",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-missing-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-missing",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Missing on this Mac",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-locate-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-locate",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Locate on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-locate-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-locate",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Locate on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-locate-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-locate",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Locate on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-reconnect-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-reconnect",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Reconnect on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-reconnect-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-reconnect",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Reconnect on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-reconnect-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-reconnect",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Reconnect on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-candidates-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-candidates",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Multiple matches on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-candidates-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-candidates",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Multiple matches on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-candidates-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-candidates",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Multiple matches on peer",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-shared-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-shared",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove shared checkout",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-shared-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-shared",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove shared checkout",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-shared-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-shared",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove shared checkout",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-last-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-last",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove last checkout",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-last-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-last",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove last checkout",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-repositories-last-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-repositories-last",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.RepositoriesWindowView · Remove last checkout",
+    "width" : 2880
+  }
+]

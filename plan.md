@@ -123,15 +123,7 @@ Docs rewritten in place (done in `write-docs`):
 
 1–2. **Done in `c2b7de494`** — observed discovery, earlier-ID relocation and revision 38 Rust/Swift contracts. 18 focused Rust and 6 Swift tests passed. The isolated CLI rename and relocation passed with the same ID (`.lf/scratch/check-reconnect.py`), including the indexed lookup checks. Desktop can now consume `report.value.foundAt` directly.
 
-3. **Desktop one-click Reconnect, `untracked` filtering, view tests, and visual verification.**
-   - Update `swift/LoopflowMac/Repositories/RepositoryCheckout.swift` for 1-candidate trailing **Reconnect** and 2+-candidate mono path lines, respecting disabled/cached state and hiding candidate lines when `action != nil`.
-   - Update `swift/LoopflowMac/Repositories/RepositoriesStore.swift` (`RepositoryStage.untracked`) to exclude local `found_at`.
-   - Add `RepositoriesTests` covering: 1-candidate local & peer **Reconnect** submits `.relocate`, 2-candidate rows each submit their own path, cached peer disables **Reconnect**, server refusal renders in `InlineCallout`, and `RepositoryStage.untracked` excludes local candidates.
-   - Add `OffscreenSnapshotHarnessTests` scenes (`repositories-reconnect`, `repositories-candidates`), run `uv run python scripts/loopflow-dev.py screenshots`, and inspect the rendered PNGs in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
-
-4. **End-to-end headless check and final doc sync.**
-   - Re-verify docs (`docs/surfaces.md`, `docs/server.md`, `docs/troubleshooting.md`, `docs/config.md`, `docs/view-ontology.md`, `rust/loopflow/src/server/README.md`, `release/unreleased/moved-checkout-found-at.md`) against final implementation details.
-   - Headless CLI acceptance already passed with the generated debug binary. Repeat only if later changes touch the producer or relocation. Run focused Desktop tests for pass 3.
+3–4. **Done in `b7e0aa507`** — Reconnect, local discovery filtering, and docs verified. Seven Desktop tests passed, including four Reconnect button cases. Inspected all 18 checkout renders in `.lf/scratch/screenshots/checkouts/` with a temporary scene filter, then restored the harness. Full capture exceeded 60s and Terracotta alone timed out in Changes. The live two-Machine demo remains for review.
 
 ## Deferred findings
 

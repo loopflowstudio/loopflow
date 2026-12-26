@@ -1,0 +1,140 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Emitting module LoopflowMac
+[5/9] Compiling LoopflowMac RepositoriesStore.swift
+[6/9] Compiling LoopflowMac RepositoryCheckout.swift
+[7/10] Compiling LoopflowMac RepositorySetup.swift
+[7/12] Write Objects.LinkFileList
+[8/12] Linking LoopflowMac
+[9/12] Applying LoopflowMac
+[11/15] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:766:24: warning: no calls to throwing functions occur within 'try' expression
+764 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+765 |             }
+766 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+767 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+768 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[12/15] Compiling LoopflowTests RepositoriesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/RepositoriesTests.swift:409:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+407 | 
+408 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+409 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+410 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+411 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[13/15] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:351:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+349 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+350 |                                alsoVisible: String? = nil) async throws -> NSBitmapImageRep {
+351 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+352 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+353 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:734:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+732 |             return nil
+733 |         }
+734 |         store.expandedReply = try #require(replies.first)
+    |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+735 |     }
+736 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[14/23] Compiling LoopflowTests WorkPaletteShellTests.swift
+[15/23] Compiling LoopflowTests WorkShellDockTests.swift
+[16/23] Compiling LoopflowTests ChromaBudgetTests.swift
+[17/23] Compiling LoopflowTests DesktopAppDelegateReopenTests.swift
+[18/23] Compiling LoopflowTests WindowFrameInvariantTests.swift
+[19/23] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/WorkCompanionTests.swift:47:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 45 |             let log = CheckoutReadLog()
+ 46 |             let query = Fixture.query { await log.append($0) }
+ 47 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 48 |             let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+ 49 |             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/WorkCompanionTests.swift:184:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+182 |             }
+183 |         })
+184 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+185 |         let host = NSHostingView(rootView: WorkflowHistory(query: query, work: Fixture.work,
+186 |             machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[20/23] Compiling LoopflowTests DesignCatalogSnapshotTests.swift
+[21/23] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/swift/LoopflowTests/WorkDesktopNavigationTests.swift:663:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+660 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+661 |             let provider = NSItemProvider()
+662 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+663 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+664 |                 return nil
+665 |             }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[21/23] Write Objects.LinkFileList
+[22/23] Linking LoopflowSwiftPackageTests
+Build complete! (33.37s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite RepositoriesTests started.
+◇ Test reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) started.
+◇ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() started.
+◇ Test discoveryOnlyOffersUnregisteredHealthyCheckoutsOnThisMac() started.
+◇ Test discoveryLeavesLocalMovesOnTheirRecoveryRowAndIgnoresPeerMatches() started.
+◇ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() started.
+◇ Test cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() started.
+◇ Test case passing 3 arguments machine → "desk", paths → ["/src/moved"], chosen → "/src/moved" to reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) started.
+◇ Test case passing 3 arguments machine → "away", paths → ["/work/moved"], chosen → "/work/moved" to reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) started.
+◇ Test case passing 3 arguments machine → "away", paths → ["/work/copy", "/work/moved"], chosen → "/work/moved" to reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) started.
+◇ Test case passing 3 arguments machine → "away", paths → ["/work/copy", "/work/moved"], chosen → "/work/copy" to reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) started.
+✔ Test discoveryLeavesLocalMovesOnTheirRecoveryRowAndIgnoresPeerMatches() passed after 0.015 seconds.
+✔ Test discoveryOnlyOffersUnregisteredHealthyCheckoutsOnThisMac() passed after 0.015 seconds.
+✔ Test sharedCardKeepsBothCheckoutsAndMissingNoticesFollowTheirMachines() passed after 0.126 seconds.
+✔ Test cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() passed after 0.420 seconds.
+✔ Test reconnectUsesTheChosenPathOnTheReportingMachine(machine:paths:chosen:) with 4 test cases passed after 0.510 seconds.
+✔ Test peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() passed after 0.588 seconds.
+✔ Suite RepositoriesTests passed after 0.588 seconds.
+✔ Test run with 6 tests in 1 suite passed after 0.588 seconds.

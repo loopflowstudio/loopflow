@@ -1,0 +1,62 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 34.823 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 34.824 seconds.
+✔ Test run with 1 test in 1 suite passed after 34.824 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-file-access-binary-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-file-access-granted-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-file-access-per-folder-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-unread-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-unread-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-candidates-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-empty-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-last-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-locate-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-missing-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-reconnect-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-shared-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-repositories-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-settings-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-1-fresh-repo-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-2-live-workspace-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-3-empty-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-3-task-kickoff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-stage-5-ready-to-land-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-pages-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-palette-disambiguated-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-palette-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/desktop-work-workflow-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/.lf/scratch/screenshots/Loopflow Light/manifest.json

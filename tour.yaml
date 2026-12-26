@@ -1,0 +1,18 @@
+at: 958c59dcad05229a4424db63217789937674353c
+first:
+  - path: docs/surfaces.md
+    why: the one-click Reconnect behavior
+  - path: rust/loopflow-model/src/contract/machine_state.rs
+    why: new found_at wire field
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: finds moved checkouts, writes sentence
+  - path: rust/loopflow-execution/src/repository/location.rs
+    why: locator read and reconcile fix
+  - path: rust/loopflow-execution/src/portfolio.rs
+  - path: swift/LoopflowMac/Repositories/RepositoryCheckout.swift
+    why: Reconnect button UI
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: regenerated wire fixtures

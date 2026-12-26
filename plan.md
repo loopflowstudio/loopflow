@@ -91,13 +91,7 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 
 Pass 1 complete in `179528f57`. Storage test and migration checker passed. Reuse `loopflow_storage::test_fixture::seed_adoption_projects` in Pass 2. The fixture seeds /repo and 0.12.30 builds pm_projects from snapshots. remove_chapters moves OPS-1 to second before repair.
 
-### Pass 2 — End-to-end Linear & Asana connect/link/sync regression proof
-
-In `rust/loopflow-execution/src/ops/linear/`, upgrade a `0.12.29` store holding both a placeholder Project (with Tasks) and a stale `pm_projects` row at Linear's `updatedAt` with differing name, summary, and description:
-- `ops::linear::connect` succeeds; fresh Project facts replace the stale row; Tasks stay under the same parent Work.
-- `ops::tracker::link_work_project` (Linear and Asana) and `ops::task::task_sync` succeed and refresh the stale row at the same revision.
-
-Then `cargo fmt --check`, `uv run python scripts/check_migrations.py`, `uv run python scripts/check_repo_rules.py`, and the focused `cargo test` targets.
+Pass 2 complete in `5304eabdb`. Both upgraded-store tests passed. Linear refreshes Project facts on connect, link and sync. Asana reads Project facts on link and syncs membership separately. Hub exchange remains covered by the storage test.
 
 ## Deferred findings
 

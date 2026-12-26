@@ -29,3 +29,5 @@
 7. **Which of two snapshot Projects survives the upgrade?**
    - The released remove_chapters migration collapses them before this repair, retaining the second in the fixture and moving the first's Task there. The test checks that choice before and after repair. It seeds pm_snapshots because 0.12.30 creates pm_projects from them.
    - Link IDs reuse the owner rewrite directly. Absent owners and collisions use a fresh link_proj_ ID, so independent convergence is only asserted for intact UUID Wave/Project pairs. Frozen uploads are checked by record kind and ID to keep ordinary text untouched.
+
+8. Asana has no released Linear snapshot or Project inventory scan in task_sync. Exercise the same upgraded database, accept the same Asana gid twice at unchanged modified_at via link_work_project, then check task_sync refreshes planning and retains the binding. Linear exercises the original stale snapshot and explicit inventory scan.

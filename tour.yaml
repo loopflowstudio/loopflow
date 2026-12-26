@@ -1,0 +1,11 @@
+at: 808ab7e0e25c9d7aae0bdc7c3e4ee33936f3694b
+first:
+  - path: release/unreleased/nullable-issue-identifier.md
+    why: upgrade note and outcome
+  - path: rust/loopflow-storage/src/migrations/nullable_issue_identifier.sql
+    why: schema change and placeholder clearing
+  - path: rust/loopflow-storage/src/migration_runner.rs
+    why: migration test
+  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
+    why: derived labels at read time
+  - path: rust/loopflow-storage/src/sqlite/work_detail.rs

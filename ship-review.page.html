@@ -1,0 +1,174 @@
+<h1>Ship review: reconnect moved checkouts in one click</h1>
+
+<p>Branch <code>jack-heart/a21d45-report-moved-checkout</code> (PR #2272, head <code>7cde50c5d</code>) adds observed moved-checkout discovery on every Machine and one-click <strong>Reconnect</strong> in Desktop <strong>Go → Repositories</strong>. No SQLite migration or new write operation; protocol bumps <code>37 → 38</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>When a tracked checkout is renamed or moved inside a Machine's portfolio folder (<code>repo_root</code>, default <code>~/src</code>), <code>machine.state</code> reports its canonical path in <code>found_at</code> and appends <code>Found at …</code> to <code>sentence</code>. In Desktop <strong>Go → Repositories</strong> (<strong>Setup → Checkouts</strong> and the set-aside footer), missing local and peer rows offer one-click <strong>Reconnect</strong> instead of requiring a folder picker or typed path.</p>
+
+<pre><code>$ lf machine state --json | jq '.machines[].reading.value.repositories[] | select(.standing=="checkout_missing")'</code></pre>
+
+<p>Observed end-to-end in an isolated <code>LF_HOME</code> (<code>.lf/scratch/check-reconnect.py</code>): register <code>~/src/payments</code>, rename to <code>~/src/payments-api</code>, read state, then relocate — repository ID unchanged across all three states:</p>
+
+<pre><code>current           Checkout at ~/src/payments.
+checkout_missing  Checkout missing at ~/src/payments. Found at ~/src/payments-api.
+current           Checkout at ~/src/payments-api.</code></pre>
+
+<h3>Desktop UI verification (Dark, Light, Terracotta)</h3>
+
+<p>Inspected rendered AppKit captures in <code>.lf/scratch/screenshots/checkouts/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> for one match (<code>repositories-reconnect</code>), two matches (<code>repositories-candidates</code>), and zero matches (<code>repositories-missing</code>):</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> trailing <strong>Reconnect</strong>, <strong>Locate…</strong>, and <strong>Remove</strong> controls align flush with <code>This Mac</code> and the rows below (<code>Default agent</code>, <code>New Runs start on</code>, <code>Tracker</code>); multi-match <strong>Reconnect</strong> buttons align flush with <strong>Remove</strong>.</li>
+  <li><strong>Control styling:</strong> reuses <code>MetaText</code>, <code>Typography.mono</code>, <code>LoopflowButtonStyle(.quiet)</code>, and <code>InlineCallout</code> from <code>LoopflowDesign</code> — no accent pills, chips, or leading bars.</li>
+  <li><strong>Hierarchy &amp; privacy:</strong> machine title and <code>Found at …</code> sentence stay quiet <code>MetaText</code>; multi-match rows list canonical paths in selectable monospace; no internal IDs or raw error payloads leak.</li>
+</ul>
+
+<div class="lf-tabs">
+  <button data-show="shot:one-dark">1 match · Dark</button>
+  <button data-show="shot:one-light">1 match · Light</button>
+  <button data-show="shot:one-terra">1 match · Terracotta</button>
+  <button data-show="shot:two-dark">2 matches · Dark</button>
+  <button data-show="shot:two-light">2 matches · Light</button>
+  <button data-show="shot:two-terra">2 matches · Terracotta</button>
+</div>
+
+<section data-panel="shot:one-dark">
+  <p>Single match on peer <code>Away</code> in <strong>Loopflow Dark</strong> — <strong>Reconnect</strong> leads <strong>Locate…</strong> and <strong>Remove</strong>.</p>
+  <img src="screenshots/checkouts/desktop-repositories-reconnect-wide-loopflow-dark.png" alt="Go to Repositories showing single-match Reconnect button in Loopflow Dark" style="max-width:100%;height:auto;" />
+</section>
+
+<section data-panel="shot:one-light">
+  <p>Single match on peer <code>Away</code> in <strong>Loopflow Light</strong>.</p>
+  <img src="screenshots/checkouts/desktop-repositories-reconnect-wide-loopflow-light.png" alt="Go to Repositories showing single-match Reconnect button in Loopflow Light" style="max-width:100%;height:auto;" />
+</section>
+
+<section data-panel="shot:one-terra">
+  <p>Single match on peer <code>Away</code> in <strong>Terracotta</strong>.</p>
+  <img src="screenshots/checkouts/desktop-repositories-reconnect-wide-terracotta.png" alt="Go to Repositories showing single-match Reconnect button in Terracotta" style="max-width:100%;height:auto;" />
+</section>
+
+<section data-panel="shot:two-dark">
+  <p>Two matches on peer <code>Away</code> in <strong>Loopflow Dark</strong> — one monospace path + <strong>Reconnect</strong> row per copy.</p>
+  <img src="screenshots/checkouts/desktop-repositories-candidates-wide-loopflow-dark.png" alt="Go to Repositories showing two-match Reconnect rows in Loopflow Dark" style="max-width:100%;height:auto;" />
+</section>
+
+<section data-panel="shot:two-light">
+  <p>Two matches on peer <code>Away</code> in <strong>Loopflow Light</strong>.</p>
+  <img src="screenshots/checkouts/desktop-repositories-candidates-wide-loopflow-light.png" alt="Go to Repositories showing two-match Reconnect rows in Loopflow Light" style="max-width:100%;height:auto;" />
+</section>
+
+<section data-panel="shot:two-terra">
+  <p>Two matches on peer <code>Away</code> in <strong>Terracotta</strong>.</p>
+  <img src="screenshots/checkouts/desktop-repositories-candidates-wide-terracotta.png" alt="Go to Repositories showing two-match Reconnect rows in Terracotta" style="max-width:100%;height:auto;" />
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="scan" title="Observed scan" kicker="loopflow-execution" delta="+140" diff="changed">Reads Git locators under repo_root when any row is missing.</lf-node>
+      <lf-node key="wire" title="Wire contract" kicker="rev 38 · Rust &amp; Swift" delta="found_at" diff="added">Required Vec&lt;String&gt; on RepositoryRegistration.</lf-node>
+      <lf-node key="desktop" title="Desktop UI" kicker="LoopflowMac" delta="+20" diff="changed">Reconnect buttons and untracked filtering.</lf-node>
+      <lf-node key="relocate" title="Relocate proof" kicker="location.rs" delta="address match" diff="changed">Accepts earlier IDs at the saved address; still refuses live copies.</lf-node>
+      <lf-tier label="Read">scan</lf-tier>
+      <lf-tier label="Wire">wire</lf-tier>
+      <lf-tier label="UI">desktop</lf-tier>
+      <lf-tier label="Write">relocate</lf-tier>
+      <lf-edge from="scan" to="wire" />
+      <lf-edge from="wire" to="desktop" />
+      <lf-edge from="desktop" to="relocate" />
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:scan">
+      <h3>Observed scan on each Machine</h3>
+      <p>Only runs when at least one registration has <code>standing == CheckoutMissing</code>. Uses <code>observe::read_dir</code>, <code>observe::try_canonicalize</code>, and <code>location::observed_locator</code> (regular file, 128-byte cap, zero Git subprocesses) so moving a folder under <code>repo_root</code> invalidates <code>machine.state</code> subscriptions automatically.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="125-195">
+        <lf-note line="130">Early return when no registration is missing.</lf-note>
+        <lf-note line="149">Maps every registered ID (including earlier and forgotten IDs) to its saved path so a moved checkout whose locator still holds an earlier ID still matches.</lf-note>
+        <lf-note line="183">Only <code>CheckoutMissing</code> rows receive <code>found_at</code> and the <code>Found at …</code> suffix; forgotten rows stay quiet.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="150-165">
+        <lf-note line="156">Checks <code>.git</code> is a directory (excluding linked worktrees) and locator is a regular file before reading up to 128 bytes.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:wire">
+      <h3>Wire format (protocol revision 38)</h3>
+      <p><code>RepositoryRegistration</code> gains required <code>found_at: Vec&lt;String&gt;</code> in both Rust and Swift, with <code>deny_unknown_fields</code> / <code>contractFields</code>. <code>REVISION</code> and <code>MIN_REVISION</code> bump from <code>37</code> to <code>38</code> so un-updated peers report <code>incompatible</code> instead of failing JSON decode. No SQLite table or column changes.</p>
+      <lf-diff path="rust/loopflow-model/src/contract/machine_state.rs" lines="45-53" />
+      <lf-diff path="swift/Loopflow/Models/Contract/MachineState.swift" lines="106-129" />
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>Desktop Reconnect &amp; untracked filtering</h3>
+      <p>Clicking <strong>Reconnect</strong> submits the existing <code>.relocate(repository:path:)</code> action on the reporting Machine. Local <code>found_at</code> paths are excluded from <code>RepositoryStage.untracked</code> so a renamed local checkout is not also offered under <strong>Add them</strong>.</p>
+      <lf-diff path="swift/LoopflowMac/Repositories/RepositoryCheckout.swift" lines="40-85">
+        <lf-note line="45">When 2+ copies match, each canonical path gets its own selectable monospace row and trailing <strong>Reconnect</strong> button (hidden while <strong>Locate…</strong> or <strong>Remove</strong> is open).</lf-note>
+        <lf-note line="78">When 1 path matches, <strong>Reconnect</strong> leads the row's trailing controls.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Repositories/RepositoriesStore.swift" lines="76-84">
+        <lf-note line="79">One folder gets one noun: a moved local checkout appears on its missing row rather than under <strong>Add them</strong>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:relocate">
+      <h3>Relocation proof aligned with address matching</h3>
+      <p>Previously <code>reconcile_locked</code> compared locator IDs strictly by equality, which would have refused a path that <code>find_moved_checkouts</code> advertised via an earlier ID at the same saved path (and missed a live original carrying an earlier ID). Both directions now check shared saved address via <code>at_source</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="445-475">
+        <lf-note line="451">Accepts a destination locator naming any ID registered at <code>source</code>.</lf-note>
+        <lf-note line="469">Refuses relocation if a live checkout at <code>source</code> still carries any ID registered at <code>source</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Explicit click over silent server write:</strong> <code>machine.state</code> is a served read and never mutates SQLite, config, or Git worktrees. Write authority stays in <code>portfolio.set</code> <code>relocate</code> under <code>lock_locator</code>.</li>
+  <li><strong>Immediate children of <code>repo_root</code> only:</strong> scans non-hidden immediate children of <code>repo_root</code> (default <code>~/src</code>) in both portfolio modes and skips already-registered folders before statting <code>.git</code>. Moves outside <code>repo_root</code> keep <strong>Locate…</strong>, avoiding arbitrary parent walks and macOS TCC prompts.</li>
+  <li><strong>Intentional behavior change — Add them:</strong> a renamed local checkout under <code>repo_root</code> is filtered out of <code>RepositoryStage.untracked</code> and routed to <strong>Reconnect</strong>, which keeps folder-mode checkouts out of explicit <code>portfolio.paths</code>.</li>
+  <li><strong>Protocol revision 37 → 38:</strong> exact-match bump; Desktop, Mobile, CLI, and connected Machine servers update together.</li>
+  <li><strong>Security &amp; review scope:</strong> no auth, secrets, credential forwarding, outbound data, or release-publishing changes; locator reads are bounded to 128 bytes on regular files with no subprocesses. <code>lf security-review</code> is not required. Run <code>lf tech-review</code> only if you want to review the revision 38 wire shape alongside other pending contract changes before release.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Dropped leftover <code>candidate</code> wording in <code>release/unreleased/moved-checkout-found-at.md</code> and <code>docs/server.md</code>, and renamed local bindings in <code>swift/LoopflowMac/Repositories/RepositoryCheckout.swift</code> to <code>foundPath</code> (<code>7cde50c5d</code>; verified with <code>RepositoriesTests</code> and <code>scripts/check_repo_rules.py</code>).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Align checkout_missing with require_checkout when the old path is recreated" recommendation="File Task">
+  <p><code>ops/machine_state.rs::checkout_standing</code> marks a checkout missing only when the path does not exist, while <code>location::require_checkout</code> refuses whenever the path is not a main checkout. If an editor or build tool recreates an empty folder at the old address after a move, the row shows <code>Checkout at &lt;old&gt;.</code> with no <code>found_at</code> while Runs still refuse. <code>portfolio.set</code> <code>remove</code> uses the same path-exists rule, so standing and <strong>Remove</strong> need to change together. Not yet observed on a live Machine.</p>
+  <button data-lf='{"kind":"work.create","title":"Treat non-checkout folders at saved paths as checkout_missing in machine state and Remove"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Surface found_at in Run-start checkout_missing refusals and Mobile UI" recommendation="File Task">
+  <p>Excluded follow-ups from the plan: (a) include the discovered path and <code>lf repo --relocate</code> hint inside Run-start <code>checkout_missing</code> refusals — which also folds the <code>Found at …</code> suffix back into <code>location::missing_sentence</code> so there is one writer again — and (b) add a one-click <strong>Reconnect</strong> button in Loopflow Mobile (which already decodes <code>found_at</code> and renders the sentence).</p>
+  <button data-lf='{"kind":"work.create","title":"Surface found_at in Run-start checkout_missing refusals and Mobile Reconnect UI"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Auto-reconcile moved checkouts on the server instead of waiting for a click" recommendation="Drop">
+  <p>The CLI (<code>location::reconnect_current</code>) silently reattaches on the same locator proof when a Work command runs in a moved folder, whereas the server waits for <strong>Reconnect</strong> because served reads must not write. Adding a background server reconciler would let <code>found_at</code> and <strong>Reconnect</strong> be deleted, at the cost of introducing automatic background Git-worktree and portfolio mutations.</p>
+  <button data-lf='{"kind":"work.create","title":"Investigate background server reconciliation for moved checkouts"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped (no action)</h3>
+<ul>
+  <li><strong>Moves outside <code>repo_root</code>:</strong> keep <strong>Locate…</strong>; every missing path on the live fleet is under <code>~/src</code> or <code>~/.lf/demos</code>.</li>
+  <li><strong>Fallback to Locate… when 2+ paths match:</strong> not needed; per-path <code>Typography.mono</code> + <strong>Reconnect</strong> rows render cleanly in all three themes.</li>
+  <li><strong>Planted locator under <code>repo_root</code>:</strong> requires matching Machine ID, repository ID, an existing missing row, and a click after seeing the full path; <strong>Locate…</strong> accepts the same evidence today.</li>
+  <li><strong>Protocol revision 38 exact-match bump:</strong> matches prior bumps (<code>37</code>) and is documented in the unreleased upgrade note.</li>
+</ul>
+
+<h2>Open questions</h2>
+<ol>
+  <li><strong>Wire field name:</strong> keep <code>found_at</code> (matching <code>Found at …</code>) before revision 38 releases, or rename? (Default: keep <code>found_at</code>.)</li>
+  <li><strong>Live two-Machine demo:</strong> run the peer rename walkthrough (<code>mv ~/src/payments ~/src/payments-api</code> on a connected peer) once this build is installed on both Machines?</li>
+</ol>

@@ -673,14 +673,15 @@ final class WorkStore {
 
     func runReading(at position: WorkTreeProjection.RunPosition) -> RunReading? {
         if let reading = runReads[position] { return reading }
-        guard projection.liveRunPositions.contains(position) else { return nil }
+        guard isLive(position.machine), projection.reportedRunPositions.contains(position) else { return nil }
         let reading = RunReading()
         runReads[position] = reading
         return reading
     }
 
     func readRun(at position: WorkTreeProjection.RunPosition) async {
-        guard !Task.isCancelled, let reading = runReading(at: position), reading.value == nil else { return }
+        guard !Task.isCancelled, isLive(position.machine),
+              let reading = runReading(at: position), reading.value == nil else { return }
         if let request = reading.request {
             await request.value
             return
@@ -893,7 +894,7 @@ final class WorkStore {
         }.value
         guard generation == projectionGeneration else { return }
         reconcileAttendance(with: next)
-        for position in runReads.keys where !next.liveRunPositions.contains(position) {
+        for position in runReads.keys where !next.reportedRunPositions.contains(position) {
             runReads.removeValue(forKey: position)?.request?.cancel()
         }
         if publishedWorkTree, let attentionNotifications {

@@ -835,7 +835,7 @@ final class WorkWindowSnapshotFixture {
             store.localMachineId != nil && store.machines.count == (self.stage == nil ? 2 : 1)
                 && store.machines.keys.allSatisfy(store.isLive) && store.workListError == failure
         }
-        for position in store.projection.liveRunPositions {
+        for position in store.projection.reportedRunPositions {
             await store.readRun(at: position)
         }
         return store

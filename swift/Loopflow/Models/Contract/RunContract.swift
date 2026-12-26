@@ -154,6 +154,11 @@ public struct RunList: Codable, Equatable, Sendable {
     public let entries: [ListedRun]
     public let next: RunId?
 
+    init(entries: [ListedRun], next: RunId?) {
+        self.entries = entries
+        self.next = next
+    }
+
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case entries, next
     }

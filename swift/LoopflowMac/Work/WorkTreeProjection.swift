@@ -443,7 +443,7 @@ struct WorkTreeProjection: Sendable {
     private var setAside: Set<WorkId>?
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
-    private(set) var liveRunPositions: Set<RunPosition> = []
+    private(set) var reportedRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var waiting: [WaitingItem] = []
     var waitingWorkCount: Int { waitingRanges.count }
@@ -523,8 +523,8 @@ struct WorkTreeProjection: Sendable {
             for work in body.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if report.cachedAt == nil, let status = work.primaryRun {
-                    liveRunPositions.insert(RunPosition(machine: id, status: status))
+                if let status = work.primaryRun {
+                    reportedRunPositions.insert(RunPosition(machine: id, status: status))
                 }
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 for session in work.sessions {

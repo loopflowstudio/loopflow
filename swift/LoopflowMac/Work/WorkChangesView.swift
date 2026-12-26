@@ -82,7 +82,19 @@ struct WorkChangesView: View {
     @State private var attempt = 0
     @FocusState private var navigating: Bool
 
+    private struct PatchRequest: Equatable {
+        let path: String
+        let attempt: Int
+    }
+
+    private var selectedPatch: Reading<CompanionPatch> {
+        if let value = patch.value, value.snapshot.path != companion.diff.path { return .loading }
+        return patch
+    }
+
     var body: some View {
+        let live = store.isLive(files.machine)
+        let listing = live ? changes : changes.failed(store.machineFreshness(files.machine))
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let turn {
                 HStack {
@@ -92,18 +104,17 @@ struct WorkChangesView: View {
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
             }
-            if let failure = changes.failure {
-                StateView("Changes unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
-            } else if let files = changes.value?.files {
-                if files.isEmpty { StateView("No changes") { Button("Refresh") { attempt += 1 } } }
+            ReadingView(listing, loading: "Reading changes…", unavailable: "Changes unavailable",
+                        retry: { attempt += 1 }) { snapshot in
+                if snapshot.files.isEmpty { StateView("No changes") { Button("Refresh") { attempt += 1 } } }
                 else {
-                    toolbar(files)
+                    toolbar(snapshot.files)
                     if let path = companion.diff.path {
                         preview(path)
-                            .task(id: path) { await load(path) }
+                            .task(id: PatchRequest(path: path, attempt: attempt)) { await load(path) }
                     }
                 }
-            } else { StateView("Reading changes…") }
+            }
         }
         .padding(Spacing.md)
         .onKeyPress(phases: [.down, .repeat]) { key in
@@ -111,13 +122,15 @@ struct WorkChangesView: View {
             switch key.characters {
             case "j", "k": companion.diff.moveFile(key.characters == "j" ? 1 : -1, in: files)
             case "n", "p":
-                if let value = patch.value { companion.diff.moveHunk(key.characters == "n" ? 1 : -1, in: value) }
+                if let value = selectedPatch.value { companion.diff.moveHunk(key.characters == "n" ? 1 : -1, in: value) }
             default: return .ignored
             }
             return .handled
         }
+        .onChange(of: live) { _, live in
+            if live { attempt += 1 }
+        }
         .task(id: attempt) {
-            changes = .loading
             do {
                 let value = try await query.workChanges(work: work, base: turn?.before ?? "parent",
                                                         head: turn?.after, machine: files.machine)
@@ -127,7 +140,7 @@ struct WorkChangesView: View {
                 }
                 changes = .available(value)
             } catch {
-                if !Task.isCancelled { changes = .loading.failed(error.localizedDescription) }
+                if !Task.isCancelled { changes = changes.failed(error.localizedDescription) }
             }
         }
     }
@@ -147,18 +160,20 @@ struct WorkChangesView: View {
             }
             Spacer(minLength: 0)
             Button(companion.diff.whole ? "Back to diff" : "Whole file") { companion.diff.whole.toggle() }
-                .disabled(patch.value == nil)
+                .disabled(selectedPatch.value == nil)
             RexIconButton("arrow.clockwise", "Refresh changes") { attempt += 1 }
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
     }
 
     @ViewBuilder private func preview(_ path: String) -> some View {
-        if let value = patch.value, value.snapshot.path == path {
+        ReadingView(selectedPatch, loading: "Reading diff…", unavailable: "Diff unavailable",
+                    retry: { attempt += 1 }) { value in
             if companion.diff.whole {
                 let source = value.source(at: companion.diff.row)
-                WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision)
-                    .id(source.path)
+                WorkSourceView(files: files, query: query, path: source.path, line: source.line, revision: source.revision,
+                               generation: attempt)
+                    .id(source.path).id(source.revision)
             } else {
                 if value.snapshot.truncated { InlineCallout("The patch is truncated.") }
                 if value.snapshot.binary || value.file?.status == .binary { StateView("Binary file") }
@@ -188,13 +203,11 @@ struct WorkChangesView: View {
                     }
                 }
             }
-        } else if let failure = patch.failure {
-            StateView("Diff unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
-        } else { StateView("Reading diff…") }
+        }
     }
 
     private func load(_ path: String) async {
-        patch = .loading
+        if patch.value?.snapshot.path != path { patch = .loading }
         do {
             let snapshot = try await query.workDiff(work: work, path: path, base: turn?.before ?? "parent",
                                                     head: turn?.after, machine: files.machine)
@@ -204,7 +217,7 @@ struct WorkChangesView: View {
             comments.reconcile(path: path, revision: value.after, file: value.file)
             patch = .available(value)
         } catch {
-            if !Task.isCancelled { patch = .loading.failed(error.localizedDescription) }
+            if !Task.isCancelled, companion.diff.path == path { patch = patch.failed(error.localizedDescription) }
         }
     }
 }

@@ -1,0 +1,15 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 04s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-fe4fb2aebcede722)
+
+running 4 tests
+test task_graph_launch_tests::merges_warning_follows_reachable_landing_steps ... ok
+test task_graph_launch_tests::auto_on_before_graph_registration_keeps_the_carrier ... ok
+test task_graph_launch_tests::auto_on_a_running_task_reports_its_run_and_starts_nothing ... ok
+test task_graph_launch_tests::auto_off_while_held_at_a_landing_cursor_waits_when_run ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 738 filtered out; finished in 35.85s
+

@@ -48,7 +48,7 @@ Prior art checked: LOO-968 (PR #1976) introduced `task_auto` and the dual `auto:
 | `from_review` guard in `ops::run::admission::initial_run` | **deleted** | Replaced by `start.cursor.stops_at_landing(auto)`. |
 | `auto::running_graph` + `GRAPH_REGISTERS` (30 s poll) | **deleted** | Only existed so `auto::on_before_run` -> `engine::task::auto_on` could fill `TaskRun::Running.graph_process`, whose sole caller (`commands::work::set_auto`) discards `TaskRun`. |
 | `TaskRunStart::Live` | **deleted** | Never constructed; only matched in `commands::graph::carry_placed_task`. |
-| `auto::Settled::Running` fields | **collapsed** into unit variant | `engine::task::auto_on` only needs live-or-ended and returns `Result<()>`. |
+| `auto::Settled::Running` fields | **deleted** with the enum | `engine::task::auto_on` only needs live-or-ended and returns `Result<()>`. |
 | `TaskExecutionSnapshot.outlook` | **deleted** | Zero readers; `reason` carries the sentence. `SessionRecord.outlook` untouched. |
 | `Starter::Config` take-up snapshot | **survives unchanged** (concept-review) | `config::AutoDefault` is a default applied at take-up, shown with its layer and time. Making it a live binding is a separate decision; see `## Deferred findings`. |
 | `task_auto.sql` 0.16.0 withdrawal backfill | **survives** (untouched, migration-only) | Immutable migration. A migrated `off` now behaves like any off: the next checkpoint a person takes lands. |
@@ -72,7 +72,7 @@ User-facing docs updated in `write-docs`:
 ### 3. `work.auto` live-run handling
 - **Canonical record**: `runs.lf_process_id` + `run_pid` / `run_os_started_at` checked via `carrier_may_run`.
 - **Consumers**: `commands::work::set_auto` -> `engine::task::auto_on` -> `ops::task::auto::on_before_run`.
-- If `carrier_may_run(&carrier)` is true, `on_before_run` returns `Settled::Running` immediately (0 ms instead of up to 30 s polling `graph_inventory`). `work::set_auto` still returns `WorkAutoChange { machine_id, was_on, execution }`.
+- If `carrier_may_run(&carrier)` is true, `on_before_run` returns `Some(false)` immediately (0 ms instead of up to 30 s polling `graph_inventory`). `work::set_auto` still returns `WorkAutoChange { machine_id, was_on, execution }`.
 
 ### 4. `TaskExecutionSnapshot` wire shape
 - **Canonical type**: `TaskExecutionSnapshot` in `rust/loopflow-execution/src/ops/task_execution.rs`.
@@ -103,11 +103,10 @@ Explicitly excluded:
 
 Pass 1 built in 2f45a6e0b. Ten focused tests passed. The cursor identifies the reviewed off mark because second-resolution timestamps can tie. Fenced replies reject batch mode.
 
-### Pass 2: Delete `running_graph` / `TaskRunStart::Live`
-- Delete `auto::running_graph`, `GRAPH_REGISTERS`, `TaskRunStart::Live`; `Settled::Running` becomes a unit variant and `engine::task::auto_on` returns `Result<()>`.
+Pass 2 built in e25ec67e8. Four focused tests passed including a live carrier before Graph registration. Removed Settled because live and ended Runs both skip launch.
 
 ### Pass 3: Remove `TaskExecutionSnapshot.outlook` and add unplaced-Task status test
-- Remove `outlook` from `TaskExecutionSnapshot` and its struct literals / assertions (`task_actions.rs`, `waves.rs`, `dto_fixtures.rs`, `task_graph_launch_tests.rs`) and from `TaskExecutionSnapshot` objects in `tests/fixtures/dto/*.json` (leaving `SessionRecord.outlook`).
+- Remove `outlook` from `TaskExecutionSnapshot` and simplify `ops/task/run_recovery.rs` to render only the reason. Update struct literals / assertions (`task_actions.rs`, `waves.rs`, `dto_fixtures.rs`, `task_graph_launch_tests.rs`) and from `TaskExecutionSnapshot` objects in `tests/fixtures/dto/*.json` (leaving `SessionRecord.outlook`).
 - Add an integration test asserting `auto: on/off by …` on `lf task status` (`Not checked out on …`) and `lf work show` (`No live execution recorded here.`) for a Task with no checkout.
 - Run affected suites (`uv run python scripts/test.py --list`, `scripts/check_architecture.py`, `scripts/check_repo_rules.py`, focused Cargo tests, `cargo fmt --check`).
 

@@ -328,11 +328,6 @@ async fn serve(state: Shared) -> (String, tokio::task::JoinHandle<()>) {
 
 async fn asana_repo(fixture: &Fixture) -> PathBuf {
     let (repo, _) = fixture.local_planning_repo().await;
-    configure_asana(fixture, &repo).await;
-    repo
-}
-
-async fn configure_asana(fixture: &Fixture, repo: &Path) {
     std::fs::write(
         repo.join(".lf/config.yaml"),
         format!("planning:\n  provider: asana\n  team: \"https://app.asana.com/0/team/{TEAM}/overview\"\n"),
@@ -345,32 +340,7 @@ async fn configure_asana(fixture: &Fixture, repo: &Path) {
         .upsert_provider_token(&credential)
         .await
         .unwrap();
-}
-
-#[test]
-fn fresh_home_sync_reports_unsaved_asana_task() {
-    let _lock = crate::journal::test_env_lock();
-    let _restore = PlanningEnvironment::isolate();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let fixture = runtime.block_on(Fixture::new());
-    std::env::set_var("LF_HOME", fixture.directory.path());
-    let repo = fixture.unregistered_repo();
-    runtime.block_on(configure_asana(&fixture, &repo));
-    LINEAR_TEST_CONTEXT.sync_scope(fixture.context("http://127.0.0.1:1"), || {
-        let error = crate::ops::task::task_sync(&repo, "123").unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("Asana Tasks are not fetched yet"),
-            "{error}"
-        );
-        assert!(fixture
-            .store
-            .sqlite
-            .work_at(repo.to_str().unwrap(), "123")
-            .unwrap()
-            .is_none());
-    });
+    repo
 }
 
 fn with_asana(test: impl FnOnce(&tokio::runtime::Runtime, &Fixture, &Path, Shared)) {
@@ -390,6 +360,25 @@ fn with_asana(test: impl FnOnce(&tokio::runtime::Runtime, &Fixture, &Path, Share
 
 fn mirrored(runtime: &tokio::runtime::Runtime, state: &Shared, id: &str) -> Value {
     runtime.block_on(state.lock()).tasks[id].clone()
+}
+
+#[test]
+fn fresh_home_sync_reports_unsaved_asana_task() {
+    with_asana(|_, fixture, repo, _| {
+        let error = crate::ops::task::task_sync(repo, "123").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Asana Tasks are not fetched yet"),
+            "{error}"
+        );
+        assert!(fixture
+            .store
+            .sqlite
+            .work_at(repo.to_str().unwrap(), "123")
+            .unwrap()
+            .is_none());
+    });
 }
 
 #[test]

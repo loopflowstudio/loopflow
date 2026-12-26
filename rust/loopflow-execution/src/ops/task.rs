@@ -2995,30 +2995,26 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
         let repository = crate::repository::discover(repo).map_err(task_error)?;
-        let repo = repository.to_string();
+        let root = repository.as_path();
         let unavailable = || task_error(format!("Work {issue} is unavailable"));
         let Some(store) = existing_task_store().await? else {
-            let tracker = super::tracker::configured_tracker(repository.as_path())
+            let tracker = super::tracker::configured_tracker(root)
                 .map_err(task_error)?
                 .ok_or_else(unavailable)?;
             let provider = tracker.as_str().parse().map_err(task_error)?;
             return Err(super::linear::missing_credential(provider));
         };
+
+        let repo = root.to_string_lossy();
         let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
         let work = match lookup()? {
             Some(work) => work,
             None => {
-                fetch_from_tracker(
-                    repository.as_path(),
-                    issue,
-                    super::linear::LinearRefresh::Force,
-                )
-                .await?;
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
                 lookup()?.ok_or_else(unavailable)?
             }
         };
-        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, repository.as_path())
-        else {
+        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
             return Ok(format!("{}: nothing unsent", work.identifier));
         };
         let id = work.id;

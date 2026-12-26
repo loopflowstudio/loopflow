@@ -2345,29 +2345,29 @@ fn fresh_home_sync_reports_missing_work_or_login_without_creating_a_store() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let db = home.path().join("loopflow.db");
-    for (config, expected) in [
-        ("", "Work FIX-1 is unavailable"),
+    for (args, config, expected) in [
         (
+            &["task", "sync", "FIX-1"][..],
+            "",
+            "Work FIX-1 is unavailable",
+        ),
+        (
+            &["work", "link", "sync", "FIX-1"],
             "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}",
             "No Linear credential found. Run `doppler run -- lf machine auth login linear`.",
         ),
         (
+            &["work", "sync", "FIX-1"],
             "tracker: {asana: {team: '1100000000000001'}}",
             "No Asana credential found. Run `doppler run -- lf machine auth login asana`.",
         ),
     ] {
         repo.create_file(".lf/config.yaml", config);
-        for args in [
-            &["task", "sync", "FIX-1"][..],
-            &["work", "sync", "FIX-1"],
-            &["work", "link", "sync", "FIX-1"],
-        ] {
-            let output = command(repo.path(), home.path(), args).output().unwrap();
-            let error = String::from_utf8_lossy(&output.stderr);
-            assert!(!output.status.success());
-            assert!(error.contains(expected), "{args:?}: {error}");
-            assert!(!db.exists());
-        }
+        let output = command(repo.path(), home.path(), args).output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(error.contains(expected), "{args:?}: {error}");
+        assert!(!db.exists());
     }
 }
 

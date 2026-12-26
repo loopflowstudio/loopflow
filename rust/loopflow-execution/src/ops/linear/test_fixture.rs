@@ -153,7 +153,6 @@ impl Fixture {
         .await
     }
 
-    /// The same repository with Wave `product`'s Project linked to nothing yet.
     pub(crate) fn unregistered_repo(&self) -> PathBuf {
         let repo = self.directory.path().join("repo");
         std::fs::create_dir_all(repo.join(".lf")).unwrap();
@@ -182,6 +181,7 @@ impl Fixture {
         std::fs::canonicalize(repo).unwrap()
     }
 
+    /// The same repository with Wave `product`'s Project linked to nothing yet.
     pub(crate) async fn local_planning_repo(&self) -> (PathBuf, Wave) {
         let repo = self.unregistered_repo();
         std::fs::create_dir_all(repo.join(".lf/wave/product")).unwrap();

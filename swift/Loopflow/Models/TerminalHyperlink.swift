@@ -4,7 +4,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     public struct File: Equatable, Sendable {
         public let path: String
         public let host: String?
-        public let lines: ClosedRange<Int>?
+        public let line: Int?
     }
 
     case defaultApp(URL)
@@ -18,9 +18,17 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid terminal link.")
             return
         }
-        if target.hasPrefix("/"), !target.hasPrefix("//") {
-            let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
-            self = Self.fileLink(path: String(parts[0]), host: nil, fragment: parts.dropFirst().first.map(String.init))
+        // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
+        let raw = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        var path = raw[0]
+        let last = Self.takeNumberSuffix(from: &path)
+        let first = Self.takeNumberSuffix(from: &path)
+        let absolute = path.hasPrefix("/") && !path.hasPrefix("//")
+        let relative = !path.hasPrefix("/") && !path.hasPrefix("~") && !path.contains(":")
+            && (path.contains("/") || path.contains("."))
+        if absolute || relative {
+            self = Self.fileLink(path: String(path), host: nil, fragment: raw.dropFirst().first.map(String.init),
+                                 line: first ?? last, column: first == nil ? nil : last)
             return
         }
         guard let decoded = target.removingPercentEncoding, !Self.hasUnsafeCharacters(decoded),
@@ -42,7 +50,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = parts.host == nil && !parts.path.isEmpty ? .defaultApp(url) : .refused("Invalid mail link.")
         case "file":
             guard target.dropFirst("file:".count).hasPrefix("//"), parts.user == nil,
-                  parts.password == nil, parts.port == nil, parts.query == nil else {
+                  parts.password == nil, parts.port == nil, parts.query == nil,
+                  parts.path.hasPrefix("/"), !parts.path.hasPrefix("//") else {
                 self = .refused("Invalid file link.")
                 return
             }
@@ -77,36 +86,55 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
     }
 
-    private static func fileLink(path: String, host: String?, fragment: String?) -> Self {
-        guard path.hasPrefix("/"), !path.hasPrefix("//") else {
-            return .refused("File links need an absolute path.")
-        }
-        guard !path.split(separator: "/").contains("..") else {
-            return .refused("File links need a path without parent-directory segments.")
-        }
-        var lines: ClosedRange<Int>?
-        if let fragment {
-            guard let parsed = Self.parseLineRange(fragment) else {
-                return .refused("Use #L followed by a valid line number in a file link.")
-            }
-            lines = parsed
-        }
-        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, lines: lines))
+    private static func takeNumberSuffix(from path: inout Substring) -> Substring? {
+        guard let colon = path.lastIndex(of: ":") else { return nil }
+        let digits = path[path.index(after: colon)...]
+        guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        path = path[..<colon]
+        return digits
     }
 
-    private static func parseLineRange(_ fragment: String) -> ClosedRange<Int>? {
-        func parseNumber(_ text: Substring) -> Int? {
-            guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
-                  let number = Int(text), (1..<NSNotFound).contains(number) else { return nil }
-            return number
+    private static func fileLink(path: String, host: String?, fragment: String?,
+                                 line: Substring? = nil, column: Substring? = nil) -> Self {
+        let components = path.split(separator: "/")
+        guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
+            return .refused("Invalid file link.")
         }
+        guard !components.contains("..") else {
+            return .refused("File links need a path without parent-directory segments.")
+        }
+        let start: Int?
+        if let line {
+            guard fragment == nil else { return .refused("Use either :line or #L in a file link.") }
+            guard let number = parseNumber(line), column.map({ parseNumber($0) != nil }) ?? true else {
+                return .refused("Use a positive line and column in a file link.")
+            }
+            start = number
+        } else if let fragment {
+            guard let number = parseLineFragment(fragment) else {
+                return .refused("Use #L followed by a valid line number in a file link.")
+            }
+            start = number
+        } else {
+            start = nil
+        }
+        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: start))
+    }
+
+    private static func parseNumber(_ text: Substring) -> Int? {
+        guard text.utf8.allSatisfy({ (48...57).contains($0) }),
+              let number = Int(text), (1..<NSNotFound).contains(number) else { return nil }
+        return number
+    }
+
+    private static func parseLineFragment(_ fragment: String) -> Int? {
         guard fragment.hasPrefix("L") else { return nil }
         let body = fragment.dropFirst()
         let parts = body.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
         guard let start = parseNumber(parts[0]) else { return nil }
-        guard parts.count == 2 else { return start...start }
+        guard parts.count == 2 else { return start }
         let endText = parts[1].hasPrefix("L") ? parts[1].dropFirst() : parts[1]
         guard let end = parseNumber(endText), end >= start else { return nil }
-        return start...end
+        return start
     }
 }

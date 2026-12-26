@@ -561,7 +561,7 @@ struct TaskWorkspaceView: View {
         switch link {
         case .file(let file):
             guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace?.worktree,
-                                                  line: file.lines?.lowerBound) else {
+                                                  line: file.line) else {
                 feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
                 return
             }

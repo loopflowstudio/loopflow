@@ -26,6 +26,7 @@ extension TerminalHyperlink.File {
     /// The inspected file or folder on this Mac that is safe to hand to Finder or its app.
     func openableURL() throws -> URL {
         guard isLocal() else { throw OpenError.anotherMachine }
+        guard path.hasPrefix("/") else { throw OpenError.missing }
         func resolved(_ path: String) -> URL { URL(fileURLWithPath: path).resolvingSymlinksInPath() }
         let url = resolved(path)
         guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey,

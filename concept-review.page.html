@@ -1,0 +1,102 @@
+<h1>LOO-1087 concept review: program status words on Task rows</h1>
+
+<p>Area: how a terminal program's OSC 7501 claims (<code>idle / working / done / blocked / error</code>) reach a person in Loopflow Desktop and Mobile, for one Mac running Desktop with Task Sessions in Ghostty panes and an iPhone reading the same Tasks. Reviewed at <code data-no-check>fb9657a7f</code>, before any code: the branch equals <code>main</code>, so this is a plan review.</p>
+
+<p><strong>Verdict: the plan's direction holds.</strong> Deleting the program-status display vocabulary is better than either option the Task brief offered (fold <code>.done</code> into "Available", or relabel it "Finished"). Both keep a second status vocabulary alive beside Run status, and "Finished" already means something else in Rust. Two additions and one correction went into <code>plan.md</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+<tbody>
+<tr><td>A Task row says one thing: Run status (<code>Waiting / Working / Stopped / Idle</code>), from Rust.</td><td><code>TaskRowStatus.execution</code>, fed by <code>WorkExecutionStatus</code> in <code>MobileTaskList.swift:127</code> and <code>WorkOutlinerView</code>.</td><td>Matches. The only live constructors are <code>.execution</code>, <code>.pending</code> and <code>.unavailable</code>.</td></tr>
+<tr><td>"Done" belongs to a completed Task.</td><td><code>WorkStatus.done</code>, plus three unreachable rivals: <code>ProgramStatusState.label</code> ("Finished"), <code>TaskState.done</code> (orphan Swift enum), <code>WorkTone.done</code> (green).</td><td>Mismatch, but dead. No production caller prints any of the three. The plan deletes all of them.</td></tr>
+<tr><td>A program's claims are protocol data, not row status.</td><td><code>ProgramStatusState</code> carries a wire enum <em>and</em> display words (<code>label</code>, <code>summaryOrder</code>, <code>workTone</code>).</td><td>Mismatch. One type holds two concepts. After the plan it is a wire enum only.</td></tr>
+<tr><td>The one program claim a person sees: "a prompt is waiting in the terminal".</td><td><code>waitingInTerminal(for:)</code> asks for the highest-attention report of any state, then throws away everything that is not <code>.blocked</code>.</td><td>Mismatch. A general summary serves one specific question. The plan collapses it to <code>blocked</code> and <code>ask</code>.</td></tr>
+<tr><td>Session availability is a fact, not a status word.</td><td><code>SessionAvailability.label</code> ("Available") is read only by <code>SessionRecord.statusLabel</code>, which is read only by <code>DTOFixtureTests.swift:521</code>.</td><td>Mismatch the plan missed. It is the same kind of dead display word, and the plan listed it as an exclusion because it "is still read". Added to this work.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>The wire enum doubles as a display vocabulary. Every word in <code>label</code> collides with something: "Finished" with Rust's <code>Finished; complete the Task</code> (<code>task_actions.rs:211</code>, <code>docs/work.md:443</code>), and "Busy" and "Blocked" with words <code>docs/view-ontology.md:53</code> strikes out. Renaming one word leaves the others. Removing the property removes them all, and the single live reader loses nothing it uses.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>Today: a summary over every state, then a filter back to one.</p>
+<lf-file path="swift/Loopflow/Models/ProgramStatus.swift" lines="3-21"></lf-file>
+<lf-file path="swift/Loopflow/Models/ProgramStatus.swift" lines="85-90"></lf-file>
+<lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="103-106"></lf-file>
+</div>
+<div slot="after">
+<p>Proposed (not yet written): the enum is wire-only and the reader asks its real question.</p>
+<pre><code>public enum ProgramStatusState: String, Codable, Sendable, Hashable {
+    case idle, working, done, blocked, error, clear
+}
+
+extension ProgramStatusReport {
+    /// What a blocked program asks; nil unless blocked.
+    public var ask: String? { … }
+}
+
+extension ProgramStatusRecords {
+    public var blocked: ProgramStatusReport? {
+        records.last { $0.state == .blocked }
+    }
+}
+
+func waitingInTerminal(for address: …) -> String? {
+    statusSurfaces[address]?.snapshot.blocked?.ask
+}</code></pre>
+</div>
+</lf-component>
+
+<p>What a person sees: the "Waiting in terminal" banner reads <code>Question · &lt;message&gt;</code> instead of <code>Blocked · Question · &lt;message&gt;</code>. Task rows do not change, because they already show Run status. Theme cards in Settings read <code>Working / Waiting / Failed</code> instead of <code>Busy / Blocked / Error</code>.</p>
+
+<p>The dead row adapter that would otherwise keep the vocabulary spellable:</p>
+<lf-file path="swift/Loopflow/Design/StatusMark+ProgramStatus.swift"></lf-file>
+<lf-file path="swift/Loopflow/Models/SessionRecord.swift" lines="243-246"></lf-file>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section before this pass. The claims in its Observations and Noun inventory were checked against the tree instead:</p>
+<ul>
+<li><strong>Holds.</strong> <code>label</code>, <code>summaryOrder</code>, <code>workTone</code>, <code>app(for:)</code>, <code>StatusMark(status:)</code>, <code>TaskRowStatus.program / .lifecycle / .unread</code> and <code>TaskState</code> have no production callers. <code>summary</code> and <code>displayText</code> have exactly one, the banner.</li>
+<li><strong>Holds.</strong> <code>WorkTone.running</code> and <code>.done</code> have no producers. <code>workingTone</code> and <code>successTone</code> stay in use by theme files, diffs and <code>LoopflowButtonStyle</code>.</li>
+<li><strong>Holds.</strong> Rust already skips <code>State::Done</code> in <code>selections.rs</code>. No wire, DTO or migration change is needed.</li>
+<li><strong>Wrong.</strong> "<code>SessionAvailability.label</code> is still read" is true only through <code>statusLabel</code>, which nothing reads. Moved from Exclusions into the deletion list.</li>
+<li><strong>Incomplete.</strong> <code>OwnerStreamTests.swift:93-97</code> uses <code>.summary</code> four times and was in neither the test list nor the acceptance filter. Three <code>ProgramStatusTests</code> sites (lines 129, 177, 199) assert <code>.working</code>, <code>.idle</code> or a non-blocked message through <code>summary</code>; <code>blocked</code> cannot replace them, so they read <code>records.last</code>.</li>
+</ul>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Delete SessionRecord.statusLabel and SessionAvailability.label" recommendation="Fix here">
+<p><em>This work.</em> Two properties and one test line. Without it the acceptance grep for dead status words passes while "Available" survives as an unreachable Session status word, the same regression bait the plan removes elsewhere. Applied to <code>plan.md</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Cover OwnerStreamTests and the non-blocked summary assertions" recommendation="Fix here">
+<p><em>This work.</em> Otherwise the first build fails outside the files the plan names. Applied to <code>plan.md</code>, with <code>OwnerStreamTests</code> added to the test filter.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Bare blocked report: invented sentence or no sentence" recommendation="Fix here">
+<p><em>This work, reversible.</em> The plan gives a blocked report with no kind, progress or message the sentence "Open the terminal to respond.", directly above a button that says "Open TUI". The alternative is a banner with a title and button and no sentence, which needs <code>ask</code> to distinguish "not blocked" from "blocked, nothing to say". The plan's choice keeps one <code>String?</code> and stands. Recorded in <code>questions.md</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. docs/surfaces.md still describes dismissing finished and error reports" recommendation="File Task">
+<p><em>Separate outcome, small.</em> <code>docs/surfaces.md:1447-1450</code> says "Typing dismisses finished and error reports". The reducer still does that, but no Desktop surface shows those reports, and that was already true before this change. Rewriting the paragraph means deciding what OSC 7501 promises a person, which belongs with LOO-1149.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Rust keeps its own second vocabulary" recommendation="File Task">
+<p><em>Separate outcome, already under LOO-1149.</em> <code>SelectionState::{Available, Busy, Blocked, Error}</code> in <code>selections.rs</code> feeds <code>lf</code> wave selection from the same program reports. It is the CLI twin of what this change deletes in Swift. Retiring it changes CLI filter behaviour, so it stays out of this PR.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Notes" recommendation="Drop">
+<p><em>Notes, no action.</em></p>
+<ul>
+<li><code>SessionRecord.programStatus</code> is decoded from the wire and read by no Swift view; the banner reads the local Ghostty surface. It stays as a wire mirror. A remote Machine's blocked prompt therefore shows no banner. No real case was found asking for one.</li>
+<li>The protocol is reduced twice: <code>ProgramStatusReducer</code> in Swift for Ghostty panes, and <code>loopflow-terminal/src/terminal.rs</code> in Rust for hosted terminals. They are separate transports and this change widens nothing.</li>
+<li>After the deletions <code>TaskRowStatus</code> has <code>detail</code> and a private <code>reason</code> that only <code>.pending</code> sets, to the same value. The implement pass may fold them if it reads cleanly.</li>
+<li>The <code>.unavailable</code> row's accessibility identifier changes from <code>work-program-status-&lt;id&gt;</code> to <code>work-task-condition-&lt;id&gt;</code>. No test or script references the old one.</li>
+</ul>
+</lf-component>
+
+<p>Nothing here is irreversible: no wire shape, migration or stored data changes.</p>

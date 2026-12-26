@@ -1,0 +1,8 @@
+at: 2fdfe2473c4ac0ab681e6c73fc071885983a6fdb
+first:
+  - path: rust/loopflow-storage/migrations/rewrite_adoption_project_ids.sql
+    why: Rewrites placeholder Project and link IDs
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Hub page decode tests on repaired IDs
+  - path: rust/loopflow-storage/src/test_fixture.rs
+    why: Older-store fixture

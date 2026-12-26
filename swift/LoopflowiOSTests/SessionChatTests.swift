@@ -635,33 +635,6 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(reads.contains(path))
     }
 
-    func testDiffRowsFollowNewLineNumbersAcrossHunks() {
-        let rows = TaskDiffView.lines("""
-            --- a/file
-            +++ b/file
-            @@ -3,2 +3,2 @@
-             context
-            -old
-            \\ No newline at end of file
-            +new
-            @@ -20 +25,3 @@
-             last
-            +addition
-            \\ No newline at end of file
-
-            """)
-        XCTAssertEqual(TaskDiffView.rowIndex(forNewLine: 3, in: rows), 3)
-        XCTAssertEqual(TaskDiffView.rowIndex(forNewLine: 4, in: rows), 6)
-        XCTAssertNil(TaskDiffView.rowIndex(forNewLine: 5, in: rows))
-        XCTAssertEqual(TaskDiffView.rowIndex(forNewLine: 25, in: rows), 8)
-        XCTAssertEqual(TaskDiffView.rowIndex(forNewLine: 26, in: rows), 9)
-        XCTAssertNil(TaskDiffView.rowIndex(forNewLine: 27, in: rows))
-        XCTAssertNil(TaskDiffView.rowIndex(forNewLine: 28, in: rows))
-
-        let crlf = TaskDiffView.lines("@@ -1 +1,2 @@\n context\r\n+new\r\n")
-        XCTAssertEqual(TaskDiffView.rowIndex(forNewLine: 2, in: crlf), 2)
-    }
-
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

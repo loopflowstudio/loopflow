@@ -20,6 +20,28 @@ struct SessionLinksTests {
         #expect(Page(fileReference: "~/file", checkout: "/work") == nil)
     }
 
+    @Test func diffRowsFollowNewLineNumbersAcrossHunks() {
+        let rows = PatchLine.parse("""
+            --- a/file
+            +++ b/file
+            @@ -3,2 +3,2 @@
+             context
+            -old
+            \\ No newline at end of file
+            +new
+            @@ -20 +25,3 @@
+             last
+            +addition
+            \\ No newline at end of file
+
+            """)
+        #expect(rows.map(\.newLine) == [nil, nil, nil, 3, nil, nil, 4, nil, 25, 26, nil, nil])
+        #expect(rows.map(\.kind) == [.header, .header, .hunk, .context, .removed, .context,
+                                    .added, .hunk, .context, .added, .context, .context])
+        let crlf = PatchLine.parse("@@ -1 +1,2 @@\n context\r\n+new\r\n")
+        #expect(crlf.map(\.newLine) == [nil, 1, 2, nil])
+    }
+
     @Test(arguments: [
         ("https://github.com/team/repo/pull/42?tab=files#L1", "github.com/team/repo/pull/42"),
         ("http://localhost:8080/", "localhost:8080"),

@@ -767,12 +767,19 @@ struct TaskChangesView: View {
 /// Code that scrolls both ways and starts at the top left, as the states beside it do.
 /// A two-axis scroll view centres content shorter or narrower than itself.
 private struct CodeScroll<Content: View>: View {
+    let target: Int?
     @ViewBuilder let content: Content
 
     var body: some View {
-        GeometryReader { proxy in
-            ScrollView([.vertical, .horizontal]) {
-                content.frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+        ScrollViewReader { scroll in
+            GeometryReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    content
+                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+                        .task(id: target) {
+                            if let target { scroll.scrollTo(target, anchor: .topLeading) }
+                        }
+                }
             }
         }
     }
@@ -816,27 +823,24 @@ struct TaskFileView: View {
     }
 
     private func source(_ content: String) -> some View {
-        ScrollViewReader { proxy in
-            CodeScroll {
-                Group {
-                    if let line, let parts = Self.around(line, in: content) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if !parts.before.isEmpty { Text(verbatim: parts.before) }
-                            Text(verbatim: parts.line.isEmpty ? " " : parts.line)
-                                .background(theme.palette.surfaceMuted)
-                                .id(line)
-                            if !parts.after.isEmpty { Text(verbatim: parts.after) }
-                        }
-                        .task(id: line) { proxy.scrollTo(line, anchor: .topLeading) }
-                    } else {
-                        Text(verbatim: content)
+        CodeScroll(target: line) {
+            Group {
+                if let line, let parts = Self.around(line, in: content) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !parts.before.isEmpty { Text(verbatim: parts.before) }
+                        Text(verbatim: parts.line.isEmpty ? " " : parts.line)
+                            .background(theme.palette.surfaceMuted)
+                            .id(line)
+                        if !parts.after.isEmpty { Text(verbatim: parts.after) }
                     }
+                } else {
+                    Text(verbatim: content)
                 }
-                .font(Typography.mono)
-                .foregroundStyle(theme.palette.text)
-                .textSelection(.enabled)
-                .padding(Spacing.md)
             }
+            .font(Typography.mono)
+            .foregroundStyle(theme.palette.text)
+            .textSelection(.enabled)
+            .padding(Spacing.md)
         }
     }
 
@@ -865,7 +869,7 @@ struct TaskDiffView: View {
     @State private var diff = Loaded<Patch>.loading
 
     private struct Patch {
-        let rows: [(text: Substring, kind: PatchLineKind)]
+        let rows: [PatchLine]
         let target: Int?
         let binary: Bool
         let truncated: Bool
@@ -882,27 +886,22 @@ struct TaskDiffView: View {
             case .value(let diff) where diff.binary:
                 StateView("Binary file")
             case .value(let diff):
-                ScrollViewReader { proxy in
-                    CodeScroll {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(diff.rows.indices, id: \.self) { index in
-                                let row = diff.rows[index]
-                                Text(verbatim: row.text.isEmpty ? " " : String(row.text))
-                                    .font(Typography.mono)
-                                    .foregroundStyle(theme.palette.text)
-                                    .padding(.horizontal, Spacing.md)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(tint(row.kind))
-                            }
-                            if diff.truncated {
-                                Text("The rest of this diff is too long to show.")
-                                    .font(Typography.meta)
-                                    .foregroundStyle(theme.palette.textSecondary)
-                                    .padding(Spacing.md)
-                            }
+                CodeScroll(target: diff.target) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(diff.rows.indices, id: \.self) { index in
+                            let row = diff.rows[index]
+                            Text(verbatim: row.text.isEmpty ? " " : String(row.text))
+                                .font(Typography.mono)
+                                .foregroundStyle(theme.palette.text)
+                                .padding(.horizontal, Spacing.md)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(tint(row.kind))
                         }
-                        .task {
-                            if let target = diff.target { proxy.scrollTo(target, anchor: .topLeading) }
+                        if diff.truncated {
+                            Text("The rest of this diff is too long to show.")
+                                .font(Typography.meta)
+                                .foregroundStyle(theme.palette.textSecondary)
+                                .padding(Spacing.md)
                         }
                     }
                 }
@@ -917,8 +916,8 @@ struct TaskDiffView: View {
         do {
             let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
             guard !Task.isCancelled else { return }
-            let rows = snapshot.binary ? [] : Self.lines(snapshot.patch)
-            let target = line.flatMap { Self.rowIndex(forNewLine: $0, in: rows) }
+            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)
+            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }
             if let line, target == nil {
                 sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))
                 return
@@ -929,34 +928,7 @@ struct TaskDiffView: View {
         }
     }
 
-    static func lines(_ patch: String) -> [(text: Substring, kind: PatchLineKind)] {
-        var inHunk = false
-        // Git delimits rows with LF. Swift treats CRLF as one character.
-        return patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map {
-            ($0, PatchLineKind.next($0, inHunk: &inHunk))
-        }
-    }
-
-    static func rowIndex(forNewLine line: Int, in rows: [(text: Substring, kind: PatchLineKind)]) -> Int? {
-        var next = 0
-        for (index, row) in rows.enumerated() {
-            switch row.kind {
-            case .hunk:
-                next = ReviewDiff.hunkSpan(String(row.text)).new
-                if next > line { return nil }
-            case .added, .context:
-                // Git's no-newline marker and the final empty split consume no line.
-                guard row.text.first == "+" || row.text.first == " " else { continue }
-                if next == line { return index }
-                next += 1
-            default:
-                continue
-            }
-        }
-        return nil
-    }
-
-    private func tint(_ kind: PatchLineKind) -> Color {
+    private func tint(_ kind: PatchLine.Kind) -> Color {
         switch kind {
         case .added: theme.palette.successTone.fill
         case .removed: theme.palette.failureTone.fill

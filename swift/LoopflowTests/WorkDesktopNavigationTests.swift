@@ -301,13 +301,13 @@ struct WorkDesktopNavigationTests {
 
             let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
             let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            let address = try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
+            let address = try store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
                                                 path: remote.value.path + "/README.md", line: 7)
             #expect(address.target == .file(machineId: remote.machine, workspace: remote.value.id,
                                             path: "README.md", line: 7, revision: nil))
             for path in ["../escape", "/outside", "./", "src/../outside"] {
                 #expect(throws: RegistryQueryError.self) {
-                    try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id, path: path, line: nil)
+                    try store.fileAddress(in: place, machine: remote.machine, checkout: remote.value, path: path, line: nil)
                 }
             }
         }
@@ -361,14 +361,11 @@ struct WorkDesktopNavigationTests {
 
         let transport = try WorkFixtureTransport(workCount: 4)
         let local = await transport.localMachine()
-        var snapshot = await transport.snapshot()
-        var state = try fields(#require(snapshot.machines[local]?.state))
-        var workspace = try fields(#require(snapshot.machines[local]?.state?.unboundWorkspaces.first))
-        workspace["path"] = checkout.path
-        state["unbound_workspaces"] = [workspace]
-        snapshot.machines[local]?.state = try decode(state)
+        let snapshot = await transport.snapshot()
+        var values = try fields(#require(snapshot.machines[local]?.state?.unboundWorkspaces.first))
+        values["path"] = checkout.path
+        let workspace: Workspace = try decode(values)
         let store = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local)
-        let id = try #require(snapshot.machines[local]?.state?.unboundWorkspaces.first?.id)
         let generation = store.navigationGeneration
         var revealed: [String] = []
         func open(_ target: String) throws {
@@ -376,7 +373,7 @@ struct WorkDesktopNavigationTests {
                 Issue.record("Expected a terminal file link")
                 return
             }
-            try store.openTerminalFile(file, in: store.canvas, machine: local, workspace: id) { revealed.append($0.path) }
+            try store.openTerminalFile(file, in: store.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
         try open("./swift")
         try open(outside.path)

@@ -25,26 +25,19 @@ public enum TerminalHyperlink: Equatable, Sendable {
     private static func rawFileLink(_ target: String) -> Self? {
         let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         var path = parts[0]
-        func takeNumberSuffix() -> Substring? {
-            guard let colon = path.lastIndex(of: ":") else { return nil }
+        var position: [Substring] = []
+        while position.count < 2, let colon = path.lastIndex(of: ":") {
             let digits = path[path.index(after: colon)...]
-            guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { break }
+            position.insert(digits, at: 0)
             path = path[..<colon]
-            return digits
-        }
-
-        var line = takeNumberSuffix()
-        var column: Substring?
-        if line != nil, let preceding = takeNumberSuffix() {
-            column = line
-            line = preceding
         }
         let absolute = path.hasPrefix("/") && !path.hasPrefix("//")
         let relative = !path.hasPrefix("/") && !path.hasPrefix("~") && !path.contains(":")
             && (path.contains("/") || path.contains("."))
         guard absolute || relative else { return nil }
         return fileLink(path: String(path), host: nil, fragment: parts.dropFirst().first.map(String.init),
-                        line: line, column: column)
+                        position: position)
     }
 
     private static func urlLink(_ target: String) -> Self {
@@ -100,8 +93,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
     }
 
-    private static func fileLink(path: String, host: String?, fragment: String?,
-                                 line: Substring? = nil, column: Substring? = nil) -> Self {
+    private static func fileLink(path: String, host: String?, fragment: String?, position: [Substring] = []) -> Self {
         let components = path.split(separator: "/")
         guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
             return .refused("Invalid file link.")
@@ -109,22 +101,21 @@ public enum TerminalHyperlink: Equatable, Sendable {
         guard !components.contains("..") else {
             return .refused("File links need a path without parent-directory segments.")
         }
-        let start: Int?
-        if let line {
-            guard fragment == nil else { return .refused("Use either :line or #L in a file link.") }
-            guard let number = parseNumber(line), column.map({ parseNumber($0) != nil }) ?? true else {
-                return .refused("Use a positive line and column in a file link.")
-            }
-            start = number
-        } else if let fragment {
-            guard let number = parseLineFragment(fragment) else {
+        let line: Int?
+        if let fragment {
+            guard position.isEmpty else { return .refused("Use either :line or #L in a file link.") }
+            guard let start = parseLineFragment(fragment) else {
                 return .refused("Use #L followed by a valid line number in a file link.")
             }
-            start = number
+            line = start
         } else {
-            start = nil
+            let numbers = position.compactMap(parseNumber)
+            guard numbers.count == position.count else {
+                return .refused("Use a positive line and column in a file link.")
+            }
+            line = numbers.first
         }
-        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: start))
+        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line))
     }
 
     private static func parseNumber(_ text: Substring) -> Int? {

@@ -719,10 +719,7 @@ private struct WorkSessionPane: View {
     }
 
     private var checkout: Workspace? {
-        guard let id = presentation.reading?.workspaceId,
-              let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
-              report.value.endedAt == nil else { return nil }
-        return report.value
+        store.activeCheckout(machine: address.machine, workspace: presentation.reading?.workspaceId)
     }
 
     private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
@@ -767,7 +764,7 @@ private struct WorkSessionPane: View {
         case .file(let path, let line):
             do {
                 let destination = try store.fileAddress(in: selection, machine: address.machine,
-                    workspace: presentation.reading?.workspaceId, path: path, line: line)
+                    checkout: checkout, path: path, line: line)
                 store.navigate(to: destination)
             } catch { store.notices.post(Notice(error.localizedDescription)) }
         }
@@ -883,7 +880,8 @@ extension WorkStore {
             openDeepLink(url, using: query)
         case .file(let file):
             do {
-                try openTerminalFile(file, in: place, machine: machine, workspace: workspace) {
+                let checkout = activeCheckout(machine: machine, workspace: workspace)
+                try openTerminalFile(file, in: place, machine: machine, checkout: checkout) {
                     NSWorkspace.shared.activateFileViewerSelecting([$0])
                 }
             } catch { notices.post(Notice(error.localizedDescription)) }

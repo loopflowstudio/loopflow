@@ -812,9 +812,6 @@ ends.
 
 Hold **⌘** over a link in a Session or Shell pane to see the link cursor, and
 **⌘-click** to open it — including in full-screen TUIs that capture the mouse.
-For example, **⌘-clicking** `rust/x/src/lib.rs:42:10` or `./AGENTS.md:12` in a
-build error or agent reply opens that file in **Companion → Files** at the
-cited line, whether the active Workspace is on this Mac or another Machine.
 Errors appear in Desktop's bottom Notice bar. Links still work with the pane
 strip hidden or while a disconnected terminal shows its last screen.
 
@@ -822,17 +819,18 @@ strip hidden or while a disconnected terminal shows its last screen.
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Opens the default browser or mail app |
 | A `loopflow://` Work address from `lf open --work LOO-12 --link` | Opens the Work Page |
-| A file inside the active Workspace, such as `swift/Foo.swift:42`, `./AGENTS.md:12`, `scripts/test.py#L12`, or an in-checkout absolute path or `file://…` URL | Opens it in **Companion → Files** at that line on local or remote Machines (`:line:col` ignores the column; `#L12-L20` opens at line 12) |
+| A relative path, absolute path or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder on this Mac |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another URL scheme, such as `slack://…` | A notice shows the target URL |
 
-Relative paths resolve from the checkout root rather than a shell's current
-subdirectory. In plain terminal output, bare relative paths link when they
-include `/` (such as `swift/Foo.swift:42` or `./AGENTS.md:12`); slashless names
-like `AGENTS.md:12` link when emitted as OSC 8 hyperlinks. Parent traversal
-(`..`), `~/…`, mixed `:line` + `#L` suffixes, and foreign `file://other-host/…`
-links in a local Session are refused.
+Relative paths start at the checkout root. In plain output, include a slash
+as in `swift/Foo.swift:42` or `./AGENTS.md:12`. OSC 8 hyperlinks also accept
+`AGENTS.md:12`. Loopflow uses the starting line and ignores the column,
+so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
+
+Desktop refuses `..` segments, `~/…`, mixed `:line` and `#L` suffixes, and
+`file://other-host/…` links in a local Session.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1203,9 +1201,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   in the Chat `···` menu or choose **Toggle live tail** in **⌘K** with a hardware
   keyboard. The phone caches only committed transcript rows.
   [Chat activity modes and live tail](#chat-and-tui-in-a-session-pane).
-- **Browse details.** Tap a transcript path such as `swift/Foo.swift:42` to
-  open its diff scrolled to that line when a hunk covers it, or the whole file
-  at that line when the file is unchanged or the line falls outside the diff.
+- **Browse details.** Tap a path in Chat or a terminal to see the diff for a
+  changed file or the source for an unchanged file. A link like `swift/Foo.swift:42`
+  jumps to line 42 in the diff if it includes that line, otherwise in the source.
   Bare and Markdown `loopflow://` links in prose—and
   `loopflow://` links opened from other apps—resolve on the paired Machine and
   route to the target Work, Session, or `?path=<file>&line=<n>` file reference
@@ -1284,17 +1282,15 @@ steering and switching Work preserve the terminal grid on your Machine.
   panel, opening a file sheet, opening Overview, switching Work, or
   backgrounding the app closes the terminal link.
 - **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
-  tap a printed URL, checkout path, or OSC 8 hyperlink. For example, tapping
-  `swift/Foo.swift:42` opens the diff scrolled to line 42 if a hunk covers it
-  (with **Whole file** carrying line 42 into the source view), or opens the
-  whole file at line 42 when unchanged or outside the diff hunks. The tap sends
-  nothing to the running program.
+  tap a printed URL, checkout path, or OSC 8 hyperlink. The tap sends nothing
+  to the running program. Relative paths start at the checkout root. Include
+  a slash in plain output (`./AGENTS.md:12`) or use OSC 8 for `AGENTS.md:12`.
 
   | Link | What happens |
   |---|---|
   | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
-  | Checkout path (`swift/Foo.swift:42`, `./AGENTS.md:12`, `rust/x/src/lib.rs:42:10`, `scripts/test.py#L12`, OSC 8 `AGENTS.md:12`, or an in-checkout absolute path or `file://…` URL) | Uses the same sheet routing as Chat: changed files open in the diff scrolled to the named line (and **Whole file** keeps that line); unchanged files, and named lines no diff hunk covers, open in the file sheet at that line. Relative paths resolve from the checkout root and plain output needs a `/`. |
+  | Relative path, absolute path or `file://…` URL inside the checkout | Opens the same diff or file sheet as Chat. Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12. |
   | File outside the checkout, `..` or `~/…`, missing Workspace, malformed link, or other app scheme | A Notice explains why the link can’t open. |
 
   Links work when a program captures clicks. They pause while it tracks

@@ -535,7 +535,7 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
         let mut output = String::from(concat!(
             "Usage: lf <name> [message] | <command>\n\n",
             "Run\n",
-            "  lf pursue [message]        build a change through to a published PR\n",
+            "  lf pursue [message]        plan and build on the branch without opening a PR\n",
             "  lf run <work> [flow]       start or continue a Work's Run\n",
             "  lf skill run <name>        run a Skill explicitly\n",
             "  lf flow run <name>         run a Flow in this checkout\n\n",

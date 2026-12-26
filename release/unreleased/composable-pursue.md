@@ -7,7 +7,7 @@ repository Flow in `.lf/flows/` includes `- flow: build` or `- flow: pursue`
 and expects a PR to be opened, add `- review-and-publish` (or `- flow: deliver`
 / `- cmd: publish`) after it.
 
-A named primary Flow now requests Work completion at `end` only when it reaches
+A named primary Flow now requests Work completion at `end` only when it includes
 `land` or ends at a checkpoint (`research`). Subroutine Flows (`pursue`,
 `build`, `plan`, `optimize`, `refresh`), publish-only Flows (`redesign`,
 `deep-clean`), and named report Flows without `land` or a final checkpoint now

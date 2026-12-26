@@ -427,8 +427,8 @@ lf work complete LOO-12                # mark a leaf Task done (reads GitHub fre
 lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
-A named Flow requests Work completion automatically when it reaches `end` if
-it reaches `land` (`code`, `feature`, `quick`, `deliver`) or ends at a
+At `end`, a named primary Flow requests Work completion if it includes
+`land` (`code`, `feature`, `quick`, `deliver`) or ends at a
 checkpoint (`research`), waiting for its PR to merge if it has one. Every other
 Flow — subroutines (`pursue`, `build`, `optimize`), publish-only Flows
 (`redesign`, `deep-clean`), and ephemeral Flows — ends its Run and leaves the

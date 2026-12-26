@@ -444,9 +444,11 @@ an existing YAML file path or parses inline YAML directly through the same Flow
 compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
 never re-read `.lf/scratch/migrate-flow.yaml`. `lf run show <run-id> --json`
-(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. A named Flow
-completes its Work when it reaches `land` (`code`, `feature`, `quick`,
-`deliver`) or ends at a checkpoint (`research`). Every other Flow — subroutines
+(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. A named primary
+Flow requests Work completion at `end` if it includes `land` (`code`, `feature`,
+`quick`, `deliver`) or ends at a checkpoint (`research`). Admission checks the
+compiled Flow, so a `land` on any XOR path counts even if the Run takes another
+path. Every other Flow — subroutines
 (`pursue`, `build`, `plan`, `optimize`, `refresh`), publish-only Flows
 (`redesign`, `deep-clean`), and ephemeral Flows — ends its Run and leaves the
 Work open, so you can follow up with `lf publish`, `lf run <ID> deliver`, or

@@ -19,9 +19,9 @@ waiting at a breakpoint takes the proposed continuation, and `--from <step>` sta
 elsewhere. A finished Flow alone is no reason to run it again.
 
 **A design has no Task.** Continue in its checkout: implement directly or run
-the chosen Flow, such as `lf pursue`. No Task, Wave or tracker setup is
-needed, and "keep coding" doesn't ask for one. Only when managed work is asked
-for, use `launch-plan`.
+the chosen Flow. `lf pursue` plans and builds on the branch. Follow it with
+`lf publish` to open a PR or `lf deliver` to land when asked. Use `launch-plan`
+only when managed work is requested.
 
 Check `lf help <command>` before relying on a command you're unsure of, and
 never upgrade the installation along the way. After launching, read `lf run show <run-id>`

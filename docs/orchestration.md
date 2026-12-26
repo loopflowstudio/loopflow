@@ -448,11 +448,10 @@ never re-read `.lf/scratch/migrate-flow.yaml`. `lf run show <run-id> --json`
 Flow requests Work completion at `end` if it includes `land` (`code`, `feature`,
 `quick`, `deliver`) or ends at a checkpoint (`research`). Admission checks the
 compiled Flow, so a `land` on any XOR path counts even if the Run takes another
-path. Every other Flow — subroutines
-(`pursue`, `build`, `plan`, `optimize`, `refresh`), publish-only Flows
-(`redesign`, `deep-clean`), and ephemeral Flows — ends its Run and leaves the
-Work open, so you can follow up with `lf publish`, `lf run <ID> deliver`, or
-`lf work complete <ID>`.
+path. All other Flows, including ephemeral and publish-only Flows, leave the
+Work open. After `lf run <ID> pursue`, you can publish with `lf publish`, land
+with `lf run <ID> deliver`, or finish with `lf work complete <ID>`.
+
 Pass `--request-id` to retry admission and recover the same Run ID (on the
 socket, `run.admit` carries `creation_id` in the operation body with a `null`
 envelope `idempotency_key`, takes `work_id` with no `directory`, and selects
@@ -744,27 +743,6 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
 
-Subroutine Flows (`plan`, `build`, `pursue`, `optimize`, `refresh`) leave their
-commits on the branch without publishing a PR, so you can compose them inside
-larger Flows without opening intermediate PRs:
-
-```yaml
-# .lf/flows/ship-verified.yaml
-description: Plan and build, run staging checks, then deliver.
-steps:
-- flow: pursue
-- step: verify-staging
-- review-and-publish
-- checkpoint
-- flow: deliver
-```
-
-Running a subroutine Flow directly on a Task (`lf run LOO-13 pursue`) ends the
-Run cleanly with the commits on the branch and leaves `LOO-13` open for
-`lf publish`, `lf run LOO-13 deliver`, or `lf work complete LOO-13`. Top-level
-Task Flows (`code`, `feature`, `redesign`, `deep-clean`, `quick`) and `deliver`
-own publishing and landing.
-
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and
 `lf work update <ID> --auto off` still pauses before `land`. A brief bigger than one
@@ -779,13 +757,16 @@ lf flow show feature                     # inspect the resolved Flow definition
 
 ### Describe a Flow
 
+Compose `pursue` with your own checks. Here `ship-web` waits until after the
+audit to open a PR, then pauses for review before landing.
+
 ```yaml
-# .lf/flows/ship-api.yaml
-description: Build the endpoint, audit it, then deliver.
+# .lf/flows/ship-web.yaml
+description: Build the site, audit it, then deliver.
 steps:
-- implement
+- flow: pursue
 - audit
-- demo
+- review-and-publish
 - checkpoint
 - flow: deliver
 ```
@@ -797,21 +778,19 @@ code       lands      Build and deliver. You review the change before it merges.
 my-flow
 pursue                Plan, then build on the branch with no PR.
 redesign   publishes  Rethink a started Task. You settle the new design, then it is planned, built and published.
-ship-api   lands      Build the endpoint, audit it, then deliver.
+ship-web   lands      Build the site, audit it, then deliver.
 ```
 
 `description:` is one line saying what running the Flow gets you. Desktop's
 Start menu shows it beside the Flow's name and counts its checkpoints. A Flow
 written as a bare list still runs and appears under **More ›**.
 
-Between the Flow name and description, `lf flow ls` shows the highest delivery
-step reachable in the compiled Flow: `lands` if any path reaches `cmd: land`,
-`publishes` if any path reaches `review-and-publish`, `cmd: publish`, or
-`cmd: submit` without `cmd: land`, and blank when the Flow stays on the branch.
+`lf flow ls` shows `lands` if any path includes `cmd: land`. Otherwise it shows
+`publishes` for `review-and-publish`, `cmd: publish`, or `cmd: submit` and leaves
+the column blank for other Flows.
 
-This command shows the compiled step structure, including checkpoints in
-composed Flows and branches and the derived `delivery` field (`"land"`,
-`"publish"`, or `null`):
+Inspect the compiled steps, checkpoints, and `delivery` (`"land"`, `"publish"`,
+or `null`) with this command.
 
 ```bash
 lf flow ls --json | jq '.[] | select(.name=="code") | .workflow'

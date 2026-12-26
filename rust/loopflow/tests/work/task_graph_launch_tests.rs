@@ -1277,7 +1277,11 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     }
 
     fn status(&self) -> serde_json::Value {
-        let status = self.run(&["work", "pane", "INF-123", "--json"]);
+        self.status_for("INF-123")
+    }
+
+    fn status_for(&self, issue: &str) -> serde_json::Value {
+        let status = self.run(&["work", "pane", issue, "--json"]);
         assert!(
             status.status.success(),
             "{}",
@@ -1666,13 +1670,13 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
     assert_eq!(receipt["graph"], "feature");
     // Creation returns when the Graph registers, before its first step finishes.
     wait_for("the created Task to reach review", || {
-        let status = task.run(&["work", "pane", issue, "--json"]);
-        let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        at_breakpoint(&status["execution"]["work"]["graph"]["position"], "review")
+        at_breakpoint(
+            &task.status_for(issue)["work"]["graph"]["position"],
+            "review",
+        )
     });
-    let status = task.run(&["work", "pane", issue, "--json"]);
-    let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    let graph = &status["execution"]["work"]["graph"];
+    let status = task.status_for(issue);
+    let graph = &status["work"]["graph"];
     assert_eq!(graph["name"], "feature");
     assert!(at_breakpoint(&graph["position"], "review"));
     // The admitted primary conversation opens with the request, word for word.
@@ -1706,6 +1710,10 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
     let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(receipt["session_id"].is_null(), "{receipt}");
     assert_eq!(receipt["graph"], "proof");
+    let status = task.status_for(receipt["task"]["identifier"].as_str().unwrap());
+    assert_eq!(status["work"]["graph"]["position"], at("end"));
+    assert_eq!(status["status"], "idle");
+    assert!(status["completion_pending"].is_null());
 
     // A run that fails still reports the filed Task, so nothing files it twice.
     let before = tasks();

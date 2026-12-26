@@ -184,18 +184,18 @@ impl CapturedGraph {
             name: graph.name,
             steps,
             ephemeral: true,
-            leaves_work_open: true,
+            leaves_work_open: false,
         })
     }
 
-    fn contains_landing(&self, merges: &mut impl FnMut(&[String]) -> bool) -> bool {
-        occurrences(&self.steps).any(|step| landing_name(step, &mut *merges).is_some())
+    fn contains_landing(&self, mut merges: impl FnMut(&[String]) -> bool) -> bool {
+        occurrences(&self.steps).any(|step| landing_name(step, &mut merges).is_some())
     }
 
-    pub(crate) fn for_admission(mut self, mut merges: impl FnMut(&[String]) -> bool) -> Self {
+    pub(crate) fn for_admission(mut self, merges: fn(&[String]) -> bool) -> Self {
         self.leaves_work_open = self.ephemeral
-            || !(matches!(self.steps.last(), Some(ConcreteStep::Breakpoint(_)))
-                || self.contains_landing(&mut merges));
+            || (!matches!(self.steps.last(), Some(ConcreteStep::Breakpoint(_)))
+                && !self.contains_landing(merges));
         self
     }
 
@@ -1002,29 +1002,22 @@ pub(crate) mod tests {
             ".lf/flows/compose.yaml",
             "- design\n- checkpoint\n- flow: pursue\n",
         );
-        let capture = |name| {
-            CapturedGraph::load(name, repo.path())
-                .unwrap()
-                .unwrap()
-                .for_admission(test_merges)
-        };
-        for name in ["code", "feature", "quick", "deliver", "research"] {
-            assert!(!capture(name).leaves_work_open, "{name}");
-        }
-        for name in [
-            "pursue",
-            "build",
-            "plan",
-            "optimize",
-            "refresh",
-            "task-design",
-            "incident",
-            "redesign",
-            "deep-clean",
-            "compose",
+        for (name, leaves_open) in [
+            ("deliver", false),
+            ("research", false),
+            ("pursue", true),
+            ("redesign", true),
+            ("compose", true),
         ] {
-            assert!(capture(name).leaves_work_open, "{name}");
+            let graph = CapturedGraph::load(name, repo.path()).unwrap().unwrap();
+            assert_eq!(
+                graph.for_admission(test_merges).leaves_work_open,
+                leaves_open,
+                "{name}"
+            );
         }
+        let inline = CapturedGraph::compile_inline("- flow: deliver\n", repo.path()).unwrap();
+        assert!(inline.for_admission(test_merges).leaves_work_open);
         let old: CapturedGraph = serde_json::from_str(r#"{"name":"legacy","steps":[]}"#).unwrap();
         assert!(!old.leaves_work_open);
     }

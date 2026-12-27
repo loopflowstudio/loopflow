@@ -630,7 +630,7 @@ final class SessionChatTests: XCTestCase {
             try folded.find(button: "Agents").tap()
             try await Self.until { list.indexPathsForVisibleItems.count == foldedRows + 1 }
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
-            XCTAssertFalse(root.deck.agentsExpanded)
+            XCTAssertFalse(root.deck.agentsExpanded(at: nil))
             try await Self.until { first.isLive && workBar(titled: "fixture") != nil }
             let bar = try XCTUnwrap(workBar(titled: "fixture"))
             let subscriptions = await fixture.server.transcriptSubscriptions
@@ -717,7 +717,7 @@ final class SessionChatTests: XCTestCase {
                 try await Self.until { window.firstView(UINavigationBar.self, matching: arrivedAtRoot) != nil }
                 let rootBar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: arrivedAtRoot), name)
                 let rootNavigation = try XCTUnwrap(rootBar.delegate as? UINavigationController)
-                XCTAssertTrue(root.deck.agentsExpanded, name)
+                XCTAssertTrue(root.deck.agentsExpanded(at: nil), name)
                 let columns = size.isAccessibilitySize ? 1 : 2
                 let rows = 1 + (agents.count + columns - 1) / columns
                 let target = IndexPath(item: 1 + index / columns, section: 0)
@@ -746,6 +746,22 @@ final class SessionChatTests: XCTestCase {
 
     private static func isRootWorkBar(_ bar: UINavigationBar) -> Bool {
         bar.topItem?.title == "All repositories" && (bar.delegate as? UINavigationController)?.transitionCoordinator == nil
+    }
+
+    func testBackToRootKeepsAgentsFolded() async throws {
+        let root = try await agentsDeck()
+        root.deck.homePage = .work
+        try await capture(root.scene(.light), name: "work-agents-back") { window in
+            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
+            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
+            XCTAssertTrue(root.deck.agentsExpanded(at: nil))
+            try root.inspect().find(TaskListView.self).actualView().stepIn(WorkId(HeldServer.repository))
+            try await Self.until { bar.backItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
+            navigation.popViewController(animated: true)
+            try await Self.until { Self.isRootWorkBar(bar) }
+            XCTAssertFalse(root.deck.agentsExpanded(at: nil))
+        }
     }
 
     func testOnlyASwitcherJumpScrollsTheFoldedRoot() async throws {
@@ -894,7 +910,7 @@ final class SessionChatTests: XCTestCase {
                     let active = try XCTUnwrap(feed.shown(in: nil).agents.first)
                     root.deck.select(MobileTask(active))
                     root.deck.rest(on: .list)
-                    root.deck.agentsExpanded = true
+                    root.deck.setAgentsExpanded(true, at: nil)
                 }
                 let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
                 let expected = scope.isEmpty ? "All repositories" : scope == HeldServer.repository ? "loopflow" : "LOO-1270"

@@ -12,7 +12,7 @@
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
     cargo test -p loopflow-execution --lib terminal_title:: < /dev/null && \
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-    cargo test -p loopflow --test work_open_tests scope_ < /dev/null
+    cargo test -p loopflow --test integration work_open_tests::scope_ < /dev/null
   ```
 - **Live isolated Rex check** (against the installed Rex server binary, isolated socket in `/tmp`):
   1. `LOOPFLOW_TEST_REX="/Users/jack/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"` running `lf open --host rex --server unix://<tmp>/rex.sock --scope <repo>/<wave> --no-focus --json` creates one Rex session labeled `<repo>/<wave>` with the Wave tab plus its started Run/Task tabs.
@@ -135,24 +135,9 @@
 
 Pass 1 complete in c5414020e. All 17 terminal_title tests passed. Machine state exposes the cursor name internally because RunStatus only has an ID. Person checkpoints read Waiting · After-explore. An isolated Rex API probe confirmed the label change preserved the session name. The combined CLI demo remains in Pass 2.
 
-### Pass 2: One scope-aware overview behind `--scope` and `--workspace`
-Files:
-- `rust/loopflow-storage/src/sqlite/selections.rs`: generalize `open_workspace_tasks` to `wave: Option<&WorkId>` and add `has_wave: bool` to `WorkspaceTask`.
-- `rust/loopflow-storage/src/sqlite/repositories.rs`: add `active_repository_paths(&self)` (`selected = 1 AND removed_at IS NULL`) for `--scope all`.
-- `rust/loopflow/src/lf/mod.rs`: reject `--work` / `--task` / `--wave` combined with `open --scope`.
-- `rust/loopflow/src/lf/commands/open.rs`: add `OpenScope` parser + `--scope` arg on `OpenArgs`; `--workspace` resolves its TARGET into the same `OpenScope`; integrate with `opens_workspace()`, `explain()`, `--link`, and `run_workspace()`; drop `--local-workspace`.
-- `rust/loopflow/src/lf/commands/open/workspace.rs`: `run` takes an `OpenScope` and builds the 1-level-down tab plan for `All`, `Repository`, and `Wave`, launching one named container via `Native` (`Rex`, `Cmux`, `Herdr`), with per-tab `OpenReceipt`s, local tabs for Tasks owned by another Machine, and `report.unknown` for missing repos or unreadable routes. Delete `launch`, `container_name`, `remote_open`, and `Routed.peers`.
-- Tests: `lf/mod.rs` CLI conflict tests + `rust/loopflow/tests/work_open_tests.rs` integration tests with `rex_peer` covering `--scope all`, `--scope <repo>` (repo + Waves + wave-less started Task, excluding leaf Tasks inside Waves), `--scope <repo>/<wave>` (including nested `<repo>/<parent>/<child>`, a Task owned by another Machine opening as a local tab), `lf open --workspace` and `lf open <wave> --workspace` producing the same receipts as their `--scope` spelling, the existing `--workspace` tests updated to the new contents with the SSH fan-out tests removed, missing/ambiguous targets, `--explain --json`, `--link --json`, `--no-focus`, and an opt-in `IsolatedRex` acceptance test covering both scope launch and live `HostNames::Rex` tab rename.
+Pass 2 complete in cb5d40397 and e731c089b. Native Rex omitted REX_SESSION, so the title follows the block and placement resolves its session. Both overview spellings share one expansion. Storage filters before routing, including remotely claimed Tasks without a local checkout.
 
-### Pass 3: Documentation & focused verification
-Files:
-- Docs updated up front (`write-docs`):
-  - `docs/workspaces.md`: rewrote "Open a workspace overview" around the one overview (`--scope <all|repo|repo/wave>` and `--workspace`) and added "Live tab titles" covering Rex, cmux, tmux, and OSC live titles.
-  - `docs/surfaces.md`: added `--scope` example and updated live title propagation to include Rex window labels.
-  - `docs/sessions.md`: updated native host tab title list to include Rex and live Run/availability updates.
-  - `docs/lf-reference.md`: added `lf open --host rex --scope ...` example.
-- `release/unreleased/`: note the changed `--workspace` contents and the removed peer fan-out.
-- Verification: run focused `cargo test` suites across `loopflow-model`, `loopflow-storage`, `loopflow-execution`, and `loopflow` (plus `IsolatedRex` check against installed Rex binary) and `cargo fmt --check`.
+Pass 3 docs and release note in cd207c722, c5414020e and e731c089b. Six focused CLI tests passed, including the installed Rex check with the Machine server pinned to a stand-in provider. The Task changed from its live idle title to Waiting · After-explore without changing the session label. The actual integration target is shown above.
 
 ## Deferred findings
 
@@ -165,3 +150,4 @@ For `ship-review`. None blocks the outcome.
 - **A tab attached to a Task on another Machine** is named by the remote Session's OSC 0 only; `HostNames::Rex` reads the local store. Check during the live Rex pass whether Rex shows OSC titles on a labeled window (note).
 - **Two lf Sessions split inside one Rex window** rename the same tab in turn, as two panes in one tmux window already do (note).
 - **`Stopped` covers held, failed, interrupted, and CI-failed.** If tabs need to tell a failure from a hold, the place to add it is `WorkExecution.failed`, for every surface at once (separate outcome).
+

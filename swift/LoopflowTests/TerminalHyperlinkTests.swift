@@ -75,6 +75,16 @@ struct TerminalHyperlinkTests {
         }
     }
 
+    @Test func filesStayInTheTaskCheckout() {
+        #expect(checkoutRelativePath("/work/task/doc set/guide", in: "/work/task/") == "doc set/guide")
+        #expect(checkoutRelativePath("/work/task/./src/file", in: "/work/task") == "src/file")
+        #expect(checkoutRelativePath("src/./file", in: "/work/task") == "src/file")
+        #expect(checkoutRelativePath("/work/task/file", in: "") == nil)
+        for path in ["/work/task-old/file", "/work/task/../file", "./", "src/fi\0le", "../file", "~/file"] {
+            #expect(checkoutRelativePath(path, in: "/work/task") == nil)
+        }
+    }
+
     @Test func checkoutFileLinksKeepTheirLineAndHostname() {
         let link = TerminalHyperlink(target: "file://WORKSTATION.local/tmp/check%20out/scripts/test.py#L12")
         guard case .file(let file) = link else {

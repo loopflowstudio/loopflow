@@ -193,7 +193,7 @@ struct WorkShellDockView: View {
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
                             window.openLink($0, in: window.canvas, machine: dock.checkout.machine,
-                                            workspace: dock.checkout.workspace, query: deck.query)
+                                            workspace: dock.checkout.workspace)
                         })
                         .id(attempt)
                         .accessibilityElement(children: .contain)

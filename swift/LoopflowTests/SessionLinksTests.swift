@@ -4,22 +4,6 @@ import LoopflowMobile
 import Testing
 
 struct SessionLinksTests {
-    @Test func filesStayInTheTaskCheckout() {
-        typealias Page = MobileSheetStack.Page
-        #expect(Page(fileReference: "/work/task/doc set/guide", checkout: "/work/task/", line: 12)
-                == .fileReference(path: "doc set/guide", line: 12))
-        #expect(Page(fileReference: "/work/task/./src/file", checkout: "/work/task") == .fileReference(path: "src/file"))
-        #expect(Page(fileReference: "src/./file", checkout: nil) == .fileReference(path: "src/file"))
-        #expect(Page(fileReference: "/work/task-old/file", checkout: "/work/task") == nil)
-        #expect(Page(fileReference: "/work/task/file", checkout: nil) == nil)
-        #expect(Page(fileReference: "/work/task/file", checkout: "") == nil)
-        #expect(Page(fileReference: "/work/task/../file", checkout: "/work/task") == nil)
-        #expect(Page(fileReference: "./", checkout: "/work") == nil)
-        #expect(Page(fileReference: "src/fi\0le", checkout: "/work") == nil)
-        #expect(Page(fileReference: "../file", checkout: "/work") == nil)
-        #expect(Page(fileReference: "~/file", checkout: "/work") == nil)
-    }
-
     @Test func diffRowsFollowNewLineNumbersAcrossHunks() {
         let rows = PatchLine.parse("""
             --- a/file
@@ -67,24 +51,26 @@ struct SessionLinksTests {
     @MainActor @Test func workAndFilesStayInAppAndRefusalsHaveNoAction() throws {
         let notices = NoticeCenter()
         var work: [URL] = []
-        var pages: [MobileSheetStack.Page] = []
-        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/repo") { pages.append($0) },
+        let sheet = MobileSheetStack()
+        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/repo", sheet: sheet),
                                 openWork: { work.append($0) }, leave: { _ in Issue.record("Unexpected system open") })
         let url = try #require(URL(string: "loopflow://open/task/LOO-1"))
         links.open(.init(url: url))
         links.open(.init(path: "/repo/README.md", line: 8))
+        #expect(sheet.pages == [.fileReference(path: "README.md", line: 8)])
+        links.open(.init(target: "src/parser.rs:12"))
         #expect(notices.current == nil)
         for (target, reason) in [
             ("slack://channel", "App link blocked · slack://channel"),
             ("https://user@example.com", "Invalid web link."),
-            ("file:///Applications/Calculator.app", Notice.outsideWorkspace),
+            ("file:///Applications/Calculator.app", "This file reference is outside the Workspace."),
         ] {
             links.open(.init(target: target))
             #expect(notices.current?.text == reason)
             #expect(notices.current?.action == nil)
         }
         #expect(work == [url])
-        #expect(pages == [.fileReference(path: "README.md", line: 8)])
+        #expect(sheet.pages == [.fileReference(path: "README.md", line: 8), .fileReference(path: "src/parser.rs", line: 12)])
     }
 
     @MainActor @Test(arguments: ["No Workspace yet.", "Choose Open Work to view files."])

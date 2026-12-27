@@ -568,14 +568,9 @@ struct TaskWorkspaceView: View {
     }
 
     private var links: MobileLinks {
-        let files: MobileLinks.Files = workspace.map { workspace in
-            .workspace(checkout: workspace.worktree) { page in
-                if inSheet { sheet.push(page) }
-                else { sheet.present(page) }
-            }
-        } ?? .unavailable("No Workspace yet.")
-        return MobileLinks(notices: feed.notices, files: files, openWork: openDeepLink,
-                           leave: { [openURL] in openURL($0) })
+        MobileLinks(notices: feed.notices,
+                    files: workspace.map { .workspace(checkout: $0.worktree, sheet: sheet) } ?? .unavailable("No Workspace yet."),
+                    openWork: openDeepLink, leave: { [openURL] in openURL($0) })
     }
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {

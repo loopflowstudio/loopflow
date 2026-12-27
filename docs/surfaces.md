@@ -735,15 +735,9 @@ pointer or scrolling dismisses the hint immediately.
   and its recorded start time (`HH:MM`, `Yesterday`, or date) at the
   top-trailing corner without shifting text; scrolling hides it until you move
   the pointer.
-- Links in Chat—Markdown links, printed paths, tool chips, `loopflow://`
-  addresses, and matching PR references—follow the same rules as
-  [terminal panes](#links-in-chat-and-terminal-panes). Checkout paths and
-  Markdown links such as `[parser](src/parser.rs:12)` or
-  `[notes](<doc set/my file.md>)` open in **Companion → Files** at the cited
-  line, safe local files or folders outside the Workspace reveal in Finder,
-  bare and Markdown `loopflow://` links jump to the target Work, Session, or
-  `?path=<file>&line=<n>` location, and non-web app schemes or executable
-  targets are refused in a notice.
+- Click a checkout path in Chat to open **Companion → Files** at the cited
+  line. Markdown links, printed paths, tool chips, and PR references follow
+  the same [link rules as terminal panes](#links-in-chat-and-terminal-panes).
 - Chat collapses the prompt of a continued or retried turn behind
   **Continued automatically** or **Retried after step failed**. Open the
   disclosure to see the prompt and any recorded retry reason.
@@ -1014,36 +1008,31 @@ ends.
 
 ### Links in Chat and terminal panes
 
-Chat, Session **TUI**, and **Shell** panes share one link rule, and errors
-appear in Desktop's bottom Notice bar. In **Chat**, click a Markdown link,
-printed path, tool chip, or matching PR reference—for example,
-`[parser](src/parser.rs:12)` opens `src/parser.rs` at line 12 in
-**Companion → Files**, while `[docs](slack://channel)` posts a notice showing
-the URL without starting Slack. In a Session **TUI** or **Shell** pane, hold
-**⌘** over a link to see the link cursor and **⌘-click** to open it—including
-in full-screen TUIs that capture the mouse, with the pane strip hidden, or
-while a disconnected terminal shows its last screen.
+Click a link in **Chat**. In a Session **TUI** or **Shell** pane, hold **⌘**
+to see the link cursor and **⌘-click** to open the link. This works even
+when a full-screen TUI captures the mouse, the pane strip is hidden, or a
+disconnected terminal shows its last screen. Errors appear in Desktop’s
+bottom Notice bar.
 
-| Link | Does |
+| Link | What happens |
 |---|---|
-| `https://…`, `http://…`, `mailto:…` (and matching `#N` PR references in Chat) | Opens the default browser or mail app |
-| A `loopflow://` Work address (from `lf open --work LOO-12 --link` or in prose) | Opens the target Work, Session, or `?path=<file>&line=<n>` location |
-| A relative path, absolute path or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
-| A folder inside a local Workspace, or a local non-executable file or folder outside it | Reveals it in Finder on this Mac (apps, packages, aliases, scripts, and executables are refused in a notice) |
+| `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app |
+| A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
+| A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
+| A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
-| Another URL scheme (`slack://…`, `tel:…`, `x-apple.systempreferences:…`, `javascript:…`) or malformed link | Refused in a notice without launching any app |
+| Another app scheme, such as `slack://channel` | A notice shows the URL without starting the app |
 
-Relative paths start at the checkout root. In plain output, include a slash
-as in `swift/Foo.swift:42` or `./AGENTS.md:12`. OSC 8 hyperlinks and Markdown
-links also accept `AGENTS.md:12`, and Markdown paths such as
-`[notes](<doc set/my file.md>)` decode percent-encoded spaces once before
-validation. Loopflow uses the starting line and ignores the column, so
-`src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
+Relative paths start at the checkout root. Include a slash in plain terminal
+output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept `AGENTS.md:12`.
+In Markdown, wrap paths with spaces in angle brackets, as in
+`[notes](<doc set/my file.md>)`. Loopflow uses the starting line and ignores
+the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
 
-Desktop refuses `..` segments, `~/…`, mixed `:line` and `#L` suffixes,
-`file://other-host/…` links in a local Session, web URLs with embedded
-credentials (`https://user@example.com`), and control or bidirectional
-characters.
+Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
+suffixes, `file://other-host/…` links in a local Session, web URLs with
+embedded credentials (`https://user@example.com`), and links containing
+control or bidirectional formatting characters.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1540,26 +1529,25 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
-- **Tap links in Chat, Brief, and terminals.** Chat, **Companion → Brief**,
-  **Waiting** session previews, raw Session terminals, and
-  **Companion → Shell** share one link rule. For example, tapping
-  `https://bücher.example/a` posts a Notice showing
-  `xn--bcher-kva.example/a` with **Open link**—nothing leaves Loopflow until
-  you confirm—while tapping `[docs](slack://channel)` posts a Notice with the
-  URL and no action. Relative paths start at the checkout root; include a
-  slash in plain output (`./AGENTS.md:12`), or use Markdown links
-  (`AGENTS.md:12`, `<doc set/my file.md>`) or OSC 8 hyperlinks.
+- **Tap links in Chat, Brief, and terminals.** These rules also apply in
+  **Waiting** session previews. Check the destination before tapping
+  **Open link**. International domains appear in ASCII, so a link to
+  `https://bücher.example/a` shows `xn--bcher-kva.example/a`.
 
   | Link | What happens |
   |---|---|
-  | Web, email, or PR reference (`#2267`) | Check the ASCII host, port and path (using punycode `xn--…` for international domains) or email address in the Notice. Tap **Open link** to leave Loopflow. |
-  | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session, or file in-app (dismissing a **Waiting** session preview if open). |
-  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line (`src/lib.rs:12:3` and `scripts/test.py#L12` both jump to line 12). In a **Waiting** preview, a Notice points to **Open Work**. |
-  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or other app scheme (`slack://…`) | A Notice explains why the link can’t open, with no action. |
+  | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
+  | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
+  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
+  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`) | A Notice explains why the link can’t open and offers no action. |
+
+  Relative paths start at the checkout root. Include a slash in plain terminal
+  output (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`.
+  Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
 
   In a raw Session or **Companion → Shell**, tapping a link sends nothing to
-  the running program. Links work when a program captures clicks, pause while
-  it tracks every mouse move (DEC mode 1003), and a tap that misses a link
+  the running program. Links work when a program captures clicks. They pause
+  while it tracks every mouse move (DEC mode 1003). A tap that misses a link
   focuses the terminal only with a hardware keyboard connected.
 - **Recover a terminal reply.** If you switch apps just after sending from
   **Reply**, the command may already have run. If delivery is uncertain,

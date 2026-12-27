@@ -754,7 +754,7 @@ private struct WorkSessionPane: View {
 
     private func openLink(_ link: TerminalHyperlink) {
         window.openLink(link, in: selection, machine: address.machine,
-                        workspace: presentation.reading?.workspaceId, query: deck.query)
+                        workspace: presentation.reading?.workspaceId)
     }
 
     private func openReference(_ reference: MarkdownReference) {
@@ -869,29 +869,6 @@ struct WorkSessionHeader: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-        }
-    }
-}
-
-extension WorkWindow {
-    func openLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
-                  workspace: WorkspaceId?, query: RegistryQuery) {
-        switch link {
-        case .defaultApp(let url):
-            if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
-        case .externalScheme(let url):
-            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
-        case .work(let url):
-            openDeepLink(url, using: query)
-        case .file(let file):
-            do {
-                let checkout = store.activeCheckout(machine: machine, workspace: workspace)
-                try openFileLink(file, in: place, machine: machine, checkout: checkout) {
-                    NSWorkspace.shared.activateFileViewerSelecting([$0])
-                }
-            } catch { notices.post(Notice(error.localizedDescription)) }
-        case .refused(let reason):
-            notices.post(Notice(reason))
         }
     }
 }

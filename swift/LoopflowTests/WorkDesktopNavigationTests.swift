@@ -344,7 +344,7 @@ struct WorkDesktopNavigationTests {
                 ] {
                     workWindow.navigate(to: .init(place: place, target: .brief))
                     workWindow.openLink(link, in: place, machine: checkout.machine,
-                                           workspace: checkout.value.id, query: fixture.deck.query)
+                                        workspace: checkout.value.id)
                     #expect(workWindow.visitFocus == .companion)
                     #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
@@ -354,13 +354,13 @@ struct WorkDesktopNavigationTests {
             let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
             workWindow.openLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
-                                   workspace: local.value.id, query: fixture.deck.query)
+                                workspace: local.value.id)
             #expect(workWindow.notices.current?.text == "File is on another Machine.")
             workWindow.openLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
-                                   workspace: remote.value.id, query: fixture.deck.query)
+                                workspace: remote.value.id)
             #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
             workWindow.openLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
-                                   workspace: nil, query: fixture.deck.query)
+                                workspace: nil)
             #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }
@@ -388,7 +388,7 @@ struct WorkDesktopNavigationTests {
         var revealed: [String] = []
         func open(_ link: TerminalHyperlink) throws {
             guard case .file(let file) = link else {
-                Issue.record("Expected a terminal file link")
+                Issue.record("Expected a file link")
                 return
             }
             try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }

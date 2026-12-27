@@ -4,7 +4,7 @@ import Loopflow
 @MainActor
 public struct MobileLinks {
     public enum Files {
-        case workspace(checkout: String, open: @MainActor (MobileSheetStack.Page) -> Void)
+        case workspace(checkout: String, sheet: MobileSheetStack)
         case unavailable(String)
     }
 
@@ -27,38 +27,23 @@ public struct MobileLinks {
             switch files {
             case .unavailable(let reason):
                 notices.post(Notice(reason, key: "link"))
-            case .workspace(let checkout, let open):
-                guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: checkout, line: file.line) else {
-                    notices.post(Notice(Notice.outsideWorkspace, key: "link"))
+            case .workspace(let checkout, let sheet):
+                guard let path = checkoutRelativePath(file.path, in: checkout) else {
+                    notices.post(Notice("This file reference is outside the Workspace.", key: "link"))
                     return
                 }
-                open(page)
+                sheet.push(.fileReference(path: path, line: file.line))
             }
         case .work(let url):
             openWork(url)
         case .defaultApp(let url):
-            notices.post(Notice(leaving: url, open: leave))
+            let action = Notice.Action("Open link") { [leave] in leave(url) }
+            notices.post(Notice(Self.destination(url), key: "link", action: action))
         case .externalScheme(let url):
             notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "link"))
         case .refused(let reason):
             notices.post(Notice(reason, key: "link"))
         }
-    }
-}
-
-extension MobileSheetStack.Page {
-    /// Chat and terminal paths name files on the Task's Machine.
-    public init?(fileReference path: String, checkout: String?, line: Int? = nil) {
-        guard let file = checkoutRelativePath(path, in: checkout) else { return nil }
-        self = .fileReference(path: file, line: line)
-    }
-}
-
-extension Notice {
-    public static let outsideWorkspace = "This file reference is outside the Workspace."
-
-    public init(leaving url: URL, open: @escaping @MainActor (URL) -> Void) {
-        self.init(Self.destination(url), key: "link", action: .init("Open link") { open(url) })
     }
 
     /// Name the destination before leaving the app. Keep international hosts in ASCII.

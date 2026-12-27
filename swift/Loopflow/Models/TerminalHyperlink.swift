@@ -16,7 +16,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.
     public init(url: URL) {
         if url.scheme != nil {
-            self = Self(target: url.absoluteString)
+            self.init(target: url.absoluteString)
         } else if let path = url.absoluteString.removingPercentEncoding, !path.isEmpty,
                   !Self.hasUnsafeCharacters(path), let link = Self.rawFileLink(path) {
             self = link
@@ -27,7 +27,15 @@ public enum TerminalHyperlink: Equatable, Sendable {
 
     /// A printed path or tool reference already separated from its line number.
     public init(path: String, line: Int?) {
-        self = Self.validatedFile(path: path, host: nil, line: line)
+        guard !Self.hasUnsafeCharacters(path) else {
+            self = .refused("Invalid link.")
+            return
+        }
+        if let line, !(1..<NSNotFound).contains(line) {
+            self = .refused("Use a positive line and column in a file link.")
+            return
+        }
+        self = Self.fileLink(path: path, host: nil, line: line)
     }
 
     public init(target: String?) {
@@ -125,14 +133,10 @@ public enum TerminalHyperlink: Equatable, Sendable {
             }
             line = numbers.first
         }
-        return validatedFile(path: path, host: host, line: line)
+        return fileLink(path: path, host: host, line: line)
     }
 
-    private static func validatedFile(path: String, host: String?, line: Int?) -> Self {
-        guard !hasUnsafeCharacters(path) else { return .refused("Invalid link.") }
-        if let line, !(1..<NSNotFound).contains(line) {
-            return .refused("Use a positive line and column in a file link.")
-        }
+    private static func fileLink(path: String, host: String?, line: Int?) -> Self {
         let components = path.split(separator: "/")
         guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
             return .refused("Invalid file link.")
@@ -162,11 +166,11 @@ public enum TerminalHyperlink: Equatable, Sendable {
 }
 
 /// Resolve a printed or linked path from the checkout root on its owning Machine.
-public func checkoutRelativePath(_ path: String, in checkout: String?) -> String? {
+public func checkoutRelativePath(_ path: String, in checkout: String) -> String? {
     guard !path.contains("\0") else { return nil }
     let relative: Substring
     if path.hasPrefix("/") {
-        guard let checkout, !checkout.isEmpty else { return nil }
+        guard !checkout.isEmpty else { return nil }
         let prefix = checkout.hasSuffix("/") ? checkout : checkout + "/"
         guard path.hasPrefix(prefix) else { return nil }
         relative = path.dropFirst(prefix.count)

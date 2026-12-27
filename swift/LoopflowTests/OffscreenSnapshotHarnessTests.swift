@@ -79,6 +79,9 @@ struct OffscreenSnapshotHarnessTests {
         case changes = "LoopflowMac.WorkWindowView · Checkpoint and Changes"
         case land = "LoopflowMac.WorkWindowView · Ready to land"
         case review = "LoopflowMac.WorkWindowView · Review"
+        case reviewRevert = "LoopflowMac.WorkWindowView · Review revert"
+        case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
+        case reviewUnavailable = "LoopflowMac.WorkWindowView · Review with an unavailable Machine"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
@@ -115,7 +118,8 @@ struct OffscreenSnapshotHarnessTests {
             case .fresh: .fresh
             case .work, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
-            case .changes, .workflow, .review, .staleChanges: .review
+            case .changes, .workflow, .review, .reviewRevert, .staleChanges: .review
+            case .reviewEmpty: .live
             case .land: .land
             default: nil
             }
@@ -160,7 +164,11 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
             desktop(.workflow, "work-workflow", .narrow),
-            desktop(.review, "work-review"),
+            Surface(group: "desktop", name: "work-review", scene: .review,
+                    viewports: WorkWindowViewport.allCases.map(\.dimensions)),
+            desktop(.reviewRevert, "work-review-revert"),
+            desktop(.reviewEmpty, "work-review-empty", .narrow),
+            desktop(.reviewUnavailable, "work-review-unavailable", .narrow),
             desktop(.palette, "work-palette"),
             desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell"),
@@ -240,7 +248,7 @@ struct OffscreenSnapshotHarnessTests {
         LoopflowDesign.bootstrapLoopflowApp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots = previous
-        try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
+        try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil || surface.scene == .reviewUnavailable, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
@@ -249,6 +257,8 @@ struct OffscreenSnapshotHarnessTests {
                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
             case .portfolio, .allRecords, .unread, .children, .disambiguated:
                 try await fixture.seedPortfolio(surface.scene)
+            case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
+                try await fixture.seedReview(surface.scene)
             case .workArea:
                 let store = try #require(fixture.page)
                 store.navigate(to: .init(place: .portfolio))
@@ -287,6 +297,21 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                             press: nil, visible: "All children", size: size, theme: theme, density: density,
                             alsoVisible: "No verification commands recorded")
+                    } else if [.review, .reviewRevert, .reviewEmpty, .reviewUnavailable].contains(surface.scene) {
+                        let store = try #require(fixture.page)
+                        await fixture.seedTranscripts(in: store)
+                        store.preferences.zoomed = viewport.name == "wide"
+                        let page = surface.scene == .review && store.preferences.zoomed
+                        let reverting = surface.scene == .reviewRevert
+                        let visible: String = switch surface.scene {
+                        case .reviewEmpty: "Nothing to review yet"
+                        case .reviewUnavailable: "Some pages and PR details may be missing."
+                        case .reviewRevert: "Open revert PR"
+                        default: "Review pages"
+                        }
+                        bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
+                            press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
+                            density: density, page: page, alsoVisible: surface.scene == .reviewEmpty ? nil : "Landed")
                     } else if [.staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await reconnect(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
@@ -303,11 +328,6 @@ struct OffscreenSnapshotHarnessTests {
                             store.showCompanion(.brief)
                             visible = stage.brief
                         case .clean: store.showCompanion(.changes); visible = "No changes"
-                        case .review:
-                            let files = try #require(store.projection.checkouts(for: store.canvas).first)
-                            store.navigate(to: .init(place: store.canvas, target: .page(
-                                machineId: files.machine, workspace: files.workspace, path: ".lf/scratch/review.html")))
-                            visible = "Review"
                         case .palette:
                             store.showCompanion(.brief)
                             openPalette = { WorkAction.search.perform(store) }
@@ -325,7 +345,7 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                             press: nil, visible: visible, size: size, theme: theme, density: density,
-                            page: surface.scene == .review, openPalette: openPalette,
+                            openPalette: openPalette,
                             alsoVisible: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
                         if surface.scene == .palette { store.switcher.cancel() }
                         if surface.scene == .shell { store.toggleShell() }
@@ -947,6 +967,49 @@ final class WorkWindowSnapshotFixture {
             store.navigate(to: .init(place: .work(area.id), target: .brief))
         }
         page = store
+    }
+
+    fileprivate func seedReview(_ scene: OffscreenSnapshotHarnessTests.Scene) async throws {
+        typealias Fields = WorkflowStage.Fields
+        let store = try #require(page)
+        let transport = try #require(store.transport as? WorkFixtureTransport)
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
+            fields["landed_next"] = NSNull()
+            if scene == .reviewUnavailable { return }
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["title"] = "Retain queued drafts"
+            row["body"] = """
+                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
+
+                ## Verification
+                Reconnected twice with a draft in flight. Both Macs received a single copy.
+                """
+            var page = try #require((fields["pages"] as? [Fields])?.first)
+            page["work_title"] = "Resume after sleep"
+            page["workspace_branch"] = "resume-after-sleep"
+            var link = try #require((fields["follow_ups"] as? [Fields])?.first)
+            link["title"] = page["work_title"]
+            fields["pages"] = [page]
+            fields["landed"] = [row]
+            fields["follow_ups"] = [link]
+        }
+        let row = try #require(sample.landed.first)
+        let wave = try #require(row.parentId)
+        let local = try #require(store.localMachineId)
+        let empty = try WorkFixtureTransport.reviewWindow { fields in
+            fields = ["pages": [], "landed": [], "follow_ups": [], "landed_next": NSNull()]
+        }
+        await transport.onReview { _, _, machine in
+            if scene == .reviewUnavailable && machine != local { throw RegistryQueryError("Offline") }
+            return scene == .reviewEmpty ? empty : sample
+        }
+        if scene == .reviewRevert {
+            let task = try #require(sample.pages.first?.workId)
+            let proof = try await transport.workProof(task, on: local)
+            await transport.setWorkProof(proof, for: row.workId)
+        }
+        let target: ViewAddress.Target = scene == .reviewRevert ? .landed(work: row.workId) : .review
+        store.navigate(to: .init(place: .work(wave), target: target))
     }
 
     private func seed(lowDisk: Bool,

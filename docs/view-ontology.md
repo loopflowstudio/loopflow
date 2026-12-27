@@ -283,6 +283,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkOutlinerView.swift` | Place (`Portfolio` outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
+| `Work/WorkReview.swift` | Merge Machine replies, checkpoint links and paged landings by Work ID | `non-view` |
 | `Work/WorkReviewView.swift` | Subtree review pages, landed Work detail, and follow-up/revert actions | `framed` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |

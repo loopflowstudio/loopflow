@@ -33,10 +33,10 @@ struct WorkReviewTests {
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
-            let first = try Self.window()
+            let first = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(first.landed.first?.parentId)
             let cursor = try #require(first.landedNext)
-            let remote = try Self.window { fields in
+            let remote = try WorkFixtureTransport.reviewWindow { fields in
                 var page = try #require((fields["pages"] as? [Fields])?.first)
                 page["modified_at"] = 1800000000
                 fields["pages"] = [page]
@@ -49,7 +49,7 @@ struct WorkReviewTests {
                 fields["landed"] = [extra, row]
                 fields["landed_next"] = "another"
             }
-            let second = try Self.window { fields in
+            let second = try WorkFixtureTransport.reviewWindow { fields in
                 var row = try #require((fields["landed"] as? [Fields])?.first)
                 row["work_id"] = "older"
                 row["number"] = 41
@@ -91,7 +91,7 @@ struct WorkReviewTests {
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
-            let first = try Self.window()
+            let first = try WorkFixtureTransport.reviewWindow()
             let repository = try #require(first.landed.first?.repositoryId)
             await transport.onReview { _, _, machine in
                 if machine == peer { throw RegistryQueryError("Unavailable") }
@@ -114,7 +114,7 @@ struct WorkReviewTests {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
-            let sample = try Self.window()
+            let sample = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(sample.landed.first?.parentId)
             let page = try #require(sample.pages.first)
             let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
@@ -139,7 +139,7 @@ struct WorkReviewTests {
     @Test func narrowReviewOpensLandedWorkAndReturnsToTheWaveList() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let store = try #require(fixture.page)
-            let sample = try Self.window()
+            let sample = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(sample.landed.first?.parentId)
             store.navigate(to: .init(place: .work(wave)))
             store.showCompanion(.review)
@@ -161,7 +161,7 @@ struct WorkReviewTests {
     }
 
     @Test func followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() throws {
-        let sample = try Self.window { fields in
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
             var row = try #require((fields["landed"] as? [Fields])?.first)
             row["parent_id"] = NSNull()
             fields["landed"] = [row]
@@ -192,11 +192,11 @@ struct WorkReviewTests {
             let store = try #require(fixture.page)
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
-            let first = try Self.window()
+            let first = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(first.landed.first?.parentId)
             let older = try #require(first.pages.first?.workId)
             @MainActor func second(_ remote: Bool) throws -> WorkReview {
-                try Self.window { fields in
+                try WorkFixtureTransport.reviewWindow { fields in
                     var row = try #require((fields["landed"] as? [Fields])?.first)
                     row["work_id"] = older.rawValue
                     row["title"] = "Older landing"
@@ -270,11 +270,5 @@ struct WorkReviewTests {
     }
 
     private typealias Fields = [String: Any]
-
-    private static func window(_ edit: (inout Fields) throws -> Void = { _ in }) throws -> WorkReview {
-        var fields = try loadFixture("contract_work_review.json")
-        try edit(&fields)
-        return try JSONDecoder().decode(WorkReview.self, from: JSONSerialization.data(withJSONObject: fields))
-    }
 }
 #endif

@@ -65,7 +65,6 @@ public struct LandedDetail: View {
     private let open: (WorkId) -> Void
     private let file: (FollowUpSubmission) async throws -> Void
     @State private var action: FollowUpKind?
-    @Environment(\.palette) private var palette
 
     public init(item: ReviewLanding, proof: @escaping () async throws -> WorkProof,
                 open: @escaping (WorkId) -> Void, file: @escaping (FollowUpSubmission) async throws -> Void) {
@@ -119,15 +118,15 @@ public struct LandedDetail: View {
         let facts = ["#\(item.row.number)", item.time, item.parent].compactMap { $0 }
         let metadata = MetaLine(facts.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: item.row.title).font(Typography.textStrong).foregroundStyle(palette.text)
+            Text(verbatim: item.row.title).font(Typography.textStrong)
             if let url = URL(string: item.row.url), Self.isWebURL(url) {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {
                         metadata
-                        Image(systemName: "arrow.up.right").metadataStyle(palette)
+                        Image(systemName: "arrow.up.right")
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LoopflowButtonStyle(.quiet))
                 .help("Open pull request #\(item.row.number)")
             } else {
                 metadata

@@ -393,28 +393,28 @@ beside your conversation.
     pages** lists compiled `.html` pages from `.lf/scratch` newest first
     (source fragments ending in `.page.html` stay out of the list; a filled
     amber dot marks a page linked from an unanswered checkpoint). **Landed**
-    lists every Work in the subtree whose PR merged, newest first, including
-    PRs merged on other Machines (**Show earlier** loads older landings).
-    Opening a row changes no state—there are no checkboxes, unread badges, or
-    acknowledge buttons. At `720 pt` or wider, the list sits beside the detail;
-    narrower panes open the detail with a `‹ All N` back button.
+    lists merged Work across Machines in order of completion, newest first.
+    **Show earlier** loads older landings. Opening a row only changes the
+    selection. At `720 pt` or wider, the list sits beside the detail. In a
+    narrower pane, use **‹ All N** to return to the list.
     - Selecting a **page** opens the interactive `lf page` offline in place,
       routing comments, choices, and confirmed action buttons to that Task's
       conversation.
-    - Selecting a **landed** item shows the PR title, metadata (number, merge
-      time, Wave), rendered PR summary (or the Work's brief and PR link when no
-      reachable Machine holds the PR body), **Proof-of-work receipts** from the
-      Machine that ran it, any filed links (**Follow-up filed**, **Revert
-      opened**, **Reverted by #N**), and inline actions. **File follow-up**
+    - Selecting a **landed** item shows the Work title, PR link, time and
+      parent. Review shows the PR summary and **Proof-of-work receipts** from
+      the Machine that supplied it. If the summary is unavailable, Review
+      shows the Work's brief and checks the local Machine for receipts.
+      Links below the summary show **Follow-up filed**, **Revert opened**
+      or **Reverted by #N**. **File follow-up**
       opens a note field and files a new Work under the landed Work's parent
       (falling back to the repository). **Revert…** expands an inline
       confirmation explaining that a revert PR goes through normal checks,
       takes an optional reason, and starts a new Work carrying the PR URL and
       merge commit when known. Follow-up and revert links stay on the Machine
       where they were filed.
-    - If a reporting Machine is unreachable, an inline notice above the list
-      names it (`<name> is unreachable; its pages are not shown`) with
-      **Retry**; landed rows from the synced plan still appear.
+    - If a Machine cannot answer, **Review unavailable on `<name>`** appears
+      above the list with **Retry**. Other Machines can still show synced
+      landings, but some pages and PR details may be missing.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
   Workspace, even when unbound. If several are available, choose one when
   prompted or switch using the Machine and branch in the Shell header.
@@ -899,8 +899,10 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   selection.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
-- **Changes**, **Files**, **Workflow**, and **Review** keep the last content
-  they loaded. If a refresh fails, use **Retry** above the content.
+- **Changes**, **Files**, and **Workflow** keep the last content they
+  loaded. If a refresh fails, use **Retry** above the content.
+- **Review** updates the list using the Machines that still answer. If none
+  answer, the last loaded list stays visible. Use **Retry** to reconnect.
 
 If automatic retries stop or the process exits, see
 [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).

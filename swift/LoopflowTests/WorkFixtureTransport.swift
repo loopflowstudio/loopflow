@@ -396,9 +396,15 @@ actor WorkFixtureTransport: WorkTransport {
         reviewRead = read
     }
 
+    static func reviewWindow(_ edit: (inout [String: Any]) throws -> Void = { _ in }) throws -> WorkReview {
+        var fields = try loadFixture("contract_work_review.json")
+        try edit(&fields)
+        return try decode(fields)
+    }
+
     func workReview(_ work: WorkId, limit: Int?, after: WorkId?, on machine: String?) throws -> WorkReview {
         if let reviewRead { return try reviewRead(work, after, machine) }
-        return try Self.decode(loadFixture("contract_work_review.json"))
+        return try Self.reviewWindow()
     }
 
     private(set) var submissions: [FollowUpSubmission] = []

@@ -22,7 +22,7 @@ Assumptions taken headless; each is reversible.
 
 3. **Raw seam + `ServerWatch.frames(_:)`.** `RegistryQuery.subscribeRead` and
    `ServerClient.subscribe` return `ServerWatch<ServerSubscriptionUpdate>` with
-   each `.reading` carrying `ifUnreadable: link.unreadable`. `ServerWatch.frames(_:)` does
+   each `.reading` carrying the sending link’s `ReadOutput`. `ServerWatch.frames(_:)` does
    pull-based `@concurrent` decoding using the stream's shared queue. Swift 6.2
    can call an unfolding closure again after a throw. Dropping its source on
    failure stops queued frames and avoids an unchecked iterator wrapper.
@@ -44,9 +44,10 @@ Assumptions taken headless; each is reversible.
    wire change. Every surviving consumer compares it to a `UInt64` checkpoint.
    Reversible.
 
-7. **Raw reading label is `ifUnreadable:`**, not `unreadable:`, so
-   `.reading(raw, ifUnreadable: sentence)` does not read as an unreadable
-   reading. Reversible until the test fakes multiply.
+7. **Use reader cancellation to fence old Chat watches.** Both readers run
+   on the main actor. Stopping cancels the task before a replacement starts,
+   so checking cancellation after suspension also covers queued frames and
+   retry timers. Mobile keeps its separate page ID for one-shot reads.
 
 8. **Keep Mobile Hold during connection retries.** The 15-second baseline
    deadline recycles the link without resetting the 30-second waking clock.

@@ -9,8 +9,7 @@ policy (`ServerWatch`, 100 ms → 4 s backoff, 15 s baseline deadline, `mark(0)`
 on reconnect) and constructs outage frames in one typed place
 (`SubscriptionFrame.init(_: ServerSubscriptionUpdate)`). Hand-encoded outage
 JSON, `LineSubscription`, `ServerWatchRetry`, and `onReconnect` are gone.
-Adding a required key to `SubscriptionFrame` fails to compile in
-`init(unavailable:)` and nowhere else.
+The `.unavailable` case initializes every required field directly.
 
 **User-visible change:**
 - **Desktop:** no visible layout or flow change. Settings and Memory now report

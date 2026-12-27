@@ -266,7 +266,7 @@ final class WorkPaletteController {
             if place == workWindow.canvas { workWindow.openShell(in: checkout) }
         case .command(let action): action.choose(in: workWindow)
         case .repositories: workWindow.store.openRepositoriesWindow?()
-        case .setAsideRecords(let search): workWindow.showAllRecords(search: search)
+        case .setAsideRecords(let search): workWindow.store.showAllRecords(from: workWindow, search: search)
         }
     }
 

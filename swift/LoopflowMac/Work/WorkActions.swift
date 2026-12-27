@@ -15,6 +15,9 @@ struct WorkAction: Identifiable {
     var enabled: (WorkWindow) -> Bool = { _ in true }
     let run: (WorkWindow) -> Void
 
+    static let newWindow = Self(id: "new-window", title: "New Window", defaultKey: .init(.character("n"), .command)) {
+        $0.store.newWindow(scope: $0.scope)
+    }
     static let search = Self(id: "search", title: "Command Palette", defaultKey: .init(.character("k"), .command)) { $0.switcher.open(.search, in: $0) }
     static let portfolio = Self(id: "all-work", title: "Portfolio", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .portfolio)) }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
@@ -63,9 +66,9 @@ struct WorkAction: Identifiable {
                            enabled: { $0.canvas.selection != nil }) { $0.state.zoomed.toggle() }
 
     private static let navigation = [search, openFile, shell, zoom, portfolio, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    static let all = navigation + [undo] + numbered
+    static let all = navigation + [newWindow, undo] + numbered
     static let go = navigation.filter { $0.id != reverse.id }
-    static let commands = go.filter { $0.id != search.id } + [undo]
+    static let commands = go.filter { $0.id != search.id } + [newWindow, undo]
 
     // A menu or palette choice has no modifier release to commit a held switch.
     func choose(in workWindow: WorkWindow) {
@@ -109,7 +112,9 @@ struct WorkKeyMonitor: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            workWindow?.nsWindow = window
+            guard let workWindow else { return }
+            workWindow.nsWindow = window
+            if window?.isKeyWindow == true { workWindow.store.becameKey(workWindow) }
         }
     }
 
@@ -132,8 +137,10 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 return self.handle(event, in: window) ? nil : event
             }
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.didResignKeyNotification, object: nil)
-            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.willBeginSheetNotification, object: nil)
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                         NSWindow.willBeginSheetNotification, NSWindow.willCloseNotification] {
+                center.addObserver(self, selector: #selector(windowChanged(_:)), name: name, object: nil)
+            }
         }
 
         func uninstall() {
@@ -144,10 +151,15 @@ struct WorkKeyMonitor: NSViewRepresentable {
             workWindow.saveViewport()
         }
 
-        @objc private func interrupt(_ note: Notification) {
+        @objc private func windowChanged(_ note: Notification) {
             guard let window = note.object as? NSWindow, window === view?.window else { return }
-            workWindow.switcher.cancel()
-            workWindow.saveViewport()
+            switch note.name {
+            case NSWindow.didBecomeKeyNotification: workWindow.store.becameKey(workWindow)
+            case NSWindow.willCloseNotification: workWindow.store.close(workWindow)
+            default:
+                workWindow.switcher.cancel()
+                workWindow.saveViewport()
+            }
         }
 
         func handle(_ event: NSEvent, in window: NSWindow) -> Bool {

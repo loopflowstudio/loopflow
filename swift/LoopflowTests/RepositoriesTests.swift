@@ -218,9 +218,10 @@ extension RepositoriesTests {
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: machine)
         let store = RepositoriesStore(work: work)
         let repository = try #require(snapshot.work?.works.first(where: \.isRepository)?.id)
-        var opened = false
-        let window = work.window()
-        let rows = RepositoryWaiting(store: store, repository: repository) { opened = true }
+        let all = work.window()
+        let window = work.window(for: WorkWindowID())
+        window.setScope(repository)
+        let rows = RepositoryWaiting(store: store, repository: repository)
         try rows.inspect().find(button: "Reply").tap()
         let dock = try rows.inspect().find(WorkCheckpointDock.self)
         let stop = try dock.actualView().stop
@@ -233,7 +234,7 @@ extension RepositoriesTests {
         }
         #expect(await transport.checkpointWrites == [stop.answerRequest("hold")])
         try dock.actualView().steer()
-        #expect(opened && window.canvas.selection == .work(stop.work))
+        #expect(all.canvas == .portfolio && window.canvas.selection == .work(stop.work))
         #expect(window.checkpointTarget(for: stop.work)?.id == stop.id)
 
         snapshot.machines[machine]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")

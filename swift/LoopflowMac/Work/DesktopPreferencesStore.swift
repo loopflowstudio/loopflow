@@ -25,9 +25,9 @@ struct WorkWindowState: Codable, Equatable {
         expandedWork = expanded
     }
 
-    init(id: WorkWindowID = WorkWindowID(), selection: ViewAddress.Place? = nil) {
+    init(id: WorkWindowID = WorkWindowID(), selection: ViewAddress.Place? = nil, scope: WorkId? = nil) {
         self.id = id
-        visits = WorkVisitLog(canvas: selection ?? .portfolio)
+        visits = WorkVisitLog(canvas: selection ?? .portfolio, scope: scope)
     }
 
     init(from decoder: Decoder) throws {

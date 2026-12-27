@@ -111,7 +111,7 @@ struct WorkSidebarView: View {
                         .help(detail)
                     } else if count > 0 {
                         Button("\(count) set aside") {
-                            window.showAllRecords()
+                            window.store.showAllRecords(from: window)
                         }
                         .buttonStyle(LoopflowButtonStyle(.quiet))
                         .help("Show all records in Portfolio")

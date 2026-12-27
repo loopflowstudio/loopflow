@@ -19,11 +19,14 @@ struct WorkWindowBehaviorTests {
         return window
     }
 
-    private func delegate(for window: NSWindow) throws -> DesktopAppDelegate {
+    private func mount(_ window: NSWindow, open: @escaping (WorkWindowID) -> Void) throws -> DesktopAppDelegate {
         let delegate = DesktopAppDelegate()
-        delegate.workStore = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
-                                       directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
-        delegate.workWindow.nsWindow = window
+        let store = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
+                              directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        delegate.workStore = store
+        let model = store.sceneAppeared(store.defaultWindowID, open: open)
+        window.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: model))
+        window.contentView?.layoutSubtreeIfNeeded()
         return delegate
     }
 
@@ -32,25 +35,23 @@ struct WorkWindowBehaviorTests {
         let app = NSApplication.shared
         let work = window(), settings = window()
         defer { settings.close(); work.close() }
-        let delegate = try delegate(for: work)
         var opens = 0
-        delegate.openWorkWindow = { opens += 1 }
+        let delegate = try mount(work) { _ in opens += 1 }
         work.makeKeyAndOrderFront(nil)
         if secondaryVisible { settings.makeKeyAndOrderFront(nil) }
         work.miniaturize(nil)
         try await eventually { work.isMiniaturized }
         #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: secondaryVisible))
         try await eventually { work.isVisible && !work.isMiniaturized }
-        #expect(opens == 1)
+        #expect(opens == 0)
     }
 
     @Test func dockReopenPreservesWindowOrderUnlessWorkIsClosed() async throws {
         let app = NSApplication.shared
         let work = window(), settings = window()
         defer { settings.close(); work.close() }
-        let delegate = try delegate(for: work)
         var opens = 0
-        delegate.openWorkWindow = {
+        let delegate = try mount(work) { _ in
             opens += 1
             work.makeKeyAndOrderFront(nil)
         }

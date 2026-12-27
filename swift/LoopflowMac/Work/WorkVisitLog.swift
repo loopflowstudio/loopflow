@@ -31,8 +31,8 @@ struct WorkVisitLog: Codable, Equatable {
     private var trail: [UUID]
     private var cursor = 0
 
-    init(canvas: ViewAddress.Place = .portfolio) {
-        let first = WorkVisit(canvas: canvas)
+    init(canvas: ViewAddress.Place = .portfolio, scope: WorkId? = nil) {
+        let first = WorkVisit(canvas: canvas, scope: scope)
         visits = [first]
         trail = [first.id]
     }

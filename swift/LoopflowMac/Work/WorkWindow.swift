@@ -10,10 +10,10 @@ final class WorkWindow {
     let deck: WorkSessionDeckStore
     @ObservationIgnored weak var nsWindow: NSWindow?
     var state: WorkWindowState {
-        didSet { store.save(state) }
+        didSet { store.save(self) }
     }
     private(set) var navigationGeneration = 0
-    private var waitingSelection: WaitingItem?
+    fileprivate var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     let switcher = WorkPaletteController()
     var shellDock: WorkShellDockStore?
@@ -57,13 +57,6 @@ final class WorkWindow {
         portfolioSearch = ""
         portfolioFilter = status
         portfolioFocus = branch
-    }
-
-    func showAllRecords(search: String = "", filter: WorkStatusFilter = .all) {
-        portfolioFilter = filter
-        portfolioSearch = search
-        state.portfolioRecords = .allRecords
-        navigate(to: .init(place: .portfolio), in: nil)
     }
 
     var sidebarQuery: PortfolioQuery {
@@ -214,18 +207,14 @@ final class WorkWindow {
 
     func setScope(_ id: WorkId?) {
         let place = store.projection.scope(id, contains: canvas) ? canvas : .portfolio
-        navigate(to: .init(place: place), in: id)
+        visit(.init(place: place), in: id)
     }
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
-        var root = scope
-        while let id = root, !store.projection.scope(id, contains: address.place) {
-            root = store.projection.scopeParent(of: id)
-        }
-        navigate(to: address, in: root, focus: focus)
+        store.route(address, from: self, focus: focus)
     }
 
-    private func navigate(to address: ViewAddress, in scope: WorkId?, focus: PaneFocus? = nil) {
+    func visit(_ address: ViewAddress, in scope: WorkId?, focus: PaneFocus? = nil) {
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .companion
         guard canvas != self.canvas || scope != restoringVisit.scope || focus != nil else { return }
@@ -276,19 +265,13 @@ final class WorkWindow {
         openWaiting(waiting[current.map { ($0 + 1) % waiting.count } ?? 0])
     }
 
-    func focusCheckpoint(_ stop: WaitingStop) {
-        navigate(to: .init(place: .work(stop.work)), focus: .checkpoint)
-        waitingSelection = .stop(stop)
-    }
-
     func openWaiting(_ item: WaitingItem) {
         guard store.projection.waitingItems(for: item.work).contains(where: { $0.id == item.id }) else { return }
-        switch item {
-        case .stop(let stop): focusCheckpoint(stop)
-        case .landing:
-            navigate(to: .init(place: .work(item.work)), focus: .companion)
-            waitingSelection = item
-        }
+        store.openWaiting(item, from: self)
+    }
+
+    func focusCheckpoint(_ stop: WaitingStop) {
+        store.openWaiting(.stop(stop), from: self)
     }
 
     func checkpointTarget(for work: WorkId) -> WaitingStop? {
@@ -426,4 +409,16 @@ private struct WorkBindingUnavailable: LocalizedError {
 
 private struct WorkspaceUnavailable: LocalizedError {
     var errorDescription: String? { "Workspace actions require a live checkout." }
+}
+
+extension WorkStore {
+    func openWaiting(_ item: WaitingItem, from origin: WorkWindow? = nil) {
+        let focus: PaneFocus
+        switch item {
+        case .stop: focus = .checkpoint
+        case .landing: focus = .companion
+        }
+        let target = route(.init(place: .work(item.work)), from: origin, focus: focus)
+        target.waitingSelection = item
+    }
 }

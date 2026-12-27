@@ -16,6 +16,8 @@ final class WorkStore {
     private let cache: DesktopSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
     @ObservationIgnored private var preferencesSave: Task<Void, Never>?
+    private let pendingWrites = DispatchGroup()
+    var savingPreferences: Bool { pendingWrites.wait(timeout: .now()) == .timedOut }
     private let attentionNotifications: AttentionNotificationService?
     private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
@@ -66,26 +68,130 @@ final class WorkStore {
         weak var window: WorkWindow?
     }
 
-    private var windows: [WindowReference] = []
-    var openWindows: [WorkWindow] { windows.compactMap(\.window) }
+    private var windows: [WorkWindowID: WindowReference] = [:]
+    // Keep routed focus and selection alive until SwiftUI takes ownership.
+    @ObservationIgnored private var opening: [WorkWindowID: WorkWindow] = [:]
+    @ObservationIgnored private(set) var openScene: ((WorkWindowID) -> Void)?
+    @ObservationIgnored private(set) var quitting = false
+
+    var openWindows: [WorkWindow] { preferences.windows.compactMap { windows[$0.id]?.window } }
+    var defaultWindowID: WorkWindowID { preferences.windows.first?.id ?? WorkWindowID() }
 
     func window(for id: WorkWindowID? = nil, deck: WorkSessionDeckStore? = nil) -> WorkWindow {
-        let id = id ?? preferences.windows.first?.id ?? WorkWindowID()
-        if let existing = openWindows.first(where: { $0.state.id == id }) { return existing }
+        let id = id ?? defaultWindowID
+        if let existing = windows[id]?.window { return existing }
         var state = preferences.windows.first { $0.id == id } ?? WorkWindowState(id: id)
         state.seedExpansion(in: projection)
         let window = WorkWindow(store: self, state: state, deck: deck ?? WorkSessionDeckStore())
-        windows.removeAll { $0.window == nil }
-        windows.append(WindowReference(window: window))
+        windows[id] = WindowReference(window: window)
         if !preferences.windows.contains(where: { $0.id == id }) { preferences.windows.append(state) }
-        else { save(state) }
+        else { save(window) }
         return window
     }
 
-    func save(_ state: WorkWindowState) {
-        guard let index = preferences.windows.firstIndex(where: { $0.id == state.id }),
+    func sceneAppeared(_ id: WorkWindowID, open: @escaping (WorkWindowID) -> Void) -> WorkWindow {
+        let current = opening.removeValue(forKey: id) ?? window(for: id)
+        guard openScene == nil else { return current }
+        openScene = open
+        let saved = preferences.windows.map(\.id)
+        if saved.count > 1 {
+            // Present back to front, ending with the already-open first scene.
+            for other in saved.reversed() where other != id { present(window(for: other)) }
+            open(id)
+        }
+        return current
+    }
+
+    func becameKey(_ window: WorkWindow) {
+        let id = window.state.id
+        guard !quitting, windows[id]?.window === window,
+              let index = preferences.windows.firstIndex(where: { $0.id == id }), index != 0 else { return }
+        var ordered = preferences.windows
+        ordered.insert(ordered.remove(at: index), at: 0)
+        preferences.windows = ordered
+    }
+
+    func close(_ window: WorkWindow) {
+        let id = window.state.id
+        guard !quitting, windows[id]?.window === window else { return }
+        window.saveViewport()
+        windows[id] = nil
+        opening[id] = nil
+        window.nsWindow = nil
+        if preferences.windows.count > 1 { preferences.windows.removeAll { $0.id == id } }
+    }
+
+    func beginQuit() {
+        for window in openWindows { window.saveViewport() }
+        quitting = true
+    }
+
+    func save(_ window: WorkWindow) {
+        let state = window.state
+        guard !quitting, windows[state.id]?.window === window,
+              let index = preferences.windows.firstIndex(where: { $0.id == state.id }),
               preferences.windows[index] != state else { return }
         preferences.windows[index] = state
+    }
+
+    func newWindow(scope: WorkId?, selecting place: ViewAddress.Place = .portfolio) {
+        let state = WorkWindowState(selection: place, scope: scope)
+        preferences.windows.append(state)
+        let new = window(for: state.id)
+        if let work = projection.workID(for: place) { new.reveal(work) }
+        present(new)
+    }
+
+    func present(_ window: WorkWindow) {
+        if let native = window.nsWindow {
+            if native.isMiniaturized { native.deminiaturize(nil) }
+            native.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        } else if let openScene {
+            opening[window.state.id] = window
+            openScene(window.state.id)
+        }
+    }
+
+    @discardableResult
+    func route(_ address: ViewAddress, from origin: WorkWindow? = nil, focus: PaneFocus? = nil) -> WorkWindow {
+        let place = address.place
+        let target: WorkWindow
+        if let origin, projection.scope(origin.scope, contains: place) {
+            target = origin
+        } else {
+            target = containingWindow(for: place) ?? origin ?? window()
+        }
+        var root = target.scope
+        while let id = root, !projection.scope(id, contains: place) {
+            root = projection.scopeParent(of: id)
+        }
+        target.visit(address, in: root, focus: focus)
+        if target !== origin { present(target) }
+        return target
+    }
+
+    private func containingWindow(for place: ViewAddress.Place) -> WorkWindow? {
+        let candidates = openWindows
+        if place == .portfolio { return candidates.first }
+        // Walk outward from the target. Windows within a scope are already in key order.
+        if let work = projection.workID(for: place) {
+            for id in [work] + projection.ancestors(of: work).map(\.id) {
+                if let match = candidates.first(where: { $0.scope == id }) { return match }
+            }
+        }
+        return candidates.first { $0.scope == nil }
+    }
+
+    func showAllRecords(from origin: WorkWindow? = nil, search: String = "", filter: WorkStatusFilter = .all) {
+        let target: WorkWindow
+        if let origin, origin.scope == nil { target = origin }
+        else { target = openWindows.first { $0.scope == nil } ?? origin ?? window() }
+        target.portfolioFilter = filter
+        target.portfolioSearch = search
+        target.state.portfolioRecords = .allRecords
+        target.visit(.init(place: .portfolio), in: nil)
+        if target !== origin { present(target) }
     }
 
     var shellTabs: [WorkspaceAddress: [String]] {
@@ -99,7 +205,10 @@ final class WorkStore {
             guard preferences != oldValue else { return }
             let store = preferencesStore, previous = preferencesSave, latest = preferences, logger = logger
             previous?.cancel()
-            preferencesSave = Task {
+            // AppKit may run its termination loop while the main actor is occupied.
+            pendingWrites.enter()
+            preferencesSave = Task.detached { [pendingWrites] in
+                defer { pendingWrites.leave() }
                 await previous?.value
                 guard !Task.isCancelled else { return }
                 do { try await store.save(latest) }

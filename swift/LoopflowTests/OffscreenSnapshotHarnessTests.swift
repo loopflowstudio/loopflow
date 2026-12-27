@@ -269,7 +269,7 @@ struct OffscreenSnapshotHarnessTests {
                         let bitmap: NSBitmapImageRep
                         if let checkout = surface.checkout {
                             let view = RepositoriesWindowView(store: try #require(fixture.repositories),
-                                                              showWorkWindow: {}, settings: .constant(.init()))
+                                                              settings: .constant(.init()))
                             bitmap = try await renderMounted(view, press: checkout.press, visible: checkout.visible,
                                                              size: size, theme: theme, density: density)
                         } else if let card = try Fixtures.card(for: surface.scene) {
@@ -556,7 +556,7 @@ struct OffscreenSnapshotHarnessTests {
         func view(for scene: Scene, viewport: String, fixture: WorkWindowSnapshotFixture) throws -> some View {
             switch scene {
             case .repositories, .repositoriesEmpty:
-                RepositoriesWindowView(store: try #require(fixture.repositories), showWorkWindow: {},
+                RepositoriesWindowView(store: try #require(fixture.repositories),
                                        settings: .constant(.init()))
             case .workArea:
                 WorkWindowView(window: try #require(fixture.page))

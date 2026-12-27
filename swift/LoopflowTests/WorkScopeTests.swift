@@ -35,6 +35,97 @@ struct WorkScopeTests {
         #expect(restored.window(for: scoped.state.id).state == scoped.state)
     }
 
+    @Test func originWinsThenNarrowestScopeThenMostRecentlyKey() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        try await withPalette(sample.snapshot) { all, _ in
+            let store = all.store
+            let repo = store.window(for: WorkWindowID())
+            repo.setScope(sample.list.works[1].id)
+            let wave = sample.list.works[2].id
+            let first = store.window(for: WorkWindowID())
+            first.setScope(wave)
+            let second = store.window(for: WorkWindowID())
+            second.setScope(wave)
+            let outside = store.window(for: WorkWindowID())
+            outside.setScope(WorkId("repo_101"))
+            let task = ViewAddress(place: .work(sample.list.works[3].id))
+            store.becameKey(second)
+            store.becameKey(repo)
+            #expect(store.route(task, from: all) === all)
+            #expect(store.route(task, from: outside) === second)
+            #expect(outside.scope == WorkId("repo_101") && outside.canvas == .portfolio)
+            #expect(second.canvas == task.place && repo.canvas == .portfolio && first.canvas == .portfolio)
+            store.becameKey(first)
+            let item = try #require(store.projection.waiting.first)
+            outside.openWaiting(item)
+            #expect(first.canvas == .work(item.work))
+            #expect(first.selectedWaitingItem == item.id && first.visitFocus == .checkpoint)
+            #expect(outside.selectedWaitingItem == nil)
+            WorkAction.search.perform(outside)
+            outside.switcher.text = "Orphan plan"
+            outside.switcher.commit(in: outside)
+            #expect(all.canvas == .portfolio && all.portfolioSearch == "Orphan plan")
+            #expect(all.state.portfolioRecords == .allRecords && outside.portfolioSearch.isEmpty)
+            store.close(first)
+            store.close(second)
+            #expect(store.route(task) === repo)
+            store.close(all)
+            store.becameKey(outside)
+            #expect(store.route(.init(place: .work(WorkId("repo_102")))) === outside)
+            #expect(outside.scope == nil)
+            outside.step(.back)
+            #expect(outside.scope == WorkId("repo_101"))
+        }
+    }
+
+    @Test func restoreBackToFrontAndCloseWithoutLosingTheLastWindow() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
+        let wave = sample.list.works[2].id
+        let task = ViewAddress.Place.work(sample.list.works[3].id)
+        var opened: [WorkWindowID] = []
+        let all = store.sceneAppeared(store.defaultWindowID) { opened.append($0) }
+        store.newWindow(scope: wave, selecting: task)
+        let selected = store.sceneAppeared(try #require(opened.first)) { _ in }
+        WorkAction.newWindow.perform(selected)
+        try #require(opened.count == 2 && opened[0] != opened[1])
+        let other = store.sceneAppeared(opened[1]) { _ in }
+        #expect(selected.canvas == task && selected.scope == wave && !selected.canStep(.back))
+        #expect(other.canvas == .portfolio && other.scope == wave && !other.canStep(.back))
+        store.becameKey(other)
+        store.becameKey(selected)
+        selected.noteScroll(74, on: task)
+        store.beginQuit()
+        store.close(selected)
+        store.close(other)
+        store.close(all)
+        await store.flushPreferences()
+
+        let restored = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
+        var requests: [WorkWindowID] = []
+        let front = restored.sceneAppeared(restored.defaultWindowID) { requests.append($0) }
+        #expect(front.state == selected.state && front.restoringVisit.scrollOffsetY == 74)
+        #expect(requests == [all.state.id, other.state.id, selected.state.id])
+        let back = restored.sceneAppeared(all.state.id) { _ in }
+        let middle = restored.sceneAppeared(other.state.id) { _ in }
+        #expect(requests.count == 3)
+        restored.close(middle)
+        restored.close(back)
+        restored.close(front)
+        #expect(restored.openWindows.isEmpty)
+        let item = try #require(restored.projection.waiting.first)
+        restored.openWaiting(item)
+        #expect(requests.last == selected.state.id && requests.count == 4)
+        let reopened = restored.sceneAppeared(selected.state.id) { _ in }
+        #expect(reopened.selectedWaitingItem == item.id)
+        front.state.sidebarCollapsed = true
+        await restored.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory).windows == [reopened.state])
+    }
+
     @Test func pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let tree = sample.tree
@@ -133,7 +224,7 @@ struct WorkScopeTests {
             #expect(saved.visits.current.scope == wave)
             workWindow.setScope(WorkId("repo_102"))
             #expect(workWindow.canvas == .portfolio)
-            workWindow.showAllRecords(search: "Orphan plan")
+            workWindow.store.showAllRecords(from: workWindow, search: "Orphan plan")
             #expect(workWindow.scope == nil && workWindow.portfolioQuery.records == .allRecords)
             workWindow.step(.back)
             #expect(workWindow.scope == WorkId("repo_102"))

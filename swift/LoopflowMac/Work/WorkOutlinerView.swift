@@ -82,7 +82,7 @@ struct WorkOutlinerView: View {
                         StateView(query.search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
                         if let label = window.store.projection.setAsideMatchLabel(query) {
                             Button(label) {
-                                window.showAllRecords(search: window.portfolioSearch, filter: window.portfolioFilter)
+                                window.store.showAllRecords(from: window, search: window.portfolioSearch, filter: window.portfolioFilter)
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                         }

@@ -109,13 +109,38 @@ For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
 the stage while preserving text contrast. Only derived app text can move.
 
+## Theme resolution
+
+Desktop and Mobile resolve `theme:` in `~/.lf/config.yaml` with the same rules.
+For example, with `theme: light:Folio,dark:Onxy` (a typo on the dark side),
+both apps draw **Folio** in light appearance and **Loopflow Dark** in dark
+appearance. Desktop shows a notice naming `Onxy` in its window banner and
+**Settings → Appearance** while the problem remains; Mobile stays silent.
+
+- **Default for a side.** An unstated, unknown, or unreadable side falls back
+  to **Loopflow Light** or **Loopflow Dark** through the same lookup order
+  (personal files, built-ins, Ghostty files). A readable personal
+  `~/.lf/themes/Loopflow Light` or `Loopflow Dark` file therefore draws as that
+  side’s default, including when `theme:` is unset; the bundled built-in draws
+  when no readable personal override exists.
+- **Pairs (`light:A,dark:B`) and unset `theme:`.** Both apps follow the system
+  appearance and resolve each side independently. A valid side still draws when
+  the other side is omitted, unknown, or fails readability checks.
+- **Single names (`Fig`).** A readable single name pins both light and dark
+  appearances to that theme. An unreadable single name still pins its side’s
+  appearance using Loopflow’s default (an unreadable dark theme draws Loopflow
+  Dark in both appearances) and stays selected in Desktop’s **Appearance** pane
+  so the editor can open and fix it. An unknown single name has no side, so
+  both apps follow the system appearance with Loopflow Light and Loopflow Dark.
+
 ## Loopflow Mobile
 
 For `theme: light:Catppuccin Latte,dark:Loopflow Dark`, the Machine sends
-matching files for both names in `config.theme`. Only regular UTF-8 files up
-to 256 KiB qualify. The Machine skips symlinks and dotfiles.
+matching files for the declared names plus `Loopflow Light` and `Loopflow Dark`
+in `config.theme` (even when `theme:` is unset). Only regular UTF-8 files up to
+256 KiB qualify. The Machine skips symlinks and dotfiles.
 
-Mobile applies the same contrast repairs as Desktop. If a name is missing
-or a theme still fails readability checks, Mobile uses Loopflow Light or
-Loopflow Dark for that side. Fix the file in Desktop’s **Appearance** pane.
-Returning to Mobile updates the colors even if the filename stayed the same.
+Mobile applies the same contrast repairs and resolution rules as Desktop. Fix
+unknown names in `~/.lf/config.yaml` or unreadable files in Desktop’s
+**Appearance** pane; returning to Mobile updates the colors even if the
+filename stayed the same.

@@ -1,0 +1,15 @@
+at: deab522353d94c283f53b4ade9d6eacf901b1a97
+first:
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: per-window state, scope and history
+  - path: swift/LoopflowMac/Work/WorkStore.swift
+    why: shared store slimmed, window state moved out
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: scoped tree and counts
+  - path: swift/LoopflowMac/Work/WorkSidebarView.swift
+    why: scope header and back link
+  - path: swift/LoopflowTests/WorkScopeTests.swift
+    why: new scope behavior tests
+hide:
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: mechanical window-API fallout

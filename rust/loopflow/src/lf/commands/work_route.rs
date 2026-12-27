@@ -551,7 +551,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
         Some(Commands::Open(_) | Commands::Page { .. })
         | Some(Commands::Task {
-            cmd: TaskCommand::Show { .. } | TaskCommand::Location { .. },
+            cmd: TaskCommand::Review { .. } | TaskCommand::Show { .. } | TaskCommand::Location { .. },
         })
         | Some(Commands::Session {
             cmd: SessionCommand::Transcript { .. },

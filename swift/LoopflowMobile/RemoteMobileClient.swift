@@ -271,7 +271,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
         let id = submission.id.uuidString.lowercased()
         let change = ServedWrite.workCreate(creationID: id, parent: submission.repository, title: nil,
-                                            request: submission.request, flow: nil, session: nil, run: true)
+                                            request: submission.request, flow: nil, session: nil, run: true, follows: nil)
         return try await connection().write(change, requestID: id).result.decode(TaskCreated.self)
     }
 

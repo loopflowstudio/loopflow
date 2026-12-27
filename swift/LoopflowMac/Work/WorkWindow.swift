@@ -189,7 +189,14 @@ final class WorkWindow {
     }
 
     func reveal(_ id: WorkId) {
-        let path = store.projection.branchPath(to: id)
+        expand(store.projection.branchPath(to: id))
+    }
+
+    func revealChildren(of parent: WorkId) {
+        expand(store.projection.branchPath(to: parent) + [parent])
+    }
+
+    private func expand(_ path: [WorkId]) {
         guard !path.isEmpty else { return }
         let expanded = state.expandedWork ?? []
         if !expanded.isSuperset(of: path) { state.expandedWork = expanded.union(path) }

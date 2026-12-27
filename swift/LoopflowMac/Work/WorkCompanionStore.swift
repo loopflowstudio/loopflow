@@ -18,7 +18,7 @@ extension ViewAddress.Target {
         case .files, .file: .files
         case .changes: .changes
         case .workflow: .workflow
-        case .pages, .page: .pages
+        case .review, .page, .landed: .review
         }
     }
 }
@@ -94,25 +94,15 @@ final class WorkCompanionStore {
         case .changes: return .changes()
         case .workflow: return .workflow()
         case .files: return .files
-        case .pages: return .pages
-        }
-    }
-
-    func choose(_ files: WorkspaceAddress) -> ViewAddress.Target {
-        checkout = files
-        switch target {
-        case .page(let machine, nil, let path) where machine == files.machine:
-            return .page(machineId: machine, workspace: files.workspace, path: path)
-        case .page, .pages: return .pages
-        default: return .files
+        case .review: return .review
         }
     }
 
     func resolve(_ choices: [WorkspaceAddress]) -> WorkspaceAddress? {
         switch target {
-        case .file(let machine, let id, _, _, _), .page(let machine, .some(let id), _):
+        case .file(let machine, let id, _, _, _):
             return choices.first { $0.workspace == id && $0.machine == machine }
-        case .changes(.some(let machine), _), .page(let machine, nil, _):
+        case .changes(.some(let machine), _):
             let matching = choices.filter { $0.machine == machine }
             return matching.count == 1 ? matching.first : nil
         default:

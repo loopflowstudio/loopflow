@@ -17,7 +17,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
-    case workProof(work: String)
+    case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
+    case workProof(work: String, machine: String?)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case sessionShow(session: String, task: String?, machine: String? = nil)
@@ -76,7 +77,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
-        case .workProof(let work): TaggedFields("work.proof", ["work_id": work, "machine": nil as String?])
+        case .workReview(let work, let limit, let after, let machine):
+            TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
+        case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -169,7 +172,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryPromote(directory: String, id: String, target: MemoryTarget)
     case memoryRetire(directory: String, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
-    case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool)
+    case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
     case workComplete(work: WorkId, children: TaskChildPolicy?)
     case workReopen(work: WorkId)
     case workAbandon(work: WorkId)
@@ -237,9 +240,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("memory.promote", ["directory": directory, "id": id, "target": target])
         case .memoryRetire(let directory, let id):
             TaggedFields("memory.retire", ["directory": directory, "id": id])
-        case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run):
+        case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run, let follows):
             TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
-                "request": request, "flow": flow, "session_id": session, "run": run])
+                "request": request, "flow": flow, "session_id": session, "run": run, "follows": follows])
         case .workComplete(let work, let children):
             TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
         case .workReopen(let work):
@@ -471,7 +474,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func workProof(work: String) async throws -> WorkProof {
-        try await serve(.workProof(work: work)).decode(WorkProof.self)
+        try await serve(.workProof(work: work, machine: nil)).decode(WorkProof.self)
     }
 
     public func subscribeSessionTranscript(

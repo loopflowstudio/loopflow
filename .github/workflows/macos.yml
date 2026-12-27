@@ -33,6 +33,8 @@ jobs:
       SWIFT_WORKFLOW_TESTS: 'LoopflowTests\.(ContextSettingsWorkflowTests|SettingsWorkflowTests|LiveWorkTransportTests|WorkAdmissionVerticalSliceTests|MobileReadyTests)/'
       # Desktop and phone use two real servers joined by a stand-in ssh.
       SWIFT_MACHINE_TESTS: 'LoopflowTests\.(RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests)/'
+      # Rendering all scenes in each theme takes several minutes on CI.
+      SWIFT_SNAPSHOT_TESTS: 'LoopflowTests\.OffscreenSnapshotHarnessTests/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,12 +86,23 @@ jobs:
           swift --version > "$RUNNER_TEMP/swift-tests/toolchain.txt"
           /usr/bin/time -l scripts/test_desktop.sh --skip-build -Xswiftc -gnone \
             --skip "$SWIFT_TRANSPORT_TESTS" --skip "$SWIFT_WORKFLOW_TESTS" --skip "$SWIFT_MACHINE_TESTS" \
+            --skip "$SWIFT_SNAPSHOT_TESTS" \
             --event-stream-output-path "$RUNNER_TEMP/swift-tests/models/events.jsonl" \
             --event-stream-version 0 \
             2>&1 | tee "$RUNNER_TEMP/swift-tests/models/output.log"
         # The combined suite exceeded six minutes while still advancing in
         # run 44040059022. Keep each complementary group bounded at six minutes,
         # including the real deadline/reaping fixtures, under one required check.
+        timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || 20 }}
+      - name: Run headless offscreen snapshot tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/swift-tests/snapshots"
+          /usr/bin/time -l scripts/test_desktop.sh --skip-build -Xswiftc -gnone \
+            --filter "$SWIFT_SNAPSHOT_TESTS" \
+            --event-stream-output-path "$RUNNER_TEMP/swift-tests/snapshots/events.jsonl" \
+            --event-stream-version 0 \
+            2>&1 | tee "$RUNNER_TEMP/swift-tests/snapshots/output.log"
         timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || 20 }}
       - name: Run headless live workflow tests
         shell: bash
@@ -124,7 +137,7 @@ jobs:
       - name: Name unfinished and slowest Swift tests
         if: failure()
         run: |
-          for group in models workflows transport machines; do
+          for group in models snapshots workflows transport machines; do
             echo "### $group" >> "$GITHUB_STEP_SUMMARY"
             python3 scripts/swift_test_report.py "$RUNNER_TEMP/swift-tests/$group/events.jsonl" >> "$GITHUB_STEP_SUMMARY"
           done

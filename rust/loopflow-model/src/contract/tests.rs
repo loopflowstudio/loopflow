@@ -142,6 +142,11 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
 }
 
 #[test]
+fn contract_work_review_round_trips_and_requires_keys() {
+    assert_contract::<WorkReview>(&fixture("work_review"));
+}
+
+#[test]
 fn contract_workspace_round_trips_and_requires_keys() {
     assert_contract::<WorkspaceList>(&fixture("workspace"));
 }

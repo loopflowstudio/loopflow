@@ -98,6 +98,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     task.repo.push();
     let id = uuid::Uuid::new_v4().to_string();
     let change = Change::WorkCreate {
+        follows: None,
         creation_id: id.clone(),
         parent_id: task.repository_work(),
         title: None,
@@ -229,6 +230,7 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     let answer = service
         .connect()
         .request(Operation::Write(Change::WorkCreate {
+            follows: None,
             creation_id: id.clone(),
             parent_id: task.repository_work(),
             title: None,

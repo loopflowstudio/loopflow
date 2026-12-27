@@ -232,6 +232,7 @@ pub fn create(
     let created = creation::create(
         &id,
         TaskCreation {
+            follows: None,
             directory: repo.into(),
             title,
             request: report,

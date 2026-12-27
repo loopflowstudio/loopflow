@@ -148,7 +148,7 @@ final class SessionChatTests: XCTestCase {
         let root = fixture.root
         root.deck.homePage = .work
         root.deck.select(fixture.task)
-        root.deck.mode = .pages
+        root.deck.mode = .review
         root.deck.rest(on: .companion)
         try await capture(root.scene(.light), name: "mobile-pages", width: 375) { window in
             var loaded: WKWebView?

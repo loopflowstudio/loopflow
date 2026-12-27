@@ -478,9 +478,15 @@ impl SqliteStore {
                 milestone: milestone.into(),
             }
             .stored_result()?;
+            if let Some(link) = &receipt.filing.follows {
+                tx.execute(
+                    "INSERT INTO work_follow_ups(work_id,follows_work_id,kind) VALUES (?1,?2,json_extract(?3,'$'))",
+                    params![task_id.as_str(),link.work_id,serde_json::to_string(&link.kind)?],
+                )?;
+            }
             super::creation::insert_in(
                 &tx,
-                &receipt.identity,
+                &receipt.filing.identity,
                 Some(task_id.as_str()),
                 session_id.as_ref().map(|id| id.as_str()),
                 None,

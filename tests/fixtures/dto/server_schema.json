@@ -2849,6 +2849,48 @@
         }
       ]
     },
+    "FollowUp": {
+      "additionalProperties": false,
+      "properties": {
+        "follows": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "kind": {
+          "$ref": "#/$defs/FollowUpKind"
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "follows",
+        "work_id",
+        "title",
+        "kind",
+        "pull_request"
+      ],
+      "type": "object"
+    },
+    "FollowUpKind": {
+      "enum": [
+        "follow_up",
+        "revert"
+      ],
+      "type": "string"
+    },
     "FullDiskAccess": {
       "enum": [
         "granted",
@@ -3460,6 +3502,73 @@
         "auth"
       ],
       "type": "string"
+    },
+    "LandedRow": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "brief": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "landed_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "merge_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "repository_id",
+        "parent_id",
+        "number",
+        "url",
+        "title",
+        "brief",
+        "body",
+        "merge_commit",
+        "landed_at"
+      ],
+      "type": "object"
     },
     "Landing": {
       "additionalProperties": false,
@@ -6381,6 +6490,71 @@
           ],
           "x-runs": "on_machine_or_work",
           "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Live scratch pages, landed Work and follow-ups under this Work.",
+          "examples": [
+            {
+              "kind": "work.review",
+              "landed_after": null,
+              "landed_limit": 50,
+              "machine": null,
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.review",
+              "type": "string"
+            },
+            "landed_after": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "landed_limit": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "landed_limit",
+            "landed_after",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/WorkReview"
+          },
+          "x-runs": "on_machine",
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -10086,6 +10260,39 @@
         "patch",
         "effective",
         "receipt"
+      ],
+      "type": "object"
+    },
+    "ReviewPageRow": {
+      "additionalProperties": false,
+      "properties": {
+        "modified_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "work_title": {
+          "type": "string"
+        },
+        "workspace_branch": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_id",
+        "work_title",
+        "workspace_id",
+        "workspace_branch",
+        "path",
+        "modified_at"
       ],
       "type": "object"
     },
@@ -18421,6 +18628,22 @@
       ],
       "type": "string"
     },
+    "WorkFollows": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FollowUpKind"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "kind"
+      ],
+      "type": "object"
+    },
     "WorkId": {
       "type": "string"
     },
@@ -18663,6 +18886,46 @@
         "receipts",
         "availability",
         "truncated"
+      ],
+      "type": "object"
+    },
+    "WorkReview": {
+      "additionalProperties": false,
+      "properties": {
+        "follow_ups": {
+          "items": {
+            "$ref": "#/$defs/FollowUp"
+          },
+          "type": "array"
+        },
+        "landed": {
+          "items": {
+            "$ref": "#/$defs/LandedRow"
+          },
+          "type": "array"
+        },
+        "landed_next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pages": {
+          "items": {
+            "$ref": "#/$defs/ReviewPageRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pages",
+        "landed",
+        "landed_next",
+        "follow_ups"
       ],
       "type": "object"
     },
@@ -18939,6 +19202,7 @@
             {
               "creation_id": "00000000-0000-4000-8000-000000000002",
               "flow": null,
+              "follows": null,
               "kind": "work.create",
               "parent_id": "repo_00000000000040008000000000000003",
               "request": "Fix the retry test",
@@ -18955,6 +19219,16 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "follows": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkFollows"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "kind": {
@@ -18993,6 +19267,7 @@
           },
           "required": [
             "kind",
+            "follows",
             "creation_id",
             "parent_id",
             "title",
@@ -21414,8 +21689,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 38,
-  "x-revision": 38,
+  "x-min-revision": 39,
+  "x-revision": 39,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

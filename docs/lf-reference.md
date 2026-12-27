@@ -174,6 +174,10 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
+- `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists compiled
+  `.lf/scratch/*.html` review pages in live Workspaces under `<work>` on the
+  answering Machine alongside every Work in the subtree whose synced PR merged
+  and any locally filed follow-ups or reverts (honors `--machine`).
 - `lf session ls --finished [--limit N] [--since D]` pages newest-first
   finished Sessions; `lf session show <id>` prints a plain summary for live,
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
@@ -250,7 +254,7 @@ unset with `lf config unset machine.public --global`).
 
 Open Work in Loopflow Desktop with `lf open --work <WORK> --host desktop`.
 Use the **Companion** pane (**Brief**, **Changes**, **Files**, **Workflow**,
-**Pages**) beside the conversation, press **⌘J** for a workspace **Shell**, or
+**Review**) beside the conversation, press **⌘J** for a workspace **Shell**, or
 press **⌘K** for the Command Palette.
 Configure the Machine's repository portfolio with
 `lf config get|set|unset portfolio --global` and `repo_root`.

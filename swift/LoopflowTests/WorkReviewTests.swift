@@ -1,0 +1,278 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import Loopflow
+@testable import LoopflowMac
+
+@MainActor
+struct WorkReviewTests {
+    typealias Target = ViewAddress.Target
+
+    @Test func reviewRestoresLegacyPreferencesAndPreciseSelections() throws {
+        let decoder = JSONDecoder()
+        #expect(try decoder.decode(Target.self, from: Data(#"{"pages":{}}"#.utf8)) == .review)
+        let files = WorkspaceId(rawValue: "ws_review")
+        let targets: [Target] = [
+            .review, .landed(work: WorkId("merged")), .page(machineId: "mini", workspace: files, path: "a.html"),
+            .page(machineId: "mini", workspace: nil, path: "b.html"), .brief, .workflow(), .files,
+            .changes(machineId: "mini", turn: .init(before: "a", after: "b")),
+            .file(machineId: "mini", workspace: files, path: "file", line: 3, revision: nil),
+        ]
+        for target in targets {
+            let encoded = try JSONEncoder().encode(target)
+            #expect(try decoder.decode(Target.self, from: encoded) == target)
+        }
+        #expect(CompanionMode.allCases.last == .review)
+        #expect(WorkAction.modes.last?.title == "Review")
+    }
+
+    @Test func waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let first = try WorkFixtureTransport.reviewWindow()
+            let wave = try #require(first.landed.first?.parentId)
+            let cursor = try #require(first.landedNext)
+            let remote = try WorkFixtureTransport.reviewWindow { fields in
+                var page = try #require((fields["pages"] as? [Fields])?.first)
+                page["modified_at"] = 1800000000
+                fields["pages"] = [page]
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["body"] = "Merged on the other Mac"
+                row["merge_commit"] = "abc"
+                row["landed_at"] = 1700000000
+                var extra = row
+                extra["work_id"] = "another"
+                fields["landed"] = [extra, row]
+                fields["landed_next"] = "another"
+            }
+            let second = try WorkFixtureTransport.reviewWindow { fields in
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["work_id"] = "older"
+                row["number"] = 41
+                fields["landed"] = [row]
+                fields["landed_next"] = NSNull()
+                fields["pages"] = []
+            }
+            await transport.onReview { work, after, machine in
+                guard wave == work else { throw RegistryQueryError("Missing route") }
+                if after == cursor { return second }
+                return machine == local ? first : remote
+            }
+            let checkpoints = store.projection.reviewCheckpoints(in: wave)
+            var review = await store.review(wave, after: nil, checkpoints: checkpoints)
+            #expect(review.pages.map(\.address.machine) == [peer, local])
+            #expect(review.pages.map(\.waiting) == [false, true])
+            #expect(review.selection(.review, wide: false) == nil)
+            #expect(review.selection(.review, wide: true) == review.pages.first?.id)
+            #expect(review.selection(.page(machineId: local, workspace: nil, path: ".lf/scratch/review.html"),
+                                     wide: false) == review.pages.last?.id)
+            #expect(review.landed.map(\.id) == [cursor])
+            let item = try #require(review.landed.first)
+            #expect(item.row.body == "Merged on the other Mac")
+            #expect(item.proofMachine == peer)
+            #expect(item.mergeCommit == "abc")
+            #expect(item.followUps == first.followUps)
+            #expect(review.next == cursor)
+            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), after: cursor)
+            #expect(review.landed.map(\.row.number) == [42, 41])
+            #expect(review.next == nil)
+            // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
+            #expect(review.pages.map(\.address.machine) == [local])
+            #expect(review.pages.first?.waiting == true)
+        }
+    }
+
+    @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let first = try WorkFixtureTransport.reviewWindow()
+            let repository = try #require(first.landed.first?.repositoryId)
+            await transport.onReview { _, _, machine in
+                if machine == peer { throw RegistryQueryError("Unavailable") }
+                return first
+            }
+            let checkpoints = store.projection.reviewCheckpoints(in: repository)
+            var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
+            #expect(partial.unavailableMachines == [peer])
+            #expect(partial.pages.map(\.address.machine) == [local])
+            #expect(partial.landed.map(\.row) == first.landed)
+            #expect(partial.landed.first?.proofMachine == local)
+            await transport.disconnect(local)
+            try await awaitWorkChange { !store.isLive(local) }
+            let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
+            #expect(!failure.hasAnswer)
+            partial.apply(failure, after: nil)
+            #expect(Set(partial.unavailableMachines) == [peer, local])
+            #expect(partial.landed.map(\.row) == first.landed)
+        }
+    }
+
+    @Test func wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let source = try #require(fixture.page)
+            let store = source.store
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let sample = try WorkFixtureTransport.reviewWindow()
+            let wave = try #require(sample.landed.first?.parentId)
+            let page = try #require(sample.pages.first)
+            let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
+            let expected = ServedRead.workspaceFileRead(page.workspaceId, machine: peer, path: page.path,
+                                                        at: nil, maxBytes: nil)
+            let query = CompanionFixture.query { read in
+                #expect(read == expected)
+                throw RegistryQueryError("Remote page unavailable")
+            }
+            let workWindow = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            workWindow.navigate(to: .init(place: .work(wave), target: target))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            try await host.waitForAX("Remote page unavailable")
+            try await host.waitForAX("Review pages")
+            try await host.waitForAX("Landed")
+            workWindow.navigate(to: .init(place: .work(wave), target: .page(machineId: peer, workspace: nil, path: "missing.html")))
+            try await host.waitForAX("This page is no longer available")
+        }
+    }
+
+    @Test func narrowReviewOpensLandedWorkAndReturnsToTheWaveList() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let workWindow = try #require(fixture.page)
+            let sample = try WorkFixtureTransport.reviewWindow()
+            let wave = try #require(sample.landed.first?.parentId)
+            workWindow.navigate(to: .init(place: .work(wave)))
+            workWindow.setScope(wave)
+            workWindow.showCompanion(.review)
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+            try await host.waitForAX("Review pages")
+            try await host.waitForAX("Landed")
+            try await host.pressAX("Keep run history")
+            try await host.waitForAX("Preserve earlier runs.")
+            try await host.pressAX("All 2")
+            try await host.waitForAX("Review pages")
+            #expect(workWindow.restoringVisit.target == .review)
+            #expect(workWindow.scope == wave)
+            try await host.pressAX("Keep run history")
+            try await host.pressAX("Follow-up filed · Record the run")
+            let followUp = try #require(sample.followUps.first)
+            try await awaitWorkChange { workWindow.canvas == .work(followUp.workId) }
+        }
+    }
+
+    @Test func followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() throws {
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["parent_id"] = NSNull()
+            fields["landed"] = [row]
+        }
+        let row = try #require(sample.landed.first)
+        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, followUps: sample.followUps)
+        #expect(item.followUps.map(\.label) == ["Follow-up filed", "Reverted by #43"])
+        #expect(FollowUpSubmission(item: item, kind: .followUp, note: " \n", id: "a") == nil)
+        let submission = try #require(FollowUpSubmission(item: item, kind: .followUp, note: " Keep logs ", id: "a"))
+        #expect(submission.write == .workCreate(
+            creationID: "a", parent: row.repositoryId, title: nil,
+            request: "Keep logs\n\nFollow up on #42 (\(row.url)).", flow: nil, session: nil, run: false,
+            follows: WorkFollows(workId: row.workId, kind: .followUp)))
+        let revert = try #require(FollowUpSubmission(item: item, kind: .revert, note: "Lost logs", id: "b"))
+        guard case .workCreate(_, _, _, let brief?, _, _, true, _) = revert.write else {
+            Issue.record("Missing revert brief")
+            return
+        }
+        #expect(brief.contains("Lost logs"))
+        #expect(brief.contains(row.url))
+        #expect(brief.contains("Look up the merge commit"))
+        #expect(LandedDetail.isWebURL(try #require(URL(string: row.url))))
+        #expect(!LandedDetail.isWebURL(try #require(URL(string: "file:///tmp/test"))))
+    }
+
+    @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let first = try WorkFixtureTransport.reviewWindow()
+            let wave = try #require(first.landed.first?.parentId)
+            let older = try #require(first.pages.first?.workId)
+            @MainActor func second(_ remote: Bool) throws -> WorkReview {
+                try WorkFixtureTransport.reviewWindow { fields in
+                    var row = try #require((fields["landed"] as? [Fields])?.first)
+                    row["work_id"] = older.rawValue
+                    row["title"] = "Older landing"
+                    if remote {
+                        row["body"] = "Details from the other Mac."
+                        row["merge_commit"] = "abcd1234"
+                    }
+                    fields["landed"] = [row]
+                    fields["follow_ups"] = []
+                    fields["landed_next"] = NSNull()
+                }
+            }
+            let local = try second(false)
+            let remote = try second(true)
+            await transport.onReview { _, after, machine in
+                if after == nil { return first }
+                return machine == peer ? remote : local
+            }
+            workWindow.navigate(to: .init(place: .work(wave), target: .review))
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+            try await host.pressAX("Show earlier")
+            try await host.pressAX("Older landing")
+            try await host.waitForAX("Details from the other Mac.")
+            try await host.pressAX("File follow-up")
+            try await host.waitForAX("File Work")
+            try await host.pressAX("Cancel")
+            try await host.pressAX("Revert…")
+            try await host.pressAX("Cancel")
+            try await host.pressAX("Revert…")
+            try await host.waitForAX("Open revert PR")
+            #expect(await transport.submissions.isEmpty)
+            let proof = try #require(await transport.proofReads.last)
+            #expect(proof.work == older)
+            #expect(proof.machine == peer)
+            await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
+            try await host.pressAX("Open revert PR")
+            try await host.waitForAX("Connection lost")
+            let data = try loadFixtureData("task_create_receipt.json")
+            let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
+            await transport.onFollowUp { _ in receipt }
+            try await host.pressAX("Open revert PR")
+            try await host.waitForAX("Revert opened · \(receipt.task.title)")
+            #expect(workWindow.state.expandedWork?.contains(wave) == true)
+            #expect(workWindow.restoringVisit.target == .landed(work: older))
+            let writes = await transport.submissions
+            #expect(writes.count == 2)
+            let sent = try #require(writes.first)
+            #expect(writes.last?.write == sent.write)
+            guard case .workCreate(let id, let parent, _, let brief?, nil, nil, true, let link) = sent.write else {
+                Issue.record("Expected a revert Run")
+                return
+            }
+            #expect(id == sent.id)
+            #expect(parent == wave)
+            #expect(link == WorkFollows(workId: older, kind: .revert))
+            #expect(brief.contains("abcd1234"))
+            #expect(brief.contains("https://example.com/studio/pull/42"))
+            try await host.pressAX("All 4")
+            try await host.waitForAX("Older landing")
+        }
+    }
+
+    private static func reviewWindow(_ workWindow: WorkWindow, width: CGFloat) -> (NSWindow, NSView) {
+        CompanionFixture.mount(WorkDetailView(window: workWindow, selection: workWindow.canvas), width: width, height: 720)
+    }
+
+    private typealias Fields = [String: Any]
+}
+#endif

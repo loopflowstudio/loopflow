@@ -616,6 +616,7 @@ mod tests {
             "projects",
             "tasks",
             "work_local",
+            "work_follow_ups",
             "runs",
             "workspaces",
             "pull_requests",

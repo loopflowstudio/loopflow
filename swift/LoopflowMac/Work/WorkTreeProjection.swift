@@ -575,6 +575,10 @@ struct WorkTreeProjection: Sendable {
         waitingRanges[work].map { waiting[$0] } ?? []
     }
 
+    func includes(_ id: WorkId, under root: WorkId) -> Bool {
+        id == root || ancestors(of: id).contains { $0.id == root }
+    }
+
     func crew(of scope: WorkId) -> [Report<WorkExecution>] {
         guard let range = crewRanges[scope] else { return [] }
         return activeReports[range].sorted { $0.value.statusPriority > $1.value.statusPriority }
@@ -583,16 +587,13 @@ struct WorkTreeProjection: Sendable {
     func attention(in repository: WorkId, expanded: WaitingStop.ID?) -> (
         waiting: [WaitingItem], stopped: [Report<WorkExecution>]
     ) {
-        func includes(_ id: WorkId) -> Bool {
-            id == repository || ancestors(of: id).contains { $0.id == repository }
-        }
-        var items = waiting.filter { includes($0.work) }
+        var items = waiting.filter { includes($0.work, under: repository) }
         // Keep the open dock available to hold a reply across a disconnect.
-        if let expanded, includes(expanded.work), !items.contains(where: { $0.id == .stop(expanded) }),
+        if let expanded, includes(expanded.work, under: repository), !items.contains(where: { $0.id == .stop(expanded) }),
            let stop = answeringCheckpoint(for: expanded.work, selected: expanded) {
             items.insert(.stop(stop), at: 0)
         }
-        let stopped = states.keys.compactMap(stoppedExecution).filter { includes($0.value.workId) }.sorted {
+        let stopped = states.keys.compactMap(stoppedExecution).filter { includes($0.value.workId, under: repository) }.sorted {
             let lhs = $0.value.workId
             let rhs = $1.value.workId
             return (title(for: .work(lhs)), lhs.rawValue) < (title(for: .work(rhs)), rhs.rawValue)

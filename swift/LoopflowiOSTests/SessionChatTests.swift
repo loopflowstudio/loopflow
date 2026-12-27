@@ -666,24 +666,24 @@ final class SessionChatTests: XCTestCase {
             if scene == "waiting" { feed.filter = .waiting }
             let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
             root.deck.homePage = .work
-            if scene == "agents" {
-                await feed.start()
-                try await Self.until { feed.loaded }
-                let active = try XCTUnwrap(feed.shown(in: nil).agents.first)
-                root.deck.select(MobileTask(active))
-                root.deck.rest(on: .list)
-                root.deck.agentsExpanded = true
-            }
-            let view = root.scene(theme).environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
+            let view = root.scene(theme, phase: .inactive)
+                .environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
             let name = scene == "agents" ? "work-agents-" + theme.name : "work-" + scene
             try await capture(view, name: name, width: 375) { window in
+                await feed.start()
                 try await Self.until { feed.reading > 0 }
+                if scene == "agents" {
+                    let active = try XCTUnwrap(feed.shown(in: nil).agents.first)
+                    root.deck.select(MobileTask(active))
+                    root.deck.rest(on: .list)
+                    root.deck.agentsExpanded = true
+                }
                 let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
                 let expected = scope.isEmpty ? "All repositories" : scope == HeldServer.repository ? "loopflow" : "LOO-1270"
                 let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
                 try await Self.until { bar.topItem?.title == expected && navigation.transitionCoordinator == nil }
                 let shown = feed.shown(in: scope.isEmpty ? nil : WorkId(scope))
-                XCTAssertEqual(shown.agents.isEmpty, scene == "quiet")
+                XCTAssertEqual(shown.agents.isEmpty, scene == "quiet", name)
                 if scene == "waiting" { XCTAssertEqual(shown.rows.map(\.title), ["LOO-1270"]) }
             }
         }

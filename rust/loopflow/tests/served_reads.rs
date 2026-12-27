@@ -4322,7 +4322,10 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     assert_eq!(first.landed[0].work_id.as_str(), open[1].as_str());
     assert_eq!(second.landed[0].work_id.as_str(), open[0].as_str());
 
+    assert!(first.landed[0].open);
+    assert!(second.landed[0].open);
     let latest = review(second.landed_next.clone());
+    assert!(!latest.landed[0].open);
     assert_eq!(latest.landed.len(), 1);
     assert_eq!(latest.landed[0].number, 43);
     assert_eq!(latest.landed[0].brief.as_deref(), Some("Read the brief"));
@@ -4332,6 +4335,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let older = review(Some(cursor.clone()));
     assert_eq!(older.landed.len(), 1);
     assert_eq!(older.landed[0].work_id, root);
+    assert!(!older.landed[0].open);
     assert_eq!(older.landed[0].body.as_deref(), Some("Summary"));
     assert_eq!(older.landed[0].title, "Local detail");
     assert_eq!(older.landed[0].landed_at.0, 1767398400);
@@ -4340,6 +4344,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let mut undated = [0; 3];
     for number in &mut undated {
         let page = review(after);
+        assert!(!page.landed[0].open);
         *number = page.landed[0].number;
         after = page.landed_next;
     }
@@ -4363,6 +4368,25 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     ))
     .unwrap();
     assert_eq!(cli, older);
+
+    let text = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str()],
+        None,
+    );
+    assert!(text.contains(&format!(
+        "Open merged (2)\n  #45 Synced only · https://example.com/pull/45 · {}\n  #44 Synced only · https://example.com/pull/44 · {}\nLanded (5)\n  #43 Synced only · https://example.com/pull/43\n",
+        open[1], open[0]
+    )), "{text}");
+    let earlier = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str(), "--after", cursor.as_str()],
+        None,
+    );
+    assert!(!earlier.contains("Open merged"), "{earlier}");
+    assert!(earlier.contains("Landed (4)"), "{earlier}");
 
     let follow = Write::WorkCreate {
         follows: Some(WorkFollows {

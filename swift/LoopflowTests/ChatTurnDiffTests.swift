@@ -57,8 +57,7 @@ struct ChatTurnDiffTests {
         #expect(rows.map(\.new) == [nil, nil, 7, 8])
 
         let comments = ReviewComments()
-        let source = ReviewSelection.Source.diff(side: .new, revision: "head")
-        comments.select(path: file.path, source: source, line: 7, extend: false)
+        comments.select(path: file.path, side: .new, revision: "head", line: 7, extend: false)
         let palette = LoopflowPalette.dark
         let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, sent: [], canNote: false)
             .environment(\.palette, palette).inspect()
@@ -69,7 +68,7 @@ struct ChatTurnDiffTests {
             #expect(highlights.first?.backgroundColor == fill)
             #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
         }
-        comments.select(path: file.path, source: source, line: 8, extend: true)
+        comments.select(path: file.path, side: .new, revision: "head", line: 8, extend: true)
         let selection = try #require(comments.selection)
         comments.draft = "Use one scope"
         comments.pin(in: file)
@@ -90,6 +89,16 @@ struct ChatTurnDiffTests {
         let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments,
                                     sent: chat.sentLineNotes, canNote: false)
         _ = try sent.inspect().find(text: "Use one scope")
+    }
+
+    @Test func extendingAcrossSidesOrRevisionsStartsANewRange() {
+        let comments = ReviewComments()
+        comments.select(path: "main.swift", side: .old, revision: "base", line: 2, extend: false)
+        comments.select(path: "main.swift", side: .new, revision: "base", line: 4, extend: true)
+        #expect(comments.selection?.reference == "`main.swift:L4` (after, base) ")
+
+        comments.select(path: "main.swift", side: .new, revision: "head", line: 8, extend: true)
+        #expect(comments.selection?.reference == "`main.swift:L8` (after, head) ")
     }
 
     @Test func wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() throws {
@@ -115,7 +124,7 @@ struct ChatTurnDiffTests {
         }
         _ = try view.find(text: "\(prefix) …")
         _ = try view.find(text: "\(prefix)!")
-        let selection = ReviewSelection(path: file.path, source: .diff(side: .new, revision: "head"), first: 1, last: 2)
+        let selection = ReviewSelection(path: file.path, side: .new, revision: "head", first: 1, last: 2)
         #expect(selection.excerpt(in: file) == ["new \(tail)", "\(prefix)👩‍💻end"])
     }
 

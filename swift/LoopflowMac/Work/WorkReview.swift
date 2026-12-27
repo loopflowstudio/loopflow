@@ -4,7 +4,7 @@ import Loopflow
 struct ReviewContents {
     var pages: [ReviewPageItem] = []
     var landed: [ReviewLanding] = []
-    var next: WorkId?
+    var next: LandedRow?
     var unavailableMachines: [String] = []
     var hasAnswer = false
 
@@ -32,14 +32,14 @@ struct ReviewContents {
         landed[index].followUps.append(link)
     }
 
-    mutating func apply(_ window: Self, after cursor: WorkId?) {
+    mutating func apply(_ window: Self, appending: Bool) {
         guard window.hasAnswer else {
             unavailableMachines = window.unavailableMachines
             return
         }
         let previous = landed
         self = window
-        if cursor != nil {
+        if appending {
             var seen = Set(previous.map(\.id))
             landed = previous + window.landed.filter { seen.insert($0.id).inserted }
         }
@@ -71,7 +71,8 @@ extension WorkStore {
         guard let primary = reports.first?.review else { return result }
         result.hasAnswer = true
         result.pages = reviewPages(replies, checkpoints: checkpoints)
-        result.next = primary.landedNext
+        // Keep the cursor from this page even if its row already appears in the snapshot.
+        result.next = primary.landedNext.flatMap { id in primary.landed.last { $0.workId == id } }
 
         // The primary Machine owns the window. Other Machines can supply
         // details for the same PR without moving it across the cursor.
@@ -86,7 +87,7 @@ extension WorkStore {
                 row.pages.map { ViewAddress.Target.retainedPage(machineId: machine, work: row.workId, path: $0.path) }
             }
             var seen = Set<WorkId>()
-            return ReviewLanding(row: body?.row ?? synced,
+            return ReviewLanding(row: LandedRow(synced: synced, detail: body?.row),
                                  parent: synced.parentId.flatMap(projection.work)?.displayName,
                                  proofMachine: body?.machine ?? reports.first?.machine,
                                  mergeCommit: matches.lazy.compactMap(\.row.mergeCommit).first,

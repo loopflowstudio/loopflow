@@ -4,9 +4,10 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 43 carries draft identity across saves, handoffs and claims.
-    public static let revision = 43
-    public static let minRevision = 43
+    /// Revision 44 requires `open` on each landed Work in Review.
+    /// Revision 43 added draft identity across saves, handoffs and claims.
+    public static let revision = 44
+    public static let minRevision = 44
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

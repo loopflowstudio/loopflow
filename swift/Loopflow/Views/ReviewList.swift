@@ -51,6 +51,8 @@ public struct ReviewLanding: Identifiable, Sendable {
     public var target: ViewAddress.Target { .landed(work: id) }
     var metadata: [String] { ["#\(row.number)", time, parent].compactMap { $0 } }
 
+    fileprivate var mergeOrder: (Int64, String) { (row.landedAt.rawValue, id.rawValue) }
+
     private var time: String? {
         guard row.landedAt.rawValue > 0 else { return nil }
         let date = row.landedAt.date
@@ -70,20 +72,54 @@ public struct ReviewLanding: Identifiable, Sendable {
     }
 }
 
+public struct ReviewGroups {
+    public private(set) var openMerged: [ReviewLanding] = []
+    public private(set) var landed: [ReviewLanding] = []
+    public let resumeAfter: WorkId?
+
+    public init(_ rows: [ReviewLanding], completed: Set<WorkId>, next: LandedRow?) {
+        // Merge confirmed completions from the open prefix into the server's landing order.
+        var moved: ArraySlice<ReviewLanding> = []
+        for item in rows {
+            if item.row.open {
+                if completed.contains(item.id) { moved.append(item) }
+                else { openMerged.append(item) }
+                continue
+            }
+            while let first = moved.first, first.mergeOrder > item.mergeOrder {
+                landed.append(moved.removeFirst())
+            }
+            landed.append(item)
+        }
+        // Completing an open cursor changes its server rank. Resume at the last
+        // still-open row until the server returns a closed cursor.
+        resumeAfter = next?.open == true ? openMerged.last?.id : next?.workId
+
+        if next == nil {
+            landed.append(contentsOf: moved)
+        } else if let next, !next.open, let end = moved.firstIndex(where: { $0.id == next.workId }) {
+            // A previously open row can itself be the end of the newly loaded page.
+            landed.append(contentsOf: moved[...end])
+        }
+    }
+}
+
 public struct ReviewList: View {
     private let pages: [ReviewPageItem]
-    private let landed: [ReviewLanding]
+    private let groups: ReviewGroups
+    private let complete: (WorkId) -> (() -> Void)?
     private let selected: ViewAddress.Target?
     private let machineName: (String) -> String
     private let select: (ViewAddress.Target) -> Void
     private let earlier: (() -> Void)?
     private let loading: Bool
 
-    public init(pages: [ReviewPageItem], landed: [ReviewLanding], selected: ViewAddress.Target?,
+    public init(pages: [ReviewPageItem], groups: ReviewGroups, selected: ViewAddress.Target?,
                 machineName: @escaping (String) -> String, select: @escaping (ViewAddress.Target) -> Void,
-                earlier: (() -> Void)?, loading: Bool) {
+                complete: @escaping (WorkId) -> (() -> Void)?, earlier: (() -> Void)?, loading: Bool) {
         self.pages = pages
-        self.landed = landed
+        self.groups = groups
+        self.complete = complete
         self.selected = selected
         self.machineName = machineName
         self.select = select
@@ -109,24 +145,38 @@ public struct ReviewList: View {
                         .help(MetaLine.plainText([machine, page.branch, page.path]))
                     }
                 }
-                if !landed.isEmpty {
+                if !groups.openMerged.isEmpty {
+                    SectionHeading("Open merged", detail: "\(groups.openMerged.count)").padding(Spacing.sm)
+                    // LazyVStack reuses rows across both loops by ID. Give the
+                    // actionable row a distinct identity so its checkmark stays here.
+                    ForEach(groups.openMerged, id: \.target) { item in
+                        let action = complete(item.id)
+                        landing(item) {
+                            RexIconButton("checkmark", "Complete") { action?() }
+                                .disabled(action == nil)
+                                .padding(.trailing, Spacing.xs)
+                        }
+                    }
+                }
+                if !groups.landed.isEmpty {
                     SectionHeading("Landed").padding(Spacing.sm)
-                    ForEach(landed) { item in
-                        let facts = MetaLine.plainText(item.metadata)
-                        SidebarRow(title: item.row.title, subtitle: facts,
-                                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
-                                   action: { select(item.target) })
-                            .accessibilityLabel(item.row.title)
-                            .accessibilityValue(facts)
+                    ForEach(groups.landed) { item in
+                        landing(item) { EmptyView() }
                     }
-                    if let earlier {
-                        Button("Show earlier", action: earlier)
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                            .disabled(loading)
-                    }
+                }
+                if let earlier {
+                    Button("Show earlier", action: earlier)
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .disabled(loading)
                 }
             }
             .padding(Spacing.sm)
         }
+    }
+
+    private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
+        SidebarRow(title: item.row.title, subtitle: MetaLine.plainText(item.metadata),
+                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
+                   action: { select(item.target) }, actions: actions)
     }
 }

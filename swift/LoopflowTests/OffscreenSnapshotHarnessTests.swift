@@ -182,7 +182,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.workflow, "work-workflow", .narrow),
             Surface(group: "desktop", name: "work-review", scene: .review,
                     viewports: WorkWindowViewport.allCases.map(\.dimensions)),
-            desktop(.reviewRevert, "work-review-revert"),
+            Surface(group: "desktop", name: "work-review-revert", scene: .reviewRevert,
+                    viewports: WorkWindowViewport.allCases.map(\.dimensions)),
             desktop(.reviewEmpty, "work-review-empty", .narrow),
             desktop(.reviewUnavailable, "work-review-unavailable", .narrow),
             desktop(.palette, "work-palette"),
@@ -385,6 +386,7 @@ struct OffscreenSnapshotHarnessTests {
                         workWindow.state.zoomed = viewport.name == "wide"
                         let page = surface.scene == .review && workWindow.state.zoomed
                         let reverting = surface.scene == .reviewRevert
+                        let showsList = surface.scene != .reviewEmpty && (!reverting || workWindow.state.zoomed)
                         let visible: String = switch surface.scene {
                         case .reviewEmpty: "Nothing to review yet"
                         case .reviewUnavailable: "Some pages and PR details may be missing."
@@ -393,7 +395,7 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
-                            density: density, page: page, alsoVisible: surface.scene == .reviewEmpty ? nil : "Landed")
+                            density: density, page: page, alsoVisible: showsList ? "Landed" : nil)
                     } else if [.staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await reconnect(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
@@ -819,9 +821,8 @@ struct OffscreenSnapshotHarnessTests {
                     "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
                 ])
                 let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
-                let source = ReviewSelection.Source.diff(side: .new, revision: "after")
-                comments.select(path: path, source: source, line: 24, extend: false)
-                comments.select(path: path, source: source, line: 25, extend: true)
+                comments.select(path: path, side: .new, revision: "after", line: 24, extend: false)
+                comments.select(path: path, side: .new, revision: "after", line: 25, extend: true)
                 comments.draft = "Keep the existing color when the Task is waiting."
                 comments.pin(in: try #require(ReviewDiff.parse(rawPatch).files.first))
                 return make([request], interval: interval, patch: patch,
@@ -1122,7 +1123,7 @@ final class WorkWindowSnapshotFixture {
             var link = try #require((fields["follow_ups"] as? [Fields])?.first)
             link["title"] = page["work_title"]
             fields["pages"] = [page]
-            fields["landed"] = [row]
+            fields["landed"] = [WorkFixtureTransport.openMerge(from: row), row]
             fields["follow_ups"] = [link]
         }
         let summary = """
@@ -1137,7 +1138,7 @@ final class WorkWindowSnapshotFixture {
         ]
         let data = try JSONSerialization.data(withJSONObject: pr)
         await transport.setReviewPr(try JSONDecoder().decode(LandedPr.self, from: data))
-        let row = try #require(sample.landed.first)
+        let row = try #require(sample.landed.first { !$0.open })
         let wave = try #require(row.parentId)
         let local = try #require(store.localMachineId)
         let empty = try WorkFixtureTransport.reviewWindow { fields in
@@ -1197,7 +1198,7 @@ final class WorkWindowSnapshotFixture {
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
-        comments.selection = ReviewSelection(path: file.path, source: .diff(side: .new, revision: patch.after), first: 4, last: 5)
+        comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
         comments.draft = "Keep the handshake on reconnect."
         comments.pin(in: file)
         await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }

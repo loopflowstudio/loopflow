@@ -634,7 +634,7 @@ struct WorkDesktopNavigationTests {
             #expect(Set(workWindow.sidebarSelection) == Set(works))
             workWindow.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
             #expect(Set(workWindow.sidebarSelection) == [works[0], works[2]])
-            await workWindow.triage(.unattend)
+            await workWindow.triage(.unattend, works: workWindow.sidebarSelection)
             #expect(workWindow.store.attendedWork.intersection(works) == [works[1]])
             #expect(workWindow.sidebarSelection.isEmpty)
             #expect(workWindow.canUndoTriage)
@@ -689,7 +689,7 @@ struct WorkDesktopNavigationTests {
                 }
             }
             selectBoth()
-            await workWindow.triage(.pause)
+            await workWindow.triage(.pause, works: workWindow.sidebarSelection)
             // Only the first Work has a current Run to pause.
             #expect(await fixture.triageWrites.map(\.work) == [first])
             #expect(!workWindow.canUndoTriage)
@@ -697,7 +697,7 @@ struct WorkDesktopNavigationTests {
                 if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
             }
             selectBoth()
-            await workWindow.triage(.complete)
+            await workWindow.triage(.complete, works: workWindow.sidebarSelection)
             #expect(workWindow.sidebarSelection == [second])
             #expect(workWindow.notices.current?.text == "Complete fixture-5 · There are open children.")
             await workWindow.undoTriage()

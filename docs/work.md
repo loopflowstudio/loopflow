@@ -324,7 +324,7 @@ Workspace, branch, and PR throughout.
 ### Review pages and landed work
 
 ```bash
-lf work review flow --limit 20 --json | jq '{landed: [.landed[].title], landed_next}'
+lf work review flow --limit 20 --json | jq '{open: [.landed[] | select(.open) | .work_id], landed_next}'
 lf --machine mini work review flow
 lf work review LOO-42 --page .lf/scratch/qa.html --json
 lf work review LOO-42 --pr --json
@@ -334,6 +334,8 @@ lf work review LOO-42 --pr --json
 $ lf work review flow
 Review pages (1)
   .lf/scratch/ship-review.html · Record the run · record-run
+Open merged (1)
+  #44 Pair a second Mac · https://github.com/loopflowstudio/loopflow/pull/44 · 00000000-0000-4000-8000-000000000006
 Landed (1)
   #42 Keep run history · https://github.com/loopflowstudio/loopflow/pull/42
     Page · .lf/scratch/qa.html
@@ -341,19 +343,21 @@ Landed (1)
 ```
 
 `lf work review <WORK>` covers the selected Task, Wave or repository and its
-descendants. The [JSON response](../tests/fixtures/dto/contract_work_review.json)
-combines synced landings with details from the answering Machine without
-contacting GitHub.
+descendants. `Open merged (n)` appears above `Landed (n)` only when the page
+includes open Work. Use the ID at the end of each open row with
+`lf work complete <ID>`. The
+[JSON response](../tests/fixtures/dto/contract_work_review.json) combines synced
+landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
-- `landed` lists Work whose synced PR merged. Open Work comes first, followed
-  by completed Work. Within each group, newest merge first (`merged_at` travels
-  on the synced PR); for completed Work without a synced merge time, completion
-  time stands in, and undated Work comes last. Work ID breaks ties in
-  descending order. `landed_at` reports the synced merge time when known
-  (falling back to completion time, then last update) without needing local PR
-  data. Without local PR data, `body` and `merge_commit` are null.
+- `landed` lists Work with merged PRs, open rows first. Completed, canceled
+  and abandoned Work and rows without a planning state have `open: false`.
+  Each group sorts by synced `merged_at` or, if missing, completion time,
+  newest first. Undated rows come last. Work ID breaks ties in descending
+  order. For display, `landed_at` uses the first available time among synced
+  merge, local merge, completion and last update. Without local PR data,
+  `body` and `merge_commit` are null.
 - While the answering Machine has a live Workspace for a landed Work, its
   pages appear only in top-level `pages`. After the last Workspace closes,
   `landed[].pages` lists the copies retained on that Machine.

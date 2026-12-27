@@ -1,45 +1,37 @@
 import Foundation
 import Observation
 
-/// A line range keeps the source it was picked from, even after switching comparisons.
+/// A line range keeps its diff side and revision, even after switching comparisons.
 public struct ReviewSelection: Equatable, Sendable {
     public enum Side: String, Sendable { case old = "before", new = "after" }
-    public enum Source: Equatable, Sendable {
-        case file(draft: Bool)
-        case diff(side: Side, revision: String)
 
-        public var label: String {
-            switch self {
-            case .file(let draft): draft ? "unsaved draft" : "working file"
-            case .diff(let side, let revision): "\(side.rawValue), \(revision)"
-            }
-        }
-
-        public var isFile: Bool { if case .file = self { true } else { false } }
-        public var revision: String? { if case .diff(_, let revision) = self { revision } else { nil } }
-    }
     public let path: String
-    public let source: Source
+    public let side: Side
+    public let revision: String
     public let first: Int
     public let last: Int
 
-    public init(path: String, source: Source, first: Int, last: Int) {
+    public init(path: String, side: Side, revision: String, first: Int, last: Int) {
         self.path = path
-        self.source = source
+        self.side = side
+        self.revision = revision
         self.first = first
         self.last = last
     }
 
+    func matches(path: String, side: Side, revision: String) -> Bool {
+        self.path == path && self.side == side && self.revision == revision
+    }
+
     public func extended(to line: Int) -> Self {
-        Self(path: path, source: source, first: min(first, line), last: max(last, line))
+        Self(path: path, side: side, revision: revision, first: min(first, line), last: max(last, line))
     }
 
     public var range: String { first == last ? "L\(first)" : "L\(first)-\(last)" }
 
-    public var reference: String { "`\(path):\(range)` (\(source.label)) " }
+    public var reference: String { "`\(path):\(range)` (\(side.rawValue), \(revision)) " }
 
     public func numbered(in file: ReviewFile) -> [Int: String] {
-        guard case .diff(let side, _) = source else { return [:] }
         var lines: [Int: String] = [:]
         for line in file.lines {
             if let number = side == .old ? line.old : line.new { lines[number] = line.text }
@@ -50,10 +42,6 @@ public struct ReviewSelection: Equatable, Sendable {
     public func excerpt(in file: ReviewFile) -> [String] {
         let lines = numbered(in: file)
         return (first...last).compactMap { lines[$0] }
-    }
-
-    public static func side(_ side: Side, of file: ReviewFile) -> String {
-        file.lines.filter { side == .new ? $0.kind != .removed : $0.kind == .removed }.map(\.text).joined(separator: "\n")
     }
 }
 
@@ -114,7 +102,8 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
             start = number
         }
         guard let start else { return nil }
-        return ReviewSelection(path: original.path, source: original.source, first: start, last: start + anchor.count - 1)
+        return ReviewSelection(path: original.path, side: original.side, revision: original.revision,
+                               first: start, last: start + anchor.count - 1)
     }
 
     public static func oneLine(_ text: String) -> String {
@@ -174,11 +163,11 @@ public final class ReviewComments {
 
     var composites: [PageComposite] { orderedPages.flatMap(\.composites) }
 
-    public func select(path: String, source: ReviewSelection.Source, line: Int, extend: Bool) {
-        if extend, let current = selection, current.path == path, current.source == source {
+    public func select(path: String, side: ReviewSelection.Side, revision: String, line: Int, extend: Bool) {
+        if extend, let current = selection, current.matches(path: path, side: side, revision: revision) {
             selection = current.extended(to: line)
         } else {
-            selection = ReviewSelection(path: path, source: source, first: line, last: line)
+            selection = ReviewSelection(path: path, side: side, revision: revision, first: line, last: line)
         }
     }
 
@@ -212,23 +201,10 @@ public final class ReviewComments {
         items.insert(contentsOf: references.map { ReviewComment(pagePath: path, reference: $0) }, at: index)
     }
 
-    public func reconcile(path: String, text: String) {
-        let indices = items.indices.filter {
-            guard let original = items[$0].original else { return false }
-            return original.path == path && original.source.isFile
-        }
-        guard !indices.isEmpty else { return }
-        let lines = text.utf8.split(separator: 10, omittingEmptySubsequences: false).enumerated().map {
-            ($0.offset + 1, String(decoding: $0.element.dropLast($0.element.last == 13 ? 1 : 0), as: UTF8.self))
-        }
-        let numbered = Dictionary(uniqueKeysWithValues: lines)
-        for index in indices { items[index].selection = items[index].anchored(in: numbered) }
-    }
-
     public func reconcile(path: String, revision: String, file: ReviewFile?) {
         for index in items.indices {
             guard let selection = items[index].original,
-                  selection.path == path, selection.source.revision == revision else { continue }
+                  selection.path == path, selection.revision == revision else { continue }
             items[index].selection = items[index].anchored(in: file.map { selection.numbered(in: $0) } ?? [:])
         }
     }

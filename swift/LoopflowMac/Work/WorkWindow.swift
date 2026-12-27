@@ -28,6 +28,7 @@ final class WorkWindow {
     private var selectedWorkIDs: Set<WorkId> = []
     private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
     private(set) var triaging = false
+    private(set) var completed: Set<WorkId> = []
     let notices = NoticeCenter()
 
     var canvas: ViewAddress.Place { restoringVisit.canvas }
@@ -110,8 +111,7 @@ final class WorkWindow {
         !triaging && selection.contains { store.canApply(action, to: $0) }
     }
 
-    func triage(_ action: WorkTriageAction) async {
-        let works = sidebarSelection
+    func triage(_ action: WorkTriageAction, works: [WorkId]) async {
         guard canTriage(action, selection: works) else { return }
         triaging = true
         defer { triaging = false }
@@ -129,7 +129,9 @@ final class WorkWindow {
                 case .pause:
                     guard let run = store.currentRun(of: id) else { continue }
                     try await store.transport.pauseWork(id, run: run)
-                case .complete: try await store.transport.completeWork(id)
+                case .complete:
+                    try await store.transport.completeWork(id)
+                    completed.insert(id)
                 }
                 selectedWorkIDs.remove(id)
                 if action != .pause { undoable.append(id) }
@@ -160,8 +162,10 @@ final class WorkWindow {
                 }
                 if !(await write.value) { remaining.append(id) }
             } else {
-                do { try await store.transport.reopenWork(id) }
-                catch {
+                do {
+                    try await store.transport.reopenWork(id)
+                    completed.remove(id)
+                } catch {
                     store.reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription, notices: notices)
                     remaining.append(id)
                 }

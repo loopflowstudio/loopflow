@@ -10,7 +10,7 @@ use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
 use loopflow_model::contract::{
-    FleetState, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+    FleetState, FollowUp, LandedRow, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
 };
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -146,17 +146,35 @@ pub fn show_review(
             page.path, page.work_title, page.workspace_branch
         );
     }
-    println!("Landed ({})", review.landed.len());
-    for row in &review.landed {
-        println!("  #{} {} · {}", row.number, row.title, row.url);
+    let (open, landed) = review
+        .landed
+        .split_at(review.landed.partition_point(|row| row.open));
+    if !open.is_empty() {
+        println!("Open merged ({})", open.len());
+        print_landings(open, &review.follow_ups);
+    }
+    println!("Landed ({})", landed.len());
+    print_landings(landed, &review.follow_ups);
+    if let Some(next) = review.landed_next {
+        println!("Show earlier with --after {next}");
+    }
+    Ok(())
+}
+
+fn print_landings(rows: &[LandedRow], follow_ups: &[FollowUp]) {
+    for row in rows {
+        if row.open {
+            println!(
+                "  #{} {} · {} · {}",
+                row.number, row.title, row.url, row.work_id
+            );
+        } else {
+            println!("  #{} {} · {}", row.number, row.title, row.url);
+        }
         for page in &row.pages {
             println!("    Page · {}", page.path);
         }
-        for link in review
-            .follow_ups
-            .iter()
-            .filter(|link| link.follows == row.work_id)
-        {
+        for link in follow_ups.iter().filter(|link| link.follows == row.work_id) {
             let kind = match link.kind {
                 loopflow_model::contract::FollowUpKind::Revert => "Revert",
                 _ => "Follow-up",
@@ -164,10 +182,6 @@ pub fn show_review(
             println!("    {kind} · {} · {}", link.title, link.work_id);
         }
     }
-    if let Some(next) = review.landed_next {
-        println!("Show earlier with --after {next}");
-    }
-    Ok(())
 }
 
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {

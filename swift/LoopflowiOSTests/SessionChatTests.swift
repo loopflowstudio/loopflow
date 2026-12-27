@@ -483,7 +483,7 @@ final class SessionChatTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
         root.deck.select(MobileTask(task))
         try await ViewHosting.host(root) {

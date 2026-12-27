@@ -226,7 +226,7 @@ struct WorkDetailView: View {
         }
         if !work.isRepository, work.parentId != nil, hasExecution || children.isEmpty || work.owner != nil {
             ProofOfWorkStrip(revision: reports.map(ProofRevision.init)) {
-                try await store.proof(for: work.id)
+                try await store.transport.workProof(work.id, on: nil)
             }
             .id(work.id)
         }

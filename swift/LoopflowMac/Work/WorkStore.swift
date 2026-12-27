@@ -329,7 +329,14 @@ final class WorkStore {
     }
 
     func reveal(_ id: WorkId) {
-        let path = projection.branchPath(to: id)
+        expand(projection.branchPath(to: id))
+    }
+
+    func revealChildren(of parent: WorkId) {
+        expand(projection.branchPath(to: parent) + [parent])
+    }
+
+    private func expand(_ path: [WorkId]) {
         guard !path.isEmpty else { return }
         let expanded = preferences.expandedWork ?? []
         if !expanded.isSuperset(of: path) { preferences.expandedWork = expanded.union(path) }
@@ -337,10 +344,6 @@ final class WorkStore {
 
     func detail(for work: WorkId) async throws -> WorkDetail {
         try await transport.workDetail(work)
-    }
-
-    func proof(for work: WorkId) async throws -> WorkProof {
-        try await transport.workProof(work)
     }
 
     func companion(for place: ViewAddress.Place) -> WorkCompanionStore {

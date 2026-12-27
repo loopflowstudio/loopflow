@@ -112,15 +112,16 @@ struct WorkReviewView: View {
         if let page = review.pages.first(where: { $0.id == selected }) ?? linkedPage(selected) {
             reader(page).id(page.id)
         } else if let item = review.landed.first(where: { $0.target == selected }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.md) {
-                    Text(verbatim: item.row.title).font(Typography.textStrong)
-                    MetaText("#\(item.row.number)", item.time, item.parent)
-                    if let summary = item.row.body ?? item.row.brief { MarkdownBlocks(source: summary) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Spacing.sm)
-            }.id(item.id)
+            LandedDetail(item: item, proof: {
+                try await store.transport.workProof(item.id, on: item.proofMachine)
+            }, open: { id in
+                store.navigate(to: .init(place: .work(id)))
+            }, file: { submission in
+                let receipt = try await store.transport.fileFollowUp(submission)
+                review.record(submission, receipt: receipt)
+                store.revealChildren(of: submission.parent)
+            })
+            .id(item.id)
         } else if case .landed = selected, review.next != nil {
             StateView("This Work may be on an earlier page") {
                 Button("Show earlier", action: showEarlier).disabled(loading)

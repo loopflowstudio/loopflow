@@ -31,7 +31,7 @@ public struct ReviewLanding: Identifiable, Sendable {
     public let parent: String?
     public let proofMachine: String?
     public let mergeCommit: String?
-    public let followUps: [FollowUp]
+    public var followUps: [FollowUp]
 
     public var id: WorkId { row.workId }
     public var target: ViewAddress.Target { .landed(work: id) }

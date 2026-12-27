@@ -401,7 +401,23 @@ actor WorkFixtureTransport: WorkTransport {
         return try Self.decode(loadFixture("contract_work_review.json"))
     }
 
-    func workProof(_ work: WorkId) throws -> WorkProof {
+    private(set) var submissions: [FollowUpSubmission] = []
+    private(set) var proofReads: [(work: WorkId, machine: String?)] = []
+
+    private var followUpWrite: (@Sendable (FollowUpSubmission) throws -> TaskCreateReceipt)?
+
+    func onFollowUp(_ write: @escaping @Sendable (FollowUpSubmission) throws -> TaskCreateReceipt) {
+        followUpWrite = write
+    }
+
+    func fileFollowUp(_ submission: FollowUpSubmission) throws -> TaskCreateReceipt {
+        submissions.append(submission)
+        guard let followUpWrite else { throw FixtureError.missingWork }
+        return try followUpWrite(submission)
+    }
+
+    func workProof(_ work: WorkId, on machine: String?) throws -> WorkProof {
+        proofReads.append((work, machine))
         callCount += 1
         guard works[work] != nil else { throw FixtureError.missingWork }
         return workProofs[work] ?? emptyProof

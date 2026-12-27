@@ -212,9 +212,12 @@ struct ServerProtocolTests {
     }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
-        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001")
+        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001", machine: nil)
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_proof"))
+        let remote = ServedRead.workProof(work: "merged", machine: "other")
+        let routed = try encoded(.request(id: "proof-2", operation: .read(remote), idempotencyKey: nil))
+        #expect(routed["operation"]["machine"] == .string("other"))
         guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
             Issue.record("Missing proof response")
             return

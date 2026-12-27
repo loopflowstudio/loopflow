@@ -18,7 +18,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
-    case workProof(work: String)
+    case workProof(work: String, machine: String?)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case sessionShow(session: String, task: String?, machine: String? = nil)
@@ -79,7 +79,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
         case .workReview(let work, let limit, let after, let machine):
             TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
-        case .workProof(let work): TaggedFields("work.proof", ["work_id": work, "machine": nil as String?])
+        case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -474,7 +474,7 @@ public struct RegistryQuery: Sendable {
     }
 
     public func workProof(work: String) async throws -> WorkProof {
-        try await serve(.workProof(work: work)).decode(WorkProof.self)
+        try await serve(.workProof(work: work, machine: nil)).decode(WorkProof.self)
     }
 
     public func subscribeSessionTranscript(

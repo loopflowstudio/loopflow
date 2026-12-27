@@ -125,12 +125,8 @@ struct WorkReviewTests {
                 #expect(read == expected)
                 throw RegistryQueryError("Remote page unavailable")
             }
-            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 920, height: 720),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas,
-                                                             deck: WorkSessionDeckStore(query: query)))
-            window.contentView = host
+            let window = Self.reviewWindow(store, deck: WorkSessionDeckStore(query: query), width: 920)
+            let host = try #require(window.contentView)
             defer { window.contentView = nil }
             try await host.waitForAX("Remote page unavailable")
             try await host.waitForAX("Review pages")
@@ -147,11 +143,8 @@ struct WorkReviewTests {
             let wave = try #require(sample.landed.first?.parentId)
             store.navigate(to: .init(place: .work(wave)))
             store.showCompanion(.review)
-            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 720),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas, deck: fixture.deck))
-            window.contentView = host
+            let window = Self.reviewWindow(store, deck: fixture.deck, width: 640)
+            let host = try #require(window.contentView)
             defer { window.contentView = nil }
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
@@ -160,7 +153,120 @@ struct WorkReviewTests {
             try await host.pressAX("All 2")
             try await host.waitForAX("Review pages")
             #expect(store.restoringVisit.target == .review)
+            try await host.pressAX("Keep run history")
+            try await host.pressAX("Follow-up filed · Record the run")
+            let followUp = try #require(sample.followUps.first)
+            try await awaitWorkChange { store.canvas == .work(followUp.workId) }
         }
+    }
+
+    @Test func followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() throws {
+        let sample = try Self.window { fields in
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["parent_id"] = NSNull()
+            fields["landed"] = [row]
+        }
+        let row = try #require(sample.landed.first)
+        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, followUps: sample.followUps)
+        #expect(item.followUps.map(\.label) == ["Follow-up filed", "Reverted by #43"])
+        #expect(FollowUpSubmission(item: item, kind: .followUp, note: " \n", id: "a") == nil)
+        let submission = try #require(FollowUpSubmission(item: item, kind: .followUp, note: " Keep logs ", id: "a"))
+        #expect(submission.write == .workCreate(
+            creationID: "a", parent: row.repositoryId, title: nil,
+            request: "Keep logs\n\nFollow up on #42 (\(row.url)).", flow: nil, session: nil, run: false,
+            follows: WorkFollows(workId: row.workId, kind: .followUp)))
+        let revert = try #require(FollowUpSubmission(item: item, kind: .revert, note: "Lost logs", id: "b"))
+        guard case .workCreate(_, _, _, let brief?, _, _, true, _) = revert.write else {
+            Issue.record("Missing revert brief")
+            return
+        }
+        #expect(brief.contains("Lost logs"))
+        #expect(brief.contains(row.url))
+        #expect(brief.contains("Look up the merge commit"))
+        #expect(LandedDetail.isWebURL(try #require(URL(string: row.url))))
+        #expect(!LandedDetail.isWebURL(try #require(URL(string: "file:///tmp/test"))))
+    }
+
+    @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let first = try Self.window()
+            let wave = try #require(first.landed.first?.parentId)
+            let older = try #require(first.pages.first?.workId)
+            @MainActor func second(_ remote: Bool) throws -> WorkReview {
+                try Self.window { fields in
+                    var row = try #require((fields["landed"] as? [Fields])?.first)
+                    row["work_id"] = older.rawValue
+                    row["title"] = "Older landing"
+                    if remote {
+                        row["body"] = "Details from the other Mac."
+                        row["merge_commit"] = "abcd1234"
+                    }
+                    fields["landed"] = [row]
+                    fields["follow_ups"] = []
+                    fields["landed_next"] = NSNull()
+                }
+            }
+            let local = try second(false)
+            let remote = try second(true)
+            await transport.onReview { _, after, machine in
+                if after == nil { return first }
+                return machine == peer ? remote : local
+            }
+            store.navigate(to: .init(place: .work(wave), target: .review))
+            let window = Self.reviewWindow(store, deck: fixture.deck, width: 640)
+            let host = try #require(window.contentView)
+            defer { window.contentView = nil }
+            try await host.pressAX("Show earlier")
+            try await host.pressAX("Older landing")
+            try await host.waitForAX("Details from the other Mac.")
+            try await host.pressAX("File follow-up")
+            try await host.waitForAX("File Work")
+            try await host.pressAX("Cancel")
+            try await host.pressAX("Revert…")
+            try await host.pressAX("Cancel")
+            try await host.pressAX("Revert…")
+            try await host.waitForAX("Open revert PR")
+            #expect(await transport.submissions.isEmpty)
+            let proof = try #require(await transport.proofReads.last)
+            #expect(proof.work == older)
+            #expect(proof.machine == peer)
+            await transport.onFollowUp { _ in throw RegistryQueryError("Connection lost") }
+            try await host.pressAX("Open revert PR")
+            try await host.waitForAX("Connection lost")
+            let data = try loadFixtureData("task_create_receipt.json")
+            let receipt = try #require(JSONDecoder().decode([TaskCreateReceipt].self, from: data).first)
+            await transport.onFollowUp { _ in receipt }
+            try await host.pressAX("Open revert PR")
+            try await host.waitForAX("Revert opened · \(receipt.task.title)")
+            #expect(store.preferences.expandedWork?.contains(wave) == true)
+            #expect(store.restoringVisit.target == .landed(work: older))
+            let writes = await transport.submissions
+            #expect(writes.count == 2)
+            let sent = try #require(writes.first)
+            #expect(writes.last?.write == sent.write)
+            guard case .workCreate(let id, let parent, _, let brief?, nil, nil, true, let link) = sent.write else {
+                Issue.record("Expected a revert Run")
+                return
+            }
+            #expect(id == sent.id)
+            #expect(parent == wave)
+            #expect(link == WorkFollows(workId: older, kind: .revert))
+            #expect(brief.contains("abcd1234"))
+            #expect(brief.contains("https://example.com/studio/pull/42"))
+            try await host.pressAX("All 4")
+            try await host.waitForAX("Older landing")
+        }
+    }
+
+    private static func reviewWindow(_ store: WorkStore, deck: WorkSessionDeckStore, width: CGFloat) -> NSWindow {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: 720),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas, deck: deck))
+        return window
     }
 
     private typealias Fields = [String: Any]

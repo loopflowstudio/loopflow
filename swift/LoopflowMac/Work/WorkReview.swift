@@ -19,6 +19,15 @@ struct ReviewContents {
         }
     }
 
+    // work.ls refreshes the sidebar. Apply the confirmed link in place so
+    // filing against an older landing never resets the list or its cursor.
+    mutating func record(_ submission: FollowUpSubmission, receipt: TaskCreateReceipt) {
+        let link = FollowUp(submission: submission, task: receipt.task)
+        guard let index = landed.firstIndex(where: { $0.id == link.follows }),
+              !landed[index].followUps.contains(where: { $0.workId == link.workId }) else { return }
+        landed[index].followUps.append(link)
+    }
+
     mutating func append(_ window: Self) {
         unavailableMachines = window.unavailableMachines
         guard window.hasAnswer else { return }

@@ -32,8 +32,12 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.workReview(work: work, limit: limit, after: after, machine: machine))
     }
 
-    func workProof(_ work: WorkId) async throws -> WorkProof {
-        try await read(.workProof(work: work.rawValue))
+    func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof {
+        try await read(.workProof(work: work.rawValue, machine: machine))
+    }
+
+    func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt {
+        try await write(submission.write, requestID: submission.id).decode()
     }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {

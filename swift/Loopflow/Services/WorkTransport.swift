@@ -23,7 +23,8 @@ public protocol WorkTransport: Sendable {
     func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     func workReview(_ work: WorkId, limit: Int?, after: WorkId?, on machine: String?) async throws -> WorkReview
-    func workProof(_ work: WorkId) async throws -> WorkProof
+    func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof
+    func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt
     /// Agent declarations and explanations for Skills available at this Work scope.
     func routing(for work: WorkId) async throws -> [ConfigExplain]
     /// nil means no usage report is available, not that this scope had zero usage.

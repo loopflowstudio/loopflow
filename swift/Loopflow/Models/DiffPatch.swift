@@ -330,9 +330,6 @@ public struct ReviewLine: Equatable, Sendable {
         self.new = new
     }
 
-    /// Past this many UTF-16 units a line is cut until you ask for the rest.
-    public static let readable = 1_000
-
     /// The line within its file: its old number when removed, else its new one.
     /// A change takes its first line's.
     public func id(in path: String) -> String {
@@ -358,15 +355,6 @@ public struct ReviewLine: Equatable, Sendable {
         "func", "fn", "def", "class", "struct", "enum", "protocol", "extension", "actor", "impl", "trait", "mod",
         "interface", "function", "init", "macro_rules!",
     ]
-
-    /// The start of a line past `readable`, and how many UTF-16 units follow.
-    public var cut: (shown: String, more: Int)? {
-        let units = text.utf16
-        guard units.count > Self.readable else { return nil }
-        let end = text.rangeOfComposedCharacterSequence(at: units.index(units.startIndex, offsetBy: Self.readable)).lowerBound
-        let shown = String(text[..<end])
-        return (shown, units.count - shown.utf16.count)
-    }
 }
 
 /// One run of removed lines followed by the lines that replaced them.

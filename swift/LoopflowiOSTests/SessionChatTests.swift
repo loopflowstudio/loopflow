@@ -531,15 +531,22 @@ final class SessionChatTests: XCTestCase {
             let active = try XCTUnwrap(agents.dropFirst(index).first)
             root.deck.select(MobileTask(active))
             let view = root.scene(theme).environment(\.dynamicTypeSize, size)
+            let reading = root.feed.reading
             try await capture(view, name: "work-agents-jump-" + name) { window in
+                // Mounting the active scene restarts the Work observation. Drive
+                // the switcher after that subscription has delivered the fleet.
+                try await Self.until {
+                    root.feed.reading > reading && root.feed.shown(in: nil).agents.count == agents.count
+                }
                 let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
                 let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
                 try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
                 let workspace = try root.inspect().find(TaskWorkspaceView.self)
                 try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
-                try await Self.until { window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil }
-                let rootBar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
-                XCTAssertFalse(rootBar === bar, "The scoped jump must mount a fresh root")
+                XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump, name)
+                let arrivedAtRoot: (UINavigationBar) -> Bool = { $0 !== bar && Self.isRootWorkBar($0) }
+                try await Self.until { window.firstView(UINavigationBar.self, matching: arrivedAtRoot) != nil }
+                let rootBar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: arrivedAtRoot), name)
                 let rootNavigation = try XCTUnwrap(rootBar.delegate as? UINavigationController)
                 XCTAssertTrue(root.deck.agentsExpanded, name)
                 let columns = size.isAccessibilitySize ? 1 : 2

@@ -15,8 +15,6 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     let facts: Facts
     let actions: (HoverFlag) -> Actions
     @Environment(\.palette) private var palette
-    @Environment(\.interfaceDensity) private var density
-    @State private var hover = HoverFlag()
 
     public init(_ title: String, titleHelp: String? = nil, depth: Int, expanded: Bool?,
                 selected: Bool, emphasized: Bool = false, containsSelection: Bool = false,
@@ -39,38 +37,23 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     }
 
     public var body: some View {
-        let inset = Spacing.xs + CGFloat(min(depth, 5)) * Spacing.md
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
-        HStack(spacing: Spacing.xs) {
-            disclosure
+        RowChrome(selected: selected, highlighted: emphasized || containsSelection,
+                  keyboardCursor: keyboardCursor, select: select) {
+            disclosure.padding(.leading, CGFloat(min(depth, 5)) * Spacing.md)
             mark.frame(width: Spacing.sm)
-            Button(action: select) {
-                HStack(spacing: Spacing.xs) {
-                    Text(verbatim: title)
-                        .font(Typography.text)
-                        .foregroundStyle(expanded != nil && !selected ? palette.textSecondary : palette.text)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    facts
-                }
-                .frame(minHeight: density.rowHeight)
-                .contentShape(Rectangle())
+        } label: {
+            HStack(spacing: Spacing.xs) {
+                Text(verbatim: title)
+                    .font(Typography.text)
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                facts
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
             .help(titleHelp)
+        } actions: { hover in
             actions(hover)
         }
-        .padding(.leading, inset)
-        .padding(.trailing, Spacing.xs)
-        .background {
-            if selected || emphasized || containsSelection { palette.selectionFill }
-            else { HoverRevealed(flag: hover) { palette.hoverFill } }
-        }
-        .clipShape(shape)
-        .contentShape(shape)
-        .hoverSource(hover)
-        .keyboardFocusRing(keyboardCursor, cornerRadius: CornerRadius.row)
     }
 
     @ViewBuilder private var disclosure: some View {

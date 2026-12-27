@@ -57,8 +57,7 @@ struct RepositoryStage {
         var rows = projection.portfolioRows(.init(attended: attended)).filter(\.work.isRepository).map { row in
             let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)
             let checkout = records.first { $0.machine == localMachine && $0.value.standing == .current }?.value.path
-            let title = row.work.displayName + (row.disambiguator.map { " (\($0))" } ?? "")
-            return RepositorySeat(id: row.id, title: title, activity: row.activity,
+            return RepositorySeat(id: row.id, title: row.title, activity: row.activity,
                                   usage: remaining.removeValue(forKey: row.id), registrations: records,
                                   checkout: checkout, explicitlyAdded: checkout.map(explicit.contains) == true)
         }

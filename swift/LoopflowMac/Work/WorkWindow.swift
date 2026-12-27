@@ -62,11 +62,12 @@ final class WorkWindow {
     var sidebarQuery: PortfolioQuery {
         let filter = state.sidebarFilter
         return PortfolioQuery(root: scope, filter: filter.run, attendedOnly: filter.attendedOnly, attended: store.attendedWork,
-                              machine: store.machines.count > 1 ? filter.machine : nil, expanded: state.expandedWork ?? [])
+                              machine: store.machines.count > 1 ? filter.machine : nil,
+                              expanded: scope == nil ? [] : state.expandedWork ?? [])
     }
 
     var sidebarEntries: [WorkTreeProjection.PortfolioRow] {
-        store.projection.portfolioRows(sidebarQuery, active: store.projection.workID(for: canvas))
+        store.projection.sidebarEntries(sidebarQuery, active: store.projection.workID(for: canvas))
     }
 
     func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {

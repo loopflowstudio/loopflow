@@ -25,11 +25,7 @@ public struct ScopeHeader<Status: View, Content: View>: View {
         Menu(content: menu) {
             HStack(spacing: Spacing.xs) {
                 if let monogram {
-                    Text(verbatim: monogram)
-                        .font(Typography.meta.bold())
-                        .frame(width: 18, height: 18)
-                        .background(palette.surfaceElement, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                        .accessibilityHidden(true)
+                    MonogramTile(monogram)
                 }
                 Text(verbatim: title).font(Typography.textStrong).lineLimit(1)
                 status()

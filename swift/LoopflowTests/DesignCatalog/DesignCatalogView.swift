@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 750)
+            case .controls: CGSize(width: 720, height: 812)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -201,6 +201,16 @@ struct DesignCatalogView: View {
                     .toggleStyle(LoopflowToggleStyle())
                     .labelsHidden()
                     .fixedSize()
+            }
+            HStack(spacing: Spacing.md) {
+                RowChrome(raised: true, selected: false, select: {}) {
+                    PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")])
+                } actions: { _ in EmptyView() }
+                RowChrome(selected: false, select: {}) {
+                    InitiativeRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {
+                        StatusDot(.filled(.failure))
+                    }
+                } actions: { _ in EmptyView() }
             }
             TreeRow("Release notes", depth: 1, expanded: nil, selected: true, select: {}, disclose: {}) {
                 StatusDot(.hollow)

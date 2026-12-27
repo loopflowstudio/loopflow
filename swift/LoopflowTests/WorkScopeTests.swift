@@ -3,6 +3,7 @@ import Testing
 import ViewInspector
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
@@ -159,12 +160,72 @@ struct WorkScopeTests {
         #expect(tree.scopePath(for: .workspace(machineId: "travel", id: workspace.id)).isEmpty)
     }
 
+    @Test func sidebarListsOnlyTheNearestBranchesAndMarksOneHiddenSelection() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let tree = sample.tree
+        let works = sample.list.works
+        let repo = works[1].id
+        let wave = works[2].id
+        let task = works[3].id
+        let index = tree.sidebarEntries(.init(), active: task)
+        #expect(index.prefix(4).map(\.title) == ["studio", "delivery", "api (north/api)", "api (south/api)"])
+        #expect(index.allSatisfy { tree.isScope($0.work) })
+        #expect(index.filter(\.hidesActive).map(\.id) == [wave])
+        #expect(!index.contains { $0.id == WorkId("repo_old1") })
+        let walks = tree.entryWalks
+        #expect(tree.sidebarEntries(.init(), active: wave).allSatisfy { !$0.hidesActive })
+        #expect(tree.entryWalks == walks)
+        #expect(tree.sidebarEntries(.init(root: repo)).map(\.id) == [wave])
+        #expect(tree.sidebarEntries(.init(root: wave, filter: .waiting)).map(\.title) == ["Sprint", "record-run"])
+        #expect(tree.sidebarEntries(.init(root: WorkId("repo_offline"))).map(\.title) == ["Held reading"])
+    }
+
+    @Test func nestedWaveAppearsOnceAheadOfTasksEvenWhenItsParentTaskIsCollapsed() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let wave = sample.list.works[2].id
+        var records = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sample.list.works)) as? [[String: Any]])
+        let nested = try #require(records.firstIndex { $0["id"] as? String == "working" })
+        records[nested]["short_name"] = "build"
+        records[nested]["parent_id"] = "intermediate"
+        let works = try JSONDecoder().decode([Work].self, from: JSONSerialization.data(withJSONObject: records))
+        let tree = WorkTreeProjection(works: works, machines: sample.machines)
+        let sprint = WorkId("intermediate")
+        let index = tree.sidebarEntries(.init(root: wave))
+        #expect(index.map(\.title) == ["build", "Sprint", "Verify release notes"])
+        #expect(index[1].expanded == false)
+        let expanded = tree.sidebarEntries(.init(root: wave, expanded: [sprint]))
+        #expect(expanded.map(\.title) == ["build", "Sprint", "record-run", "Verify release notes"])
+        #expect(expanded.map(\.depth) == [0, 0, 1, 0])
+        #expect(tree.sidebarEntries(.init(root: wave, filter: .working)).map(\.title) == ["build"])
+    }
+
+    @Test func waveShowsItsOwnCheckpointEvenWhenItsChildrenAreIdle() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let works = sample.list.works
+        let wave = works[2].id
+        var machine = try #require(sample.machines["desk"])
+        var state = try loadFixture("contract_machine_state.json")
+        var report = try #require((state["works"] as? [[String: Any]])?.first)
+        report["work_id"] = wave.rawValue
+        state["works"] = [report]
+        machine.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let tree = WorkTreeProjection(works: works, machines: ["desk": machine])
+        let row = try #require(tree.sidebarEntries(.init()).first { $0.id == wave })
+        #expect(row.execution?.value.workId == wave)
+        #expect(row.execution?.value.status == .waiting)
+        #expect(row.activity.statusFacts.map(\.text) == ["1 waiting"])
+        #expect(row.activity.statusFacts.first?.tone == .warning)
+        #expect(tree.activity(in: wave).waiting == 0)
+    }
+
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let wave = fixture.list.works[2].id
         let task = fixture.list.works[3].id
         try await withPalette(fixture.snapshot) { workWindow, _ in
             let sidebar = WorkSidebarView(window: workWindow)
+            try sidebar.inspect().find(button: "delivery").tap()
+            #expect(workWindow.scope == nil && workWindow.canvas == .work(wave))
             let picker = try sidebar.inspect().find(ViewType.Picker.self)
             try picker.select(value: Optional(wave))
             #expect(workWindow.scope == wave)

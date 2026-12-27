@@ -49,6 +49,7 @@ extension NSView {
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
+        case indexAll = "LoopflowMac.WorkWindowView · All repositories"
         case repoScope = "LoopflowMac.WorkWindowView · Repository scope"
         case waveScope = "LoopflowMac.WorkWindowView · Wave scope"
         case collapsedScope = "LoopflowMac.WorkWindowView · Collapsed scoped sidebar"
@@ -116,7 +117,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .pages, .staleChanges: .review
             case .land: .land
@@ -155,6 +156,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
         }
         static let companion = [
+            desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
             desktop(.waveScope, "scope-wave"),
             desktop(.collapsedScope, "scope-collapsed", .narrow),
@@ -306,7 +308,7 @@ struct OffscreenSnapshotHarnessTests {
                                 if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                             }
                             switch surface.scene {
-                            case .work, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
+                            case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
                                 workWindow.showCompanion(.brief)
                                 visible = stage.brief
                             case .clean: workWindow.showCompanion(.changes); visible = "No changes"

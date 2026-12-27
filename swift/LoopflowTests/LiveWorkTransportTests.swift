@@ -57,6 +57,7 @@ struct LiveWorkTransportTests {
                     store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
                 }
                 let window = store.window()
+                window.setScope(store.projection.scopeParent(of: work))
                 window.reveal(work)
                 window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
                 await window.triage(.complete)

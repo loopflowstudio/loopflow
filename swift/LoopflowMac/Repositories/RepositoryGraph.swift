@@ -39,13 +39,19 @@ enum UsageWindow: String, CaseIterable {
     }
 }
 
-extension RepositorySeat {
-    var status: [MetaLine.Fact] {
+extension WorkTreeProjection.Rollup {
+    var statusFacts: [MetaLine.Fact] {
         var facts: [MetaLine.Fact] = []
-        if activity.waiting > 0 { facts.append(.init("\(activity.waiting) waiting", tone: .warning)) }
-        if activity.stopped > 0 { facts.append(.init("\(activity.stopped) stopped", tone: .failure)) }
-        if activity.working > 0 { facts.append(.init("\(activity.working) working")) }
-        if !activity.staleMachines.isEmpty { facts.append(.init("Last known activity")) }
+        if waiting > 0 { facts.append(.init("\(waiting) waiting", tone: .warning)) }
+        if failed > 0 { facts.append(.init("\(failed) failed", tone: .failure)) }
+        if working > 0 { facts.append(.init("\(working) working")) }
+        if stopped > failed { facts.append(.init("\(stopped - failed) stopped")) }
+        if !staleMachines.isEmpty { facts.append(.init("Last known activity")) }
+        return facts
+    }
+
+    func repositoryStatus(usage: RepositoryUsage?) -> [MetaLine.Fact] {
+        var facts = statusFacts
         if facts.isEmpty, let last = usage?.lastActivityAt {
             // Older daily rollups give a UTC day, not a time of day.
             if let week = usage?.series.days7, week.buckets.contains(where: {
@@ -61,6 +67,10 @@ extension RepositorySeat {
         }
         return facts
     }
+}
+
+extension RepositorySeat {
+    var status: [MetaLine.Fact] { activity.repositoryStatus(usage: usage) }
 
     var monthTotal: String {
         guard let totals = usage?.series.days30.totals, totals.turns > 0 else { return "No tokens this month" }

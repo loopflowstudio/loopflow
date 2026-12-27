@@ -8,7 +8,8 @@ import Loopflow
 public final class MobilePanelDeck {
     public enum HomePage { case waiting, work }
     public var homePage = HomePage.waiting
-    public var agentsExpanded = false
+    // The outer nil folds every level. The inner nil identifies the root.
+    private var agentsLevel: WorkId??
     public private(set) var agentsJump = 0
     public private(set) var workNavigationRevision = 0
 
@@ -34,13 +35,30 @@ public final class MobilePanelDeck {
 
     public init() {}
 
+    public func agentsExpanded(at level: WorkId?) -> Bool {
+        agentsLevel == .some(level)
+    }
+
+    public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {
+        if expanded {
+            agentsLevel = .some(level)
+        } else if agentsExpanded(at: level) {
+            agentsLevel = nil
+        }
+    }
+
+    public func foldAgents(outside scope: WorkId?) {
+        if !agentsExpanded(at: scope) { agentsLevel = nil }
+    }
+
     public func jumpToAgents(replacingWorkNavigation: Bool = false) {
-        agentsExpanded = true
+        agentsLevel = .some(nil)
         agentsJump += 1
         if replacingWorkNavigation { workNavigationRevision = agentsJump }
     }
 
     public func select(_ task: MobileTask) {
+        agentsLevel = nil
         homePage = .work
         self.task = task
         rest(on: task.primarySession == nil ? .companion : .chat)

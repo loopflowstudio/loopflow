@@ -24,13 +24,71 @@ struct MobilePanelDeckTests {
         #expect(deck.resting == .chat)
     }
 
+    @Test func onlyOneLevelShowsAgentsEvenWhenAnEndedScopeFallsBackToRoot() {
+        let deck = MobilePanelDeck()
+        let repo = WorkId("repo_studio")
+        #expect(!deck.agentsExpanded(at: nil))
+        #expect(!deck.agentsExpanded(at: repo))
+
+        deck.setAgentsExpanded(true, at: nil)
+        #expect(deck.agentsExpanded(at: nil))
+        #expect(!deck.agentsExpanded(at: repo))
+
+        deck.setAgentsExpanded(true, at: repo)
+        // An ended scope can reveal root without a navigation event.
+        #expect(!deck.agentsExpanded(at: nil))
+        deck.setAgentsExpanded(false, at: nil)
+        #expect(deck.agentsExpanded(at: repo))
+    }
+
+    @Test func leavingALevelFoldsAgentsUntilReopened() {
+        let deck = MobilePanelDeck()
+        let repo = WorkId("repo_studio")
+        let other = WorkId("repo_other")
+        let moves: [(WorkId?, WorkId?)] = [(nil, repo), (repo, nil), (repo, other)]
+        for (from, to) in moves {
+            deck.setAgentsExpanded(true, at: from)
+            deck.foldAgents(outside: from)
+            #expect(deck.agentsExpanded(at: from))
+            deck.foldAgents(outside: to)
+            #expect(!deck.agentsExpanded(at: to))
+            deck.foldAgents(outside: from)
+            #expect(!deck.agentsExpanded(at: from))
+        }
+    }
+
+    @Test func switcherOpensRootWhetherScopeChangesBeforeOrAfterTheJump() {
+        let deck = MobilePanelDeck()
+        let repo = WorkId("repo_studio")
+        deck.setAgentsExpanded(true, at: repo)
+        deck.foldAgents(outside: nil)
+        deck.jumpToAgents()
+        #expect(deck.agentsExpanded(at: nil))
+
+        deck.setAgentsExpanded(true, at: repo)
+        deck.jumpToAgents()
+        deck.foldAgents(outside: nil)
+        #expect(deck.agentsExpanded(at: nil))
+        #expect(!deck.agentsExpanded(at: repo))
+    }
+
+    @Test func openingWorkFoldsAgentsWithoutChangingScope() {
+        let deck = MobilePanelDeck()
+        for level: WorkId? in [nil, WorkId("repo_studio")] {
+            deck.setAgentsExpanded(true, at: level)
+            deck.select(task())
+            #expect(!deck.agentsExpanded(at: level))
+        }
+    }
+
     @Test func everySwitcherJumpUnfoldsAgentsAndRequestsPositioning() {
         let deck = MobilePanelDeck()
-        deck.agentsExpanded = true
+        deck.setAgentsExpanded(true, at: nil)
         #expect(deck.agentsJump == 0)
-        deck.agentsExpanded = false
+        deck.setAgentsExpanded(false, at: nil)
+        #expect(!deck.agentsExpanded(at: nil))
         deck.jumpToAgents()
-        #expect(deck.agentsExpanded)
+        #expect(deck.agentsExpanded(at: nil))
         #expect(deck.agentsJump == 1)
         deck.jumpToAgents()
         #expect(deck.agentsJump == 2)

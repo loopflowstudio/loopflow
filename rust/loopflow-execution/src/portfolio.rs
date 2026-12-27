@@ -345,13 +345,19 @@ fn change_at(
             return Ok(portfolio);
         }
         Remove { path } => {
-            let path = membership_path(path, directory)?;
+            // A linked worktree may have replaced the saved checkout. Never
+            // redirect removal to the worktree's main repository.
+            let sent = directory.join(crate::repo::expand_home(path)?);
+            let live = location::live_checkout(&sent)?;
+            let path = absolute(path, directory)?;
             return edit_selection(home, directory, |list, _| {
-                let explicit = list
-                    .as_mut()
-                    .is_some_and(|list| list.remove(directory, |saved| saved == path));
-                if crate::observe::try_canonicalize(&path)?.is_none() {
-                    if !store.remove_registration(&path.to_string_lossy())? && !explicit {
+                let explicit = list.as_mut().is_some_and(|list| {
+                    list.remove(directory, |saved| saved == sent || saved == path)
+                });
+                if live.is_none() {
+                    let removed = store.remove_registration(&sent.to_string_lossy())?
+                        || (path != sent && store.remove_registration(&path.to_string_lossy())?);
+                    if !removed && !explicit {
                         bail!(
                             "No checkout registered at {} on this Machine.",
                             path.display()
@@ -598,6 +604,60 @@ mod tests {
             .is_none());
     }
 
+    fn occupy_saved_path(source: &Path, linked: bool) {
+        if linked {
+            let other = repo(&source.parent().unwrap().join(".other"));
+            git(
+                &other,
+                &["worktree", "add", "--detach", source.to_str().unwrap()],
+            );
+        } else {
+            fs::create_dir(source).unwrap();
+        }
+    }
+
+    #[test]
+    fn remove_forgets_only_the_saved_registration_and_leaves_its_occupant_intact() {
+        for (manual, linked) in [(false, false), (false, true), (true, false), (true, true)] {
+            let fixture = tempfile::tempdir().unwrap();
+            let home = fixture.path().canonicalize().unwrap();
+            let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+            let change = |command| change_at(&store, &home, &command, &home);
+            let source = repo(&home.join("payments"));
+            let saved = source.to_str().unwrap();
+            let selected = super::location::ensure_repository(&store, saved).unwrap();
+            if manual {
+                change(Manual).unwrap();
+                change(Add {
+                    paths: vec![source.clone()],
+                })
+                .unwrap();
+            }
+            fs::rename(&source, home.join("moved")).unwrap();
+            occupy_saved_path(&source, linked);
+            let remove = || {
+                change(Remove {
+                    path: source.clone(),
+                })
+            };
+            if !linked {
+                let marker = source.join(".git");
+                std::os::unix::fs::symlink(".git", &marker).unwrap();
+                assert!(remove().unwrap_err().is::<std::io::Error>());
+                assert!(!store.repository_checkout_record(&selected).unwrap().removed);
+                fs::remove_file(marker).unwrap();
+            }
+            let removed = remove().unwrap();
+            assert_eq!(removed.configured, manual);
+            assert!(removed.repos.iter().all(|repo| !repo.explicitly_added));
+            assert!(store.repository_checkout_record(&selected).unwrap().removed);
+            assert!(source.is_dir());
+            if linked {
+                git(&source, &["status", "--porcelain"]);
+            }
+        }
+    }
+
     #[test]
     fn reconnect_uses_the_reported_path_and_preserves_the_selected_identity() {
         use crate::ops::machine_state::repository_registrations;
@@ -605,7 +665,7 @@ mod tests {
         use loopflow_model::contract::RegistrationStanding::*;
         use loopflow_model::durable::RepositoryId;
 
-        for manual in [false, true] {
+        for (manual, linked) in [(false, false), (false, true), (true, false), (true, true)] {
             let Some(fixture) = loopflow_storage::test_fixture::persistent_home() else {
                 return;
             };
@@ -644,7 +704,10 @@ mod tests {
             };
             let moved = root.join("payments-api");
             fs::rename(&source, &moved).unwrap();
+            occupy_saved_path(&source, linked);
+            let before = crate::observe::thread_spawns();
             let missing = read();
+            assert_eq!(crate::observe::thread_spawns(), before);
             assert_eq!(missing.standing, CheckoutMissing);
             assert_eq!(missing.found_at, [moved.to_str().unwrap()]);
             assert_eq!(

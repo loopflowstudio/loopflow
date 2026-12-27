@@ -761,9 +761,11 @@ A checkout is `checkout_missing` whenever its saved path holds no main Git
 checkout, whether the path is gone or something else now sits there (for
 example, an empty directory, regular file, subdirectory of another repository,
 bare repo, or linked worktree). A symlink to a live main checkout stays
-`current`; a path that cannot be resolved or whose `.git` cannot be checked
-stays `current` with `Checkout unreadable at <path>.`, and `remove` returns the
-I/O error.
+`current`. If the Machine encounters an I/O error resolving the path or
+checking whether its `.git` entry exists, the row stays `current` with
+`Checkout unreadable at <path>.` and `remove` returns the error. If the entry
+exists but Git cannot identify a main checkout there, the row is
+`checkout_missing`.
 
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
 can still return it with `explicitly_added: false`. A missing checkout can be

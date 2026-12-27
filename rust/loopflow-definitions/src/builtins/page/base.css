@@ -771,20 +771,21 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 .lf-sidebar-item textarea { background: var(--lf-surface); }
 
-/* Top-right Comments toggle + collapsible slide-over sidebar */
-.lf-comments-toggle {
+/* Review controls and collapsible slide-over sidebar */
+.lf-review-tools {
   position: fixed;
   top: 12px;
   right: 16px;
   z-index: 920;
+  display: flex;
+  gap: 6px;
+}
+
+.lf-review-tools button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--lf-border-strong);
-  background: var(--lf-surface);
-  color: var(--lf-text);
   font-size: 12.5px;
   font-weight: 500;
   box-shadow: var(--lf-shadow-sm);
@@ -796,13 +797,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--lf-accent);
-  color: var(--lf-accent-text);
-  font-size: 11px;
+  color: var(--lf-accent-ink);
   font-weight: 600;
 }
 
@@ -1002,7 +997,32 @@ button.lf-btn-quiet[aria-pressed="true"] {
 .lf-dock-status.is-error { color: var(--lf-failure-ink); }
 .lf-dock-status.is-ok { color: var(--lf-success-ink); }
 
-/* Visual notes use the capture's coordinate space, including after a resize. */
+/* HTML marks float over the document. Image marks scale with the capture. */
+.lf-marking, .lf-marking * {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body > :is(.lf-mark, .lf-mark-preview, .lf-mark-outline) { z-index: 910; }
+.lf-mark-outline {
+  position: absolute;
+  pointer-events: none;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+.lf-mark-outline::before {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  max-width: min(320px, var(--label-width));
+  padding: 2px 6px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lf-capture {
   position: relative;
   display: block;

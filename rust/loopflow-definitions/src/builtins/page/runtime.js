@@ -36,7 +36,10 @@
       const src = img.dataset.lfSrc;
       if (!captures.has(src)) captures.set(src, []);
       captures.get(src).push(img);
-      wireImage(img);
+      const layer = el("span", "lf-capture");
+      img.replaceWith(layer);
+      layer.append(img);
+      img.draggable = false;
     }
     function unavailable(img) {
       const notice = document.createElement("p");
@@ -201,6 +204,7 @@
       for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
       for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
       redrawMaps();
+      placeElementMarks();
     }
 
     function select(keys) {
@@ -430,7 +434,14 @@
     return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
   }
 
+  function jumpToNote(note) {
+    const mark = elementMarks.get(note.id);
+    if (mark) revealElement(mark.node);
+    pulseElement(mark ? mark.shape : noteAnchorElement(note));
+  }
+
   function noteAnchorElement(note) {
+    if (note.target?.selector) return elementMarks.get(note.id)?.node || null;
     if (note.kind === "line") return rowsForLineNote(note)[0] || null;
     const scope = panels.get(note.panel) || mainEl;
     return scope.querySelector('[data-lf-note-id="' + CSS.escape(note.id) + '"]');
@@ -470,7 +481,7 @@
     const entries = [];
     for (const note of notesInDocumentOrder()) {
       const text = oneLine(note.text);
-      const jump = () => pulseElement(noteAnchorElement(note));
+      const jump = () => jumpToNote(note);
       const remove = () => deleteNote(note.id);
       if (note.kind === "mark") {
         const suffix = text ? " — " + text : "";
@@ -1233,7 +1244,12 @@
   }
 
   function markTarget(note) {
-    return "`" + note.target.src + "` " + formatRect(note.rect);
+    const { src, selector, region, label } = note.target;
+    if (src) return "`" + src + "` " + formatRect(note.rect);
+    const css = "`" + selector + "`";
+    const location = region ? '`data-region="' + region + '"` (' + css + ')' : css;
+    const box = note.rect.w === 1 && note.rect.h === 1 ? "" : " " + formatRect(note.rect);
+    return location + box + (label ? ' “' + label + '”' : "");
   }
 
   function imageMarks(notes) {
@@ -1257,15 +1273,20 @@
     };
   }
 
-  function positionMark(shape, { x, y, w, h }) {
+  function positionMark(shape, { x, y, w, h }, bounds) {
     const pct = (v) => (100 * v) + "%";
-    Object.assign(shape.style, { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
+    Object.assign(shape.style, bounds ? {
+      left: scrollX + bounds.left + x * bounds.width + "px",
+      top: scrollY + bounds.top + y * bounds.height + "px",
+      width: w * bounds.width + "px",
+      height: h * bounds.height + "px",
+    } : { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
     shape.classList.toggle("is-box", Boolean(w || h));
   }
 
   function drawMark(layer, note) {
     const shape = el("span", "lf-mark");
-    positionMark(shape, note.rect);
+    if (note.target.src) positionMark(shape, note.rect);
     const badge = makeButton(String(note.n), (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -1275,28 +1296,83 @@
     badge.dataset.lfNoteId = note.id;
     shape.append(badge);
     layer.append(shape);
+    return shape;
+  }
+
+  // Skip the transient spans inserted by prose highlighting. A selector must
+  // keep finding the authored element after a reload or deleting another note.
+  function elementSelector(node) {
+    const parts = [];
+    while (node !== mainEl) {
+      const id = node.id && "#" + CSS.escape(node.id);
+      if (id && document.querySelectorAll(id).length === 1) return [id, ...parts].join(" > ");
+      const tag = CSS.escape(node.localName);
+      const siblings = Array.from(node.parentElement.children).filter(
+        (child) => child.localName === node.localName && !child.matches(".lf-hl")
+      );
+      let part = tag === "span" ? "span:not(.lf-hl)" : tag;
+      if (siblings.length > 1) {
+        const i = siblings.indexOf(node) + 1;
+        part = tag + (tag === "span" ? ":nth-child(" + i + " of span:not(.lf-hl))" : ":nth-of-type(" + i + ")");
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return ["main.lf-page", ...parts].join(" > ");
+  }
+
+  function elementTarget(node) {
+    return {
+      selector: elementSelector(node),
+      region: node.closest("[data-region]")?.dataset.region || "",
+      label: truncate(node.getAttribute("aria-label") || node.innerText, 60),
+    };
+  }
+
+  // Keep badges out of authored controls, table rows and text selections.
+  // Use document coordinates so ordinary scrolling requires no layout work.
+  const elementMarks = new Map();
+  const markObserver = new ResizeObserver(placeElementMarks);
+  function placeElementMarks() {
+    for (const { node, shape, rect } of elementMarks.values()) {
+      const bounds = node.getBoundingClientRect();
+      shape.hidden = !bounds.width || !bounds.height;
+      if (!shape.hidden) positionMark(shape, rect, bounds);
+    }
   }
 
   let lastMarks = "";
   function renderMarks() {
-    const marks = imageMarks(state.notes);
-    const signature = JSON.stringify([...marks]);
+    const marks = state.notes.filter((note) => note.kind === "mark");
+    const signature = JSON.stringify(marks);
     if (signature === lastMarks) return;
     lastMarks = signature;
     mainEl.querySelectorAll(".lf-mark").forEach((node) => node.remove());
-    for (const [src, notes] of marks) {
-      for (const img of captures.get(src) || []) {
-        if (!img.isConnected) continue;
-        for (const note of notes) drawMark(img.parentElement, note);
+    markObserver.disconnect();
+    for (const { shape } of elementMarks.values()) shape.remove();
+    elementMarks.clear();
+    for (const note of marks) {
+      if (note.target.src) {
+        for (const img of captures.get(note.target.src) || []) {
+          if (img.isConnected) drawMark(img.parentElement, note);
+        }
+      } else {
+        const node = document.querySelector(note.target.selector);
+        if (!node || !mainEl.contains(node)) continue;
+        const shape = drawMark(document.body, note);
+        elementMarks.set(note.id, { node, shape, rect: note.rect });
+        markObserver.observe(node);
       }
     }
+    if (elementMarks.size) markObserver.observe(mainEl);
+    placeElementMarks();
   }
 
   let pendingShape = null;
-  function composeMark(layer, target, rect, preview) {
+  function composeMark(anchor, target, rect, preview) {
     const note = {
       kind: "mark", n: state.nextMark, target, rect, tag: "",
-      panel: panelScope(layer).getAttribute("data-panel") || undefined,
+      panel: panelScope(anchor).getAttribute("data-panel") || undefined,
     };
     openFloatingComposer(preview.getBoundingClientRect(), {
       anchorLabel: formatNoteAnchorLabel(note),
@@ -1310,47 +1386,119 @@
     pendingShape = preview;
   }
 
-  function wireImage(img) {
-    const layer = el("span", "lf-capture");
-    img.replaceWith(layer);
-    layer.append(img);
-    img.draggable = false;
-    img.addEventListener("click", (e) => e.preventDefault());
-    let start, preview;
+  let marking = false;
+  const markToggle = makeButton("Mark", () => setMarking(!marking), "lf-mark-toggle");
+  markToggle.title = "Mark an element or drag a box (M)";
+  markToggle.setAttribute("aria-keyshortcuts", "m");
+  setPressed(markToggle, false);
+  const outline = el("span", "lf-mark-outline");
+  let hovered = null;
+
+  function highlight(node) {
+    if (node === hovered) return;
+    hovered = node;
+    if (!node) return outline.remove();
+    outline.dataset.label = node.closest("[data-region]")?.dataset.region || elementSelector(node);
+    document.body.append(outline);
+    const bounds = node.getBoundingClientRect();
+    positionMark(outline, wholeElement, bounds);
+    outline.style.setProperty("--label-width", Math.max(0, innerWidth - bounds.left - 8) + "px");
+  }
+
+  function setMarking(active) {
+    marking = active;
+    setPressed(markToggle, active);
+    mainEl.classList.toggle("lf-marking", active);
+    highlight(null);
+    dismissFloats();
+    hideHoverCard();
+    clearPendingSelection();
+    clearSelection();
+  }
+
+  const wholeElement = { x: 0, y: 0, w: 1, h: 1 };
+
+  function markableElement(target) {
+    if (!marking || target.closest("img, .lf-capture, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
+    return target.closest(".lf-hl")?.parentElement || target;
+  }
+
+  function containingElement(node, start, end) {
+    while (node !== mainEl) {
+      const b = node.getBoundingClientRect();
+      const inside = (p) => p.clientX >= b.left && p.clientX <= b.right && p.clientY >= b.top && p.clientY <= b.bottom;
+      if (inside(start) && inside(end)) break;
+      node = node.parentElement;
+    }
+    return node;
+  }
+
+  function wireMarks() {
+    let start, preview, node, image;
     function cancel() {
       preview?.remove();
       preview = start = null;
     }
-    img.addEventListener("pointerdown", (e) => {
-      if (!img.naturalWidth || e.button !== 0 || !e.isPrimary) return;
+    document.addEventListener("keydown", (e) => {
+      if (start && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        cancel();
+      }
+    }, true);
+    mainEl.addEventListener("pointerleave", () => highlight(null));
+    mainEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      image = e.target.matches("img[data-lf-src]") && e.target.naturalWidth > 0;
+      node = image ? e.target : markableElement(e.target);
+      if (!node) return;
       e.preventDefault();
+      highlight(null);
       dismissFloats();
       clearPendingSelection();
       clearSelection();
       hideHoverCard();
-      img.setPointerCapture(e.pointerId);
+      mainEl.setPointerCapture(e.pointerId);
       start = e;
       preview = el("span", "lf-mark-preview");
-      layer.append(preview);
-      positionMark(preview, normalizedRect(img.getBoundingClientRect(), start, start));
+      (image ? node.parentElement : document.body).append(preview);
+      update(e);
     });
+
     function update(e) {
       const drag = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= 6;
-      const rect = normalizedRect(img.getBoundingClientRect(), start, drag ? e : start);
-      positionMark(preview, rect);
-      return rect;
+      if (drag && e.pointerType === "touch") return cancel();
+      const anchor = image || !drag ? node : containingElement(node, start, e);
+      const bounds = anchor.getBoundingClientRect();
+      const rect = image || drag ? normalizedRect(bounds, start, drag ? e : start) : wholeElement;
+      positionMark(preview, rect, image ? null : bounds);
+      return { anchor, rect };
     }
-    img.addEventListener("pointermove", (e) => {
-      if (start?.pointerId === e.pointerId && e.pointerType !== "touch") update(e);
+    mainEl.addEventListener("pointermove", (e) => {
+      if (start?.pointerId === e.pointerId) update(e);
+      else if (!start && e.pointerType !== "touch" && !floatComposer) highlight(markableElement(e.target));
     });
-    img.addEventListener("pointerup", (e) => {
+    mainEl.addEventListener("pointerup", (e) => {
       if (start?.pointerId !== e.pointerId) return;
-      const rect = update(e);
-      if (e.pointerType === "touch" && (rect.w || rect.h)) return cancel();
-      composeMark(layer, { src: img.dataset.lfSrc }, rect, preview);
+      const result = update(e);
+      if (!result) return;
+      const target = image ? { src: node.dataset.lfSrc } : elementTarget(result.anchor);
+      composeMark(result.anchor, target, result.rect, preview);
       preview = start = null;
     });
-    img.addEventListener("lostpointercapture", cancel);
+    mainEl.addEventListener("lostpointercapture", cancel);
+    // A mark on a link, panel switch or action must never activate it.
+    mainEl.addEventListener("click", (e) => {
+      if (markableElement(e.target) || e.target.matches("img[data-lf-src]")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    mainEl.addEventListener("scroll", placeElementMarks, true);
+    window.addEventListener("resize", () => {
+      highlight(null);
+      placeElementMarks();
+    });
+    mainEl.addEventListener("toggle", placeElementMarks, true);
   }
 
   async function renderComposite(src, notes) {
@@ -1704,7 +1852,8 @@
       }
     });
 
-    mainEl.addEventListener("mouseover", (event) => {
+    document.addEventListener("mouseover", (event) => {
+      if (marking && !event.target.closest(".lf-mark-number")) return;
       const hl = event.target.closest("[data-lf-note-id]");
       if (hl) {
         const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
@@ -1720,7 +1869,7 @@
       }
     });
 
-    mainEl.addEventListener("mouseout", (event) => {
+    document.addEventListener("mouseout", (event) => {
       if (event.target.closest("[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
         hoverHideTimer = setTimeout(hideHoverCard, 220);
       }
@@ -1882,7 +2031,7 @@
       el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
       sidebarListEl
     );
-    document.body.append(commentsToggleBtn, sidebarEl);
+    document.body.append(el("div", "lf-review-tools", markToggle, commentsToggleBtn), sidebarEl);
   }
 
   function openSidebar(focusNoteId) {
@@ -1913,7 +2062,7 @@
       sidebarListEl.append(
         el("div", {
           cls: "lf-sidebar-empty",
-          text: "No comments yet. Drag across text or click + on a code line to leave one.",
+          text: "Select text, click + on a code line, or use Mark to leave a comment.",
         })
       );
       return;
@@ -1927,7 +2076,7 @@
           attrs: { "data-lf-sidebar-note": note.id },
           on: {
             click: (e) => {
-              if (!e.target.closest("button, textarea")) pulseElement(noteAnchorElement(note));
+              if (!e.target.closest("button, textarea")) jumpToNote(note);
             },
           },
         },
@@ -2232,11 +2381,15 @@
     }
 
     if (event.key === "Escape") {
-      if (floatComposer || floatPill || hoverCardEl) {
+      if (floatComposer || floatPill) {
         dismissFloats();
         hideHoverCard();
       } else if (sidebarOpen) {
         closeSidebar();
+      } else if (marking) {
+        setMarking(false);
+      } else {
+        hideHoverCard();
       }
       return;
     }
@@ -2245,10 +2398,16 @@
       !event.metaKey &&
       !event.ctrlKey &&
       !event.altKey &&
-      event.key.toLowerCase() === "c" &&
-      pendingSelection &&
-      !(document.activeElement && document.activeElement.closest("input, textarea"))
+      !event.repeat &&
+      !event.isComposing &&
+      !event.target.closest("input, textarea, select, [contenteditable]")
     ) {
+      if (event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        setMarking(!marking);
+        return;
+      }
+      if (event.key.toLowerCase() !== "c" || !pendingSelection) return;
       event.preventDefault();
       const selInfo = pendingSelection;
       dismissFloatPill();
@@ -2261,6 +2420,7 @@
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();
+  wireMarks();
   renderSidebar();
 
   if (desktopHandler) {

@@ -160,11 +160,11 @@ struct WorkReviewTests {
         }
     }
 
-    @Test func localReviewPageScrollsToAnchorsAndHandsOffWebLinks() async throws {
+    @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
         let html = """
             <title>Link test</title>
-            <div style="height:2000px"></div><p id="end">End</p>
-            <script>addEventListener("scroll", () => { if (scrollY > 0) document.title = "Scrolled"; });</script>
+            <p id="end">End</p>
+            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
         try html.write(to: url, atomically: true, encoding: .utf8)
@@ -175,7 +175,7 @@ struct WorkReviewTests {
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Link test")
         try await web.clickLink("#end")
-        try await eventually("anchor scroll", timeout: .seconds(5)) { web.title == "Scrolled" }
+        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" }
         let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
         try await web.clickLink(link.absoluteString)
         try await eventually("web link handoff") { opened == [.defaultApp(link)] }

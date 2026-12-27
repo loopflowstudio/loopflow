@@ -397,7 +397,7 @@ $ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
 session_21fe…  Fix paging: switched live, same process
 
 $ lf -b restart session_675c… -a claude:sonnet
-session_675c…  CI under five: continues on claude:sonnet after its turn
+session_675c…  CI under five: continues on Claude · sonnet after its turn
 ```
 
 Single-target interactive calls (without `--on`, `--all`, or `-b`) start a

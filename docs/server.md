@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 46 requires an exact match
-(`x-revision: 46`, `x-min-revision: 46`). Older clients receive `incompatible`.
+servers together. Protocol revision 47 requires an exact match
+(`x-revision: 47`, `x-min-revision: 47`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -263,7 +263,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
 | `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
-| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
+| `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models (`id`, `monospace`, `is_default`), and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
 ### Client envelope, idempotency, and replay
 
@@ -607,10 +607,30 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
+Every surface uses one Rust-formatted agent name: **`{Harness} · {model}`**, or
+**`{Harness}`** alone when running the harness's default without an explicit
+model choice (for example `"Claude"`). Known harnesses display as `Claude`,
+`Codex`, `OpenCode`, `Pi`, and `Antigravity`; unknown harness names fall back
+to their trimmed identifier.
+
+`TranscriptSession.agent` (`session.transcript`) and
+`SessionSwitchResult.agent` (`session.restart`) carry this name as a
+required-nullable `HarnessModel` (`HarnessModel | null`):
+
+```json
+{"harness": "codex", "model": "gpt-6.2-sol", "harness_label": "Codex", "label": "Codex · gpt-6.2-sol"}
+```
+
+`SessionSwitchResult.receipt` names the target with `agent.label` (such as
+`"continues on Codex · gpt-6.2-sol after its turn"`) and is `null` when
+`agent` is `null`. In `harness.catalog`, each discovered `HarnessModelOption`
+carries `id`, `monospace`, and `is_default`, so picker rows display the same
+model ID shown in `agent.label` and accepted by `-a`.
+
 `WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
-live agent running the primary Run's current step on that Machine. Read it at
-`.execution.agent` in `lf work show <ID> --json` or at
-`.machines[].reading.value.works[].agent` in `lf machine state --json` for
+live agent running the primary Run's current step on that Machine using the
+same `label` format. Read it at `.execution.agent` in `lf work show <ID> --json`
+or at `.machines[].reading.value.works[].agent` in `lf machine state --json` for
 Machines with a reading.
 
 ```json
@@ -618,9 +638,9 @@ Machines with a reading.
 ```
 
 `model` is `null` when the harness runs its default without an explicit model
-choice, and `label` falls back to the harness display name alone (such as
-`"Claude"`). Waiting, stopped, between-steps, and idle rows report
-`agent: null`, even when the Work's primary conversation is open.
+choice, and `label` falls back to the harness display name alone. Waiting,
+stopped, between-steps, and idle rows report `agent: null`, even when the
+Work's primary conversation is open.
 
 Rust uses the first matching row to set the Run fields on `WorkExecution`.
 
@@ -745,6 +765,7 @@ Workspace at once.
 $ lf machine state
 Laptop
   LOO-12 (attended): Waiting for your reply at ship-review.
+  LOO-13: Running implement on code. · Codex · gpt-6.2-sol
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
   LOO-15 (attended): Waiting for your reply at explore.
@@ -752,6 +773,7 @@ mini: as of 14:22
 $ lf work abandon LOO-12
 $ lf machine state
 Laptop
+  LOO-13: Running implement on code. · Codex · gpt-6.2-sol
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 mini: as of 14:22
   LOO-15 (attended): Waiting for your reply at explore.
@@ -761,6 +783,11 @@ feature ended.
   1. explore (Succeeded) · Session session_9f2a… · exit 0
   2. ship-review (Interrupted) · step_18a2… · generation 1
 ```
+
+When a step is actively running (`agent` is non-null), plain `lf machine state`
+(not `--ready`) and `lf work show` append ` · <agent.label>` to the execution
+sentence (before ` · auto: …` in `lf work show`). Waiting, stopped, and idle
+rows omit it.
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
 once a newer primary Run supersedes it. Run detail also includes each step's

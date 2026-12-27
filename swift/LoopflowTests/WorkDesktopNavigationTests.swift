@@ -710,12 +710,17 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let snapshot = await fixture.snapshot()
+        var snapshot = await fixture.snapshot()
+        for machine in snapshot.machines.keys { snapshot.machines[machine]?.stateReach = .live }
         let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
         let projection = workWindow.store.projection
-        let work = try #require(projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+        let work = try #require(projection.waiting.first?.work)
         let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-        let address = try #require(projection.chatSessions(for: .work(work)).first)
+        let address = try #require(projection.primarySession(for: work))
+        let sessions = projection.chatSessions(for: .work(work))
+        let other = try #require(sessions.dropFirst().first)
+        let panes = try #require(workWindow.deck.panes(for: .work(work), sessions: sessions))
+        panes.openBeside(other, from: address)
         let key = workWindow.deck.transcriptKey(for: address, in: projection)
         let link = try #require(URL(string: "https://example.com/design"))
         let file = directory.appending(path: "Screen capture.png")
@@ -760,7 +765,7 @@ struct WorkDesktopNavigationTests {
         try await workWindow.stageDrop(.url(file), onto: work)
         try await workWindow.stageDrop(.image(png), onto: work)
         #expect(workWindow.canvas == .portfolio)
-        #expect(workWindow.notices.current?.text == "Staged in fixture-4 draft")
+        #expect(workWindow.notices.current?.text == "Staged in \(projection.title(for: .work(work))) draft")
         let reopened = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
         let restored = await reopened.deck.transcripts.open(key, query: reopened.deck.query)
         let parts = restored.model.draft.components(separatedBy: "\n\n")
@@ -791,6 +796,7 @@ struct WorkDesktopNavigationTests {
             let second = try #require(sessions.dropFirst().first)
             let panes = try #require(window.deck.panes(for: selection, sessions: sessions))
             panes.openBeside(second, from: first)
+            window.navigate(to: .init(place: selection))
             let key = window.deck.transcriptKey(for: second, in: projection)
             let directory = window.store.imageDirectory.deletingLastPathComponent()
             let url = key.file(in: directory.appending(path: "session-chat-drafts"))
@@ -821,31 +827,36 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func endedHeadlessSessionReturnsItsDropToTheWorkFooter() async throws {
-        try await withLiveFixture { window, _ in
+    @Test(arguments: [false, true])
+    func unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen: Bool) async throws {
+        try await withLiveFixture { window, fixture in
             let projection = window.store.projection
             let work = try #require(projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let selection = ViewAddress.Place.work(work)
-            let address = try #require(projection.chatSessions(for: selection).first)
+            let sessions = projection.chatSessions(for: selection)
+            let address = try #require(sessions.first)
+            #expect(sessions.count == 1 && projection.primarySession(for: work) == nil)
             let key = window.deck.transcriptKey(for: address, in: projection)
-            let transcript = await window.deck.transcripts.open(key, query: window.deck.query)
-            let model = transcript.model
-            model.apply(.available(ChatTranscript(source: .read, session: .init(
-                interactive: false, title: "Worker", skill: nil, endedAt: nil, harness: nil, model: nil, modelSwitch: nil))))
-            try await window.stageDrop(.text("Review this"), onto: work)
-            #expect(model.draft == "Review this")
-            model.apply(.available(ChatTranscript(source: .read, session: .init(
-                interactive: false, title: "Worker", skill: nil, endedAt: UnixSeconds(rawValue: 42),
-                harness: nil, model: nil, modelSwitch: nil))))
-            let pane = try #require(window.deck.presentation(for: address, reading: nil, in: projection))
-            #expect(pane.isEndedHeadless)
-            let composer = window.composer(for: selection)
-            composer.recoverDraft(from: transcript, to: WorkSteerTarget(.work(workId: work), title: "Worker", machine: nil))
-            #expect(model.draft.isEmpty && composer.draft == "Review this")
             let directory = window.store.imageDirectory.deletingLastPathComponent()
-            #expect(!FileManager.default.fileExists(atPath: key.file(in: directory.appending(path: "session-chat-drafts")).path))
-            try await window.stageDrop(.text("And this"), onto: work)
-            #expect(composer.draft == "Review this\n\nAnd this")
+            let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+            try await window.stageDrop(.text("Review this"), onto: work)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+            let composer = window.composer(for: selection)
+            #expect(composer.draft == "Review this")
+
+            if endsBeforeOpen {
+                try await fixture.removeSessions(from: work)
+                try await awaitWorkChange { window.store.projection.chatSessions(for: selection).isEmpty }
+            }
+            let open = try #require(window.notices.current?.action)
+            open.perform()
+            #expect(window.canvas == selection)
+            #expect(window.composer(for: window.canvas).draft == "Review this")
+            guard !endsBeforeOpen else { return }
+
+            let transcript = await window.deck.transcripts.open(key, query: window.deck.query)
+            try composer.moveDraft(to: transcript)
+            #expect(composer.draft.isEmpty && transcript.model.draft == "Review this")
         }
     }
 

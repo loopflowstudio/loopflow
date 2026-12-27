@@ -371,7 +371,7 @@ final class WorkWindow {
         let title = store.projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: store.imageDirectory)
         let composer = composer(for: selection)
-        let destination = await dropDestination(for: selection)
+        let destination = await dropDestination(for: id)
         do {
             if let destination {
                 try composer.moveDraft(to: destination.transcript, appending: text)
@@ -395,19 +395,19 @@ final class WorkWindow {
         }))
     }
 
-    private func dropDestination(for selection: ViewAddress.Place) async
+    private func dropDestination(for id: WorkId) async
         -> (address: WorkTreeProjection.SessionAddress, transcript: SessionTranscriptStore)? {
-        var candidates = store.projection.chatSessions(for: selection)
-        if let focused = deck.existingPanes(for: selection)?.focused, let index = candidates.firstIndex(of: focused) {
-            candidates.remove(at: index)
-            candidates.insert(focused, at: 0)
+        let projection = store.projection
+        let selection = ViewAddress.Place.work(id)
+        if canvas == selection, let focused = deck.existingPanes(for: selection)?.focused,
+           projection.work(for: focused) == id,
+           let pane = deck.presentation(for: focused, reading: nil, in: projection), pane.ownsChatComposer {
+            return (focused, await deck.transcripts.open(pane.key, query: deck.query))
         }
-        for address in candidates {
-            let key = deck.transcriptKey(for: address, in: store.projection)
-            let transcript = await deck.transcripts.open(key, query: deck.query)
-            if transcript.model.session?.isEndedHeadless != true { return (address, transcript) }
-        }
-        return nil
+        // An unmounted step can disappear from the Machine's list before the Work opens.
+        guard let primary = projection.primarySession(for: id) else { return nil }
+        let key = deck.transcriptKey(for: primary, in: projection)
+        return (primary, await deck.transcripts.open(key, query: deck.query))
     }
 
     func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {

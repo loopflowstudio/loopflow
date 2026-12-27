@@ -1010,14 +1010,21 @@ struct WorkTreeProjection: Sendable {
         sessionAddresses(for: selection, includingCached: false, where: Self.liveSession)
     }
 
+    func primarySession(for id: WorkId) -> SessionAddress? {
+        for report in states[id] ?? [] where report.cachedAt == nil {
+            guard let primary = report.value.primarySessionId else { continue }
+            let address = SessionAddress(machine: report.machine, id: primary)
+            if sessionWork[address] == id { return address }
+        }
+        return nil
+    }
+
     func chatSessions(for selection: ViewAddress.Place) -> [SessionAddress] {
         let sessions = sessionAddresses(for: selection, includingCached: true) { _ in true }
         guard case .work(let id) = selection else { return sessions }
-        let primary = (states[id] ?? []).filter { $0.cachedAt == nil }.compactMap { report in
-            report.value.primarySessionId.map { SessionAddress(machine: report.machine, id: $0) }
-        }.first(where: sessions.contains) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
-        guard let primary else { return sessions }
-        return [primary] + sessions.filter { $0 != primary }
+        let preferred = primarySession(for: id) ?? sessions.first { sessionStatuses[$0]?.cachedAt == nil }
+        guard let preferred else { return sessions }
+        return [preferred] + sessions.filter { $0 != preferred }
     }
 
     func sessionStatus(at address: SessionAddress) -> Report<SessionStatus>? {

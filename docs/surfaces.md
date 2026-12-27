@@ -491,13 +491,13 @@ workflow alongside it.
   **Complete** reopens the Task's planning state. Loopflow manages its checkout
   and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
-  Work row (for example, drag a link onto `Wire server`) to append it to the
-  Work's Session composer (or the **Brief** footer composer for an Area with
-  zero Sessions). Drops onto a Work with a Session save to this Mac
-  immediately—surviving Desktop quit and relaunch even if you never open the
-  Work, and syncing to other devices once the Session is open—while
-  zero-Session drafts stay in memory for the current Desktop session. Choose
-  **Open** in the confirmation (`Staged in Wire server draft`) to jump to the
+  Work row to append it to that Work’s focused Chat composer. If Chat isn’t
+  open, Desktop uses the primary conversation reported by the Machine.
+  The conversation draft saves immediately on this Mac, survives quit and
+  relaunch, and syncs to other devices when the conversation opens. Without
+  a reported conversation, even while a headless step runs in the background,
+  the Work composer holds the drop in memory. Quitting Desktop clears it.
+  Choose **Open** in the confirmation to jump to the
   draft, switching from **TUI** to **Chat** if needed. File and image
   references point to this Mac. Text and web links work on any Machine.
 - **Companion pane.** Drag the divider beside your conversation to adjust

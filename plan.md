@@ -23,6 +23,7 @@ uv run python scripts/test_ios.py \
   -only-testing:LoopflowiOSTests/SessionChatTests/testAgentsJumpScrollsToActiveTile \
   -only-testing:LoopflowiOSTests/SessionChatTests/testOnlyASwitcherJumpScrollsTheFoldedRoot \
   -only-testing:LoopflowiOSTests/SessionChatTests/testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testBackToRootKeepsAgentsFolded \
   -only-testing:LoopflowiOSTests/SessionChatTests/testWorkScopesAcrossThemes
 ```
 
@@ -89,35 +90,7 @@ uv run python scripts/test_ios.py \
 
 ## Passes
 
-### Pass 1 — Derive Mobile Agents expansion from `MobilePanelDeck.agentsLevel` and verify
-
-1. **`swift/LoopflowMobile/MobilePanelDeck.swift`:**
-   - Replace `public var agentsExpanded = false` with `private var agentsLevel: WorkId??`.
-   - Add:
-     - `public func agentsExpanded(at level: WorkId?) -> Bool { agentsLevel == .some(level) }`
-     - `public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?)` (`agentsLevel = .some(level)` when `expanded`; clears to `nil` when `!expanded && agentsLevel == .some(level)`).
-     - `public func foldAgents(outside scope: WorkId?)` (`if agentsLevel != .some(scope) { agentsLevel = nil }`).
-   - Update `jumpToAgents(replacingWorkNavigation:)` to set `agentsLevel = .some(nil)`.
-   - Update `select(_:)` to set `agentsLevel = nil`.
-2. **`swift/LoopflowiOS/MobileDeckView.swift`:**
-   - In `scope` setter, replace `deck.agentsExpanded = false` with `deck.foldAgents(outside: newValue)`.
-   - In `workList(_ level:)`, bind `agentsExpanded` to `get: { deck.agentsExpanded(at: level) }`, `set: { deck.setAgentsExpanded($0, at: level) }` (no `level == scope &&`).
-   - In `shortcuts` (`⌘O`), replace `scope == nil && deck.agentsExpanded` with `deck.agentsExpanded(at: nil)`.
-3. **`swift/LoopflowTests/MobilePanelDeckTests.swift`:**
-   - Update `everySwitcherJumpUnfoldsAgentsAndRequestsPositioning` to assert through `agentsExpanded(at:)` (tests never see `agentsLevel`).
-   - Add unit tests covering:
-     - Initial folded state at root and scoped levels.
-     - Expanding at root vs a scoped `WorkId` isolates other levels, and collapsing a non-matching level does not clobber the active expanded level.
-     - `foldAgents(outside:)` folds when leaving a level (root → repo, repo → root, repo A → repo B) and preserves expansion when scope matches.
-     - Order-independence of `showAgents()`: `foldAgents(outside: nil)` before `jumpToAgents()` and `jumpToAgents()` before `foldAgents(outside: nil)` both end with `agentsExpanded(at: nil) == true`, starting from a scoped expansion.
-     - Ended scope: after `setAgentsExpanded(true, at: id)`, `agentsExpanded(at: nil)` is false with no further call.
-     - `select(_:)` folds both root and scoped Agents expansion.
-4. **`swift/LoopflowiOSTests/SessionChatTests.swift`:**
-   - Update the 3 `root.deck.agentsExpanded` references (`testChatTitleReturnsToRootAndOnlyLiveAgentsGetTiles`, `testAgentsJumpScrollsToActiveTile`, `testWorkScopesAcrossThemes`) to use `agentsExpanded(at: nil)` / `setAgentsExpanded(true, at: nil)`.
-   - Verify root stays folded after expanding at root, stepping into a repository, and popping Back (or via scope update).
-5. **Verification:**
-   - Run `uv run python scripts/check_swift_multiplatform_boundaries.py` and `uv run python scripts/check_repo_rules.py`.
-   - Run `MobilePanelDeckTests`, the targeted `SessionChatTests` suite, and Simulator screenshot inspection on a Swift 6.2 / Xcode 26.2 host or CI.
+Pass 1 built in 7356a3777. Five isolated deck tests passed on Swift 6.1.2 with task and companion stand-ins. Run the package tests and inspect Simulator captures on Xcode 26.2.
 
 ## Deferred findings
 

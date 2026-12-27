@@ -512,7 +512,9 @@ Admission never clones.
 
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
 has code `not_found`, `data.reason` set to `checkout_missing`, and
-`data.repository_id`. Display the message for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+`data.repository_id`. Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+When the Machine finds a moved checkout under `repo_root`, the message lists
+each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
 Use `machine.state` for the saved path, standing, and any `found_at` paths,
 and `work.show` for the remote URL.
 

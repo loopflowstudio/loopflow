@@ -1429,6 +1429,16 @@ steering and switching Work preserve the terminal grid on your Machine.
   save it as the default for that Machine and start this Work. If saving
   fails, tap again. If no harness is installed or Mobile can’t read the
   list, the sheet shows the Machine’s explanation.
+- **Reconnect a moved checkout.** In **New Work → Repository**, tap
+  **Reconnect** beside the path to keep. The paired Machine updates the
+  saved path and Mobile refreshes the list. If a draft points to the moved
+  checkout or **Create & start** was refused, you can also reconnect in
+  the destination card. Tap **Create & start** when you’re ready to submit.
+
+  **Reconnect** requires a live match from the paired Machine. If the
+  checkout was removed or moved outside `repo_root`, use
+  [Desktop](#fix-or-remove-a-missing-checkout) or
+  [`lf repo --relocate`](troubleshooting.md#checkout-missing-or-removed).
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe
   left and tap **Delete**. **Create & start** offers the harnesses again

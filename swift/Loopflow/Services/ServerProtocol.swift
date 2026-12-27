@@ -148,6 +148,10 @@ extension ServerError {
         return fields["reason"] == .string("not_started")
     }
 
+    public var checkoutMissing: Bool {
+        code == .notFound && data["reason"] == .string("checkout_missing")
+    }
+
     public var needsAgentChoice: Bool {
         code == .unavailable && data["reason"] == .string("agent_selection")
     }

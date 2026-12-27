@@ -20,7 +20,7 @@ pub mod pr_resync;
 mod progress;
 mod read_retry;
 pub mod recovery;
-mod review_evidence;
+pub(crate) mod review_evidence;
 pub mod run;
 pub mod session;
 pub mod survival;

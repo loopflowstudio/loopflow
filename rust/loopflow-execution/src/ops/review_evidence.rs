@@ -11,7 +11,7 @@ use rustix::fs::{open, Mode, OFlags};
 use crate::git::scratch;
 use crate::machine::files;
 
-const PAGE_BYTES: u64 = 8 << 20;
+pub(crate) const PAGE_BYTES: u64 = 8 << 20;
 const WORK_BYTES: u64 = 64 << 20;
 
 pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
@@ -27,7 +27,7 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
     Ok(home.join(relative))
 }
 
-pub(super) fn read_page(root: &File, path: &Path, remaining: u64) -> Result<(String, SystemTime)> {
+pub(crate) fn read_page(root: &File, path: &Path, remaining: u64) -> Result<(String, SystemTime)> {
     files::relative_path(path)?;
     ensure!(
         path.starts_with(scratch::DIRECTORY) && scratch::is_compiled_page(path),

@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 39 adds work.review and requires follows on work.create.
-pub const REVISION: u32 = 39;
-pub const MIN_REVISION: u32 = 39;
+/// Revision 40 adds retained Review pages and on-demand landed PR reads.
+pub const REVISION: u32 = 40;
+pub const MIN_REVISION: u32 = 40;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

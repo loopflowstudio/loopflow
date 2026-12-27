@@ -1226,6 +1226,73 @@ fn is_missing_pr(stderr: &str) -> bool {
     lower.contains("http 404")
 }
 
+fn landed_endpoint(url: &str, number: u32) -> Option<String> {
+    let mut segments = url.strip_prefix("https://github.com/")?.split('/');
+    let valid = |name: &&str| {
+        !name.is_empty()
+            && !name.starts_with('-')
+            && !matches!(*name, "." | "..")
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    };
+    let owner = segments.next().filter(valid)?;
+    let repo = segments.next().filter(valid)?;
+    (segments.next()? == "pull"
+        && segments.next()? == number.to_string()
+        && segments.next().is_none())
+    .then(|| format!("repos/{owner}/{repo}/pulls/{number}"))
+}
+
+pub(super) fn observe_landed_pr_by_url(
+    url: &str,
+    number: u32,
+    local: &mut loopflow_model::contract::LandedPr,
+) -> Result<(), String> {
+    use loopflow_model::contract::{PrBody, UnixSeconds};
+    let endpoint = landed_endpoint(url, number)
+        .ok_or_else(|| format!("No matching GitHub URL for PR #{number}"))?;
+    let output = crate::observe::github(
+        &crate::store::lf_home_dir(),
+        &[
+            "api",
+            "--cache",
+            "300s",
+            "-H",
+            "Accept: application/vnd.github+json",
+            &endpoint,
+        ],
+    )
+    .map_err(|error| format!("Failed to invoke gh while reading PR #{number}: {error}"))?;
+    if !output.status.success() {
+        return Err(classify_pr_read_failure(
+            number,
+            &stderr_from_output(&output),
+        ));
+    }
+    let pr: GhRestPr = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Invalid GitHub response for PR #{number}: {error}"))?;
+    if pr.number != u64::from(number) || !pr.merged {
+        return Err(format!("GitHub did not confirm PR #{number} merged"));
+    }
+    if let Some(title) = pr.title.filter(|s| !s.trim().is_empty()) {
+        local.title = title;
+    }
+    local.merge_commit = local.merge_commit.take().or(pr.merge_commit_sha);
+    local.merged_at = local.merged_at.or_else(|| {
+        let date = time::OffsetDateTime::parse(
+            pr.merged_at.as_deref()?,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()?;
+        Some(UnixSeconds(date.unix_timestamp()))
+    });
+    if let Some(text) = pr.body.filter(|s| !s.trim().is_empty()) {
+        local.body = PrBody::Available { text };
+    }
+    Ok(())
+}
+
 /// Turn a failed `gh api` read into a concise, user-facing degraded reason. The
 /// quota case is called out by name because exhausted API budgets are a
 /// recurring dogfood failure.
@@ -1252,6 +1319,8 @@ fn classify_pr_read_failure(number: u32, stderr: &str) -> String {
 /// deserializes an external API response, mirroring the tolerance of `GhPr`.
 #[derive(Debug, Deserialize)]
 struct GhRestPr {
+    title: Option<String>,
+    body: Option<String>,
     mergeable_state: Option<String>,
     #[serde(default)]
     merged: bool,
@@ -3193,6 +3262,8 @@ jobs:
 
     fn rest_pr(state: &str, merged: bool, draft: bool) -> GhRestPr {
         GhRestPr {
+            title: None,
+            body: None,
             mergeable_state: None,
             merged,
             state: state.to_string(),

@@ -1,0 +1,10 @@
+{
+  "type": "request",
+  "id": "review-pr",
+  "operation": {
+    "kind": "work.review.pr",
+    "work_id": "00000000-0000-4000-8000-000000000005",
+    "machine": null
+  },
+  "idempotency_key": null
+}

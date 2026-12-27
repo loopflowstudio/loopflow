@@ -2174,6 +2174,12 @@ pub enum TaskCommand {
     Review {
         #[arg(value_name = "WORK")]
         issue: String,
+        /// Read one retained compiled page
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["pr","after","limit"])]
+        page: Option<String>,
+        /// Read the landed PR summary, consulting GitHub for a missing body
+        #[arg(long, conflicts_with_all = ["after","limit"])]
+        pr: bool,
         /// Landed Work per page (default 50, clamped to 1–200)
         #[arg(long)]
         limit: Option<u32>,

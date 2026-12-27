@@ -144,6 +144,10 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
 #[test]
 fn contract_work_review_round_trips_and_requires_keys() {
     assert_contract::<WorkReview>(&fixture("work_review"));
+    assert_contract::<RetainedReviewPage>(&fixture("work_review_page"));
+    for pr in fixture("work_review_pr").as_array().unwrap() {
+        assert_contract::<LandedPr>(pr);
+    }
 }
 
 #[test]

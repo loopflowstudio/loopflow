@@ -234,6 +234,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_page.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_pr.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -277,6 +279,16 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_turn_diffs_answer",
         "session.turn_diffs",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs_answer.json"),
+    ),
+    (
+        "work_review_pr_answer",
+        "work.review.pr",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_pr_answer.json"),
+    ),
+    (
+        "work_review_page_answer",
+        "work.review.page",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review_page_answer.json"),
     ),
     (
         "work_proof_answer",
@@ -958,7 +970,10 @@ mod tests {
                 Runs::AllMachines => (false, Some(false)),
                 Runs::OnMachine => (
                     true,
-                    Some(matches!(kind.as_str(), "checkpoint.get" | "work.review")),
+                    Some(matches!(
+                        kind.as_str(),
+                        "checkpoint.get" | "work.review" | "work.review.page" | "work.review.pr"
+                    )),
                 ),
                 Runs::OnHub => (false, Some(true)),
                 Runs::OnSession | Runs::OnMachineOrWork | Runs::OnPinnedWork | Runs::OnWork => {

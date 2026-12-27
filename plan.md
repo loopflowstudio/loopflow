@@ -8,7 +8,7 @@ In Desktop **Settings → Appearance**, every theme card's `"Selected row"` swat
 
 - **Interactive demo:** Open **Settings → Appearance**. Compare each theme card's `"Selected row"` swatch against the selected row in that theme's Work sidebar; click **Customize**, drag **Row selection opacity**, click **Apply**, and confirm the card swatch tracks the change alongside the sidebar.
 - **Headless acceptance check:**
-  1. `scripts/test_desktop.sh --filter "ThemeWorkflowTests|ThemeTests|WorkPaletteTests|DesignRatchetTests|DesignDisciplineTests"` passes with zero ratchet increases (`LoopflowMac/paletteReference` stays 111, `shapeConstructor` stays 15).
+  1. `scripts/test_desktop.sh --filter "ThemeWorkflowTests|ThemeTests|WorkPaletteTests|DesignRatchetTests|DesignDisciplineTests"` passes with zero ratchet increases (`LoopflowMac/paletteReference` is 109 after this branch, down from 111; `shapeConstructor` stays 15).
   2. `uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark,Loopflow Light,Terracotta"` renders `settings` and `work` PNGs; inspect each theme's `settings` PNG directly alongside its `work` PNG to verify the `"Selected row"` swatch shows the quiet `selectionFill` whisper fill across Light, Dark, and Terracotta without disappearing into dark card backgrounds.
 
 ## Probe findings (why no `desk` underlay)
@@ -26,10 +26,10 @@ Measuring all 24 bundled themes in `swift/LoopflowDesign/Themes/Catalogue/` rule
 | `PaletteDefinition.selectionFill` (`loopflow-selection-fill`, `loopflow-selection-opacity`) | **survives** | Canonical translucent row/tab/list selection paint used by `RowChrome`, `Controls`, `ScopeHeader`, `WorkOutlinerTable`, `WorkShellDock`, `SettingsSearch`, `CodeSurface`, `DiffSurface`, and now `ThemeCard`. |
 | `PaletteDefinition.text` | **survives** | Canonical primary ink painted over `selectionFill` in every real selected row and now in `ThemeCard`. |
 | `PaletteDefinition.workSelectedFill` / `workSelectedText` | **survives** | Still owns `NSTextView.selectedTextAttributes` in `swift/LoopflowMac/Design/NativeTextPalette.swift:108-109` and remains part of the theme file format (`loopflow-work-selected-fill` / `-text`). |
-| `PaletteDefinition.workSelectedSecondaryText` | **survives as a file key only** | Paints nothing: `NSTextView.selectedTextAttributes` takes one foreground. Its editor picker and its `readabilityErrors` check are deleted here, so the editor offers no control that changes nothing and a role nobody sees cannot disable **Apply**. `ThemeFile` still parses and exports `loopflow-work-selected-secondary-text`; removing the key is a theme-file format change across 24 bundled files, `scripts/theme_catalogue.py` and personal `~/.lf/themes` exports, deferred to its own retired-key Task. |
+| `PaletteDefinition.workSelectedSecondaryText` | **survives as stored data only** | Paints nothing: `NSTextView.selectedTextAttributes` takes one foreground. Its editor picker, its `readabilityErrors` check and its `LoopflowPalette` color projection are deleted here; `PaletteDefinition` keeps the field and `GhosttyThemeMapping.swift:114` still derives it, so the editor offers no control that changes nothing and a role nobody sees cannot disable **Apply**. `ThemeFile` still parses and exports `loopflow-work-selected-secondary-text`; removing the key is a theme-file format change across 24 bundled files, `scripts/theme_catalogue.py` and personal `~/.lf/themes` exports, deferred to its own retired-key Task. |
 | `ThemeCard` (`swift/LoopflowMac/Views/ThemeChooser.swift`) | **survives** | Existing theme preview card; only its `"Selected row"` foreground/background roles change. |
-| `ThemeEditor` selection labels (`swift/LoopflowMac/Views/ThemeEditor.swift`) | **collapsed** (relabeled in place) | Group `"Work selection"` → `"Selection"`, row selection listed first: `"File selection tint"` / `"File selection opacity"` → `"Row selection tint"` / `"Row selection opacity"`; `"Selected fill"` / `"Selected text"` → `"Text selection fill"` / `"Text selection text"`. The `"Selected secondary text"` picker is deleted. Key paths and file keys unchanged. |
-| `readabilityErrors` label `"selected text"` (`BrandColors.swift:163,172`) | **split** | One error string names two different things today (row ink on `selectionFill`, and `workSelectedText` on `workSelectedFill`). The text-selection check at line 172 becomes `"text selection text"` so the callout points at the picker with the same name. |
+| `ThemeEditor` selection labels (`swift/LoopflowMac/Views/ThemeEditor.swift`) | **collapsed** (relabeled in place) | Group `"Work selection"` → `"Selection"`, row selection listed first: `"File selection tint"` / `"File selection opacity"` → `"Row selection tint"` / `"Row selection opacity"`; `"Selected fill"` → `"Text selection fill"`; `"Selected text"` keeps its label. The opacity slider moved inside the group beside the tint. The `"Selected secondary text"` picker is deleted. Key paths and file keys unchanged. |
+| `readabilityErrors` label `"selected text"` (`BrandColors.swift`) | **split** | The row checks now say `"selected row text"` / `"selected row secondary text"`; `"selected text"` means only `workSelectedText` on `workSelectedFill`, matching the `"Selected text"` picker. |
 | Desk underlay inside `ThemeCard` | **deleted** (rejected) | Fails contrast in dark themes (`1.05:1–1.15:1` vs card `background`) and breaks `DesignRatchetTests`. |
 
 Migration-only pieces: none.
@@ -80,11 +80,20 @@ Pass 1 complete in `2ac1c56242` (docs `f29414a2b6`). All 62 focused tests and Sw
 
 - `swift/LoopflowDesign/Themes/README.md` — updated **Derived app roles** for `loopflow-selection-fill` / `loopflow-selection-opacity` (real rows + Choose Theme **Selected row** preview + **Selection → Row selection tint** / **Row selection opacity** editor controls) and `loopflow-work-selected-fill` / `loopflow-work-selected-text` (native text selection + **Selection → Text selection fill** / **Text selection text**).
 
+## Review targets
+
+Built concept review (pass 1, `64db6ea8db`): all met, none open. Page: `.lf/scratch/concept-review.html`.
+
+- Card swatch paints `text` on `selectionFill` over the card ground — met (`ThemeChooser.swift:199-201`).
+- Row opacity moves card and rows together; text-selection edits leave the card alone — met (`themeCardRespondsToRowOpacityButIgnoresNativeTextSelection`, `.lf/scratch/preview-*.png`).
+- A role nobody sees cannot disable **Apply** — met (`onlyVisibleTextSelectionInkCanBlockApply`).
+- Ratchet does not rise — met (`paletteReference` 111 → 109).
+
 ## Deferred findings
 
 For `ship-review`; none blocks this PR.
 
-- **Code still says `workSelected*` for text selection (separate outcome).** After this PR people read "Text selection fill" while Swift says `workSelectedFill` and files say `loopflow-work-selected-fill`. Renaming property and key together, and retiring `loopflow-work-selected-secondary-text` in the same pass, costs ~40 Swift lines across 8 files, 24 catalogue files, `scripts/theme_catalogue.py`, and a retired-key import path like `loopflow-titlebar`. Irreversible once exported files carry the new key, so it gets its own Task.
+- **Code still says `workSelected*` for text selection (separate outcome).** After this PR people read "Text selection fill" while Swift says `workSelectedFill` and files say `loopflow-work-selected-fill`. Renaming property and key together, and retiring `loopflow-work-selected-secondary-text` (still stored, exported, and derived in `GhosttyThemeMapping.swift:114` for no painter) in the same pass, costs ~40 Swift lines across 8 files, 24 catalogue files, `scripts/theme_catalogue.py`, and a retired-key import path like `loopflow-titlebar`. Irreversible once exported files carry the new key, so it gets its own Task.
 - **Text selection has no preview (note).** The card's old swatch was the only place `workSelectedFill` showed in Settings, under the wrong name. After this PR a person editing "Text selection fill" sees it only by selecting text in a real pane. No real complaint yet.
 - **Card ground is not a checked selection surface (note).** `readabilityErrors` checks row selection on `desk`, `stage` and `stageUnfocused`; the card paints on `background`, which differs from `stage` in light themes. All 24 bundled themes pass on `background` (probe). A hand-edited light theme could show a faint card swatch while real rows pass. Deliberately not validated: a preview should not reject a theme.
-
+- **Two close error names (note).** "App selected row text" (row ink on tint) and "App selected text" (native text selection) differ by one word. Each matches its control; `ThemeTests` pins the second. Speculative confusion only.

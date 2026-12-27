@@ -1,0 +1,13 @@
+<h1>QA: Choose Theme selected-row preview</h1>
+<h2>Walked</h2>
+<ul>
+<li>Re-rendered offscreen screenshots for Loopflow Dark, Loopflow Light and Terracotta (<code>scripts/loopflow-dev.py screenshots</code>) and opened the three <code>desktop-settings-window-*</code> PNGs.</li>
+<li>The "Selected row" swatch is a quiet translucent fill on the card ground with normal ink. No stripe, border or capsule was added. No internal IDs or paths leak. No stock SwiftUI controls appear.</li>
+<li>Re-opened <code>preview-terracotta.png</code> from pass 1: the card swatch and the real row use the same fill, and both lighten or darken together at the 5% opacity setting.</li>
+</ul>
+<h2>Fixed</h2><p>Nothing needed fixing.</p>
+<h2>Not reached</h2>
+<ul>
+<li>The Settings fixture lists light themes in all three app themes, so dark-theme cards appear only in the pass-1 preview PNGs, not in the Settings window captures.</li>
+<li>I did not drive the live editor slider in a running app. The tests cover Apply and the editor, and the preview PNGs cover the opacity change.</li>
+</ul>

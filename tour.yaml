@@ -1,0 +1,11 @@
+at: 64db6ea8db42cb1fa8f5b4265acc8a5089fb85cc
+first:
+  - path: swift/LoopflowMac/Views/ThemeChooser.swift
+    why: preview now paints selectionFill over card ground
+  - path: swift/LoopflowMac/Views/ThemeEditor.swift
+    why: Selection group, relabels, secondary picker removed
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: unused secondary ink dropped from projection
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: ratchet count 111 to 109

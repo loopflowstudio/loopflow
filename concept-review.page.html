@@ -1,0 +1,68 @@
+<h1>Concept review: theme selection roles</h1>
+<p>Area: how a Loopflow Desktop theme describes selection, from the theme file through <strong>Settings → Appearance</strong> to the rows and text a person actually selects. Setup: one Mac, 24 bundled themes plus personal files in <code>~/.lf/themes</code>. This is a plan review; the branch has no code yet. The plan in <code>.lf/scratch/plan.md</code> was edited in place with the two fixes marked <em>this work</em> below.</p>
+
+<h2>Domain vs code concepts</h2>
+<p>The product has two kinds of selection. The code has three roles and two vocabularies for them.</p>
+<table>
+<thead><tr><th>What a person sees</th><th>What paints it</th><th>Code name</th><th>Editor label today</th><th>Aligned?</th></tr></thead>
+<tbody>
+<tr><td>A selected row, tab or list item</td><td>Translucent tint over whatever is behind it; 20 call sites</td><td><code>selectionFill</code></td><td>"File selection tint", "File selection opacity"</td><td>Code yes. Label says "File"; it is every row.</td></tr>
+<tr><td>Selected text in a native text view</td><td>Solid fill and one ink, <code>NativeTextPalette.swift:108-109</code></td><td><code>workSelectedFill</code>, <code>workSelectedText</code></td><td>"Selected fill", "Selected text" under "Work selection"</td><td>No. Named for Work rows, paints text selection.</td></tr>
+<tr><td>Nothing</td><td>No view reads it</td><td><code>workSelectedSecondaryText</code></td><td>"Selected secondary text"</td><td>No. A picker and an Apply-blocking check for a role nobody sees.</td></tr>
+<tr><td>The "Selected row" swatch on each theme card</td><td>Text selection roles</td><td><code>ThemeCard</code></td><td>—</td><td>No. This is the mismatch the Task was filed for.</td></tr>
+</tbody>
+</table>
+<p>The plan's direction is right: row selection has one owner (<code>selectionFill</code>), and the card should read it. The probe that rejected a <code>desk</code> underlay holds up against the code: real rows are checked on <code>desk</code>, <code>stage</code> and <code>stageUnfocused</code>, and the card ground is <code>background</code>, so painting the tint straight on the card gives the same 1.26–1.43:1 step a real row has.</p>
+
+<h2>Biggest mismatch and recommendation</h2>
+<p>The card labels text selection as "Selected row". Fixing only the card leaves the editor telling the same wrong story, so the plan's relabel belongs in this PR. The original plan stopped one step short: it would have renamed the dead role to "Text selection secondary text", giving a fresh, confident name to a control that changes nothing.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p>Card today: text selection paint under a row label.</p>
+<lf-file path="swift/LoopflowMac/Views/ThemeChooser.swift" lines="198-201"></lf-file>
+<p>Editor today: three text-selection pickers under "Work selection", row selection called "File".</p>
+<lf-file path="swift/LoopflowMac/Views/ThemeEditor.swift" lines="34-38"></lf-file>
+</div>
+<div slot="after">
+<p><em>Proposed, not yet written.</em> Card:</p>
+<pre><code>Text("Selected row").foregroundStyle(palette.text)
+    .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
+    .background(palette.selectionFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))</code></pre>
+<p><em>Proposed.</em> Editor, row selection first, dead picker gone:</p>
+<pre><code>colors("Selection", fields: [
+    ("Row selection tint", \.selectionFill.rgb),
+    ("Text selection fill", \.workSelectedFill), ("Text selection text", \.workSelectedText),
+])
+SettingRow("Row selection opacity") {</code></pre>
+</div>
+</lf-component>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. A role that paints nothing has a picker and can disable Apply" recommendation="Fix here">
+<p><strong>This work.</strong> Applied to the plan. <code>workSelectedSecondaryText</code> is read by no view, yet the editor offers a picker for it and this check blocks <strong>Apply</strong> when it fails:</p>
+<lf-file path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="172-173"></lf-file>
+<p>The plan now deletes the picker and line 173. The file key <code>loopflow-work-selected-secondary-text</code> still parses and exports, so no theme file changes and validation only loosens. Reversible: two lines to restore. The assumption is recorded in <code>.lf/scratch/questions.md</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. One error string names two different selections" recommendation="Fix here">
+<p><strong>This work.</strong> Applied to the plan. "App selected text requires 4.5:1 contrast" is emitted both for row ink on the row tint and for text-selection ink on its fill:</p>
+<lf-file path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="160-164"></lf-file>
+<p>Once the editor says "Text selection text", the line-172 check should say <code>"text selection text"</code> so the callout names the picker that fixes it. No test pins either string.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Swift and theme files still say workSelected for text selection" recommendation="File Task">
+<p><strong>Separate outcome.</strong> After this PR a person reads "Text selection fill" while the property is <code>workSelectedFill</code> and the file key is <code>loopflow-work-selected-fill</code>. Renaming property and key together, and retiring the secondary-text key in the same pass, costs about 40 Swift lines across 8 files, 24 catalogue files, <code>scripts/theme_catalogue.py</code>, and a retired-key import path like the one <code>loopflow-titlebar</code> has. <strong>Irreversible</strong> once exported personal themes carry the new key, which is why it does not ride along here.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+<li><strong>Text selection loses its only preview.</strong> The old swatch was the one place <code>workSelectedFill</code> showed in Settings, under the wrong name. Afterwards a person editing "Text selection fill" sees the result only by selecting text in a real pane. No real complaint yet.</li>
+<li><strong>The card ground is not a checked selection surface.</strong> Readability checks cover row selection on <code>desk</code>, <code>stage</code> and <code>stageUnfocused</code>. The card paints on <code>background</code>, which differs from <code>stage</code> in light themes. All 24 bundled themes pass there. A hand-edited light theme could show a faint card swatch while its real rows pass; the plan deliberately does not reject a theme over a preview.</li>
+</ul>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> lists none; nothing is built yet. The plan's acceptance checks stand: the focused desktop test filter with <code>LoopflowMac/paletteReference</code> held at 111, and <code>settings</code> beside <code>work</code> screenshots for Loopflow Dark, Loopflow Light and Terracotta.</p>
+
+<h2>Open questions</h2>
+<p>None that block. Findings 1 and 2 are reversible and already in the plan; finding 3 and both notes sit under <code>## Deferred findings</code> for ship-review.</p>

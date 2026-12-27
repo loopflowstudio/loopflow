@@ -11,3 +11,13 @@
 
 4. **Swift toolchain version on this host.**
    This host has Swift 6.1.2 (macOS 15) while `swift/Package.swift` requires Swift 6.2 / macOS 26, so SwiftPM compilation and benchmarks were not executed here (Swift conditional conformance + typealias extension were verified via `swift -e`). Full Swift/iOS verification runs on a Swift 6.2 host or CI.
+
+# Plan review (headless, 2026-12-27)
+
+5. **No code exists yet; questions 1–4 above are intentions, not results.** HEAD is the base commit `385d6b273`.
+
+6. **The performance bar cannot be checked on this host or by CI as it stands.** `syntheticPairedBenchmark` is opt-in, asserts no threshold, and `.github/workflows/macos.yml` never sets `LOOPFLOW_OUTLINER_BENCH`. Assumed: measure base and HEAD by hand on one macOS 26 host and report both; otherwise the PR says it was not measured. Missing input if this must be proven before merge: access to a macOS 26 / Xcode 26 Machine.
+
+7. **`Activity` renamed `Reading`, and `summarize(roots:)` relabelled `under:`** to keep "activity" meaning the Desktop chip counts and "roots" meaning `scopes.roots`. Reversible naming.
+
+8. **Dropped the planned cycle guard in `preorder`.** Deduplicating IDs in `WorkScopes.init` already makes revisits impossible; a test proves termination.

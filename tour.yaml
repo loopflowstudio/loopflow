@@ -1,19 +1,23 @@
-at: c79ae64342a2beab7bf47c3520661c44b3d9f9af
+at: f0bff3ab2f66498238f9820d3eb723d6bb86bc43
 first:
   - path: docs/surfaces.md
     why: what reviewers can mark and how it travels
-  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
-    why: marquee, pin, element marks and note editor
   - path: rust/loopflow/src/lf/commands/page/images.rs
     why: capture validation and stamping at build
   - path: rust/loopflow/src/server/loopback.rs
     why: grant-bound upload and capture routes
   - path: rust/loopflow/src/server/page_grant.rs
     why: upload grant and slot limits
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
+    why: marquee, pin, element marks and note editor
   - path: swift/Loopflow/Models/ReviewPageBridge.swift
     why: native capture reads and composite sync
+  - path: swift/Loopflow/Models/ReviewComments.swift
+    why: per-path build state and pending composites
   - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
     why: saves composites on send
+  - path: swift/Loopflow/Views/Chat/ChatComposerView.swift
+    why: composite chips above composer
   - path: docs/security.md
     why: trust model for page grants
   - path: rust/loopflow/tests/page_tests.rs

@@ -107,7 +107,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     /// The most pressing of the Machines' answers.
-    var execution: WorkExecution? {
+    fileprivate var execution: WorkExecution? {
         placements.lazy.filter { $0.cachedAt == nil }.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
 
@@ -125,9 +125,13 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
         }
     }
 
+    var visibleExecution: WorkExecution? {
+        ended || unread != nil ? nil : execution
+    }
+
     public var status: TaskRowStatus? {
         if let unread { return .unavailable(unread) }
-        guard !ended, let execution else { return nil }
+        guard let execution = visibleExecution else { return nil }
         return .execution(execution.status, failed: execution.failed, sentence: execution.sentence)
     }
 
@@ -238,7 +242,7 @@ public struct MobileWorkTree: Equatable, Sendable {
     }
 
     public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
-        let candidates = summary.activeAgents(under: scope).compactMap { rows[$0.workId] }
+        let candidates = summary.agents(under: scope).compactMap { rows[$0.workId] }
         // A pending pause changes priority. Completion or unassign can remove a tile.
         return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
             guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }

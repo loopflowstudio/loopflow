@@ -33,7 +33,7 @@ public struct WorkScopes: Equatable, Sendable {
     public struct Node: Equatable, Sendable {
         public let id: WorkId
         public let depth: Int
-        public let isOpen: Bool
+        fileprivate let isOpen: Bool
         fileprivate var descendants: Range<Int>
         fileprivate var openDescendants = 0
     }
@@ -44,11 +44,11 @@ public struct WorkScopes: Equatable, Sendable {
     public init(works: [Work]) {
         var byID: [WorkId: Work] = [:]
         byID.reserveCapacity(works.count)
-        let unique = works.indices.filter { index in
-            let work = works[index]
-            guard byID[work.id] == nil else { return false }
+        var unique: [Int] = []
+        unique.reserveCapacity(works.count)
+        for (index, work) in works.enumerated() where byID[work.id] == nil {
             byID[work.id] = work
-            return true
+            unique.append(index)
         }
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
@@ -207,7 +207,7 @@ public extension WorkScopes {
         fileprivate var agents: [Report] = []
         fileprivate var agentRanges: [WorkId: Range<Int>] = [:]
 
-        public func activeAgents(under scope: WorkId?) -> ArraySlice<Report> {
+        public func agents(under scope: WorkId?) -> ArraySlice<Report> {
             guard let scope else { return agents[...] }
             return agentRanges[scope].map { agents[$0] } ?? []
         }
@@ -230,10 +230,10 @@ public extension WorkScopes {
             }
         }
 
-        func visit(_ nodes: ArraySlice<Node>, parent: inout Rollup<Report>) {
-            var index = nodes.startIndex
-            while index < nodes.endIndex {
-                let node = nodes[index]
+        func visit(_ range: Range<Int>, parent: inout Rollup<Report>) {
+            var index = range.lowerBound
+            while index < range.upperBound {
+                let node = preorder[index]
                 index = node.descendants.upperBound
                 if node.descendants.isEmpty {
                     record(node, in: &parent)
@@ -242,7 +242,7 @@ public extension WorkScopes {
                 var branch = Rollup<Report>(open: node.openDescendants)
                 record(node, in: &branch)
                 let start = result.agents.count
-                visit(preorder[node.descendants], parent: &branch)
+                visit(node.descendants, parent: &branch)
                 if node.isOpen, start < result.agents.count {
                     result.agentRanges[node.id] = start..<result.agents.count
                 }
@@ -253,9 +253,9 @@ public extension WorkScopes {
 
         var forest = Rollup<Report>()
         if let subtrees {
-            for id in subtrees { visit(subtree(of: id), parent: &forest) }
+            for id in subtrees { visit(subtree(of: id).indices, parent: &forest) }
         } else {
-            visit(preorder[...], parent: &forest)
+            visit(preorder.indices, parent: &forest)
         }
         return result
     }

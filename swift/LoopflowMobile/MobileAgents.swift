@@ -20,8 +20,8 @@ public extension MobileTaskRow {
 public extension Array where Element == MobileTaskRow {
     var agentStatusFacts: [MetaLine.Fact] {
         var counts = WorkScopes.Rollup<WorkExecution>()
-        for row in self where !row.ended && row.unread == nil {
-            if let execution = row.execution { counts.include(execution) }
+        for execution in lazy.compactMap(\.visibleExecution) {
+            counts.include(execution)
         }
         return MetaLine.Fact.agentStatus(waiting: counts.waiting, working: counts.working,
                                          stopped: counts.stopped, failed: counts.failed)

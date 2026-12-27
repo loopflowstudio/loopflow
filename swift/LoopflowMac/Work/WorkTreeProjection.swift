@@ -504,7 +504,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     func agents(under scope: WorkId) -> [Report<WorkExecution>] {
-        summary.activeAgents(under: scope).sorted { $0.value.statusPriority > $1.value.statusPriority }
+        summary.agents(under: scope).sorted { $0.value.statusPriority > $1.value.statusPriority }
     }
 
     func attention(in repository: WorkId, expanded: WaitingStop.ID?) -> (
@@ -703,7 +703,7 @@ struct WorkTreeProjection: Sendable {
 
     private mutating func collectWaiting() {
         var seen: Set<WaitingItem.ID> = []
-        for agent in summary.activeAgents(under: nil) where agent.value.status == .waiting {
+        for agent in summary.agents(under: nil) where agent.value.status == .waiting {
             let id = agent.value.workId
             let reports = states[id] ?? []
             let start = waiting.count
@@ -725,7 +725,7 @@ struct WorkTreeProjection: Sendable {
 
     func activity(in scope: WorkId?) -> (waiting: Int, working: Int) {
         var waiting = 0, working = 0
-        for report in summary.activeAgents(under: scope) {
+        for report in summary.agents(under: scope) {
             // Delegated waits without a visible stop do not count toward the chip.
             if waitingRanges[report.value.workId] != nil { waiting += 1 }
             if report.value.status == .working { working += 1 }

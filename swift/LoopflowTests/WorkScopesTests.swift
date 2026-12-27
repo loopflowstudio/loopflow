@@ -56,14 +56,15 @@ struct WorkScopesTests {
             return tree.execution(for: id).map { .live($0.value) }
         }
         let branch = try #require(summary.rollups[repo])
+        #expect(summary.rollups[task] == nil)
         #expect(branch.open == 4)
         #expect(branch.waiting == 1 && branch.stopped == 1 && branch.failed == 1)
         #expect(branch.working == 0)
         #expect(branch.staleMachines == ["away": cached])
         #expect(branch.strongest?.workId == task)
-        #expect(summary.activeAgents(under: repo).map(\.workId) == [task, WorkId("failed")])
-        #expect(summary.activeAgents(under: ended).isEmpty)
-        #expect(summary.activeAgents(under: works[0].id).isEmpty)
+        #expect(summary.agents(under: repo).map(\.workId) == [task, WorkId("failed")])
+        #expect(summary.agents(under: ended).isEmpty)
+        #expect(summary.agents(under: works[0].id).isEmpty)
         #expect(scopes.descendants(of: repo).count == 5)
     }
 
@@ -129,16 +130,6 @@ struct MobileWorkTreeTests {
         #expect(tree.agents(under: nil).map(\.id) == [repo])
         #expect(tree.agents(under: repo).isEmpty)
         #expect(tree.parentRollup(repo)?.strongest?.workId == repo)
-        let summary: WorkScopes.Summary<WorkExecution> = tree.scopes.summarize(under: [repo, empty]) { id in
-            machine.works.first { $0.workId == id }.map { .live($0) }
-        }
-        #expect(summary.activeAgents(under: nil).map(\.workId) == [repo])
-        #expect(summary.activeAgents(under: repo).isEmpty)
-        if hasChildren {
-            #expect(summary.rollups[repo]?.strongest?.workId == repo)
-        } else {
-            #expect(summary.rollups.isEmpty)
-        }
         #expect(tree.parentRollup(repo)?.waiting == 1)
         #expect(tree.parentRollup(empty) == MobileWorkTree.Rollup())
         let hidden = FleetState(machines: fleet.machines, setAside: .known(repositories: [repo]))

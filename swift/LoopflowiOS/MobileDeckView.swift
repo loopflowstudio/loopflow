@@ -105,6 +105,21 @@ struct MobileDeckView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
         }
+        .confirmationDialog(
+            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
+                ?? "Complete Work?",
+            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
+            titleVisibility: .visible,
+            presenting: feed.completing
+        ) { task in
+            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
+            Button("Abandon Children", role: .destructive) {
+                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
+        }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in
             if let url {
@@ -179,7 +194,7 @@ struct MobileDeckView: View {
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest,
-                                  showAgents: showAgents,
+                                  showAgents: showAgents, openWork: open,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)

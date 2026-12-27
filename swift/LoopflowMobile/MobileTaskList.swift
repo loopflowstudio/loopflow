@@ -162,6 +162,7 @@ public struct MobileWorkTree: Equatable, Sendable {
     public let rows: [WorkId: MobileTaskRow]
     public let repositories: [WorkId]
     public let machineLabels: [String: String]
+    public let liveMachines: Set<String>
     private let order: [WorkId]
     private let activeIndices: [Int]
     private let rollups: [WorkId: Rollup]
@@ -181,6 +182,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
         var labels: [String: String] = [:]
+        var live: Set<String> = []
         for machine in fleet.machines {
             labels[machine.machine] = machine.label
             let state: MachineState
@@ -188,6 +190,7 @@ public struct MobileWorkTree: Equatable, Sendable {
             switch machine.reading {
             case .live(let value):
                 state = value
+                if !restored { live.insert(machine.machine) }
                 cachedAt = restored ? value.observedAt : nil
             case .cached(let at, let value):
                 state = value
@@ -202,6 +205,7 @@ public struct MobileWorkTree: Equatable, Sendable {
         }
 
         machineLabels = labels
+        liveMachines = live
 
         var rows: [WorkId: MobileTaskRow] = [:]
         var order: [WorkId] = []
@@ -251,6 +255,18 @@ public struct MobileWorkTree: Equatable, Sendable {
 
     public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
         order[descendantRange(of: scope)].compactMap { rows[$0] }
+    }
+
+    public func reviewCheckpoints(in root: WorkId) -> [ReviewPageItem] {
+        guard let branch = rollups[root] else { return [] }
+        var pointers: [ReviewPageItem] = []
+        for id in order[branch.index..<branch.descendants.upperBound] {
+            guard let row = rows[id] else { continue }
+            for report in row.placements where report.cachedAt == nil && !report.execution.checkpoints.isEmpty {
+                pointers += report.execution.reviewCheckpoints(machine: report.machine, title: row.title)
+            }
+        }
+        return pointers
     }
 
     public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {

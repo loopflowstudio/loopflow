@@ -15,11 +15,12 @@ struct TaskWorkspaceView: View {
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
     let showAgents: () -> Void
+    let openWork: (MobileTask) -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
-    @State private var requestedPage: String?
-    @State private var reviewComments = ReviewComments()
+    @State private var reviewTarget: ViewAddress.Target = .review
+    private var reviewComments: ReviewComments { feed.reviewComments(for: work) }
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -35,7 +36,7 @@ struct TaskWorkspaceView: View {
 
     init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         showAgents: @escaping () -> Void, connectionRetry: Int,
+         showAgents: @escaping () -> Void, openWork: @escaping (MobileTask) -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
         self.task = task
@@ -45,6 +46,7 @@ struct TaskWorkspaceView: View {
         self.terminal = terminal
         self.showPanel = showPanel
         self.showAgents = showAgents
+        self.openWork = openWork
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
@@ -533,23 +535,8 @@ struct TaskWorkspaceView: View {
             })
             .id(detailKey)
         case .mode(.review):
-            let current = row
-            if let placement = current?.workspace {
-                let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
-                let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
-                CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
-                               requested: $requestedPage, message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, readImage: {
-                        try await client.query.workspaceFile(address.workspace, machine: address.machine, path: $0)
-                    }, openDeepLink: openDeepLink)
-                }
-                .id(address).id(connectionRetry)
-                .buttonStyle(LoopflowButtonStyle())
-            } else if let message = current?.unread {
-                StateView("Pages unavailable", sentence: message) {
-                    Button("Retry") { Task { await feed.refresh() } }.buttonStyle(LoopflowButtonStyle())
-                }
-            } else { StateView("No Workspace yet") }
+            MobileReviewView(feed: feed, work: work, title: task.title, target: $reviewTarget,
+                             connectionRetry: connectionRetry, openWork: openWork, openDeepLink: openDeepLink)
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
                 TerminalView(link: link, replyTitle: replyTitle, openLink: openTerminalLink) {
@@ -601,7 +588,11 @@ struct TaskWorkspaceView: View {
             openPage: { path in
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
-                    requestedPage = path
+                    guard let placement = row?.workspace else {
+                        feed.notices.post(Notice("No Workspace yet.", key: "review-page"))
+                        return
+                    }
+                    reviewTarget = .page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
                     deck.mode = .review
                     showPanel(.companion)
                 }
@@ -811,9 +802,9 @@ struct TaskFileView: View {
                 if let content = file.content {
                     if let comments, let openDeepLink,
                        content.contains(ReviewPageBridge.stamp) {
-                        MobileReviewPage(html: content, path: path, comments: comments, client: client, readImage: {
+                        MobileReviewPage(html: content, path: path, client: client, interaction: (comments, {
                             try await client.file(task: task.id, path: $0)
-                        }, openDeepLink: openDeepLink)
+                        }), openDeepLink: openDeepLink)
                     } else {
                         source(content)
                     }

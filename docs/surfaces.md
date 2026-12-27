@@ -151,34 +151,83 @@ Machine is live and healthy.
 
 ```text
 ┌───────────────────────────┬────────────────────────────────────────────────────────┐
-│ ● ● ●                  ◧  │ ‹ ›  Studio / Delivery  Wire server         ● 3   ⚠ 1  │
-│ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Portfolio              M  │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
-│ Waiting 3 Working 2 Att.  │ ├──────────────────────────────┤ ├───────────────────┤ │
-│                           │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
-│ ▾ platform                │ │ the transport suite.         │ │                   │ │
-│   ● wire-server           │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
-│   ○ delivery              │ │                              │ │ ▸ Proof-of-work   │ │
-│ ▸ billing                 │ ├──────────────────────────────┤ │   receipts · 4    │ │
-│                           │ │ Checkpoint · ship-review     │ │                   │ │
+│ ● ● ●  ◧ ‹ All repos…     │ ‹ ›  platform  Wire server                  ● 3   ⚠ 1  │
+│ [L] loopflow           ⌄  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
+│ Search                ⌘K  │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
+│ Portfolio              M  │ ├──────────────────────────────┤ ├───────────────────┤ │
+│ Waiting 2 Working 1 Att.  │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
+│                           │ │ the transport suite.         │ │                   │ │
+│ ▾ platform                │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│   ● wire-server           │ │                              │ │ ▸ Proof-of-work   │ │
+│   ○ delivery              │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
 │                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
 │                           │ ├──────────────────────────────┤ │ Children,         │ │
 │                           │ │ Steer …                      │ │ Workspaces,       │ │
-│ ⚙             4 set aside │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
+│ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Desktop starts on **Portfolio** (`M`) unless it has a saved visit to restore.
-Projects appear at the top level with right-aligned counts. The default view
-sets aside inactive temporary and missing checkouts. Expand a project in
-**Portfolio** or the sidebar, or press **⌘K** to search. Opening Work shows
-its existing conversation without changing attendance or starting a Session
-or Run. Use **Companion** to review changes, read files and follow the workflow
-beside your conversation.
+Desktop starts on **Portfolio** (`M`) at **All repositories** unless it has saved
+windows to restore. Open one unified window across every repository, scope a
+window to a single Repository or Wave, or keep several independent Work windows
+open side by side. Opening Work shows its existing conversation without
+changing attendance or starting a Session or Run. Use **Companion** to review
+changes, read files and follow the workflow beside your conversation.
 
-- **Portfolio (`M`).** Switch between **Repositories** and **All records**,
+- **Scopes and independent windows.** Every Work window scopes its left pane to
+  **All repositories**, a single **Repository**, or a single **Wave**. For
+  example, with `loopflow`, `api`, and `docs` open, click **All repositories ⌄**
+  at the top of the sidebar and pick `loopflow`: the header switches to
+  `[L] loopflow ⌄` (a neutral one-letter monogram tile for Repositories), the
+  tree narrows to `loopflow`'s children, a quiet `‹ All repositories` link
+  appears beside the sidebar toggle to step back up one level, the canvas header
+  drops `loopflow` from its breadcrumbs, and the macOS window title becomes
+  `loopflow`. Right-click a Wave such as `platform` and choose **Open in New
+  Window**: a second independent window titled `loopflow › platform` opens with
+  `platform` selected, keeping its own scope, location, Back/Forward history,
+  sidebar state, split dividers, and terminal viewers.
+
+  - **Scope picker.** Because a scoped tree starts at the scope's children, the
+    scope header stands in for that Work's row—showing its status dot (silent
+    when idle) and selection fill while that Work is open. Click the scope
+    header to **Open “\<scope\>”** (jump to the Repository's or Wave's own Brief
+    and Sessions in one click), switch to **All repositories** or any
+    non-set-aside Repository and its open Waves, or choose **Open in New
+    Window** at the current scope.
+  - **Spawning windows.** Press **⌘N** (**File → New Window**) to open another
+    window at the focused window's scope. Right-click any sidebar or Portfolio
+    row for **Open in New Window** (scoped to the row if it is a Repository or
+    Wave, or its nearest enclosing scope with the row selected) and, on
+    Repository or Wave rows, **Scope Window to “\<name\>”**. Two windows can
+    view the same Session or Shell simultaneously; focusing or typing in a
+    terminal claims terminal size ownership.
+  - **Cross-scope navigation.** A window's location pairs its scope with its
+    open Place, and Back/Forward history records both. Picking a new scope
+    keeps the current Work open when the new scope contains it, or switches to
+    **Portfolio** otherwise. When you navigate outside the current window's
+    scope—via **⌘K**, a breadcrumb, the header `● N` waiting popover, **⌘⇧U**,
+    the **Repositories** window, a `loopflow://` link, or a macOS
+    notification—Desktop stays in the current window if its scope contains the
+    target, otherwise focuses and navigates the open window with the narrowest
+    containing scope (most recently key on a tie), and otherwise widens the
+    current window up its own scope chain to the smallest scope containing both
+    places (for example, `loopflow › platform` widens to `loopflow` for
+    `loopflow › billing`, or to **All repositories** for `api`, without jumping
+    sideways to another repository). Press **⌘[** (Back) to restore the narrower
+    scope in the same window.
+  - **Closing and relaunch.** Quitting saves every open Work window and restores
+    all of them at their scopes and places on relaunch. Closing a window removes
+    it from the saved set unless it is the last Work window, whose scope and
+    place are retained so clicking the Dock icon or relaunching brings it back.
+    If a saved scope is missing or ended, the window resolves to the nearest
+    live enclosing scope without rewriting its history.
+- **Portfolio (`M`).** Lists the current scope's subtree. At **All
+  repositories**, switch between **Repositories** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  or search. (In scoped windows, the **Repositories │ All records** switch,
+  unbound Workspaces/Sessions, and **N set aside** footer stay hidden.)
+  **Portfolio**, **⌘K**, and Work pickers match any part of a
   title, short name, or tracker identifier and only the start of a Work ID,
   just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
   and pickers, a title or short name match also includes descendants.
@@ -221,14 +270,18 @@ beside your conversation.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to **Portfolio** with your scroll position
-    and cursor restored. Right-click a row to **Attend** or **Unattend**.
-    Unbound Workspaces and Sessions appear at the bottom under **All**, where
-    a local unbound Session can be bound to Work from its Page. Provider limits
+    and cursor restored. Right-click a row to **Attend** or **Unattend**,
+    **Open in New Window**, or (on a Repository or Wave) **Scope Window to
+    “\<name\>”**.
+    At **All repositories**, unbound Workspaces and Sessions appear at the
+    bottom under **All**, where a local unbound Session can be bound to Work
+    from its Page. Provider limits
     appear above the table. Machines reporting an identical limit share one
     callout with their names and any cached reading times.
-  - **Repositories vs. All records.** Desktop, Mobile, and `lf work ls --all`
+  - **Repositories vs. All records.** Available at **All repositories**.
+    Desktop, Mobile, and `lf work ls --all`
     share the [server's set-aside list](server.md#machine-routing).
-    The **Repositories** scope keeps a repository visible if any Machine
+    The **Repositories** view keeps a repository visible if any Machine
     reports a current checkout or execution in its subtree (attended or held
     Work, live or dormant Sessions, live Workspaces, or an unended primary Run).
     Open plans alone do not keep a missing or temporary checkout visible.
@@ -243,20 +296,21 @@ beside your conversation.
     to read it in full.
     Searching in **Repositories** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
-    records match. Desktop saves your scope in window preferences without
-    adding a Back/Forward history entry.
-- **Sidebar tree and quiet status.** The sidebar renders the same recursive
-  project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
-  a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
-  filter chips. Expansion and selection are shared with **Portfolio**, so
-  expanding a branch in either keeps it open in both, and opening any Work
-  reveals its ancestors in the tree without altering attendance. The sidebar
-  always lists **Repositories**; set-aside records stay in **Portfolio → All
-  records**. Each row is single-line with its short name (plus any project
-  disambiguator) and carries no trailing status words when healthy. Attended
-  rows show a quiet trailing bell icon; hover or keyboard focus reveals a bell
-  button to **Attend** or **Unattend**. A single leading `6 pt` dot marks state
-  from live Machine reports: **amber** for **Waiting** (an unanswered
+    records match. Desktop saves your **Repositories │ All records** choice in
+    that window's preferences without adding a Back/Forward history entry.
+- **Sidebar tree and quiet status.** Below the scope header, **Search**
+  (**⌘K**), **Portfolio** (`M`), and the filter chips, the sidebar renders the
+  recursive project tree starting at the current scope's children (or top-level
+  repositories at **All repositories**, unwrapping `My Work`). Expansion and
+  selection are shared with **Portfolio** inside each window, so expanding a
+  branch in either keeps it open in both, and opening any Work reveals its
+  ancestors in the tree without altering attendance. At **All repositories**,
+  the sidebar lists **Repositories** while set-aside records stay in
+  **Portfolio → All records**. Each row is single-line with its short name (plus
+  any project disambiguator) and carries no trailing status words when healthy.
+  Attended rows show a quiet trailing bell icon; hover or keyboard focus reveals
+  a bell button to **Attend** or **Unattend**. A single leading `6 pt` dot marks
+  state from live Machine reports: **amber** for **Waiting** (an unanswered
   checkpoint addressed to you or a blocked PR landing), **red** for failed
   **Stopped** (a failed Run or CI incident), a **hollow neutral dot** for
   **Working** (a live Run moving with no open reply or stop), a **muted neutral
@@ -267,9 +321,10 @@ beside your conversation.
   Hover any dot for the full status sentence and Machine. Navigate the tree
   with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The Portfolio
   shortcut takes precedence over type-ahead. The sidebar footer holds Settings
-  (**⌘,**) on the left. **N set aside** opens **Portfolio → All records** and
-  clears the Portfolio search and status filters. If a Machine hasn't reported,
-  the footer shows **Nothing set aside** and names that Machine.
+  (**⌘,**) on the left; at **All repositories**, **N set aside** opens
+  **Portfolio → All records** and clears the Portfolio search and status
+  filters (or shows **Nothing set aside** and names any Machine that hasn't
+  reported).
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
   header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
@@ -286,36 +341,40 @@ beside your conversation.
   If the Machine refuses, Desktop restores attendance unless another window
   already changed it. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
-- **Sidebar filters.** **Waiting** lists unended Work in `waiting` state (an
-  unanswered checkpoint addressed to you or a blocked PR landing, matching
-  `lf ready`), including Work you aren't attending. Checkpoints addressed to
-  a parent's Session stay out of Waiting. **Working** lists live working Runs
-  outside Waiting. The counts cover the fleet, with each Work counted once.
+- **Sidebar filters.** **Waiting** lists unended Work below the current scope
+  in `waiting` state (an unanswered checkpoint addressed to you or a blocked PR
+  landing, matching `lf ready`), including Work you aren't attending.
+  Checkpoints addressed to a parent's Session stay out of Waiting. **Working**
+  lists live working Runs below the current scope outside Waiting. Each chip
+  count matches the exact number of Work rows that clicking the filter lists
+  (each Work counted once).
   **Attended** narrows the tree to attended Work and its ancestors and can
   combine with the status and Machine filters. Failed Runs and CI incidents
   stay out of **Waiting** and appear under **Stopped** in **Portfolio**.
   Their failure dot remains in the sidebar and new failures trigger
   notifications. If you have multiple Machines, use the **Machine** menu to
-  narrow the tree to one. Clearing filters returns to the full project tree.
+  narrow the tree to one. Clearing filters returns to the scoped project tree.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
-  sidebar search trigger. It carries icon buttons for Back/Forward (`‹ ›`),
-  clickable muted ancestors (starting at **Portfolio** and using short names,
-  dropping left ancestors when narrow) beside the active Work's full title once
-  in crisp semibold sans, a trailing
-  `● N` waiting trigger (opening the Waiting popover listing every live
-  checkpoint and blocked landing across Machines), and a compact warning icon
-  plus count when any Machine has a disk notice or cached/unreachable report
+  sidebar scope header. It carries icon buttons for Back/Forward (`‹ ›`),
+  clickable muted ancestors (using short names and dropping left ancestors when
+  narrow) beside the active Work's full title once in crisp semibold sans, a
+  trailing `● N` waiting trigger (opening the Waiting popover listing every live
+  checkpoint and blocked landing across all Machines), and a compact warning
+  icon plus count when any Machine has a disk notice or cached/unreachable report
   (opening the Machine health popover with each Machine's name, verbatim
-  sentence, **as of** time, and **Retry**). Only live reports count in `● N`.
-  If the Work-list or Machine-report stream fails, the title and crumb slot
-  switches to a same-height inline alert (click for the full message) with
+  sentence, **as of** time, and **Retry**). When the sidebar is visible in a
+  scoped window, the breadcrumb trail omits the scope and every ancestor above
+  it so location is never repeated; collapse the sidebar (**⌘\\**) to show full
+  crumbs (including the scope crumb on **Portfolio**). Only live reports count
+  in `● N`. If the Work-list or Machine-report stream fails, the title and crumb
+  slot switches to a same-height inline alert (click for the full message) with
   **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
-  toggle icon lives in the top `32 pt` zone clear of the window buttons
-  (**⌘\\**).
-- **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
-  modes, files in the selected bound Workspace and available commands. **Esc**
-  returns focus to the previous pane or terminal.
+  toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
+  buttons, alongside the quiet `‹ <parent>` back link when scoped.
+- **Command Palette.** Press **⌘K** to search app-wide across Work,
+  Conversations, Companion modes, files in the selected bound Workspace and
+  available commands. **Esc** returns focus to the previous pane or terminal.
   - **⌘K** lists only Work that matches directly. Exact tracker identifiers
     and Work IDs come first, ahead of recent visits and commands, before
     Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
@@ -324,25 +383,30 @@ beside your conversation.
     Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
     You can still find `My Work` and ended Work under current projects.
   - Choose **N matches in set-aside records** to open **Portfolio → All
-    records** with your search and no status or branch filters. This row
-    appears before files when fewer than 80 catalog results match. The count
-    includes open matches and open descendants of matching titles or short
-    names. It excludes ended Work and ancestors shown only for context.
-- **Recent visits.** Hold **Control** and press **Tab** to cycle through
-  recent destinations across repositories and Machines. Add **Shift** to go
-  backward. Release **Control** to open the selection or press **Esc** to cancel.
+    records** at **All repositories** with your search and no status or branch
+    filters. This row appears before files when fewer than 80 catalog results
+    match. The count includes open matches and open descendants of matching
+    titles or short names. It excludes ended Work and ancestors shown only for
+    context.
+- **Recent visits.** Hold **Control** and press **Tab** to cycle through this
+  window's recent visits, restoring each visit's scope and destination inside
+  the same window. Add **Shift** to go backward. Release **Control** to open
+  the selection or press **Esc** to cancel.
 - **Next waiting.** Click `● N` in the header to choose a live waiting item, or
-  press **⌘⇧U** to cycle through the same list. The list includes unanswered
-  checkpoints addressed to you and blocked PR landings across Machines. The
-  **Waiting** filter shows Works with items in that list. Choosing a checkpoint opens
-  its Work, switches the Session pane from **TUI** to **Chat** if needed, mounts
-  a Session pane even when the Work has zero Sessions yet, and focuses the
-  answering Checkpoint card. Failed Runs and CI incidents stay out of `● N` and
-  **⌘⇧U** (they appear under **Stopped** and still post notifications when
-  newly failing). Terminal prompts stay inside their Session's Chat pane as
-  **Waiting in terminal** and never pull **⌘⇧U** into **TUI**.
+  press **⌘⇧U** to cycle through the same app-wide list. The list includes
+  unanswered checkpoints addressed to you and blocked PR landings across
+  Machines. The **Waiting** filter shows Works below the window's scope with
+  items in that list. Choosing a checkpoint routes to its Work (focusing a
+  containing window or widening the current one), switches the Session pane
+  from **TUI** to **Chat** if needed, mounts a Session pane even when the Work
+  has zero Sessions yet, and focuses the answering Checkpoint card. Failed Runs
+  and CI incidents stay out of `● N` and **⌘⇧U** (they appear under **Stopped**
+  and still post notifications when newly failing). Terminal prompts stay inside
+  their Session's Chat pane as **Waiting in terminal** and never pull **⌘⇧U**
+  into **TUI**.
 - **Visit history.** Press **⌘[** and **⌘]** (or swipe horizontally with two
-  fingers) to step Back and Forward, restoring the pane and scroll position.
+  fingers) to step Back and Forward inside the window, restoring the visit's
+  scope, pane, and scroll position.
   Web views keep their gestures, as do native panes with room to scroll in that
   direction.
 - **Batch triage and scoped Undo.** **⌘-click** to toggle rows or **⇧-click**
@@ -359,7 +423,7 @@ beside your conversation.
   to see the draft. File and image references point to this Mac. Text and web
   links work on any Machine.
 - **Companion pane.** Drag the divider beside your conversation to adjust
-  the split. Desktop remembers it across Work. Below 840 pt of canvas width,
+  the split. Each window remembers its own split across Work. Below 840 pt of canvas width,
   use the pane header to switch between **Conversation**, **Companion** and
   an open **Shell**. Resizing and zooming keep terminals mounted.
   - **Brief (⌥⌘1)** shows the brief, children (as a single-line list defaulting
@@ -431,23 +495,24 @@ beside your conversation.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
-  focused Work posts a notification for each new **Waiting** item and for a
-  newly failed Run or CI incident. Normal stops (held or interrupted) stay
-  silent. Click the notification to open the Work in Desktop.
+  key window's focused Work posts a notification for each new **Waiting** item
+  and for a newly failed Run or CI incident. Normal stops (held or interrupted)
+  stay silent. Click the notification to open the Work in Desktop.
 
 | Key | Does |
 |---|---|
+| **⌘N** | Open a new independent Work window at the focused window's scope |
 | **⌘K** | Open the Command Palette (Work, Conversations, Companion modes, Files, and Commands) |
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
 | **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
-| `M` | Switch to **Portfolio** |
+| `M` | Switch to **Portfolio** (scoped to the window's current subtree) |
 | **⌘\\** | Toggle the sidebar |
-| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
+| **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher for this window's visits (restoring scope and Place) |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
-| **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
-| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden |
-| **⌘W** | Close the window. Attendance stays the same. Click the Dock icon to reopen the same Work or restore a minimized window. |
+| **⌘[** / **⌘]** | Step Back / Forward inside this window across scopes, Repos, Machines, panes, and scroll positions |
+| **⌘1–9** | Open the 1st–9th Work in the current scope's sidebar order, even with the sidebar hidden |
+| **⌘W** | Close the window. Attendance stays the same. Closing the last Work window keeps its scope and place so clicking the Dock icon reopens it or restores a minimized window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
@@ -965,7 +1030,8 @@ report stays visible with actions disabled.
 
 If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
-**N set aside** opens **Portfolio → All records** with each Machine's reason.
+**N set aside** opens **Portfolio → All records** in an **All repositories**
+window with each Machine's reason.
 
 If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
 in the error message. Starting a Run never clones a repository.

@@ -50,7 +50,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 | Content | Bundled Typeface | Exact Uses |
 |---|---|---|
-| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Full-width reading pages, About, Licenses and the website use `title`. Only Repository names in the Desktop sidebar use `repository`. The active Work title appears once in `WindowHeader` in Atkinson `headerTitle`. The docked `Brief` opens with a `MetaLine`. Keep serif out of companion panes, **All repositories** / **All Work** tables, empty states, errors and prompts. |
+| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Full-width reading pages, About, Licenses and the website use `title`. Repository titles in the Desktop sidebar and Repositories window use `repository`. The active Work title appears once in `WindowHeader` in Atkinson `headerTitle`. The docked `Brief` opens with a `MetaLine`. Keep serif out of `ScopeHeader`, companion panes, **All repositories** / **All Work** tables, empty states, errors and prompts. |
 | **Interface & counts** | `Atkinson Hyperlegible Next` (Regular `400` / SemiBold `600`) | Every Loopflow label, heading, state sentence, button, `StateView` title, and UI count. Numeric counts and aligned columns apply `.monospacedDigit()` (Atkinson defaults to proportional figures; `.monospacedDigit()` equalizes digit advances on both macOS and iOS). |
 | **Machine bytes** | `Spline Sans Mono` (Regular `400` / Bold `700`) | Terminal-pasteable bytes only: paths, IDs, SHAs, commands, diffs, code, terminal cells, and verbatim machine errors. |
 
@@ -104,7 +104,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | Step | Size | Face | Uses |
 |---|---|---|---|
 | `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
-| `repository` | 17 pt | `Old Standard TT` (`.serif(.repository)`) | Repository titles in `RepositoryRow` only (`text` ink, ligatures off, `-3%` tracking) |
+| `repository` | 17 pt | `Old Standard TT` (`.serif(.repository)`) | Single-line Repository names in `PlaceTitle` (`text` ink, ligatures off, `-3%` tracking) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
 | `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
 | `headerTitle` | 14.5 pt | `Atkinson 600` (`-1.5%` tracking) | Active Work title in the `32 pt` `WindowHeader` (`text` ink) |
@@ -147,7 +147,9 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 - **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
 - **`RowChrome`** shares hover, selection fill, corner clipping and keyboard focus across a row’s primary button and independent controls. Selection never adds a stripe or changes weight.
-- **`RepositoryRow`** pairs a `MonogramTile` and `SerifStep.repository` title with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
+- **`PlaceTitle`** keeps Repository names in the same typeface across `RepositoryRow`, `RepositoryCard` and the featured seat.
+- **`RepositoryRow`** pairs a `MonogramTile` and `PlaceTitle` with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
+- **`RepositoryCard`** aligns the 30-day total with the title baseline. Keep tabular digits on the total and `MetaLine` so digits in Repository names retain their natural widths.
 - **`WorkSummaryRow`** appears at **All repositories** for each immediate child of a repository that has open children of its own. Pair the branch’s strongest `StatusDot` with a `textStrong` title on `desk`. Show nonzero counts and the remote Machine on an optional second line. Inset the hairline between consecutive rows to the title. Root rows have no disclosure triangles.
 - **`WorkRow`** uses `[indent 12/level, up to 5 levels][disclosure 16][mark 8][title][facts][hover/focus actions]`. Use `palette.text` with `Typography.textStrong` for parents with open children and `Typography.text` for leaves. Filtered rows keep their title weight and reserve an empty disclosure slot. The trailing chevron changes scope.
 - **`AgentsDrawer`** puts a `1 pt` hairline above a one-row **Agents** summary. Expand to show one `AgentRow` per Work, scrolling after five rows. Hide the entire drawer when empty.

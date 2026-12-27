@@ -34,6 +34,20 @@ struct RepositoriesTests {
         #expect(TokenCount.usedSentence(usage.unattributed.days30.totals) == "No tokens used")
     }
 
+    @MainActor @Test func sidebarAndCardShareASingleLinePlaceTitle() throws {
+        let name = "web3 (north/web3)"
+        let row = RepositoryRow(name, facts: [], bars: [])
+        let card = RepositoryCard(title: name, status: [], total: "42K tokens", bars: []) {}
+
+        for view in try [row.inspect(), card.inspect()] {
+            let titles = view.findAll(PlaceTitle.self)
+            try #require(titles.count == 1)
+            let title = try titles[0].find(ViewType.Text.self)
+            #expect(try title.string() == name)
+            #expect(try title.lineLimit() == 1)
+        }
+    }
+
     @MainActor @Test func repositoryRowOnlyPlotsHoursWithMeasuredTokens() throws {
         func charts(_ bars: [UsageButterfly.Bar?]) throws -> Int {
             try RepositoryRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count

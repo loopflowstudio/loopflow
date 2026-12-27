@@ -72,9 +72,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -150,9 +147,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -228,9 +222,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -306,9 +297,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -384,9 +372,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -462,9 +447,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -540,9 +522,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -618,10 +597,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -697,10 +672,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -776,10 +747,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -855,10 +822,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -934,9 +897,6 @@
     "graph_source": null,
     "lifecycle": "done",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -1012,9 +972,6 @@
     "graph_source": null,
     "lifecycle": "done",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -1090,9 +1047,6 @@
     "graph_source": null,
     "lifecycle": "done",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -1168,10 +1122,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   {
@@ -1247,9 +1197,6 @@
     "graph_source": null,
     "lifecycle": "abandoned",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   }
 ]

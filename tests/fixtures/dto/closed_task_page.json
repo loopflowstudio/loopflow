@@ -384,9 +384,6 @@
       "runs_on": null,
       "lifecycle": "done",
       "working_group": null,
-      "selection_states": [
-        "done"
-      ],
       "breakpoint_arrival": null
     }
   ],

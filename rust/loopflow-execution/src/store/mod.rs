@@ -55,7 +55,6 @@ pub mod rentals;
 mod repositories;
 pub mod retention;
 pub use loopflow_storage::rows;
-pub mod selections;
 pub mod session_projection;
 pub mod sessions;
 pub use loopflow_storage::sqlite;

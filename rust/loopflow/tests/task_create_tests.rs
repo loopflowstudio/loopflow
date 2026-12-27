@@ -1477,14 +1477,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         platform["task"]["id"].as_str().unwrap(),
         "--json",
     ]);
-    let platform_row = legacy["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["task"]["id"] == platform["task"]["id"])
-        .unwrap_or_else(|| panic!("closed Work missing from {legacy}"));
-    assert!(platform_row.get("selection_states").is_some());
-    assert!(closed["tasks"][0].get("selection_states").is_none());
+    assert!(
+        legacy["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["task"]["id"] == platform["task"]["id"]),
+        "closed Work missing from {legacy}"
+    );
 
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[

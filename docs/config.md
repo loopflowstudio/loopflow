@@ -808,8 +808,8 @@ under `repositories:` and removes `portfolio:`. Running
   worktrees to the main checkout and registers its plan and authored Waves.
   Even an empty checkout appears in `lf work ls --all` and `repositories.get`
   without starting a Session or Run.
-- **Moving a checkout** keeps its Work history. In either mode, Desktop
-  offers **Reconnect** when the Machine finds the checkout's Git locator
+- **Moving a checkout** keeps its Work history. In either mode, Desktop and
+  Mobile offer **Reconnect** when the Machine finds the checkout's Git locator
   directly under `repo_root`. **Reconnect** and **Locate…** update an existing
   entry in `repositories.paths` and add one only in manual mode. **Add repo**
   always saves the new path explicitly.

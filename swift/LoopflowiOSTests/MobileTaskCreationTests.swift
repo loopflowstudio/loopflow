@@ -91,11 +91,11 @@ final class MobileTaskCreationTests: XCTestCase {
 
         client.repositories = [MobileRepository(.first, path: "/work/first"),
                                MobileRepository(.archive, path: "/archive/first"),
-                               MobileRepository(.offline, path: "/offline/first", error: "Repository is unavailable")]
+                               MobileRepository(id: .offline, name: "first", checkout: .unavailable("Repository is unavailable", foundAt: []))]
         await model.prepare()
         let picker = MobileRepositoryPicker(model: model)
-        let unavailable = try picker.inspect().find(text: "/offline/first").find(ViewType.Button.self, relation: .parent)
-        XCTAssertTrue(unavailable.isDisabled())
+        let unavailable = try picker.inspect().find(text: "Repository is unavailable")
+        XCTAssertThrowsError(try unavailable.find(ViewType.Button.self, relation: .parent))
         try picker.inspect().find(text: "/archive/first").find(ViewType.Button.self, relation: .parent).tap()
         let saved = MobileTaskCreation(submissions: submissions(client)).draft
         XCTAssertEqual(saved.repository, .archive, "Equal names must still select the exact repository")
@@ -114,12 +114,145 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(client.requests.isEmpty)
     }
 
+    func testCreationReadsOnlyLivePairedMatchesAndRelocatesOnThatMachine() async throws {
+        let server = try HeldServer(machineID: "studio")
+        let client = server.client()
+        defer { client.invalidate() }
+        func archive(_ source: HeldServer.ArchiveSource, paths: [String]) async throws -> MobileRepository {
+            await server.showArchive(foundAt: paths, source: source)
+            let context = try await client.creationContext()
+            let other = context.repositories.first { $0.id == WorkId(HeldServer.repository) }
+            XCTAssertEqual(other?.checkout, .available("/src/fixture"))
+            return try XCTUnwrap(context.repositories.first { $0.id == .archive })
+        }
+
+        let paths = ["/src/copy", "/src/moved"]
+        for source in [HeldServer.ArchiveSource.cached, .peer, .unavailable] {
+            let row = try await archive(source, paths: paths)
+            XCTAssertEqual(row.checkout, .available("/src/archive"))
+        }
+        let missing = try await archive(.live, paths: [])
+        XCTAssertEqual(missing.checkout, .unavailable("Checkout missing at /src/archive.", foundAt: []),
+                       "An empty directory is not a checkout")
+        let moved = try await archive(.live, paths: paths)
+        XCTAssertEqual(moved.checkout, .unavailable("Checkout missing at /src/archive. Found at /src/copy and /src/moved.",
+                                                    foundAt: paths))
+
+        await server.refuse("Already registered")
+        for path in paths {
+            do {
+                try await client.reconnect(moved.id, at: path)
+                XCTFail("Expected a relocation refusal")
+            } catch let refusal as ServerError {
+                XCTAssertEqual(refusal.message, "Already registered")
+            }
+        }
+        let writes = await server.writes
+        let commands = await server.commands
+        XCTAssertEqual(Set(writes.compactMap(UUID.init(uuidString:))).count, 2)
+        XCTAssertEqual(commands, paths.map { path in
+            .object(["kind": .string("repositories.set"), "machine": .null,
+                     "change": .object(["action": .string("relocate"), "repository": .string(HeldServer.archive),
+                                        "path": .string(path)])])
+        })
+    }
+
+    private let checkoutMissing = ServerError(code: "not_found", message: "Run lf repo --relocate",
+        data: .object(["reason": .string("checkout_missing"), "repository_id": .string(WorkId.first.rawValue)]))
+    private let payments = MobileRepository(id: .first, name: "payments", checkout: .unavailable(
+        "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api.",
+        foundAt: ["/Users/you/src/payments-api"]))
+    private let reports = MobileRepository(id: .second, name: "reports", checkout: .unavailable(
+        "Checkout missing at /src/reports. Found at /src/archive and /src/reports-api.",
+        foundAt: ["/src/archive", "/src/reports-api"]))
+
+    func testReconnectSecondMatchReloadsPickerWithoutRetargetingDraft() async throws {
+        let client = CreationClient()
+        client.repositories = [client.repositories[0], reports]
+        let model = MobileTaskCreation(submissions: submissions(client))
+        await model.prepare()
+        let picker = MobileRepositoryPicker(model: model)
+        let buttons = try picker.inspect().findAll(ViewType.Button.self).filter {
+            (try? $0.labelView().text().string()) == "Reconnect"
+        }
+        XCTAssertEqual(buttons.count, 2)
+        try XCTUnwrap(buttons.last).tap()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.context?.repositories.last?.path == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.draft.repository, .first)
+        try picker.inspect().find(text: "/src/reports-api").find(ViewType.Button.self, relation: .parent).tap()
+        XCTAssertEqual(model.draft.repository, .second)
+        XCTAssertTrue(client.requests.isEmpty)
+    }
+
+    func testRefusedStartAndReconnectAcrossThemes() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let client = CreationClient()
+            client.repositories = [MobileRepository(.first, path: "/Users/you/src/payments")]
+            let pending = submissions(client)
+            let model = MobileTaskCreation(submissions: pending)
+            model.editText("Check the invoice totals.")
+            let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+                .environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme)
+            try await capture(sheet, name: "reconnect-destination-\(theme.name)") { [self] _ in
+                client.repositories = [payments, reports,
+                    MobileRepository(id: .archive, name: "website",
+                                     checkout: .unavailable("Checkout missing at /src/website.", foundAt: []))]
+                client.failure = checkoutMissing
+                await model.submit { _ in XCTFail() }
+                XCTAssertEqual(model.selectedRepository, payments)
+                XCTAssertNil(model.error)
+                XCTAssertEqual(client.requests.count, 1)
+                XCTAssertFalse(model.canCreate)
+                XCTAssertEqual(model.draft.text, "Check the invoice totals.")
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            let picker = NavigationStack { MobileRepositoryPicker(model: model) }
+                .environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme)
+            try await capture(picker, name: "reconnect-picker-\(theme.name)")
+        }
+    }
+
+    func testReconnectRestoredDraftDoesNotStartUntilAsked() async throws {
+        let client = CreationClient()
+        let pending = submissions(client)
+        let model = MobileTaskCreation(submissions: pending)
+        await model.prepare()
+        model.editText("Check the invoice totals.")
+        client.repositories = [payments]
+        client.failure = checkoutMissing
+        await model.submit { _ in XCTFail() }
+        client.failure = nil
+        let restored = MobileTaskCreation(submissions: pending)
+        await restored.prepare()
+        XCTAssertEqual(restored.selectedRepository, payments)
+        let path = try XCTUnwrap(payments.foundAt.first)
+        client.moveFailure = "Checkout moved again"
+        await restored.reconnect(.first, at: path)
+        XCTAssertEqual(restored.error, client.moveFailure)
+        XCTAssertEqual(restored.selectedRepository, payments)
+        client.moveFailure = nil
+        await restored.reconnect(.first, at: path)
+        XCTAssertNil(restored.error)
+        XCTAssertEqual(restored.selectedRepository?.path, path)
+        XCTAssertTrue(restored.canCreate)
+        XCTAssertEqual(client.requests.count, 1, "Reconnect does not retry creation")
+        await restored.submit { XCTAssertNotNil($0) }
+        XCTAssertEqual(client.requests.map(\.request), ["Check the invoice totals.", "Check the invoice totals."])
+    }
+
     func testRepositoryPickerRendersPathsErrorsAndEmptyState() async throws {
         let client = CreationClient()
         client.repositories = [
             MobileRepository(.first, path: "/Users/developer/src/loopflow"),
             MobileRepository(.second, path: "/Users/developer/experiments/loopflow"),
-            MobileRepository(.offline, path: "/Volumes/Projects/website", error: "This repository is unavailable on the Machine."),
+            MobileRepository(id: .offline, name: "website",
+                             checkout: .unavailable("This repository is unavailable on the Machine.", foundAt: [])),
         ]
         let model = MobileTaskCreation(submissions: submissions(client))
         await model.prepare()
@@ -605,6 +738,13 @@ private final class CreationClient: MobileTaskCreationClient {
         return MobileCreationContext(machineID: machineID, name: "Development Mac", repositories: repositories)
     }
 
+    var moveFailure: String?
+
+    func reconnect(_ repository: WorkId, at path: String) async throws {
+        if let moveFailure { throw RegistryQueryError(moveFailure) }
+        repositories = repositories.map { $0.id == repository ? MobileRepository(repository, path: path) : $0 }
+    }
+
     func installedAgents() async throws -> [HarnessDetail] {
         if catalogOffline { throw URLError(.networkConnectionLost) }
         return agents
@@ -653,7 +793,7 @@ private extension WorkId {
 }
 
 private extension MobileRepository {
-    init(_ id: WorkId, path: String, error: String? = nil) {
-        self.init(id: id, name: URL(fileURLWithPath: path).lastPathComponent, path: path, error: error)
+    init(_ id: WorkId, path: String) {
+        self.init(id: id, name: URL(fileURLWithPath: path).lastPathComponent, checkout: .available(path))
     }
 }

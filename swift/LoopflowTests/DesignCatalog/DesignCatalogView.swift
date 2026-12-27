@@ -283,10 +283,14 @@ struct DesignCatalogView: View {
                                 .init(old: nil, new: nil, text: "@@ -98,3 +98,4 @@"),
                                 .init(old: 98, new: 98, text: "func resume() async throws {"),
                                 .init(old: 99, new: nil, text: "    try await connect()"),
-                                .init(old: nil, new: 99, text: "    let socket = try await connect()"),
+                                .init(old: nil, new: 99, spans: [
+                                    ("    ", false),
+                                    ("let socket = ", true),
+                                    ("try await connect()", false)
+                                ]),
                                 .init(old: nil, new: 100, text: "    try await socket.handshake()"),
                                 .init(old: 100, new: 101, text: "}")
-                            ], maximum: 101, selected: nil) { _ in }
+                            ], maximum: 101, cursor: 0, selected: [2, 3]) { _ in }
                             CheckpointOptionButton("Keep the handshake") {}
                             DeckTabBar([(0, "Work"), (1, "Chat"), (2, "Companion")], selection: 2) { _ in }
                         }

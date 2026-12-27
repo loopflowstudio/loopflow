@@ -3,6 +3,8 @@ import AppKit
 import SwiftUI
 import Foundation
 import Testing
+import LoopflowDesign
+import ViewInspector
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -318,6 +320,47 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() async throws {
+        let snapshot = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
+                                                         head: "def", machine: files.machine)
+        let patch = CompanionPatch(snapshot)
+        let comments = ReviewComments()
+        let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
+        let added = removed + 1
+        #expect(patch.anchor(at: 0) == nil)
+        comments.select(path: "other.swift", source: .diff(side: .new, revision: "def"), line: 4, extend: false)
+        #expect(patch.selected(by: comments).isEmpty)
+        patch.anchor(at: removed - 1)?.select(in: comments, extend: false)
+        patch.anchor(at: added + 1)?.select(in: comments, extend: true)
+        let selected = patch.selected(by: comments)
+        #expect(selected == [removed - 1, added, added + 1])
+
+        let palette = LoopflowPalette.dark
+        for noted in [true, false] {
+            let view = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: added,
+                                   selected: noted ? selected : []) { _ in }
+                .environment(\.palette, palette)
+            let code = try view.inspect().find(text: "    let connection = try await machine.connect()")
+            let row = try code.find(ViewType.HStack.self, relation: .parent)
+            let fill = try row.background().color().value()
+            #expect(fill == (noted ? palette.keyboardFocus.opacity(0.24) : palette.selectionFill))
+            let text = try code.attributedString()
+            let changed = text.runs.filter { $0.backgroundColor == palette.diffAdded.word }
+            #expect(changed.map { String(text.characters[$0.range]) } == ["let connection = "])
+            #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
+        }
+
+        let selection = try #require(comments.selection)
+        comments.draft = "Check both awaits."
+        comments.add(anchor: selection.excerpt(in: try #require(patch.file)))
+        #expect(comments.selection == nil)
+        #expect(patch.selected(by: comments) == selected)
+        patch.anchor(at: removed)?.select(in: comments, extend: false)
+        #expect(patch.selected(by: comments) == selected.union([removed]))
+        comments.selection = nil
+        #expect(patch.selected(by: comments) == selected)
+    }
+
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
         let query = Fixture.query()
         let snapshot = try await query.workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
@@ -338,8 +381,8 @@ struct WorkCompanionTests {
         position.whole = false
         #expect(position.row == added)
         let comments = ReviewComments()
-        patch.select(added, path: Fixture.path, comments: comments, extend: false)
-        patch.select(added + 1, path: Fixture.path, comments: comments, extend: true)
+        patch.anchor(at: added)?.select(in: comments, extend: false)
+        patch.anchor(at: added + 1)?.select(in: comments, extend: true)
         let selection = try #require(comments.selection)
         #expect(selection.last == selection.first + 1)
         comments.draft = "Check both awaits."

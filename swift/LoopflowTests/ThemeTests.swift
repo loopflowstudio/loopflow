@@ -193,16 +193,16 @@ struct ThemeTests {
     }
 
     @Test func olderThemesFitDiffFillsToExplicitText() throws {
-        let original = try imported("background=ffffff\nforeground=000000\nloopflow-selection-opacity=0.03").theme
+        let original = try imported("background=ffffff\nforeground=000000\npalette=4=808080\nloopflow-selection-opacity=0.03").theme
         #expect(original.readabilityErrors.isEmpty)
         let old = ThemeFile.text(original).split(separator: "\n").filter {
             !$0.hasPrefix("loopflow-diff-") && !$0.hasPrefix("loopflow-text =")
-        }.joined(separator: "\n") + "\nloopflow-text = #606060"
+        }.joined(separator: "\n") + "\nloopflow-text = #585858"
         #expect(throws: ThemeError.self) { try ThemeFile.parse(Data(old.utf8), name: "Legacy", complete: true) }
         let file = try imported(old)
         let palette = file.theme.palette.definition
         #expect(file.diagnostics.contains("Derived: remaining app roles."))
-        #expect(palette.text.hex == 0x606060)
+        #expect(palette.text.hex == 0x585858)
         #expect(palette.textSecondary == original.palette.definition.textSecondary)
         #expect(palette.diffAdded != original.palette.definition.diffAdded)
         #expect(palette.diffRemoved != original.palette.definition.diffRemoved)
@@ -579,11 +579,13 @@ struct ThemeTests {
         #expect(override.theme.readabilityErrors.isEmpty)
     }
 
-    @Test func bodyTextReadsOnTheSelectedDiffLine() throws {
-        let theme = try imported("background=404040\nforeground=808080\npalette=4=808080").theme
-        let palette = theme.palette.definition
-        let line = palette.stage.mixed(with: palette.accentInk, amount: PaletteDefinition.selectedLineOpacity)
-        #expect(palette.text.contrast(line) >= 4.5)
+    @Test func selectedDiffLineContrastBlocksApplyUntilTextReadsOnTheWell() throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=#606060\nloopflow-accent-ink=#38547B")
+        #expect(!store.canApply)
+        #expect(store.draftErrors.contains { $0.contains("selected diff line text") })
+        store.editTheme { palette, _ in palette.text = ThemeRGB(0x242424) }
+        #expect(store.canApply)
     }
 
     @Test func midtoneAndSaturatedThemesStayReadable() throws {

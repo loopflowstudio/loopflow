@@ -70,20 +70,54 @@ public struct ReviewLanding: Identifiable, Sendable {
     }
 }
 
+public struct ReviewGroups {
+    public var openMerged: [ReviewLanding] = []
+    public var landed: [ReviewLanding] = []
+}
+
+extension Array where Element == ReviewLanding {
+    public func grouped(completed: Set<WorkId>, next: WorkId?) -> ReviewGroups {
+        // The server sends two sorted runs. Merge confirmed completions from
+        // the open prefix into the loaded landings without sorting either run.
+        var groups = ReviewGroups()
+        var moved: ArraySlice<ReviewLanding> = []
+        for item in self {
+            if item.row.open {
+                if completed.contains(item.id) {
+                    moved.append(item)
+                } else {
+                    groups.openMerged.append(item)
+                }
+                continue
+            }
+            while let first = moved.first,
+                  (first.row.landedAt.rawValue, first.id.rawValue) > (item.row.landedAt.rawValue, item.id.rawValue) {
+                groups.landed.append(moved.removeFirst())
+            }
+            groups.landed.append(item)
+        }
+        // Older completions stay in the detail lookup until their page loads.
+        if next == nil { groups.landed.append(contentsOf: moved) }
+        return groups
+    }
+}
+
 public struct ReviewList: View {
     private let pages: [ReviewPageItem]
-    private let landed: [ReviewLanding]
+    private let groups: ReviewGroups
+    private let complete: (WorkId) -> (() -> Void)?
     private let selected: ViewAddress.Target?
     private let machineName: (String) -> String
     private let select: (ViewAddress.Target) -> Void
     private let earlier: (() -> Void)?
     private let loading: Bool
 
-    public init(pages: [ReviewPageItem], landed: [ReviewLanding], selected: ViewAddress.Target?,
+    public init(pages: [ReviewPageItem], groups: ReviewGroups, selected: ViewAddress.Target?,
                 machineName: @escaping (String) -> String, select: @escaping (ViewAddress.Target) -> Void,
-                earlier: (() -> Void)?, loading: Bool) {
+                complete: @escaping (WorkId) -> (() -> Void)?, earlier: (() -> Void)?, loading: Bool) {
         self.pages = pages
-        self.landed = landed
+        self.groups = groups
+        self.complete = complete
         self.selected = selected
         self.machineName = machineName
         self.select = select
@@ -109,24 +143,38 @@ public struct ReviewList: View {
                         .help(MetaLine.plainText([machine, page.branch, page.path]))
                     }
                 }
-                if !landed.isEmpty {
+                if !groups.openMerged.isEmpty {
+                    SectionHeading("Open merged", detail: "\(groups.openMerged.count)").padding(Spacing.sm)
+                    // LazyVStack reuses rows across both loops by ID. Give the
+                    // actionable row a distinct identity so its checkmark stays here.
+                    ForEach(groups.openMerged, id: \.target) { item in
+                        let action = complete(item.id)
+                        landing(item) {
+                            RexIconButton("checkmark", "Complete") { action?() }
+                                .disabled(action == nil)
+                                .padding(.trailing, Spacing.xs)
+                        }
+                    }
+                }
+                if !groups.landed.isEmpty {
                     SectionHeading("Landed").padding(Spacing.sm)
-                    ForEach(landed) { item in
-                        let facts = MetaLine.plainText(item.metadata)
-                        SidebarRow(title: item.row.title, subtitle: facts,
-                                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
-                                   action: { select(item.target) })
-                            .accessibilityLabel(item.row.title)
-                            .accessibilityValue(facts)
+                    ForEach(groups.landed) { item in
+                        landing(item) { EmptyView() }
                     }
-                    if let earlier {
-                        Button("Show earlier", action: earlier)
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                            .disabled(loading)
-                    }
+                }
+                if let earlier {
+                    Button("Show earlier", action: earlier)
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .disabled(loading)
                 }
             }
             .padding(Spacing.sm)
         }
+    }
+
+    private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
+        SidebarRow(title: item.row.title, subtitle: MetaLine.plainText(item.metadata),
+                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
+                   action: { select(item.target) }, actions: actions)
     }
 }

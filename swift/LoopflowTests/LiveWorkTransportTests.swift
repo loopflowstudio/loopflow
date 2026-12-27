@@ -60,7 +60,7 @@ struct LiveWorkTransportTests {
                 window.setScope(store.projection.scopeParent(of: work))
                 window.reveal(work)
                 window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
-                await window.triage(.complete)
+                await window.triage(.complete, works: window.sidebarSelection)
                 try #require(window.canUndoTriage, "\(window.notices.current?.text ?? "Complete has no receipt")")
                 #expect(try await store.detail(for: work).work.ended?.reason == .completed)
                 await window.undoTriage()

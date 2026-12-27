@@ -29,7 +29,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var setAside: SetAside = .known(repositories: [])
     private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
-    private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
+    private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
@@ -334,16 +334,16 @@ actor WorkFixtureTransport: WorkTransport {
         attendWrite = write
     }
 
-    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
+    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) async throws -> Void) {
         triageWrite = write
     }
 
-    func pauseWork(_ work: WorkId, run: RunId) throws { try recordTriage("pause", work) }
-    func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
-    func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
+    func pauseWork(_ work: WorkId, run: RunId) async throws { try await recordTriage("pause", work) }
+    func completeWork(_ work: WorkId) async throws { try await recordTriage("complete", work) }
+    func reopenWork(_ work: WorkId) async throws { try await recordTriage("reopen", work) }
 
-    private func recordTriage(_ action: String, _ work: WorkId) throws {
-        try triageWrite?(action, work)
+    private func recordTriage(_ action: String, _ work: WorkId) async throws {
+        try await triageWrite?(action, work)
         triageWrites.append((action, work))
     }
 
@@ -400,6 +400,12 @@ actor WorkFixtureTransport: WorkTransport {
     func onReview(_ read: @escaping @Sendable (WorkId, WorkId?, String) throws -> WorkReview) {
         reviewRead = read
     }
+
+    static let openMerge: [String: any Sendable] = [
+        "work_id": "00000000-0000-4000-8000-000000000006", "title": "Pair a second Mac",
+        "number": 44, "url": "https://example.com/studio/pull/44", "open": true,
+        "body": "Both Macs can now share a Work list.", "landed_at": 1796507200, "pages": [String](),
+    ]
 
     static func reviewWindow(_ edit: (inout [String: Any]) throws -> Void = { _ in }) throws -> WorkReview {
         var fields = try loadFixture("contract_work_review.json")

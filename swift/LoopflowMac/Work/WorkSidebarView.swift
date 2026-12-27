@@ -79,11 +79,11 @@ struct WorkSidebarView: View {
 
             tree(entries, ids: ids)
 
-            if !selection.isEmpty || window.triaging {
+            if !selection.isEmpty {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
                 HStack(spacing: Spacing.xxs) {
                     ForEach(WorkTriageAction.allCases, id: \.self) { action in
-                        Button(action.rawValue) { Task { await window.triage(action) } }
+                        Button(action.rawValue) { Task { await window.triage(action, works: selection) } }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                             .disabled(!window.canTriage(action, selection: selection))
                     }

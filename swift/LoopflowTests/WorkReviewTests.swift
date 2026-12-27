@@ -176,6 +176,158 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func confirmedMergesRespectTimeIdTiesAndTheLoadedTail() throws {
+        func landing(_ id: String, _ date: Int, open: Bool) throws -> ReviewLanding {
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["work_id"] = id
+                row["landed_at"] = date
+                row["open"] = open
+                fields["landed"] = [row]
+            }
+            return ReviewLanding(row: try #require(sample.landed.first), parent: nil, proofMachine: nil,
+                                 mergeCommit: nil, retainedPages: [], followUps: [])
+        }
+        let first = try landing("c", 20, open: true)
+        let older = try landing("a", 20, open: true)
+        let tail = try landing("z", 10, open: true)
+        let recent = try landing("d", 30, open: false)
+        let cursor = try landing("b", 20, open: false)
+        let items = [first, older, tail, recent, cursor]
+        let partial = items.grouped(completed: [first.id, tail.id], next: cursor.id)
+        #expect(partial.openMerged.map(\.id) == [older.id])
+        #expect(partial.landed.map(\.id) == [recent.id, first.id, cursor.id])
+        let full = items.grouped(completed: [first.id, older.id, tail.id], next: nil)
+        #expect(full.openMerged.isEmpty)
+        #expect(full.landed.map(\.id) == [recent.id, first.id, cursor.id, older.id, tail.id])
+    }
+
+    @Test func inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let workWindow = try #require(fixture.page)
+            let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                let row = try #require((fields["landed"] as? [Fields])?.first)
+                let open = row.merging(WorkFixtureTransport.openMerge) { _, value in value }
+                fields["landed"] = [open, row]
+                fields["landed_next"] = NSNull()
+            }
+            let item = try #require(sample.landed.first)
+            let wave = try #require(item.parentId)
+            let target = Target.landed(work: item.workId)
+            await transport.onReview { _, _, _ in sample }
+            workWindow.navigate(to: .init(place: .work(wave), target: target))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            let detail = try #require(item.body)
+            try await host.waitForAX(detail)
+            try await host.waitForAX("Open merged")
+            await transport.onReview { _, _, _ in
+                Issue.record("Completing a row must preserve the loaded Review window")
+                return sample
+            }
+            let pending = AsyncStream<Void>.makeStream()
+            defer { pending.continuation.finish() }
+            await transport.handleTriageWrites { _, _ in
+                for await _ in pending.stream {}
+                throw RegistryQueryError("There are open children.")
+            }
+            try await host.pressAX("Complete")
+            try await eventually("Disable completion during the write") {
+                workWindow.triaging && host.axElement("Complete")?.value(forKey: "accessibilityEnabled") as? Bool == false
+            }
+            #expect(!workWindow.canUndoTriage)
+            pending.continuation.finish()
+            try await eventually("Show the refusal") {
+                workWindow.notices.current?.text == "Complete Pair a second Mac · There are open children."
+            }
+            #expect(!workWindow.canUndoTriage)
+            try await eventually("Re-enable completion after refusal") {
+                window.layoutIfNeeded()
+                return host.axElement("Complete")?.value(forKey: "accessibilityEnabled") as? Bool == true
+            }
+            await transport.handleTriageWrites { _, _ in }
+            try await host.pressAX("Complete")
+            try await eventually("Move the row into Landed without its Complete button") {
+                window.layoutIfNeeded()
+                return workWindow.canUndoTriage && host.axElement("Open merged") == nil && host.axElement("Complete") == nil
+            }
+            try await host.waitForAX(item.title)
+            try await host.waitForAX(detail)
+            #expect(workWindow.restoringVisit.target == target)
+            #expect(WorkAction.undo.perform(workWindow))
+            try await host.waitForAX("Open merged")
+            try await host.waitForAX("Complete")
+            let writes = await transport.triageWrites
+            #expect(writes.map(\.action) == ["complete", "reopen"])
+            #expect(writes.map(\.work) == [item.workId, item.workId])
+            #expect(workWindow.restoringVisit.target == target)
+            #expect(await transport.reviewReads.isEmpty)
+        }
+    }
+
+    @Test func completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let workWindow = try #require(fixture.page)
+            let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                let row = try #require((fields["landed"] as? [Fields])?.first)
+                var open = row.merging(WorkFixtureTransport.openMerge) { _, value in value }
+                open["landed_at"] = 1700000000
+                fields["landed"] = [open]
+                fields["landed_next"] = open["work_id"]
+            }
+            let item = try #require(sample.landed.first)
+            let wave = try #require(item.parentId)
+            await transport.onReview { _, _, _ in sample }
+            workWindow.navigate(to: .init(place: .work(wave), target: .landed(work: item.workId)))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            try await host.pressAX("Complete")
+            try await eventually("Hold back older Work") {
+                workWindow.canUndoTriage && host.axElement("Open merged") == nil
+            }
+            try await host.waitForAX(try #require(item.body))
+            #expect(host.axElement("Landed") == nil)
+            let earlier = try WorkFixtureTransport.reviewWindow { $0["landed_next"] = NSNull() }
+            await transport.onReview { _, after, _ in
+                #expect(after == nil)
+                return earlier
+            }
+            try await host.pressAX("Show earlier")
+            try await host.waitForAX("Keep run history")
+            try await host.waitForAX(item.title)
+            try await host.waitForAX(try #require(item.body))
+            #expect(workWindow.restoringVisit.target == .landed(work: item.workId))
+        }
+    }
+
+    @Test func openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let sample = try WorkFixtureTransport.reviewWindow { fields in
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["open"] = true
+                fields["landed"] = [row]
+            }
+            let wave = try #require(sample.landed.first?.parentId)
+            await transport.onReview { _, _, _ in sample }
+            workWindow.navigate(to: .init(place: .work(wave), target: .review))
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+            try await host.waitForAX("Show earlier")
+            try await host.waitForAX("Open merged")
+            #expect(host.axElement("Landed") == nil)
+            for machine in store.machines.keys { await transport.disconnect(machine) }
+            try await eventually("Offline Work cannot be completed") {
+                store.machines.values.allSatisfy { !$0.stateReach.isLive }
+                    && host.axElement("Complete")?.value(forKey: "accessibilityEnabled") as? Bool == false
+            }
+        }
+    }
+
     @Test func followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() throws {
         let sample = try WorkFixtureTransport.reviewWindow { fields in
             var row = try #require((fields["landed"] as? [Fields])?.first)

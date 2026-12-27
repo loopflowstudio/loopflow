@@ -365,7 +365,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
 | `Work/WorkStore.swift` | App-wide Work tree, Machine reports, shared `repositoryUsage`, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter with scope-aware crumb folding, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
-| `Work/WorkTreeProjection.swift` | Shared project tree, structural `hasOpenChildren` scoping (`canScope`, `scopeParent`, `scopePath`, `resolvedScope`, `scopeChoices`), per-scope sidebar rows, set-aside projection, subtree rollups (`failed` included), active agents projection (`agents(under:)`), attendance, and scoped waiting/working projection | `non-view` |
+| `Work/WorkTreeProjection.swift` | Desktop sidebar rows, set-aside records, attendance, and Waiting and Working counts. Desktop and Mobile share tree order, scope navigation, branch rollups, and live Agent lists through `Loopflow/Models/WorkScopes.swift`. | `non-view` |
 | `Work/WorkVisitLog.swift` | Per-window scope + Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindow.swift` | Per-window scope, history, sidebar state, split ratios, terminal deck, composers & notices | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |

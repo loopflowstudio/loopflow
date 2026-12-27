@@ -291,7 +291,7 @@ struct WorkPortfolioTests {
         #expect(tree.waiting.count == 2)
         #expect(tree.activity(in: nil).waiting == 1)
         let stale = try #require(workWindow.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
-        #expect(stale.working == 0 && stale.strongestExecution == nil)
+        #expect(stale.working == 0 && stale.strongest == nil)
         #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
         workWindow.drillDown(studio.id, .working)
         let hits = tree.portfolioRows(workWindow.portfolioQuery)

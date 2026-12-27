@@ -2,6 +2,7 @@
 @testable import LoopflowDesign
 import AppKit
 import Foundation
+import LoopflowMobile
 import Testing
 import ViewInspector
 #if canImport(GhosttyKit)
@@ -79,6 +80,21 @@ extension AppearanceStore {
 @Suite("Whole-app themes", .serialized)
 @MainActor
 struct ThemeTests {
+    @Test func selectedFileNamesMatchTheMachine() throws {
+        struct Case: Decodable {
+            let text: String
+            let names: [String]
+        }
+        for item in try JSONDecoder().decode([Case].self, from: loadFixtureData("theme_choices.json")) {
+            let names: [String] = switch ThemeChoice.parse(item.text) {
+            case nil: []
+            case .single(let name): [name]
+            case .pair(let light, let dark): [light, dark == light ? nil : dark].compactMap { $0 }
+            }
+            #expect(names == item.names, "\(item.text)")
+        }
+    }
+
     private func imported(_ text: String = "background = #171924\nforeground = #CAD2EF") throws -> ThemeFile {
         try ThemeFile.parse(Data(text.utf8), name: "Personal")
     }
@@ -530,6 +546,9 @@ struct ThemeTests {
             #expect(store.diagnostics.isEmpty)
             #expect(store.entries(for: .light).yours.map(\.name) == [name])
             #expect(store.effectiveTheme == preview)
+            let answer = try await ServerClient.configuration(.configTheme(value: nil), location: location)
+                .decode(MachineThemeAnswer.self)
+            #expect(answer.resolved().light == preview)
             let saved = paths.themes.appending(path: name)
             #expect(try ThemeFile.read(saved, complete: true).theme == preview)
             #expect(try !ThemeFile.read(saved).diagnostics.contains { $0.hasPrefix("Repaired:") })

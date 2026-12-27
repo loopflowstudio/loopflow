@@ -38,9 +38,10 @@ SwiftPM and Xcode both ship the catalogue offline.
 RGB values. Desktop reports and ignores non-color settings. Missing ANSI
 colors 0–15 come from the matching Loopflow preset and 16–255 default to xterm’s.
 
-Desktop also reads `~/.lf/themes` and `$XDG_CONFIG_HOME/ghostty/themes`
-(default `~/.config/ghostty/themes`). Personal files take precedence over
-built-ins, which take precedence over Ghostty files with the same name.
+Desktop also reads `$LF_HOME/themes` (default `~/.lf/themes`) and
+`$XDG_CONFIG_HOME/ghostty/themes` (default `~/.config/ghostty/themes`).
+Both apps look for a name in personal files first, then built-ins, then
+Ghostty files. They skip files they can’t parse.
 
 Desktop preserves supplied fills and repairs terminal text below 4.5:1 contrast.
 The editor lists each repair under the theme name. Catppuccin Latte includes
@@ -100,3 +101,14 @@ fill. The editor names any failing fill and disables **Apply**.
 For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
 the stage while preserving text contrast. Only derived app text can move.
+
+## Loopflow Mobile
+
+For `theme: light:Catppuccin Latte,dark:Loopflow Dark`, the Machine sends
+matching files for both names in `config.theme`. Only regular UTF-8 files up
+to 256 KiB qualify. The Machine skips symlinks and dotfiles.
+
+Mobile applies the same contrast repairs as Desktop. If a name is missing
+or a theme still fails readability checks, Mobile uses Loopflow Light or
+Loopflow Dark for that side. Fix the file in Desktop’s **Appearance** pane.
+Returning to Mobile updates the colors even if the filename stayed the same.

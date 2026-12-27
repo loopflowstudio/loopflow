@@ -2071,9 +2071,16 @@ mod tests {
     #[test]
     fn a_write_returns_its_declared_type() {
         let _lock = loopflow_execution::journal::test_env_lock();
-        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "XDG_CONFIG_HOME"]);
         let home = tempfile::tempdir().unwrap();
         std::env::set_var("LF_HOME", home.path());
+        std::env::set_var("XDG_CONFIG_HOME", home.path().join(".config"));
+        std::fs::create_dir(home.path().join("themes")).unwrap();
+        std::fs::write(
+            home.path().join("themes/dark"),
+            "background = #171924\nforeground = #CAD2EF\n",
+        )
+        .unwrap();
         let path = home.path().join("config.yaml");
         let result = Write::ConfigTheme {
             value: Some("dark".into()),
@@ -2091,6 +2098,9 @@ mod tests {
         .unwrap();
         expected["path"] = serde_json::json!(path);
         assert_eq!(actual, expected);
+        let decoded: loopflow_execution::engine::config::ThemeDeclaration =
+            serde_json::from_value(expected).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), actual);
         assert_result_schema("config.theme", &actual);
         assert!(std::fs::read_to_string(path).unwrap().contains("dark"));
     }

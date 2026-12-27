@@ -4,7 +4,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -90,6 +90,7 @@ enum Fact {
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
+    RegularText(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
     CanonicalPath(PathBuf),
@@ -244,7 +245,9 @@ impl Fact {
             | Self::Directory(path)
             | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
+            Self::RegularText(path, _) | Self::Metadata(path) | Self::CanonicalPath(path) => {
+                Some(stat_stamp(path, true))
+            }
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
             Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
@@ -310,6 +313,22 @@ impl Fact {
                 let mut bytes = Vec::new();
                 file.take(*limit as u64).read_to_end(&mut bytes)?;
                 Ok((size, bytes))
+            })())),
+            Self::RegularText(path, limit) => Answer::File(retained((|| {
+                // Refuse symlinks at open time and never wait on a substituted FIFO.
+                let file = std::fs::File::options()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                let mut text = String::new();
+                file.take(*limit as u64 + 1).read_to_string(&mut text)?;
+                if text.len() > *limit {
+                    return Err(io::ErrorKind::FileTooLarge.into());
+                }
+                Ok(text)
             })())),
             Self::Metadata(path) => {
                 let link = std::fs::symlink_metadata(path);
@@ -1425,6 +1444,13 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<PathBuf>> {
 pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)> {
     let Answer::Bytes(answer) = read(Fact::Bytes(absolute(path), limit)) else {
         unreachable!("file returns bytes")
+    };
+    restored(answer)
+}
+
+pub(crate) fn regular_file_text(path: &Path, limit: usize) -> io::Result<String> {
+    let Answer::File(answer) = read(Fact::RegularText(absolute(path), limit)) else {
+        unreachable!("regular file returns text")
     };
     restored(answer)
 }

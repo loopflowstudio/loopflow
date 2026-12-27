@@ -1169,7 +1169,9 @@ any text colors it adjusted for contrast. **Apply** saves the complete theme to
 `~/.lf/themes/<name>`. **Cancel** restores the previous theme.
 
 Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
-automatically. Selecting a card applies the same repairs silently. See the
+automatically. Selecting a card applies the same repairs silently. Paired
+[Loopflow Mobile](#loopflow-mobile) devices follow the Machine’s `theme:`
+choice, including personal and Ghostty theme files. See the
 [Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
 and color mapping rules.
 
@@ -1407,7 +1409,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   terminal input and keeps no recovery copy of individual keystrokes.
 - **Clear saved replies.** Recovery copies stay on this device across
   relaunches. In the Work list, **Machine → Forget Machine** deletes that
-  pairing’s cached transcripts, drafts, failed and unconfirmed messages,
+  pairing’s cached theme, transcripts, drafts, failed and unconfirmed messages,
   terminal replies and pending checkpoint receipts. If deletion fails, the
   Machine stays listed. Choose **Forget Machine** again to finish cleanup.
   Pending Work requests stay on the phone until you re-pair the original
@@ -1427,6 +1429,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   If the conversation is missing, Chat shows **Session not found** with
   **Retry**. Interactive Sessions also offer **Use terminal here** in the
   Chat `···` menu.
+- **Match your Machine’s theme.** In Desktop’s **Settings → Appearance**,
+  import Catppuccin Latte and click **Apply**. Open Mobile in light appearance
+  to see Latte in the Work list, Chat, Companion and Session terminal. Mobile
+  saves the theme for offline launches and checks for changes when you return
+  to the app. If the Machine sends only theme names, Mobile keeps its cached
+  theme until you update `lf` on the Machine. See the
+  [theme file rules](../swift/LoopflowDesign/Themes/README.md#loopflow-mobile)
+  if a color or theme is missing.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the
   device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a

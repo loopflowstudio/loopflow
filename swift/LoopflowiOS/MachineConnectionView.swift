@@ -8,10 +8,21 @@ import LoopflowMobile
 @Observable
 final class MachineConnection {
     private(set) var feed: TaskFeed?
+    private var themes: (light: ThemeDefinition, dark: ThemeDefinition) = (.light, .dark)
+
+    func theme(dark: Bool) -> ThemeDefinition { dark ? themes.dark : themes.light }
 
     func connect(_ client: RemoteMobileClient) {
         feed?.invalidate()
+        let cached = UserDefaults.standard.data(forKey: client.themeKey)
+        themes = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).resolved() } ?? (.light, .dark)
         feed = TaskFeed(client: client)
+    }
+
+    func rememberTheme(_ raw: RawJSON, from client: RemoteMobileClient) {
+        guard feed?.client === client, let answer = try? raw.decode(MachineThemeAnswer.self) else { return }
+        UserDefaults.standard.set(raw.bytes, forKey: client.themeKey)
+        themes = answer.resolved()
     }
 
     func restore() throws {
@@ -24,8 +35,14 @@ final class MachineConnection {
         guard current === feed else { return }
         try current.forget()
         try MachineKeychain.forget()
+        UserDefaults.standard.removeObject(forKey: current.client.themeKey)
+        themes = (.light, .dark)
         feed = nil
     }
+}
+
+private extension RemoteMobileClient {
+    var themeKey: String { "theme-\(machineID)" }
 }
 
 /// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
@@ -33,18 +50,22 @@ struct MachineConnectionView: View {
     @State private(set) var connection = MachineConnection()
     @State private var changingAddress = false
     @State private var error: String?
-    @State private var machineTheme = MachineTheme()
     @State private var keyboard = HardwareKeyboardObserver()
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let theme = machineTheme.theme(dark: colorScheme == .dark)
+        let theme = connection.theme(dark: colorScheme == .dark)
         Group {
             if let feed = connection.feed {
-                MobileDeckView(feed: feed, machineTheme: machineTheme, onForget: {
+                MobileDeckView(feed: feed, onForget: {
                     do { try connection.forget(feed) }
                     catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
                 }, onChangeAddress: { changingAddress = true })
+                .task(id: scenePhase == .active) {
+                    guard scenePhase == .active, let raw = try? await feed.client.machineTheme(), !Task.isCancelled else { return }
+                    connection.rememberTheme(raw, from: feed.client)
+                }
                 .id(ObjectIdentifier(feed))
             } else {
                 MachineAddressView(replacing: nil) { connection.connect(RemoteMobileClient(savedMachine: $0)) }
@@ -61,9 +82,6 @@ struct MachineConnectionView: View {
         .task {
             do { try connection.restore() }
             catch { self.error = error.localizedDescription }
-        }
-        .onChange(of: connection.feed?.client.savedMachine.machineID, initial: true) { _, id in
-            machineTheme.show(machineID: id)
         }
         .alert("Machine connection", isPresented: Binding(
             get: { error != nil },

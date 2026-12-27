@@ -61,7 +61,7 @@ struct MobileControlConnectionTests {
         let address = try #require(URL(string: "https://machine.invalid"))
         let client = RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: "paired-machine"),
                                         endpoint: endpoint)
-        let read = Task { try await client.themeChoice() }
+        let read = Task { try await client.machineTheme() }
         var attempts = opening.stream.makeAsyncIterator()
         let admit = try #require(await attempts.next(isolation: MainActor.shared))
         client.invalidate()
@@ -88,13 +88,14 @@ struct MobileControlConnectionTests {
             endpoint: endpoint)
         let changes = PendingChanges(send: { _, _ in nil }, transportReportsLink: true)
         client.reportControlLink(to: changes)
-        #expect(try await client.themeChoice() == "fixture-theme")
+        _ = try await client.machineTheme()
         #expect(changes.link == .connected)
 
         first.close()
         try await eventually("control closes even with no subscriptions", timeout: .seconds(2)) { changes.link == .blip }
-        #expect(try await client.themeChoice() == "fixture-theme")
+        _ = try await client.machineTheme()
         #expect(changes.link == .connected)
+        #expect(await next.operations == [.string("config.theme")])
     }
 
     @Test(arguments: [nil, "other-machine"] as [String?])
@@ -120,7 +121,7 @@ struct MobileControlConnectionTests {
                                         endpoint: endpoint)
 
         do {
-            _ = try await client.themeChoice()
+            _ = try await client.machineTheme()
             Issue.record("Expected the phone to reject the welcome")
         } catch let error as RegistryQueryError {
             #expect(error.message.contains(machine == nil ? "did not return its identity" : "different Machine"))
@@ -128,7 +129,8 @@ struct MobileControlConnectionTests {
         try await eventually("the phone closes the rejected connection", timeout: .seconds(2)) {
             rejected.closed
         }
-        #expect(try await client.themeChoice() == "fixture-theme")
+        _ = try await client.machineTheme()
+        #expect(await accepted.operations == [.string("config.theme")])
     }
 }
 
@@ -175,7 +177,7 @@ private actor PhoneControlPeer: ServerCarrier {
                 } else if kind == .string("workspace.ls") {
                     try Self.workspaces(moved: attaches > 0)
                 } else {
-                    ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"]
+                    ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live", "themes": []]
                 }
                 response = ["type": "response", "id": id, "trace_id": "fixture", "revisions": NSNull(), "result": result]
             }

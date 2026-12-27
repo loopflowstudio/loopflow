@@ -704,7 +704,7 @@ final class SessionChatTests: XCTestCase {
         await server.recordAnswer()
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         let reply = try XCTUnwrap(feed.ready.receipt(for: target))
         XCTAssertEqual(reply.state, .unconfirmed("continue"))
         try await capture(root.scene(.light), name: "waiting-winner") { _ in
@@ -839,7 +839,7 @@ final class SessionChatTests: XCTestCase {
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         let reply = try XCTUnwrap(feed.ready.receipts.first)
-        let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         deck.deck.select(fixture.task)
         let view = deck.scene(.dark)
         let chat = feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
@@ -1233,7 +1233,7 @@ final class SessionChatTests: XCTestCase {
                 client = server.client()
             }
             feed = TaskFeed(client: client)
-            root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+            root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
             if !waiting { try root.inspect().find(button: "Work").tap() }
             cache = SessionTranscriptCache(machineID: id)
             await feed.start()

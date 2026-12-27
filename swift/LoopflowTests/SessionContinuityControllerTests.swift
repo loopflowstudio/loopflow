@@ -159,7 +159,8 @@ struct SessionContinuityControllerTests {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
-        defer { mac.controller.stop(); phone.controller.stop() }
+        let claimGate = AsyncStream<Void>.makeStream()
+        defer { claimGate.continuation.finish(); mac.controller.stop(); phone.controller.stop() }
         try await until { mac.controller.isAvailable && phone.controller.isAvailable }
 
         mac.model.draft = "original"
@@ -167,7 +168,12 @@ struct SessionContinuityControllerTests {
         mac.controller.stop()
         if editedWhileAway { mac.model.draft = "new edit" } // Same length, different text.
         try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
-        try await phone.controller.claimDraft()
+        // Settle the phone's claim observation before testing the Mac's reconnect.
+        machine.claimGate = claimGate.stream
+        let claim = Task { try await phone.controller.claimDraft() }
+        try await until { phone.controller.continuity?.draft?.holder == phone.controller.seat }
+        claimGate.continuation.finish()
+        try await claim.value
         await phone.model.submit { body, _, _ in
             #expect(body == "original")
             return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
@@ -247,6 +253,7 @@ final class ContinuityMachine {
     private(set) var saves: [String] = []
     private(set) var claims: [ContinuitySeat] = []
     var saveGate: AsyncStream<Void>?
+    var claimGate: AsyncStream<Void>?
     var loseNextClaim = false
     private var handedOffAt = 1001
 
@@ -309,7 +316,9 @@ final class ContinuityMachine {
                 loseNextClaim = false
                 throw RegistryQueryError("Reply lost")
             }
-            return RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
+            let response = RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
+            if let claimGate { for await _ in claimGate {} }
+            return response
         case .sessionReadingHandoff(let id, let task, let seat, let key, let machine, let text, let expectedRevision):
             #expect(id == session && task == route)
             handoffMachine = machine

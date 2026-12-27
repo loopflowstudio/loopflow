@@ -42,31 +42,66 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertEqual(width("11111111", tabular: true), width("88888888", tabular: true), accuracy: 0.5)
     }
 
-    func testTheMachinesPairDrawsEachSideAndIsRememberedForTheNextLaunch() throws {
-        let answer = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"light:Fig Leaf,dark:Fig","lifecycle":"stable"}"#.utf8))
-        let theme = MachineTheme()
-        theme.show(machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Loopflow Dark")
-        theme.remember(try answer.decode(ConfigurationFileValue.self).text, machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Fig")
-        XCTAssertEqual(theme.theme(dark: false).name, "Fig Leaf")
-
-        let relaunched = MachineTheme()
-        relaunched.show(machineID: machineID)
-        XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
-        relaunched.show(machineID: nil)
-        XCTAssertEqual(relaunched.theme(dark: false).name, "Loopflow Light")
+    private func answer(_ value: String?, files: [[String: String]] = []) throws -> RawJSON {
+        let declaration: [String: Any] = [
+            "path": "/m/.lf/config.yaml", "key": "theme", "value": value as Any,
+            "lifecycle": "next_read", "themes": files
+        ]
+        return RawJSON(try JSONSerialization.data(withJSONObject: declaration))
     }
 
-    func testOneNameIsThatThemeInEitherAppearanceAndUnknownNamesDrawLoopflow() {
-        let theme = MachineTheme()
-        theme.show(machineID: machineID)
-        theme.remember("Fig", machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: false).name, "Fig")
-        theme.remember("light:My Own,dark:Fig", machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: false).name, "Loopflow Light")
-        XCTAssertEqual(theme.theme(dark: true).name, "Fig")
-        theme.remember(nil, machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Loopflow Dark")
+    func testPersonalAndGhosttyColorsSurviveOfflineLaunchAndFailedRefresh() throws {
+        let raw = try answer("light:Catppuccin Latte,dark:Night", files: [
+            ["name": "Catppuccin Latte", "source": "personal",
+             "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-working-ink=123456"],
+            ["name": "Night", "source": "ghostty", "text": "background=171924\nforeground=cad2ef"]
+        ])
+        let connection = MachineConnection()
+        let client = try HeldServer(machineID: machineID).client()
+        connection.connect(client)
+        connection.rememberTheme(raw, from: client)
+        let light = connection.theme(dark: false)
+        XCTAssertEqual(light.palette.definition.background.hex, 0xEFF1F5)
+        XCTAssertEqual(light.palette.definition.workingTone.inkRGB.hex, 0x123456)
+        XCTAssertEqual(light.terminal.indexed[4].hex, 0x1E66F5)
+        XCTAssertEqual(connection.theme(dark: true).terminal.background.hex, 0x171924)
+
+        let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
+        connection.rememberTheme(old, from: client)
+        XCTAssertEqual(connection.theme(dark: false), light)
+        let relaunched = MachineConnection()
+        relaunched.connect(try HeldServer(machineID: machineID).client())
+        XCTAssertEqual(relaunched.theme(dark: false), light)
+        XCTAssertEqual(relaunched.theme(dark: true).name, "Night")
+    }
+
+    func testReplacedConnectionCannotOverwriteTheSameMachinesCache() throws {
+        let connection = MachineConnection()
+        let server = try HeldServer(machineID: machineID)
+        let old = server.client()
+        connection.connect(old)
+        connection.connect(server.client())
+        connection.rememberTheme(try answer("Fig"), from: old)
+        XCTAssertNil(UserDefaults.standard.object(forKey: "theme-\(machineID)"))
+        XCTAssertEqual(connection.theme(dark: true), .dark)
+    }
+
+    func testOldStringCacheAndUnreadableOrUnknownSidesDrawLoopflow() throws {
+        UserDefaults.standard.set("Fig", forKey: "theme-\(machineID)")
+        let connection = MachineConnection()
+        let client = try HeldServer(machineID: machineID).client()
+        connection.connect(client)
+        XCTAssertEqual(connection.theme(dark: true), .dark)
+        let broken = try answer("light:Broken,dark:Fig", files: [
+            ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-text=ffffff"]
+        ])
+        connection.rememberTheme(broken, from: client)
+        XCTAssertEqual(connection.theme(dark: false), .light)
+        XCTAssertEqual(connection.theme(dark: true).name, "Fig")
+        connection.rememberTheme(try answer("light:Fig Leaf,dark:Unknown"), from: client)
+        XCTAssertEqual(connection.theme(dark: false).name, "Fig Leaf")
+        XCTAssertEqual(connection.theme(dark: true), .dark)
+        connection.rememberTheme(try answer(nil), from: client)
+        XCTAssertEqual(connection.theme(dark: false), .light)
     }
 }

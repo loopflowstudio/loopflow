@@ -87,6 +87,19 @@ final class SessionTerminalTests: XCTestCase {
         controller.tapped(tap)
     }
 
+    func testSameNameThemeEditRepaintsOpenTerminal() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        defer { controller.terminal.close(); controller.link.close() }
+        controller.loadViewIfNeeded()
+        for hex in ["eff1f5", "f9eeea"] {
+            let text = "background=\(hex)\nforeground=4c4f69"
+            let theme = try ThemeFile.parse(Data(text.utf8), name: "Catppuccin Latte").theme
+            controller.apply(theme)
+            XCTAssertEqual(controller.view.backgroundColor, UIColor(theme.terminal.background.color))
+        }
+    }
+
     func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
         let (_, client, task) = try await remoteTask()
         let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
@@ -121,7 +134,7 @@ final class SessionTerminalTests: XCTestCase {
     private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
         -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
         let (server, feed, task) = try await startTask(terminal: carrier)
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         root.deck.select(task)
         root.deck.rest(on: panel)
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()

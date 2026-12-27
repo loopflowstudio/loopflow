@@ -101,8 +101,7 @@ final class WorkSessionDeckStore {
     }
 
     func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -> String? {
-        guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }
-        return report.displayText
+        statusSurfaces[address]?.snapshot.blockedPrompt
     }
 
     func trackProgramStatus(_ surface: ProgramStatusSurface, for address: WorkTreeProjection.SessionAddress) {

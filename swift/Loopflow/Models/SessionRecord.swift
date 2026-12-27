@@ -239,17 +239,6 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     /// Whether it runs, how it ended and its outlook, as the server's one sentence; printed as given.
     public let statusLine: String?
 
-    /// One word for a row: Available for a person wins over what its client is doing.
-    public var statusLabel: String {
-        if state != .closed, let availability { return availability.label }
-        switch state {
-        case .active: return "Active"
-        case .detached: return "Detached"
-        case .closed: return "Closed"
-        case .unknown: return interactive ? "Session" : "Run"
-        }
-    }
-
     /// Membership is supplied by the shared Task/checkout query.
     public func names(task id: String) -> Bool { taskIds.contains(id) }
 

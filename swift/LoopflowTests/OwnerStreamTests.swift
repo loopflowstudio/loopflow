@@ -90,11 +90,12 @@ struct OwnerStreamTests {
                 }
             }
             #expect(reports.count == 2)
-            #expect(reports.first?.summary?.state == .blocked)
-            #expect(reports.first?.summary?.kind == .permission)
-            #expect(reports.first?.summary?.msg == "Needs a decision")
+            let report = try #require(reports.first?.records.first)
+            #expect(report.state == .blocked)
+            #expect(report.kind == .permission)
+            #expect(report.msg == "Needs a decision")
             #expect(reports.last?.seen == true)
-            #expect(reports.last?.summary == nil)
+            #expect(reports.last?.records.isEmpty == true)
             #expect(!stream.sizing)
         }
     }

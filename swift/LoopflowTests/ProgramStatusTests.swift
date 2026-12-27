@@ -1,28 +1,26 @@
-import LoopflowDesign
 import Foundation
 import Observation
 import Testing
-import ViewInspector
 @testable import Loopflow
 @testable import LoopflowMac
 
 @Suite("Program Status", .serialized)
 struct ProgramStatusTests {
     private func report(_ state: ProgramStatusState, id: String? = nil,
-                        app: String? = nil, msg: String? = nil) -> ProgramStatusReport {
-        ProgramStatusReport(state: state, id: id, kind: state == .blocked ? .question : nil,
-                            progress: nil, app: app, title: nil, msg: msg)
+                        kind: ProgramStatusKind? = nil, msg: String? = nil) -> ProgramStatusReport {
+        ProgramStatusReport(state: state, id: id, kind: kind,
+                            progress: nil, app: nil, title: nil, msg: msg)
     }
 
     @Test func replacementAndChildLifetime() {
         var reducer = ProgramStatusReducer()
-        reducer.apply(.report(report(.blocked, id: "graph/step", msg: "Proceed?")))
+        reducer.apply(.report(report(.blocked, id: "graph/step", kind: .question, msg: "Proceed?")))
         reducer.apply(.report(report(.working, id: "graph")))
-        #expect(reducer.snapshot.summary?.state == .blocked)
+        #expect(reducer.snapshot.blockedPrompt == "Question · Proceed?")
         reducer.apply(.report(report(.working, id: "graph/step")))
         #expect(reducer.snapshot.records.count == 2)
-        #expect(reducer.snapshot.summary?.msg == nil)
-        #expect(reducer.snapshot.summary?.kind == nil)
+        #expect(reducer.snapshot.blockedPrompt == nil)
+        #expect(reducer.snapshot.records.last == report(.working, id: "graph/step"))
     }
 
     @Test func clearUsesPathComponents() {
@@ -64,22 +62,41 @@ struct ProgramStatusTests {
         reducer.apply(.report(report(.working, id: "r64")))
         #expect(reducer.snapshot.records.count == 64)
         #expect(!reducer.snapshot.records.contains { $0.id == "r1" })
-        #expect(reducer.snapshot.summary?.id == "r0")
+        #expect(reducer.snapshot.records.contains { $0.id == "r0" })
     }
 
-    @Test func inheritedAppIsResolvedWithoutChangingRecords() {
+    @Test func newestBlockedPromptSurvivesAnUnrelatedExit() {
         var reducer = ProgramStatusReducer()
-        reducer.apply(.report(report(.working, app: "root")))
-        reducer.apply(.report(report(.working, id: "a", app: "parent")))
-        let child = report(.blocked, id: "a/b/c")
-        reducer.apply(.report(child))
-        #expect(reducer.snapshot.app(for: child) == "parent")
-        #expect(reducer.snapshot.records.last?.app == nil)
+        reducer.apply(.report(report(.blocked, id: "a", msg: "First?")))
+        reducer.apply(.report(report(.blocked, id: "b", msg: "Second?")))
+        reducer.apply(.report(report(.done, id: "c")))
+        #expect(reducer.snapshot.blockedPrompt == "Second?")
+        reducer.apply(.report(report(.done, id: "b")))
+        #expect(reducer.snapshot.blockedPrompt == "First?")
+        reducer.apply(.report(report(.done, id: "a")))
+        #expect(reducer.snapshot.blockedPrompt == nil)
+    }
+
+    private func prompt(_ report: ProgramStatusReport) -> String? {
+        ProgramStatusRecords(seen: true, records: [report]).blockedPrompt
+    }
+
+    @Test func onlyBlockedReportsCanAsk() {
+        for state in [ProgramStatusState.done, .working, .idle, .error, .clear] {
+            #expect(prompt(report(state, msg: "Done")) == nil)
+        }
+    }
+
+    @Test func bareBlockedPromptStillOffersAResponse() {
+        #expect(prompt(report(.blocked)) == "Open the terminal to respond.")
+        #expect(prompt(report(.blocked, msg: " \u{202E}\u{200B}\u{07}")) == "Open the terminal to respond.")
+        #expect(prompt(report(.blocked, kind: .auth, msg: "\u{200B}")) == "Auth")
     }
 
     @Test func displayRemovesInvisibleFormattingAndKeepsLiteralMarkup() {
-        let value = report(.blocked, msg: "**question** [click](https://example.com)\u{202E}\u{200B}\u{07}")
-        #expect(value.displayText == "Blocked · Question · **question** [click](https://example.com)")
+        let value = ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: 50,
+                                        app: nil, title: nil, msg: "**question** [click](https://example.com)\u{202E}\u{200B}\u{07}")
+        #expect(prompt(value) == "Question · 50% · **question** [click](https://example.com)")
         #expect(value.msg?.contains("\u{202E}") == true)
     }
 
@@ -126,7 +143,7 @@ struct ProgramStatusTests {
             }
             surface.receive(.report(report(.working)), incarnation: surface.incarnation)
         }
-        #expect(surface.snapshot.summary?.state == .working)
+        #expect(surface.snapshot.records.last?.state == .working)
         surface.close()
         surface.receive(.report(report(.blocked)), incarnation: surface.incarnation)
         try await Task.sleep(for: .milliseconds(300))
@@ -136,7 +153,7 @@ struct ProgramStatusTests {
 
     /// What the server would have recorded, with the first sends refused.
     private final class StatusSink: @unchecked Sendable {
-        struct Reading { let stream: String; let sequence: Int; let records: ProgramStatusRecords }
+        struct Reading { let stream: String; let sequence: Int; let snapshot: ProgramStatusRecords }
         private let lock = NSLock()
         private var refusals: Int
         private var readings: [Reading] = []
@@ -150,7 +167,7 @@ struct ProgramStatusTests {
                     throw RegistryQueryError("Status observation unavailable")
                 }
                 guard case .sessionStatus(_, _, _, let stream, let sequence, let records) = write else { return }
-                readings.append(Reading(stream: stream, sequence: sequence, records: records))
+                readings.append(Reading(stream: stream, sequence: sequence, snapshot: records))
             }
         }
 
@@ -171,17 +188,17 @@ struct ProgramStatusTests {
         surface.receive(.reset, incarnation: surface.incarnation)
         try await eventually {
             guard let last = sink.received.last else { return false }
-            return last.records.seen && last.records.records.isEmpty && surface.observationError == nil
+            return last.snapshot.seen && last.snapshot.records.isEmpty && surface.observationError == nil
         }
         surface.receive(.report(report(.blocked, msg: "New result")), incarnation: surface.incarnation)
-        try await eventually { sink.received.last?.records.summary?.msg == "New result" }
+        try await eventually { sink.received.last?.snapshot.records.last?.msg == "New result" }
         #expect(surface.sessionId == "retained")
         surface.close()
         // The closing snapshot still reaches the server, in order, on one stream.
         try await eventually { sink.received.count == 3 }
         #expect(sink.received.map(\.sequence) == [1, 2, 3])
         #expect(Set(sink.received.map(\.stream)).count == 1)
-        #expect(sink.received.last?.records.records.isEmpty == true)
+        #expect(sink.received.last?.snapshot.records.isEmpty == true)
     }
 
     @Test("A restored question reaches the first Session reading without leaking to its replacement")
@@ -189,14 +206,14 @@ struct ProgramStatusTests {
         let sink = StatusSink()
         let surface = ProgramStatusSurface(send: { try sink.send($0) })
         defer { surface.close() }
-        func received() -> ProgramStatusRecords? { sink.received.last?.records }
+        func received() -> ProgramStatusRecords? { sink.received.last?.snapshot }
         surface.receive(.report(report(.blocked, msg: "Original question")), incarnation: surface.incarnation)
-        try await eventually { surface.snapshot.summary?.state == .blocked }
+        try await eventually { surface.snapshot.records.last?.state == .blocked }
         surface.associate(sessionId: "retained", provider: .init(agentProcessId: AgentProcessId(rawValue: "first"), placement: "terminal"))
-        try await eventually { received()?.summary?.msg == "Original question" }
+        try await eventually { received()?.records.last?.msg == "Original question" }
         surface.associate(sessionId: "retained", provider: .init(agentProcessId: AgentProcessId(rawValue: "replacement"), placement: "terminal"))
         surface.receive(.report(report(.idle, id: "new")), incarnation: surface.incarnation)
-        try await eventually { received()?.summary?.state == .idle }
+        try await eventually { received()?.records.last?.state == .idle }
         #expect(received()?.records.count == 1)
         // The replacement provider is a new observer, counted from one.
         #expect(sink.received.last?.sequence == 1)
@@ -209,11 +226,5 @@ struct ProgramStatusTests {
             try #require(ContinuousClock.now < deadline, "Status observation did not settle")
             try await Task.sleep(for: .milliseconds(10))
         }
-    }
-
-    @Test @MainActor func labelRendersProgramTextLiterally() throws {
-        let value = report(.blocked, msg: "**Proceed?** [answer](https://example.com)")
-        let view = try #require(StatusMark(status: ProgramStatusRecords(seen: true, records: [value])))
-        #expect(try view.inspect().find(text: value.displayText).string() == value.displayText)
     }
 }

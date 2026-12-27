@@ -1,0 +1,129 @@
+<h1>Ship review: Consolidate Desktop and Mobile Work rollups into <code>WorkScopes</code></h1>
+
+<p>PR #2311 (<code>939da73f0</code> over <code>bb343a25e</code>) moves planning-tree preorder, branch rollups, and scoped live-Agent slices into one shared pass in <code>swift/Loopflow/Models/WorkScopes.swift</code>. Both Desktop (<code>WorkTreeProjection</code>) and iPhone (<code>MobileWorkTree</code>, <code>MobileAgents</code>) now read the same numbers instead of maintaining parallel traversals. No SwiftUI views, wire DTOs, or SQLite tables change.</p>
+
+<p><strong>Verification boundary:</strong> This host runs Xcode 16.4 / Swift 6.1.2 on macOS 15, while <code>swift/Package.swift</code> requires Swift 6.2 / macOS 26. Multiplatform boundary, architecture, and repository rule checks passed locally alongside isolated Swift 6.1 behavior tests. Full Desktop/iOS SwiftPM test suites run in CI (<code>macos / swift-test</code>, <code>macos / loopflow-ui-test</code>), and the 1,000–3,000 Work paired benchmark remains unmeasured (disclosed in PR #2311).</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Mac and iPhone agree on counts and live Agents:</strong> repository rollups (<code>open</code>, <code>waiting</code>, <code>working</code>, <code>stopped</code>, <code>failed</code>, <code>strongest</code>) and scoped Agent lists come from one pass in <code>WorkScopes</code>.</li>
+  <li><strong>No visual or interface diff:</strong> no screens, panes, controls, commands, or settings are added, removed, or renamed.</li>
+  <li><strong>Try and benchmark on a macOS 26 / Xcode 26 host:</strong></li>
+</ul>
+
+<pre><code># Focused shared, Desktop, and Mobile parity + outliner regressions
+scripts/test_desktop.sh --filter "WorkScopesTests|MobileWorkTreeTests|WorkScopeTests|WorkPortfolioTests|WorkOutlinerRegressionTests|PendingChangesTests|MobileAgentsTests"
+
+# Base vs HEAD latency at 1,000 / 2,000 / 3,000 Works (compare bb343a25e and 939da73f0)
+LOOPFLOW_OUTLINER_BENCH=1 scripts/test_desktop.sh --filter syntheticPairedBenchmark
+
+# iOS suite
+uv run python scripts/test_ios.py</code></pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="scopes" title="WorkScopes" kicker="Loopflow/Models" delta="+179 / -7" diff="changed">Single preorder, Reading, Rollup, Summary, summarize</lf-node>
+      <lf-node key="desktop" title="WorkTreeProjection" kicker="LoopflowMac" delta="+50 / -110" diff="changed">Rollup alias, collectWaiting, activity(in:)</lf-node>
+      <lf-node key="mobile" title="MobileWorkTree" kicker="LoopflowMobile" delta="+42 / -70" diff="changed">Repository subtrees, agents(under:), agentStatusFacts</lf-node>
+      <lf-tier label="Shared model">scopes</lf-tier>
+      <lf-tier label="Consumers">desktop mobile</lf-tier>
+      <lf-edge from="scopes" to="desktop" diff="changed"/>
+      <lf-edge from="scopes" to="mobile" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:scopes">
+      <h3>Shared tree and summary (<code>WorkScopes.swift</code>)</h3>
+      <p><code>WorkScopes.init</code> deduplicates duplicate Work IDs once, then builds a flat <code>preorder: [Node]</code> storing each node's <code>depth</code>, <code>isOpen</code> (<code>ended == nil &amp;&amp; id != personalRoot</code>), contiguous <code>descendants: Range&lt;Int&gt;</code>, and <code>openDescendants</code>. Because every ID has one parent after deduplication, parent cycles have no root and stay outside <code>preorder</code> without needing a visited set.</p>
+      <p>Key types future work builds on:</p>
+      <ul>
+        <li><code>WorkExecutionReading</code>: single-property <code>Sendable</code> protocol (<code>var execution: WorkExecution { get }</code>) implemented by <code>WorkExecution</code> and <code>WorkTreeProjection.Report&lt;WorkExecution&gt;</code>.</li>
+        <li><code>WorkScopes.Reading&lt;Report&gt;</code>: <code>.live(Report)</code> or <code>.lastKnown([String: UnixSeconds])</code>; returning <code>nil</code> means no Machine reports the Work.</li>
+        <li><code>WorkScopes.Rollup&lt;Report&gt;</code>: branch counts (<code>open</code>, <code>waiting</code>, <code>working</code>, <code>stopped</code>, <code>failed</code>), <code>strongest: Report?</code>, and <code>staleMachines: [String: UnixSeconds]</code>.</li>
+        <li><code>WorkScopes.Summary&lt;Report&gt;</code>: branch-only <code>rollups</code> map (leaves omit entries) plus contiguous live Agents sliced by <code>agents(under:)</code>.</li>
+      </ul>
+      <lf-diff path="swift/Loopflow/Models/WorkScopes.swift" lines="157-265">
+        <lf-note line="170"><code>Rollup.open</code> is seeded from <code>node.openDescendants</code>; folding a child branch sums status counts and <code>staleMachines</code> without double-counting <code>open</code>.</lf-note>
+        <lf-note line="238">Leaves fold directly into their enclosing branch and do not create entries in <code>summary.rollups</code>, preserving Desktop's leaf disclosure behavior.</lf-note>
+        <lf-note line="244">A branch records its own Run before capturing <code>start</code>, so its own Run enters <code>rollups[id]</code> while <code>agents(under: id)</code> contains descendants only.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>Desktop consumer (<code>WorkTreeProjection.swift</code>)</h3>
+      <p><code>WorkTreeProjection</code> reuses <code>scopes</code>, <code>catalog</code>, and <code>memo</code> across Machine frames when <code>sourceWorks == works</code>. It replaces its private <code>Rollup</code> struct, <code>summarize(_:)</code>, <code>activeReports</code>, <code>agentRanges</code>, <code>activityCounts</code>, and stack-DFS <code>subtree(_:)</code> with <code>WorkScopes</code> slices and <code>scopes.summarize</code>.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="488-509">
+        <lf-note line="490">Live reports win; cached-only Machines feed <code>.lastKnown</code> so <code>staleMachines</code> keeps "Last known activity" without entering <code>agents</code> or <code>strongest</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="704-734">
+        <lf-note line="706"><code>collectWaiting()</code> scans only live <code>.waiting</code> Agents from <code>summary.agents(under: nil)</code> instead of walking the entire catalog.</lf-note>
+        <lf-note line="728"><code>activity(in:)</code> still counts Waiting only for Work with a visible stop or blocked landing (<code>waitingRanges</code>), keeping delegated waits out of the chip.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>Mobile consumer (<code>MobileTaskList.swift</code>, <code>MobileAgents.swift</code>)</h3>
+      <p><code>MobileWorkTree</code> builds rows from <code>scopes.subtree(of: repository)</code> for visible open repositories and calls <code>scopes.summarize(under: repositories)</code>, deleting its duplicate DFS, reverse post-order loop, <code>order</code>, <code>activeIndices</code>, and private <code>Rollup</code> struct.</p>
+      <lf-diff path="swift/LoopflowMobile/MobileTaskList.swift" lines="197-256">
+        <lf-note line="255">Childless open repositories have no branch entry in <code>summary.rollups</code>, so <code>parentRollup</code> synthesizes <code>Rollup(including: row.execution)</code> to keep repository-level Runs visible.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMobile/MobileAgents.swift" lines="20-29">
+        <lf-note line="23"><code>visibleExecution</code> is shared with <code>MobileTaskRow.status</code> so ended and unread rows stay out of both row status and the Agents heading facts.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Generic <code>Rollup&lt;Report&gt;</code> vs unifying Machine reports now:</strong> Desktop carries <code>Report&lt;WorkExecution&gt;</code> (machine, label, <code>cachedAt</code>) while Mobile carries <code>MobileTaskRow.Placement</code>. Unifying both types is a ~1-day outcome on its own; keeping <code>WorkExecutionReading</code> lets this PR land the rollup consolidation cleanly and leaves the type merge as a follow-up (decision #1 below).</li>
+  <li><strong>Generic <code>Summary&lt;Report&gt;</code> vs storing <code>WorkId</code>s:</strong> Storing IDs and returning plain <code>WorkExecution</code> would drop the protocol and generic, but Desktop would have to re-resolve the strongest live report on each lookup; keep the direct reference unless a benchmark says otherwise.</li>
+  <li><strong>No speculative <code>@inlinable</code>:</strong> <code>summarize</code> and <code>Rollup.include</code> cross the <code>Loopflow</code> → <code>LoopflowMac</code> module boundary unspecialized, so <code>report.execution</code> uses a witness table on reported Works. We did not add <code>@inlinable</code> / <code>@usableFromInline</code> without numbers; if <code>syntheticPairedBenchmark</code> shows a <code>refresh</code> regression on macOS 26, that is the first place to specialize.</li>
+  <li><strong>Intentional edge-case shifts:</strong>
+    <ul>
+      <li>An ended branch passed as a scope now returns empty for Desktop <code>activity(in:)</code> and Mobile <code>agents(under:)</code> (no caller passes one; both resolve through <code>resolvedScope</code> / <code>canScope</code>).</li>
+      <li>A Run attached directly to <code>personalRoot</code> is excluded from rollups and Agent lists (none exists in practice).</li>
+      <li>On iPhone, a pending <code>workReopen</code> on an ended Work that already has a live Run shows its Agent tile on the next Machine reading instead of immediately.</li>
+    </ul>
+  </li>
+  <li><strong>Security &amp; review scope:</strong> Pure in-memory Swift model refactor — no auth, storage, wire DTO, or outbound network changes. <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Updated PR #2311 description to disclose that the 1,000–3,000 Work <code>syntheticPairedBenchmark</code> was not measured (Review Target #1) and fixed two inaccurate risk statements (top-level counts under <code>personalRoot</code> are unchanged because <code>personalRoot</code> is the sole root, and childless open repositories on iPhone already rolled up their own Run).</li>
+  <li>Removed two already-resolved items from <code>.lf/scratch/plan.md</code> (<code>Summary.activeAgents</code> → <code>agents</code> and <code>visibleExecution</code> deduplication, both landed in <code>939da73f0</code>) and updated <code>.lf/scratch/tour.yaml</code> to hide the one-line test rename.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Merge MobileTaskRow.Placement and WorkTreeProjection.Report<WorkExecution>" recommendation="File Task">
+  <p>One domain concept ("one Machine's answer about one Work, with <code>cachedAt</code>") still lives in two types across <code>LoopflowMobile</code> and <code>LoopflowMac</code>. Merging them into shared <code>Loopflow/Models</code> (~1 day) lets us delete <code>Placement</code>, delete the <code>WorkExecutionReading</code> protocol (clearing the "Reading" name collision with <code>WorkScopes.Reading</code>), and remove the <code>Report</code> generic parameter from <code>Rollup</code> and <code>Summary</code>. Alternative to weigh in that Task: store <code>WorkId</code>s in <code>Summary</code> if the Desktop benchmark allows it.</p>
+  <button data-lf='{"kind":"work.create","title":"Unify MobileTaskRow.Placement and WorkTreeProjection.Report in Loopflow models"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Surface last-known machine rollups on iPhone parent rows" recommendation="Drop">
+  <p><code>WorkScopes.Rollup.staleMachines</code> is filled on Desktop only; Mobile's <code>summarize</code> closure never returns <code>.lastKnown</code>, so a Mobile parent whose children are all cached shows no rollup hint while Desktop shows "Last known activity". Returning <code>.lastKnown</code> from Mobile's existing placements is trivial; the call is whether iPhone parent rows need a branch-level stale hint beyond per-row <code>unread</code> text.</p>
+  <button data-lf='{"kind":"work.create","title":"Show last-known machine rollup hints on iPhone parent rows"}'>File Task</button>
+</lf-component>
+
+<p><strong>Dropped (no Task needed):</strong></p>
+<ul>
+  <li><code>WorkExecutionReading</code> vs <code>WorkScopes.Reading</code> name collision — bundled into #1; delete the protocol rather than renaming it.</li>
+  <li>Mobile pending-reopen Agent tile appearing one reading later — accepted for Desktop/Mobile parity.</li>
+  <li><code>MobileWorkTree</code> synthesized <code>Equatable</code> comparing derived <code>summary</code> after <code>rows</code> — redundant only on equal trees and avoids custom <code>==</code> drift.</li>
+  <li>Unused <code>waiting</code>/<code>working</code>/<code>stopped</code>/<code>failed</code> counts on <code>MobileWorkTree.Rollup</code> — zero extra pass cost and ready if iPhone parent rows show them later.</li>
+</ul>
+
+<div data-choice="q3" data-label="3. Paired Desktop benchmark before merge">
+  <p><strong>3. Measure 1,000–3,000 Work <code>proj_init</code> / <code>refresh</code> before merging PR #2311?</strong> CI runs <code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code>, but does not run <code>LOOPFLOW_OUTLINER_BENCH=1</code>.</p>
+  <button data-value="a">3a. Run syntheticPairedBenchmark on a macOS 26 host (bb343a25e vs 939da73f0) before merge</button>
+  <button data-value="b">3b. Merge once CI passes; keep @inlinable as a follow-up if refresh latency regresses</button>
+</div>

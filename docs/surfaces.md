@@ -498,11 +498,11 @@ workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, then choose **Pin note**.
-    Draft and pinned notes tint the range in both Changes and Chat. Changed
-    words stay highlighted. The grey cursor marks your place across
-    **Whole file** and **Back to diff**. Choose a Machine for Work on several
-    Machines. Changes needs a bound Work and cannot distinguish two of its
-    active Workspaces on the same Machine.
+    Draft and pinned notes tint the range in both Changes and Chat when they
+    show the same snapshot. Changed words stay highlighted. The grey cursor
+    marks your place across **Whole file** and **Back to diff**. Choose a
+    Machine for Work on several Machines. Changes needs a bound Work and cannot
+    distinguish two of its active Workspaces on the same Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags

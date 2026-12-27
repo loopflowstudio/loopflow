@@ -13,11 +13,12 @@ struct WorkReviewView: View {
     @State private var pageAttempt = 0
 
     private struct Request: Equatable {
-        var after: WorkId?
+        var earlier = false
         var attempt = 0
     }
 
     var body: some View {
+        let groups = ReviewGroups(review.landed, completed: window.completed, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {
@@ -36,14 +37,14 @@ struct WorkReviewView: View {
                 else if review.unavailableMachines.isEmpty {
                     StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
                 }
-            } else if count == 0 && target == .review {
+            } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
                 if review.unavailableMachines.isEmpty {
                     let name = store.projection.title(for: .work(work))
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
                 }
             } else {
                 GeometryReader { geometry in
-                    columns(width: geometry.size.width)
+                    columns(groups, width: geometry.size.width)
                 }
             }
         }
@@ -52,20 +53,22 @@ struct WorkReviewView: View {
         .onChange(of: Set(checkpoints.map(\.id))) { reload() }
         .task(id: request) { [request] in
             loading = true
-            let window = await store.review(work, after: request.after, checkpoints: checkpoints)
+            let after = request.earlier ? groups.resumeAfter : nil
+            let page = await store.review(work, after: after, checkpoints: checkpoints)
             guard !Task.isCancelled else { return }
-            review.apply(window, after: request.after)
+            review.apply(page, appending: request.earlier)
             loading = false
         }
     }
 
-    @ViewBuilder private func columns(width: CGFloat) -> some View {
+    @ViewBuilder private func columns(_ groups: ReviewGroups, width: CGFloat) -> some View {
+        let count = review.pages.count + groups.openMerged.count + groups.landed.count
         let wide = width >= 720
         let selected = review.selection(target, wide: wide)
         HStack(spacing: 0) {
             if wide || selected == nil {
-                ReviewList(pages: review.pages, landed: review.landed, selected: selected,
-                           machineName: store.machineName, select: select,
+                ReviewList(pages: review.pages, groups: groups, selected: selected,
+                           machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
             }
@@ -93,10 +96,14 @@ struct WorkReviewView: View {
         }
     }
 
-    private var count: Int { review.pages.count + review.landed.count }
+    private func complete(_ id: WorkId) -> (() -> Void)? {
+        guard window.canTriage(.complete, selection: [id]) else { return nil }
+        return { Task { await window.triage(.complete, works: [id]) } }
+    }
 
     private var showEarlier: (() -> Void)? {
-        review.next.map { cursor in { request.after = cursor } }
+        guard review.next != nil else { return nil }
+        return { request = Request(earlier: true, attempt: request.attempt + 1) }
     }
 
     private func reload() {

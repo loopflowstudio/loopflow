@@ -306,7 +306,7 @@ private struct InputWell: ViewModifier {
 }
 
 /// Unified sidebar list row: selection is a rounded fill and crisp ink, never an edge bar.
-public struct SidebarRow<Leading: View, Trailing: View>: View {
+public struct SidebarRow<Leading: View, Trailing: View, Actions: View>: View {
     let title: String
     let subtitle: String?
     let selected: Bool
@@ -314,6 +314,7 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
     let action: () -> Void
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
+    @ViewBuilder let actions: () -> Actions
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @State private var hovering = false
@@ -325,7 +326,8 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
         indent: CGFloat = 0,
         action: @escaping () -> Void,
         @ViewBuilder leading: @escaping () -> Leading = { EmptyView() },
-        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() },
+        @ViewBuilder actions: @escaping () -> Actions = { EmptyView() }
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -334,39 +336,46 @@ public struct SidebarRow<Leading: View, Trailing: View>: View {
         self.action = action
         self.leading = leading
         self.trailing = trailing
+        self.actions = actions
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
-        Button(action: action) {
-            HStack(spacing: Spacing.xs) {
-                leading()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: title)
-                        .font(Typography.text)
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(verbatim: subtitle)
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: Spacing.xs) {
+                    leading()
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: title)
+                            .font(Typography.text)
+                            .foregroundStyle(palette.text)
                             .lineLimit(1)
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(verbatim: subtitle)
+                                .font(Typography.meta)
+                                .foregroundStyle(palette.textSecondary)
+                                .lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 0)
+                    trailing()
                 }
-                Spacer(minLength: 0)
-                trailing()
+                .padding(.leading, Spacing.sm + indent)
+                .padding(.trailing, Spacing.sm)
+                .frame(minHeight: density.rowHeight)
+                .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
+                .contentShape(shape)
             }
-            .padding(.leading, Spacing.sm + indent)
-            .padding(.trailing, Spacing.sm)
-            .frame(minHeight: density.rowHeight)
-            .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
-            .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
-            .clipShape(shape)
-            .contentShape(shape)
+            .buttonStyle(.plain)
+            .accessibilityLabel(title, isEnabled: subtitle != nil)
+            .accessibilityValue(subtitle ?? "", isEnabled: subtitle != nil)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            actions()
         }
-        .buttonStyle(.plain)
+        .background(selected ? palette.selectionFill : (hovering ? palette.hoverFill : .clear))
+        .clipShape(shape)
+        .contentShape(shape)
         .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -389,6 +398,7 @@ public struct SectionHeading: View {
             if let detail, !detail.isEmpty {
                 Text(verbatim: detail)
                     .font(Typography.meta)
+                    .monospacedDigit()
                     .foregroundStyle(palette.textTertiary)
             }
             Spacer(minLength: 0)

@@ -486,9 +486,10 @@ workflow alongside it.
   **Pause**, **Complete**, and **Clear**. **Unattend** lets idle, unviewed Task
   conversations shut down cleanly and leaves branches and PRs intact.
   Press **⌘Z** outside a text field, terminal, or web view to undo the most
-  recent **Unattend** or **Complete** batch. Undoing **Unattend** restores
-  attendance without changing pages. Undoing **Complete** reopens the Task's
-  planning state. Loopflow manages its checkout and execution separately.
+  recent **Unattend** or **Complete** action (from sidebar triage or Review).
+  Undoing **Unattend** restores attendance without changing pages. Undoing
+  **Complete** reopens the Task's planning state. Loopflow manages its checkout
+  and execution separately.
 - **Drop onto any sidebar row.** Drop text, a URL, a file, or an image onto a
   Work row to stage it in the Work's Session composer (or the **Brief** footer
   composer for an Area with zero Sessions). Choose **Open** in the confirmation
@@ -538,12 +539,21 @@ workflow alongside it.
       newest first. An amber dot marks an unanswered checkpoint. Pages open
       offline. Comments, choices and confirmed actions go to the page’s Work.
       Once a landed Task’s checkout is pruned, its retained pages move to its
-      entry under **Landed**.
-    - **Landed** lists merged PRs for open Work first, then completed Work,
-      newest merge first within each group (falling back to completion time for
-      completed Work without a synced merge time, then undated Work). **Show earlier** loads
-      more. Select a PR to read its summary, retained review pages, and
-      verification receipts. Select a retained page to open a read-only copy
+      entry under **Open merged** or **Landed**.
+    - **Open merged** counts and lists open Work with merged PRs, newest
+      first. The section disappears when empty. Click the **Complete**
+      checkmark to move a row into **Landed** by merge time. Selection and
+      detail stay put. For older merges, use **Show earlier** to reach the
+      row. Press **⌘Z** to reopen the Work and return it to **Open merged**.
+      The checkmark is disabled during triage or when Work is unavailable.
+      If children are still open, Desktop explains why the Work stayed open.
+      Use [`lf work complete`](work.md#finish) to choose what happens to the
+      children. Reload Review to see completions made outside this window.
+    - **Landed** lists the remaining merged PRs, newest merge first
+      (falling back to completion time for completed Work without a synced merge
+      time, then undated Work). **Show earlier** loads more. Select a row in
+      **Open merged** or **Landed** to read its summary, retained review pages,
+      and verification receipts. Select a retained page to open a read-only copy
       from its source Machine with embedded screenshots intact. Choose
       **Back to landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
@@ -623,7 +633,7 @@ workflow alongside it.
 | **⌘[** / **⌘]** | Step Back / Forward inside this window across scopes, Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th Work in the current scope's sidebar order, even with the sidebar hidden |
 | **⌘W** | Close the window. Attendance stays the same. Closing the last Work window keeps its scope and place so clicking the Dock icon reopens it or restores a minimized window. |
-| **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
+| **⌘Z** | Undo the last **Unattend** or **Complete** from sidebar triage or Review (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
 | `1`–`9` | Choose a Flow Checkpoint option in the focused Checkpoint card in served order |

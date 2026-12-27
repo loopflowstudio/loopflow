@@ -56,6 +56,7 @@ struct ContractFixtureTests {
         let prs = try check([LandedPr].self, "work_review_pr")
         #expect(prs.map(\.body) == [.available(text: "Summary"), .empty, .unavailable(reason: "Offline")])
         #expect(review.landedNext == review.landed.first?.workId)
+        #expect(review.landed.first?.open == false)
         #expect(review.landed.first?.body == nil)
         #expect(review.followUps.last?.pullRequest?.phase == .merged)
         #expect(review.followUps.last?.pullRequest?.mergedAt?.rawValue == 1796507200)

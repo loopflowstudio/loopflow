@@ -71,12 +71,22 @@ public struct LandedRow: Codable, Equatable, Sendable {
     public let parentId: WorkId?
     public let number: UInt32
     public let url: String
-    public let title: String
+    public private(set) var title: String
     public let brief: String?
-    public let body: String?
-    public let mergeCommit: String?
+    public private(set) var body: String?
+    public private(set) var mergeCommit: String?
+    public let open: Bool
     public let landedAt: UnixSeconds
-    public let pages: [RetainedPageRow]
+    public private(set) var pages: [RetainedPageRow]
+
+    public init(synced: Self, detail: Self?) {
+        self = synced
+        guard let detail else { return }
+        title = detail.title
+        body = detail.body
+        mergeCommit = detail.mergeCommit
+        pages = detail.pages
+    }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workId = "work_id"
@@ -88,6 +98,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         case brief
         case body
         case mergeCommit = "merge_commit"
+        case open
         case landedAt = "landed_at"
         case pages
     }
@@ -103,6 +114,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         brief = try fields.decode(String?.self, forKey: .brief)
         body = try fields.decode(String?.self, forKey: .body)
         mergeCommit = try fields.decode(String?.self, forKey: .mergeCommit)
+        open = try fields.decode(Bool.self, forKey: .open)
         landedAt = try fields.decode(UnixSeconds.self, forKey: .landedAt)
         pages = try fields.decode([RetainedPageRow].self, forKey: .pages)
     }
@@ -118,6 +130,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         try fields.encode(brief, forKey: .brief)
         try fields.encode(body, forKey: .body)
         try fields.encode(mergeCommit, forKey: .mergeCommit)
+        try fields.encode(open, forKey: .open)
         try fields.encode(landedAt, forKey: .landedAt)
         try fields.encode(pages, forKey: .pages)
     }

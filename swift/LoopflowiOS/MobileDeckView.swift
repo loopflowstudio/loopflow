@@ -34,6 +34,7 @@ struct MobileDeckView: View {
     @State private var incomingLink: URL?
     @State private var selectedSession: String?
     @State private var awaitingScope = false
+    @State private var workNavigation = 0
     @AppStorage("scope") private var savedScope = ""
     @Environment(SceneActivity.self) private var activity: SceneActivity?
     @Environment(\.scenePhase) private var scenePhase
@@ -57,8 +58,9 @@ struct MobileDeckView: View {
     }
 
     private var path: Binding<[WorkId]> {
-        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { path in
-            if path.last != scope { scope = path.last }
+        let navigation = workNavigation
+        return Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { path in
+            if navigation == workNavigation, path.last != scope { scope = path.last }
         })
     }
 
@@ -211,6 +213,7 @@ struct MobileDeckView: View {
                     workList(nil)
                         .navigationDestination(for: WorkId.self) { workList($0) }
                 }
+                .id(workNavigation)
                 .opacity(deck.homePage == .work ? 1 : 0)
                 .allowsHitTesting(deck.homePage == .work)
                 .accessibilityHidden(deck.homePage != .work)
@@ -316,11 +319,13 @@ struct MobileDeckView: View {
     }
 
     private func showAgents() {
-        // Settle the root list in one update so a navigation transition cannot replace its scroll position.
+        let wasScoped = scope != nil
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             prepareWorkList(scope: nil)
+            // Mount the root directly so a pop cannot restore its old scroll offset.
+            if wasScoped, !feed.shown(in: nil).agents.isEmpty { workNavigation += 1 }
             deck.jumpToAgents()
         }
         rest(.list)

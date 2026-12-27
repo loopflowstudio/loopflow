@@ -351,7 +351,7 @@ struct TaskListView: View {
             }
             .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, _ in
                 guard showsTiles, !laidOutAgents else { return }
-                // A navigation pop can mount the List before its Agents rows are laid out.
+                // Scroll once the expanded list has a layout for its Agents rows.
                 laidOutAgents = true
                 scrollToAgents(jump, target: target, in: scroll)
             }

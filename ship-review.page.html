@@ -1,0 +1,98 @@
+<h1>Ship review: Reconcile <code>DESIGN.md</code> <code>textTertiary</code> contrast claim</h1>
+<p><strong>PR #2313</strong> (<code>jack-heart/76e568-reconcile-design-md</code>, HEAD <code>817b5cd96</code>) updates the <code>### Colour invariants</code> section of <code>DESIGN.md</code> so the documented contrast contract matches <code>PaletteDefinition.readabilityErrors</code> and states the row-ink usage rule.</p>
+
+<section data-region="changes">
+<h2>What changes for the person</h2>
+<p>A view author picking row inks now has a direct rule—words on hoverable or selectable rows use <code>text</code> or <code>textSecondary</code>; <code>textTertiary</code> is for separators and glyphs—and a personal theme author sees the exact grounds <code>PaletteDefinition.readabilityErrors</code> checks.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Before (base)</strong></p>
+<lf-file path="DESIGN.md" lines="92-92" rev="base"></lf-file>
+<p>Claimed <code>textTertiary</code> holds 4.5:1 on selected rows (false for 21 of 24 bundled themes), omitted <code>desk</code> from selected grounds, and omitted the inset tints.</p>
+</div>
+<div slot="after">
+<p><strong>After (<code>HEAD</code>)</strong></p>
+<lf-file path="DESIGN.md" lines="92-93"></lf-file>
+<p>Names <code>PaletteDefinition.readabilityErrors</code> as the contract, lists all seven static grounds plus the three inset tints, and separates the row-contrast usage and validator rules.</p>
+</div>
+</lf-component>
+
+<p>Reproduce the 24-theme measurement from this checkout:</p>
+<pre><code>uv run python .lf/scratch/probe.py | tail -12</code></pre>
+<pre><code>t3/sel &lt;4.5: 21 min 3.6490525959543163
+t3/hov &lt;4.5: 10 min 4.135359222517232
+t2/float &lt;4.5: 2 min 4.328258056797437
+
+Loopflow Dark background 5.66
+Loopflow Dark surface 5.15
+Loopflow Dark surface-muted 4.74
+Loopflow Dark surface-element 4.33
+Fjord background 5.86
+Fjord surface 5.33
+Fjord surface-muted 4.99
+Fjord surface-element 4.48</code></pre>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+<p>Only <code>DESIGN.md</code> changes. Each clause in the updated bullets corresponds directly to a check in <code>PaletteDefinition.readabilityErrors</code>.</p>
+
+<lf-diff path="DESIGN.md">
+  <lf-note old-line="92">Previously claimed <code>textTertiary</code> met 4.5:1 on selected rows on <code>stage</code> and <code>stageUnfocused</code> (failing 21/24 themes, worst 3.65:1 on <code>desk</code> in Graphite Light and Folio, 4.11:1 on <code>stage</code> in Arcade).</lf-note>
+  <lf-note line="92">Points at <code>PaletteDefinition.readabilityErrors</code> as the owner so docs no longer act as an unchecked fifth copy of the matrix. Adds the audited inset tints (<code>codeWell</code> / <code>commandBarBase</code> at 5% and <code>requestTint</code> at 8.5% over <code>stage</code>).</lf-note>
+  <lf-note line="93">Covers both hover (<code>hoverFill</code> = half-strength <code>selectionFill</code>, where 10/24 themes drop <code>textTertiary</code> below 4.5:1) and selection. Uses the gate's noun—<em>tone inks</em>—and omits any ratio for <code>textTertiary</code> glyphs because the gate sets none today.</lf-note>
+</lf-diff>
+
+<p>Canonical contract in <code>BrandColors.swift</code> (verified clause-by-clause against <code>WorkPaletteTests.swift</code>, <code>GhosttyThemeMapping.swift</code>, and <code>scripts/theme_catalogue.py</code>):</p>
+<lf-file path="swift/LoopflowDesign/Tokens/BrandColors.swift" lines="143-173"></lf-file>
+
+<table>
+<thead><tr><th><code>DESIGN.md</code> clause</th><th>Validator / test owner</th></tr></thead>
+<tbody>
+<tr><td><code>text</code>, <code>textSecondary</code>, <code>textTertiary</code> ≥ 4.5:1 on 7 static grounds</td><td><code>readabilityErrors</code> lines 153–158; <code>WorkPaletteTests.contrast</code> lines 32–38</td></tr>
+<tr><td><code>textTertiary</code> ≥ 4.5:1 on <code>codeWell</code>, <code>commandBarBase</code>, <code>requestTint</code></td><td><code>readabilityErrors</code> lines 169–171 (<code>wellOpacity</code> = 0.05, <code>requestOpacity</code> = 0.085); <code>WorkPaletteTests.contrast</code> lines 84–87</td></tr>
+<tr><td><code>text</code>, <code>textSecondary</code> ≥ 4.5:1 and tone inks ≥ 3:1 on <code>selectionFill</code> over <code>desk</code>, <code>stage</code>, <code>stageUnfocused</code></td><td><code>readabilityErrors</code> lines 159–168; <code>WorkPaletteTests.contrast</code> lines 39–50</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Correcting <code>DESIGN.md</code> instead of enforcing <code>textTertiary</code> ≥ 4.5:1 on selected rows (headless decision, reversible).</strong> Enforcing 4.5:1 in <code>readabilityErrors</code> fails 21 of 24 bundled themes (including handwritten <code>Loopflow Light</code> at 4.12:1 on <code>desk</code>, 4.29:1 on <code>stageUnfocused</code>, 4.46:1 on <code>stage</code>; overall worst 3.65:1 in <code>Graphite Light</code> and <code>Folio</code>). Tightening light themes compresses <code>textSecondary</code> → <code>textTertiary</code> separation from 1.48–1.64:1 down to 1.15–1.32:1, and invalidates existing personal <code>~/.lf/themes/</code> files cloned from those 21 themes on upgrade. Auditing all 27 non-test <code>textTertiary</code> sites in <code>swift/</code> confirms zero readable words use <code>textTertiary</code> on selectable/hoverable rows; only separators and glyphs do, and all 24 built-ins stay ≥ 3.65:1 (above WCAG 1.4.11's 3:1 non-text floor).</li>
+  <li><strong>Hover included in the usage rule without adding a separate gate check.</strong> <code>hoverFill</code> is <code>selectionFill</code> at 50% opacity, so every ink passing on selection passes on hover. Naming hover keeps view authors from placing <code>textTertiary</code> words on hoverable rows where 10 of 24 themes dip below 4.5:1 (worst 4.14:1 in <code>Graphite Light</code> and <code>Tannin Light</code>).</li>
+  <li><strong>No security or public-contract surface changed.</strong> Documentation only; no credential forwarding, telemetry, auth, schema, or install path touched.</li>
+</ul>
+</section>
+
+<section data-region="fixed-here">
+<h2>Fixed here</h2>
+<ul>
+  <li>Updated PR #2313's <code>## Risks and checks</code> copy, which inaccurately claimed <code>PaletteDefinition.readabilityErrors</code> had not been re-read and asked for post-merge verification already performed against <code>BrandColors.swift:143-190</code> and <code>WorkPaletteTests.swift:11-88</code>.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="The Stopped dot draws in textTertiary, which readabilityErrors does not gate on selected rows" recommendation="File Task">
+  <p>A stopped Run row renders <code>StatusDot.muted</code>, filled with <code>palette.textTertiary</code>. Meanwhile <code>readabilityErrors</code> and <code>WorkPaletteTests</code> audit <code>stoppedTone.ink</code> at 3:1 on selected rows—an ink no row draws. All 24 built-ins stay ≥ 3.65:1 so nothing is unreadable today, but a personal theme with a strong <code>selection-fill</code> has no enforced 3:1 floor for the Stopped dot, <code>MetaLine</code> <code>·</code>, attended bell, or chevrons.</p>
+  <lf-file path="swift/LoopflowDesign/Signals/StatusDot.swift" lines="13-27"></lf-file>
+  <p>Two paths: <strong>(1a, recommended)</strong> add <code>check("selected row glyph", textTertiary, on: selected, ratio: 3)</code> to <code>readabilityErrors</code> and the matching line to <code>WorkPaletteTests</code> (passes all 24 built-ins; run Swift tests on the six adversarial imports to confirm; zero visual change), or <strong>(1b)</strong> draw the Stopped dot in <code>stoppedTone.ink</code> and delete <code>StatusDot.muted</code> (visual Swift UI change on the <code>desktop</code> flow; leaves <code>MetaLine</code> <code>·</code> and bell ungated).</p>
+  <p><button data-lf='{"kind":"work.create","title":"Gate textTertiary at 3:1 on selected rows in readabilityErrors"}'>File Task (1a)</button></p>
+</lf-component>
+
+<ul>
+  <li><strong>Drop — Selection over floating/popover grounds (<code>surface</code>) is ungated:</strong> built-ins hold ≥ 5.15:1 for <code>textSecondary</code> on selected <code>surface</code>; the only sub-4.5 cell is selected <code>surfaceElement</code> (<code>Loopflow Dark</code> 4.33:1, <code>Fjord</code> 4.48:1), which no view composes.</li>
+  <li><strong>Drop — Contrast matrix lives in validator, tests, and two theme generators:</strong> <code>WorkPaletteTests</code> independently checks rendered SwiftUI <code>Color</code>s by design, and <code>DESIGN.md</code> now defers to <code>readabilityErrors</code>; deduplicate the two generator lists only when the matrix next changes.</li>
+  <li><strong>Drop — Enforce <code>textTertiary</code> ≥ 4.5:1 on selected rows:</strong> fails 21/24 themes, flattens light-theme ink hierarchy, breaks personal themes on upgrade, and protects no text call sites.</li>
+</ul>
+
+<div data-choice="q1" data-label="1. Stopped dot / textTertiary 3:1 selected-row gap (f1)">
+  <p><strong>1.</strong> How should we handle the ungated <code>textTertiary</code> selected-row glyph gap (<code>f1</code>)?</p>
+  <button data-value="1a">1a. File Task: gate textTertiary at 3:1 on selected rows (recommended)</button>
+  <button data-value="1b">1b. File Task: draw Stopped dot in stoppedTone.ink and drop .muted</button>
+  <button data-value="1c">1c. Drop</button>
+</div>
+</section>

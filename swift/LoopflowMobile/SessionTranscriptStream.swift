@@ -328,7 +328,10 @@ public final class SessionTranscriptStream {
             guard let pending = try draftFile?.prepareSteer(body: body, requestID: requestID, task: route.task, delivery: delivery) else {
                 throw SessionChatModel.SteerRejected("The Session closed.")
             }
-            return try await client.steerSession(pending)
+            guard pending.machineID == client.machineID else {
+                throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
+            }
+            return try await pending.send(using: client.query, machine: nil)
         }
     }
 }

@@ -19,7 +19,6 @@ final class WorkComposer {
     struct PendingDrop: Equatable {
         var id: String
         let session: WorkTreeProjection.SessionAddress?
-        let text: String
     }
 
     enum Receipt {
@@ -78,7 +77,6 @@ final class WorkComposer {
         editRevision += 1
         if draftTarget == nil { draftTarget = target }
         draft = value
-        if let pendingDrop { self.pendingDrop = PendingDrop(id: pendingDrop.id, session: pendingDrop.session, text: value) }
         syncStagedDraft(value)
     }
 
@@ -102,8 +100,7 @@ final class WorkComposer {
         if draftTarget == nil { draftTarget = target }
         draftWriter = draftWriter ?? write
         draft = staged
-        pendingDrop = PendingDrop(id: pendingDrop?.id ?? UUID().uuidString,
-                                  session: pendingDrop?.session ?? session, text: staged)
+        pendingDrop = PendingDrop(id: pendingDrop?.id ?? UUID().uuidString, session: pendingDrop?.session ?? session)
         syncStagedDraft(staged, delay: .zero)
     }
 
@@ -113,8 +110,8 @@ final class WorkComposer {
         await savingDraft?.value
         guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
         scheduledDraft?.cancel()
+        model.stageDraft(draft, id: pendingDrop.id)
         resetStagedDraft()
-        model.stageDraft(pendingDrop.text, id: pendingDrop.id)
     }
 
     func offerChatDropTarget(_ address: WorkTreeProjection.SessionAddress?, host: UUID) {

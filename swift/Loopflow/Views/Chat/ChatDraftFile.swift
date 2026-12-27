@@ -2,29 +2,25 @@ import Foundation
 import Observation
 
 public struct PendingSessionSteer: Codable, Equatable, Sendable {
-    public let id: String
-    public let body: String
+    let id: String
+    let body: String
     public let machineID: String?
-    public let sessionID: String
-    public let task: String?
-    // Older phone records omitted delivery and failure status.
-    public let delivery: SteerDeliveryMode?
-    private let failed: Bool?
-    private var failureReason: String?
-    var rejection: String? {
-        get { failureReason ?? (failed == true ? "The Machine rejected this steer." : nil) }
-        set { failureReason = newValue }
-    }
+    let sessionID: String
+    let task: String?
+    // Older phone records omitted delivery and stored only a failure flag.
+    var delivery: SteerDeliveryMode?
+    var failed: Bool?
+    var failureReason: String?
+    var rejection: String? { failureReason ?? (failed == true ? "The Machine rejected this steer." : nil) }
 
-    public init(id: String, body: String, machineID: String?, sessionID: String, task: String?,
-                delivery: SteerDeliveryMode? = nil, failed: Bool? = nil) {
-        self.id = id
-        self.body = body
-        self.machineID = machineID
-        self.sessionID = sessionID
-        self.task = task
-        self.delivery = delivery
-        self.failed = failed
+    public func send(using query: RegistryQuery, machine: String?) async throws -> ChatSteerReceipt {
+        do {
+            return try await query.steerSession(session: sessionID, task: task, message: body,
+                                                delivery: delivery ?? .immediate, requestID: id, machine: machine)
+                .chatReceipt(task: task)
+        } catch let error as ServerError where error.isDefiniteRefusal {
+            throw SessionChatModel.SteerRejected(error.chatSteerRejection)
+        }
     }
 }
 
@@ -58,6 +54,7 @@ public final class ChatDraftFile {
     private let sessionID: String
     private let model: SessionChatModel
     private var saved: SavedChatDraft?
+    var isLoaded: Bool { saved != nil }
     @ObservationIgnored private var scheduled: Task<Void, Never>?
 
     public init(url: URL, machineID: String?, sessionID: String, model: SessionChatModel) {
@@ -66,8 +63,6 @@ public final class ChatDraftFile {
         self.sessionID = sessionID
         self.model = model
         model.draftFile = self
-        model.isDraftLoaded = { [weak self] in self?.saved != nil }
-        model.onRecoveryChange = { [weak self] id, state in self?.reconcile(id, state: state) }
         retryStorage()
     }
 
@@ -93,12 +88,9 @@ public final class ChatDraftFile {
             return
         }
 
-        saved = value
-        warning = nil
         var local = model.composerDraft
         let merged = !local.text.isEmpty && !local.text.utf8.elementsEqual(value.text.utf8)
-        if merged { local.text = ChatDraft.join(local.text, value.text) }
-        else { local.text = value.text }
+        local.text = merged ? ChatDraft.join(local.text, value.text) : value.text
         local.attachments += value.attachments
         model.restoreDraft(local, id: value.id ?? model.draftID, revision: merged ? nil : value.confirmedRevision)
         for pending in value.pending {
@@ -106,6 +98,8 @@ public final class ChatDraftFile {
                 ?? .unconfirmed(reason: "No receipt was saved on this device."),
                 delivery: pending.delivery ?? .immediate)
         }
+        saved = value
+        warning = nil
         model.continuityController?.resumePendingWork()
         flush()
     }
@@ -121,14 +115,14 @@ public final class ChatDraftFile {
 
     public func flush() {
         guard let saved else { return }
-        _ = save(saved)
+        _ = save(saved.pending)
     }
 
     public func prepareSteer(body: String, requestID: String, task: String?, delivery: SteerDeliveryMode) throws -> PendingSessionSteer {
-        guard var next = saved else {
+        guard var requests = saved?.pending else {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
         }
-        if let pending = next.pending.first(where: { $0.id == requestID }) {
+        if let pending = requests.first(where: { $0.id == requestID }) {
             // Older local steers have no Work. Keep their original local route.
             guard pending.rejection == nil, pending.task == nil || pending.task == task,
                   pending.body.utf8.elementsEqual(body.utf8), (pending.delivery ?? .immediate) == delivery else {
@@ -138,35 +132,27 @@ public final class ChatDraftFile {
         }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: machineID,
                                           sessionID: sessionID, task: task, delivery: delivery)
-        next.pending.append(pending)
-        guard save(next) else {
+        requests.append(pending)
+        guard save(requests) else {
             saved?.pending.removeAll { $0.id == requestID }
             throw SessionChatModel.SteerRejected("Couldn't save this steer. Nothing was sent.")
         }
         return pending
     }
 
-    private func reconcile(_ id: String, state: SessionChatModel.Submission.State?) {
-        guard var next = saved else { return }
-        if let index = next.pending.firstIndex(where: { $0.id == id }) {
-            switch state {
-            case nil: next.pending.remove(at: index)
-            case .failed(let reason): next.pending[index].rejection = reason
-            default: break
-            }
+    func resolve(_ id: String, rejection: String? = nil) {
+        guard var requests = saved?.pending else { return }
+        if let index = requests.firstIndex(where: { $0.id == id }) {
+            if let rejection { requests[index].failureReason = rejection }
+            else { requests.remove(at: index) }
         }
-        _ = save(next)
+        _ = save(requests)
     }
 
-    private func save(_ value: SavedChatDraft) -> Bool {
+    private func save(_ pending: [PendingSessionSteer]) -> Bool {
         scheduled?.cancel()
         scheduled = nil
-        let current = model.draftForPersistence
-        var next = value
-        next.text = current.draft.text
-        next.attachments = current.draft.attachments
-        next.id = current.id
-        next.confirmedRevision = current.revision
+        let next = model.savedDraft(pending: pending)
         if let saved, warning == nil, saved.text.utf8.elementsEqual(next.text.utf8), saved == next { return true }
         saved = next
         do {

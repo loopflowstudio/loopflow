@@ -15,7 +15,7 @@ public final class SessionContinuityController {
     }
 
     public var isAvailable: Bool {
-        continuity != nil && model?.isDraftLoaded() == true && model?.reading.current != nil && model?.session?.isEndedHeadless != true
+        continuity != nil && model?.isDraftLoaded == true && model?.reading.current != nil && model?.session?.isEndedHeadless != true
     }
 
     private weak var model: SessionChatModel?
@@ -161,7 +161,7 @@ public final class SessionContinuityController {
 
     private func applySavedDraft(_ reply: SessionContinuity, edit: Int, reading: Int) {
         if editRevision == edit {
-            model?.confirmedDraftRevision = reply.draft?.revision
+            model?.confirmDraft(reply.draft?.revision)
             dirty = false
         }
         if readingRevision == reading { receive(reply) }

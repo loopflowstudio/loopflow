@@ -801,7 +801,7 @@ struct SessionTranscriptStreamTests {
                                              sessionID: sessionID, task: taskID)
             try cache.save(SavedChatDraft(pending: [foreign]), file: .chat(sessionID))
         }
-        let file = cache.draftDirectory.appending(path: SessionTranscriptCache.File.chat(sessionID).name)
+        let file = cache.draftURL(sessionID)
         let bytes = try Data(contentsOf: file)
         let stream = fixture.stream()
         defer { stream.suspend(); peer.close(); fixture.remove() }
@@ -826,7 +826,11 @@ struct SessionTranscriptStreamTests {
         }
         #expect(!stream.model.canSubmit)
         #expect(try Data(contentsOf: file) == bytes)
-        try cache.save(SavedChatDraft(text: "earlier", pending: [pending]), file: .chat(sessionID))
+        let legacy = """
+            {"text":"earlier","pending":[{"id":"saved","body":"check later","machineID":"paired",
+            "sessionID":"\(sessionID)","task":"\(taskID)"}]}
+            """
+        try Data(legacy.utf8).write(to: file)
         stream.retryStorage()
         #expect(stream.draftWarning == nil)
         #expect(stream.model.canSubmit)

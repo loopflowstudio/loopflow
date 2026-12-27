@@ -399,9 +399,8 @@ struct WorkDesktopTests {
             #expect(text == "Check the second case")
             #expect(!composer.busy && composer.draftTarget == target)
             #expect(composer.draft == "Next, check the third case")
-            #expect(composer.pendingDrop?.text == composer.draft)
             #expect(await fixture.lastSteerRequestID == staged.id)
-            #expect(composer.pendingDrop?.id != staged.id)
+            #expect(try #require(composer.pendingDrop).id != staged.id)
         }
     }
 

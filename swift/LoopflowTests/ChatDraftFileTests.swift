@@ -36,36 +36,9 @@ struct ChatDraftFileTests {
         await restored.submit { body, requestID, delivery in
             #expect(id == requestID && body == original.wire)
             _ = try next.prepareSteer(body: body, requestID: requestID, task: "work", delivery: delivery)
-            let interrupted = SessionChatModel()
-            let reopened = open(interrupted)
-            #expect(reopened.warning == nil && interrupted.composerDraft.isEmpty)
-            let pending = try #require(interrupted.submissions.first)
-            #expect(pending.id == id && pending.body == original.wire)
-            if case .unconfirmed = pending.state {} else { Issue.record("Missing pending request") }
             return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
         }
         #expect(!FileManager.default.fileExists(atPath: url.path))
-    }
-
-    @Test func unreadableFileSurvivesEditsAndRetryMergesLegacyPhoneText() throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let damaged = Data("broken".utf8)
-        try damaged.write(to: url)
-        let model = SessionChatModel()
-        let file = open(model)
-        model.beginWaking()
-        model.draft = "new"
-        file.flush()
-        #expect(file.warning != nil && !model.canSubmit)
-        #expect(try Data(contentsOf: url) == damaged)
-        try Data(#"{"text":"old","pending":[]}"#.utf8).write(to: url)
-        file.retryStorage()
-        #expect(file.warning == nil && model.canSubmit)
-        #expect(model.draft == "new\n\nold" && model.draftID != nil)
-        let restored = SessionChatModel()
-        let next = open(restored)
-        #expect(next.warning == nil && restored.draftID == model.draftID && restored.draft == model.draft)
     }
 
     @Test func failedPreflightRestoresDraftWithoutAnUnsentPendingRow() async throws {

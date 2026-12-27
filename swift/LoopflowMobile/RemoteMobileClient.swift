@@ -113,19 +113,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         ServerLink.subscribe(read) { [self] in try await connection() }
     }
 
-    func steerSession(_ steer: PendingSessionSteer) async throws -> ChatSteerReceipt {
-        guard steer.machineID == savedMachine.machineID else {
-            throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
-        }
-        do {
-            return try await query.steerSession(session: steer.sessionID, task: steer.task,
-                                                message: steer.body, delivery: steer.delivery ?? .immediate, requestID: steer.id)
-                .chatReceipt(task: steer.task)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            throw SessionChatModel.SteerRejected(error.chatSteerRejection)
-        }
-    }
-
     public func machineTheme() async throws -> RawJSON {
         try await request(.config(.configTheme(value: nil)))
     }

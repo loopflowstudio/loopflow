@@ -356,12 +356,6 @@ final class SessionTranscriptStore {
 
     func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt {
         let pending = try draftFile.prepareSteer(body: body, requestID: requestID, task: key.task, delivery: delivery)
-        do {
-            return try await query.steerSession(session: pending.sessionID, task: pending.task, message: pending.body,
-                                                delivery: delivery, requestID: pending.id, machine: pending.machineID)
-                .chatReceipt(task: pending.task)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            throw SessionChatModel.SteerRejected(error.chatSteerRejection)
-        }
+        return try await pending.send(using: query, machine: key.machineId)
     }
 }

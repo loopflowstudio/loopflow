@@ -861,28 +861,23 @@ Each completed reference stays editable at the caret and travels as typed.
   row as chips and save when you send.
   Attachments precede your message as file paths for images, fenced text for
   pastes and shell output, and blockquotes for citations.
-- **Keep drafts across relaunch.** Draft text and local attachments (quotes,
-  command output, large pastes, and images) save locally on your Mac after a
-  short pause and when you leave the composer, switch away, or quit Desktop.
-  Reopening the Session restores them immediately, even before the Machine
-  reconnects. If Desktop can’t read a Session’s saved draft file, it leaves the
-  file untouched on disk and shows a warning with **Retry** above the
-  transcript: you can keep typing, and sending waits until **Retry** succeeds
-  and merges your new edits with the recovered draft. If a later save fails,
-  Chat shows the warning without blocking typing.
-- **Check delivery.** Submitting saves the steer locally first, then shows quiet
-  **Sending** or **Queueing** status immediately until the Machine’s receipt
-  lands (for example, `Saved <steer ID> · "LOO-12" already received it`), with
-  subtle Force Touch confirmation on supported Macs (skipped under Reduce
-  Motion). If saving the steer locally fails, Chat cancels the send and returns
-  the draft to the composer. The eight newest saved steers in the Session update
-  live and keep their last receipt during an outage, and **Delivery unconfirmed**
-  or **Steer failed** rows survive a Desktop quit or relaunch. **Steer failed**
-  shows the Machine’s reason and restores the draft and chips if the composer is
-  empty (minting a fresh draft ID; if another device already sent that draft,
-  the reason reads `This draft was already sent. Sending it again adds a second
-  message.`). For **Delivery unconfirmed**, choose **Resend** to retry with the
-  original request ID, text and delivery mode. Your next draft stays in place.
+- **Keep drafts across relaunch.** Desktop saves text and attachments on your
+  Mac after a short pause, when you leave the composer, and when you quit.
+  Reopening the Session restores them before the Machine reconnects. If the
+  file is unreadable, Desktop leaves it untouched. Keep typing and choose
+  **Retry** above the transcript to merge your edits with the recovered draft
+  and enable sending. A later save failure also shows a warning.
+- **Check delivery.** Chat saves each steer locally before sending. If that
+  fails, the draft returns to the composer. **Sending** or **Queueing** stays
+  visible until the Machine’s receipt arrives (for example,
+  `Saved <steer ID> · "LOO-12" already received it`). Supported Macs give
+  subtle Force Touch feedback unless Reduce Motion is on. The eight newest
+  saved steers update live and keep their last receipt during an outage.
+- **Recover a send.** **Steer failed** shows the reason and restores the draft
+  and chips if the composer is empty. Otherwise the failed row stays beside
+  your newer draft across relaunches. **Delivery unconfirmed** also survives
+  relaunch. Choose **Resend** to retry with the original request ID, text and
+  delivery mode. Your next draft stays in place.
   [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
   recovers a saved steer even after the Task moves. Sending the same text as
   a new message creates a second steer.
@@ -1475,7 +1470,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   or image files into the composer. You can also drag in images on iPhone or iPad.
   The phone uploads each image to the Session’s Machine over Tailscale. While the
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
-  Image chips stay on this device across app relaunches; they don’t travel to Mac.
+  Image chips stay on this device across app relaunches.
 - **Keep writing after you send.** Send “Run the tests” and start typing
   “Check the logs.” If the Machine rejects the first message, the second
   stays editable. You can copy the first from **Steer failed** until you tap
@@ -1615,35 +1610,27 @@ Tap **Continue here** to move the text into the phone’s composer. If it alread
 contains text, Chat asks before replacing it. Attachments and stashed drafts
 stay on their device.
 
-Each shared draft carries a draft ID across devices and uses that ID when
-sending, so the owning Machine’s steer receipt prevents double-sending even
-across app relaunches and server restarts:
+A claim clears the previous device’s confirmed copy. If you edited it
+locally, Chat keeps your changes. The Machine remembers which drafts it
+sent even after a server restart.
 
-- Start a draft on Mac with a quoted reply attached, quit Desktop (**⌘Q**), tap
-  **Continue here** on iPhone, and send—even if the Machine server restarts
-  before you reopen Desktop. When Desktop reconnects, it clears the sent text,
-  keeps the local quote chip, and shows `This draft was already sent.` The
-  message appears in the transcript once.
-- If you made unconfirmed local edits on Mac (or edited a claimed copy while
-  offline on iPhone) after an earlier version of that draft was sent, Chat keeps
-  your edited text under a fresh draft ID and shows `An earlier version of this
-  draft was already sent.` so sending it is an explicit second message.
-- If two devices hold the same draft across a server restart while one is
-  offline and the second tries to send after the first succeeds, the Machine
-  refuses the duplicate send and Chat shows `This draft was already sent.
-  Sending it again adds a second message.` (restoring the draft under a fresh ID
-  if the composer is empty).
+- If you quit Desktop, continue on iPhone and send, Desktop keeps any local
+  attachments when you reopen it. If the server restarted, Desktop checks the
+  receipt and shows `This draft was already sent.` The message appears once.
+- If your device still has unconfirmed edits, Chat keeps them as a new draft
+  and shows `An earlier version of this draft was already sent.`
+- If you try to send before the devices catch up, a conflicting request shows
+  `This draft was already sent. Sending it again adds a second message.`
 
 An ended headless Session stays read-only. You can read its transcript and any
 catch-up summary, but can no longer share a draft or send a reading handoff.
 
 Each Session has one shared draft. Typing saves it after a short pause, and
 sending or emptying the composer clears it immediately. Other devices see the
-holder and character count until they claim it. The owning Machine keeps live
-drafts and handoffs in memory and prunes them on writes after 24 idle hours;
-after a server restart, whichever device reconnects first re-syncs and holds an
-unsent draft while saved steer receipts continue to fence already-sent draft
-IDs. Requests follow Work when it moves Machines, but its saved position and
+holder and character count until they claim it. The owning Machine keeps
+drafts and handoffs in memory and prunes them on writes after 24 idle hours.
+After a restart, the first device to reconnect with an unsent draft holds it.
+Requests follow Work when it moves Machines, but its saved position and
 draft stay on the previous Machine. Desktop, iPhone, and the Machine server need
 compatible protocol versions for Chat and steers.
 

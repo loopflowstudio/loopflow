@@ -89,7 +89,7 @@ impl Entry {
 
 impl SessionContinuityStore {
     pub(crate) fn read(&self, session: &LfSessionId) -> Result<SessionContinuity, Error> {
-        let (entries, machine) = self.verified(session)?;
+        let (entries, machine) = self.verified(session, None)?;
         Ok(entries.get(session).map_or_else(
             || empty(session.clone(), machine),
             |entry| entry.state.borrow().clone(),
@@ -100,7 +100,7 @@ impl SessionContinuityStore {
         &self,
         session: LfSessionId,
     ) -> Result<watch::Receiver<SessionContinuity>, Error> {
-        let (mut entries, machine) = self.verified(&session)?;
+        let (mut entries, machine) = self.verified(&session, None)?;
         if let Some(entry) = entries.get(&session) {
             return Ok(entry.state.subscribe());
         }
@@ -121,7 +121,8 @@ impl SessionContinuityStore {
     ) -> Result<SessionContinuity, Error> {
         validate_seat(&seat)?;
         validate_draft(draft_id.as_deref(), Some(&text))?;
-        self.update(session, |entry, now| {
+        let verified = self.verified(&session, draft_id.as_deref())?;
+        Self::update(verified, session, |entry, now| {
             let draft = entry.replace_draft(&seat, draft_id, text, now)?;
             entry.publish(now, |state| state.draft = draft);
             Ok(entry.state.borrow().clone())
@@ -154,7 +155,8 @@ impl SessionContinuityStore {
         seat: ContinuitySeat,
     ) -> Result<SessionDraftClaim, Error> {
         validate_seat(&seat)?;
-        self.update(session, |entry, now| {
+        let verified = self.verified(&session, None)?;
+        Self::update(verified, session, |entry, now| {
             let mut draft = entry.state.borrow().draft.clone().ok_or_else(|| {
                 Error::new(ErrorCode::NotFound, "This Session has no draft to claim")
             })?;
@@ -191,7 +193,8 @@ impl SessionContinuityStore {
                 "Transcript item key fields may hold up to 512 bytes",
             ));
         }
-        self.update(session, |entry, now| {
+        let verified = self.verified(&session, draft_id.as_deref())?;
+        Self::update(verified, session, |entry, now| {
             if draft.is_some() || expected_draft_revision.is_some() {
                 let state = entry.state.borrow();
                 if state.draft.as_ref().map(|draft| draft.revision.as_str())
@@ -218,11 +221,10 @@ impl SessionContinuityStore {
     }
 
     fn update<T>(
-        &self,
+        (mut entries, machine): Verified<'_>,
         session: LfSessionId,
         update: impl FnOnce(&mut Entry, SystemTime) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let (mut entries, machine) = self.verified(&session)?;
         let now = SystemTime::now();
         prune(&mut entries, now);
         if let Some(entry) = entries.get_mut(&session) {
@@ -240,40 +242,61 @@ impl SessionContinuityStore {
         Ok(result)
     }
 
-    // No disk work under the continuity lock, and no repeat registry reads for
-    // tracked Sessions. An untouched Session's read doesn't allocate a slot.
-    fn verified(&self, session: &LfSessionId) -> Result<Verified<'_>, Error> {
+    // Tracked Sessions only need disk for a draft receipt. Release the lock
+    // during I/O. A concurrent send is still fenced at steer admission.
+    fn verified(
+        &self,
+        session: &LfSessionId,
+        draft_id: Option<&str>,
+    ) -> Result<Verified<'_>, Error> {
         let entries = lock(&self.entries);
-        if let Some(entry) = entries.get(session) {
-            let machine = entry.state.borrow().machine_id.clone();
-            return Ok((entries, machine));
+        let known = entries
+            .get(session)
+            .map(|entry| entry.state.borrow().machine_id.clone());
+        if draft_id.is_none() {
+            if let Some(machine) = known {
+                return Ok((entries, machine));
+            }
         }
         drop(entries);
-        if let Some(store) =
-            loopflow_execution::store::read_existing_registry().map_err(unavailable)?
-        {
-            if store
+
+        let store = loopflow_execution::store::read_existing_registry()
+            .map_err(unavailable)?
+            .ok_or_else(unknown_session)?;
+        if let Some(id) = draft_id {
+            if store.sqlite.is_steer_admitted(id).map_err(unavailable)? {
+                return Err(
+                    Error::new(ErrorCode::Conflict, "This draft was already sent.")
+                        .with(serde_json::json!({"reason": "draft_sent"})),
+                );
+            }
+        }
+        let machine = if let Some(machine) = known {
+            machine
+        } else {
+            store
                 .sqlite
                 .session(session.as_str())
                 .map_err(unavailable)?
-                .is_some()
-            {
-                let machine = match store.sqlite.saved_local_machine() {
-                    Ok(machine) => Some(machine.id),
-                    Err(
-                        StoreError::NotFound
-                        | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows),
-                    ) => None,
-                    Err(error) => return Err(unavailable(error)),
-                };
-                return Ok((lock(&self.entries), machine));
+                .ok_or_else(unknown_session)?;
+            match store.sqlite.saved_local_machine() {
+                Ok(machine) => Some(machine.id),
+                Err(
+                    StoreError::NotFound | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows),
+                ) => None,
+                Err(error) => return Err(unavailable(error)),
             }
-        }
-        Err(Error::new(
-            ErrorCode::NotFound,
-            "No record of this Session on this Machine",
-        ))
+        };
+        drop(store);
+        Ok((lock(&self.entries), machine))
     }
+}
+
+fn unknown_session() -> Error {
+    Error::new(
+        ErrorCode::NotFound,
+        "No record of this Session on this Machine",
+    )
 }
 
 fn empty(session_id: LfSessionId, machine_id: Option<MachineId>) -> SessionContinuity {
@@ -306,38 +329,16 @@ fn prune(entries: &mut HashMap<LfSessionId, Entry>, now: SystemTime) {
     });
 }
 
-// Check before locking entries. A concurrent admission can still race this
-// notice, but the receipt is enforced again at steer admission.
 fn validate_draft(id: Option<&str>, text: Option<&DraftText>) -> Result<(), Error> {
-    let bytes = text.map_or(0, |text| text.0.len());
-    if bytes > MAX_DRAFT_BYTES {
-        return Err(invalid("Draft exceeds 64 KiB"));
+    match (text.map_or(0, |text| text.0.len()), id) {
+        (0, None) => Ok(()),
+        (0, Some(_)) => Err(invalid(
+            "An empty or omitted draft requires a null draft_id",
+        )),
+        (bytes, _) if bytes > MAX_DRAFT_BYTES => Err(invalid("Draft exceeds 64 KiB")),
+        (_, Some(id)) if (1..=128).contains(&id.len()) => Ok(()),
+        _ => Err(invalid("Draft ID must contain 1–128 bytes")),
     }
-    let id = match (bytes, id) {
-        (0, None) => return Ok(()),
-        (0, Some(_)) => {
-            return Err(invalid(
-                "An empty or omitted draft requires a null draft_id",
-            ))
-        }
-        (_, Some(id)) if (1..=128).contains(&id.len()) => id,
-        _ => return Err(invalid("Draft ID must contain 1–128 bytes")),
-    };
-    let store = loopflow_execution::store::read_existing_registry()
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                "No record of this Session on this Machine",
-            )
-        })?;
-    if store.sqlite.is_steer_admitted(id).map_err(unavailable)? {
-        return Err(
-            Error::new(ErrorCode::Conflict, "This draft was already sent.")
-                .with(serde_json::json!({"reason": "draft_sent"})),
-        );
-    }
-    Ok(())
 }
 
 fn admit(
@@ -397,7 +398,6 @@ mod tests {
 
     #[test]
     fn draft_id_is_present_only_with_text_and_bounded_in_bytes() {
-        let (_ledger, _) = registered_session();
         let text = DraftText("private".into());
         let empty = DraftText(String::new());
         for (id, draft) in [

@@ -595,7 +595,7 @@ struct SessionChatModelTests {
         #expect(model.composerDraft.isEmpty)
         model.draft = "typed in between"
         model.toggleStash()
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(model.composerDraft == cited)
 
         await model.submit { body, requestID, _ in
@@ -607,7 +607,7 @@ struct SessionChatModelTests {
         #expect(model.composerDraft == cited)
         #expect(model.submissions.last?.draft == cited)
         #expect(model.draftID != nil && model.draftID != originalID)
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(!model.recallLastPrompt())
         model.resetComposer()
         #expect(model.composerDraft.isEmpty)

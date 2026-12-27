@@ -393,17 +393,15 @@ peer reply and stops. Check the Task or Session before sending again.
 
 #### Draft identity and sent-draft fencing
 
-Each shared Session draft carries a client-generated `id` (1–128 UTF-8 bytes)
-on `SessionDraft` and preserves that `id` across `session.draft.claim`.
-`session.draft.set` and `session.reading.handoff` require a nullable `draft_id`
-key: non-null whenever draft text is non-empty, and `null` when clearing or
-omitting draft text. Clients send the draft by passing its `draft_id` as the
-`steer.send` envelope `idempotency_key`.
+Generate a stable `SessionDraft.id` (1–128 UTF-8 bytes) for each draft.
+A claim preserves it. Include `draft_id` in every `session.draft.set` and
+`session.reading.handoff` request. Use the ID for nonempty text and `null`
+when clearing or omitting the draft.
 
-Once `steer.send` is admitted under that key, the owning Machine clears any
-live draft with the matching `id` and rejects later `session.draft.set` or
-`session.reading.handoff` calls for that `draft_id` with `conflict` and
-`data.reason = "draft_sent"`, even after a server restart:
+Send with that ID as the `steer.send` envelope’s `idempotency_key`. The
+Machine clears the matching live draft and uses the saved receipt to reject
+later draft writes, even after restart. For example, saving a sent draft
+returns the following conflict.
 
 ```json
 {
@@ -432,10 +430,6 @@ live draft with the matching `id` and rejects later `session.draft.set` or
   "revisions": null
 }
 ```
-
-Attempting `steer.send` from another seat under the same `draft_id` either
-replays an identical request or returns `invalid` with
-`data.reason = "idempotency_conflict"`.
 
 #### Attend example
 

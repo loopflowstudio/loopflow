@@ -96,6 +96,7 @@ actor HeldServer: ServerCarrier {
         }
         if run == "waiting" {
             executions[0]["status"] = "waiting"
+            executions[0]["status_word"] = "Waiting"
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
         }
@@ -138,10 +139,13 @@ actor HeldServer: ServerCarrier {
         works.append(Self.work(parent, parent: project, title: "LOO-1270"))
         if quiet {
             executions[0]["status"] = "idle"
+            executions[0]["status_word"] = NSNull()
             executions[0]["sentence"] = "Idle."
         } else {
             executions[2]["status"] = "stopped"
-            executions[2]["sentence"] = "Stopped at review."
+            executions[2]["failed"] = true
+            executions[2]["status_word"] = "Failed"
+            executions[2]["sentence"] = "Review failed."
             executions.append(Self.execution(5, status: "waiting", session: nil, workspace: nil,
                                              sentence: "Waiting for approval."))
         }
@@ -151,6 +155,7 @@ actor HeldServer: ServerCarrier {
         answered = true
         for index in executions.indices where executions[index]["status"] as? String == "waiting" {
             executions[index]["status"] = "working"
+            executions[index]["status_word"] = "Working"
             executions[index]["checkpoints"] = []
         }
         if let number { showQuestion(on: number, generation: 3) }
@@ -163,6 +168,7 @@ actor HeldServer: ServerCarrier {
         question["generation"] = generation
         if generation == 3 { question["question"] = "Publish the revised changes?" }
         executions[number - 1]["status"] = "waiting"
+        executions[number - 1]["status_word"] = "Waiting"
         executions[number - 1]["checkpoints"] = [question]
         publishWaiting()
     }
@@ -202,6 +208,7 @@ actor HeldServer: ServerCarrier {
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+                "status_word": status == "idle" ? NSNull() : status.capitalized,
                 "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
@@ -742,6 +749,20 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
+    func testPendingPauseReplacesTheWorkingWord() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", run: "running")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let work = WorkId(HeldServer.task(1))
+        let row = try XCTUnwrap(feed.row(work))
+        let run = try XCTUnwrap(row.runningRun)
+        XCTAssertEqual(row.status?.word, "Working")
+        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), issue: row.issue, verb: "paused")
+        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows.first?.status?.word, "Stopped")
+    }
+
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
@@ -857,6 +878,9 @@ final class TaskFeedTests: XCTestCase {
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
+        let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        XCTAssertEqual(idle.state, .idle)
+        XCTAssertNil(idle.status)
     }
 
     func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {

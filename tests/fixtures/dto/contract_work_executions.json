@@ -1,0 +1,36 @@
+[
+  {
+    "work_id": "00000000-0000-4000-8000-000000000081",
+    "attended": false,
+    "auto": false,
+    "status": "stopped",
+    "failed": true,
+    "status_word": "Failed",
+    "primary_run": {
+      "id": "run_00000000000000000000000000000081",
+      "state": "failed",
+      "current_step_id": "step_00000000000000000000000000000081"
+    },
+    "agent": null,
+    "checkpoints": [],
+    "workspaces": [],
+    "sessions": [],
+    "primary_session_id": null,
+    "sentence": "Gate failed."
+  },
+  {
+    "work_id": "00000000-0000-4000-8000-000000000082",
+    "attended": false,
+    "auto": false,
+    "status": "idle",
+    "failed": false,
+    "status_word": null,
+    "primary_run": null,
+    "agent": null,
+    "checkpoints": [],
+    "workspaces": [],
+    "sessions": [],
+    "primary_session_id": null,
+    "sentence": "Idle here."
+  }
+]

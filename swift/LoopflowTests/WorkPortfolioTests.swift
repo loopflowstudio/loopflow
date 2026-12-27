@@ -20,6 +20,21 @@ func withPalette(
 
 @MainActor
 struct WorkPortfolioTests {
+    @Test func portfolioAndSidebarUseTheReportedStatusWord() throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let tree = fixture.tree
+        let work = try #require(fixture.list.works.first { $0.id == WorkId("failed") })
+        let report = try #require(tree.execution(for: work.id))
+        var execution = report.value
+        execution.statusWord = "Xyzzy"
+        let custom = report.withValue(execution)
+        let row = WorkTreeProjection.PortfolioRow(work: work, depth: 0, rollup: nil, setAside: [],
+                                                  disambiguator: nil, expanded: nil, execution: custom, machine: nil)
+        #expect(row.state(in: tree, narrow: false) == "Xyzzy")
+        let dot = try sidebarStatus(custom).inspect().find(StatusDot.self)
+        #expect(try dot.accessibilityLabel().string().hasPrefix("Xyzzy · "))
+    }
+
     @Test func projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let tree = fixture.tree
@@ -462,6 +477,8 @@ struct PortfolioFixture {
             report["work_id"] = id
             report["status"] = status
             report["failed"] = status == "stopped"
+            let word = status == "stopped" ? "Failed" : status.capitalized
+            report["status_word"] = status == "idle" ? NSNull() : word
             report["attended"] = false
             report["sessions"] = []
             report["checkpoints"] = []
@@ -498,6 +515,7 @@ struct PortfolioFixture {
             waiting["primary_session_id"] = NSNull()
             waiting["workspaces"] = []
             waiting["status"] = "working"
+            waiting["status_word"] = "Working"
             working["attended"] = true
             // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
             remote["attended"] = true
@@ -506,6 +524,7 @@ struct PortfolioFixture {
         if let stoppedRun {
             stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
             stopped["failed"] = stoppedRun == .failed
+            if stoppedRun != .failed { stopped["status_word"] = "Stopped" }
             stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
         }
         desk += [waiting, working, stopped]

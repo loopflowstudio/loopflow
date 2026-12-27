@@ -31,6 +31,7 @@ struct WorkAttentionTests {
         var frame = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
         var executions = try #require(frame["works"] as? [[String: Any]])
         executions[0]["status"] = "idle"
+        executions[0]["status_word"] = NSNull()
         frame["works"] = executions
         state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
         running[laptop]?.state = state
@@ -43,6 +44,7 @@ struct WorkAttentionTests {
         executions[0]["primary_run"] = run
         executions[0]["status"] = "stopped"
         executions[0]["failed"] = true
+        executions[0]["status_word"] = "Failed"
         executions[0]["sentence"] = "Implement exited with status 1."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
@@ -53,6 +55,7 @@ struct WorkAttentionTests {
         executions[0]["primary_run"] = run
         executions[0]["status"] = "stopped"
         executions[0]["failed"] = false
+        executions[0]["status_word"] = "Stopped"
         executions[0]["sentence"] = "Held here."
         frame["works"] = executions
         running[laptop]?.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: frame))
@@ -132,6 +135,7 @@ struct WorkAttentionTests {
             executions[0]["primary_run"] = run
             executions[0]["status"] = "stopped"
             executions[0]["failed"] = true
+            executions[0]["status_word"] = "Failed"
             executions[0]["sentence"] = "Implement exited with status 1."
             remote["works"] = executions
             func state(_ body: [String: Any]) throws -> MachineState {

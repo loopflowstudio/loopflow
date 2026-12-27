@@ -94,6 +94,7 @@ struct MobileReadyTests {
         if removeLand { checkpoints[0]["options"] = [["value": "hold", "label": "Keep open"]] }
         works[0]["checkpoints"] = checkpoints
         works[0]["status"] = "waiting"
+        works[0]["status_word"] = "Waiting"
         body["works"] = works
         let state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
         return MachineReading(machine: "mini", label: "Mini", reading: .live(value: state))

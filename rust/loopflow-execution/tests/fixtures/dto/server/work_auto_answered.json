@@ -10,6 +10,7 @@
       "attended": false,
       "auto": false,
       "failed": false,
+      "status_word": null,
       "status": "idle",
       "agent": null,
       "primary_run": null,

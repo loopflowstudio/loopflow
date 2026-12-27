@@ -148,6 +148,7 @@ actor WorkFixtureTransport: WorkTransport {
             "current_step_id": "step_work_fixture",
         ]
         running["status"] = "working"
+        running["status_word"] = "Working"
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -164,7 +165,7 @@ actor WorkFixtureTransport: WorkTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false,
             "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
@@ -517,7 +518,7 @@ actor WorkFixtureTransport: WorkTransport {
     private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
-            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "status_word": NSNull(), "failed": false, "primary_run": NSNull(),
             "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])
@@ -1102,5 +1103,7 @@ extension WorkFixtureTransport {
         }
         fields["status"] = status.rawValue
         fields["failed"] = failed
+        let word = failed ? "Failed" : status.rawValue.capitalized
+        fields["status_word"] = status == .idle ? NSNull() : word
     }
 }

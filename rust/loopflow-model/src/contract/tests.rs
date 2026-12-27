@@ -175,6 +175,11 @@ fn contract_session_round_trips_and_requires_keys() {
 fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
     assert_contract::<WorkAttendance>(&fixture("work_attendance"));
+    let examples = fixture("work_executions");
+    assert_contract::<Vec<WorkExecution>>(&examples);
+    for row in serde_json::from_value::<Vec<WorkExecution>>(examples).unwrap() {
+        assert_eq!(row.status_word.as_deref(), row.status.word(row.failed));
+    }
 }
 
 #[test]

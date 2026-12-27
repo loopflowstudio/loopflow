@@ -127,6 +127,7 @@
         "attended": false,
         "auto": false,
         "failed": false,
+        "status_word": "Waiting",
         "status": "waiting"
       }
     ],

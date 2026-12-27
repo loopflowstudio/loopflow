@@ -102,6 +102,7 @@ enum WorkflowStage: String, Sendable {
         run["status"] = status
         run["sentence"] = waiting ? "Waiting for review." : "Implement is running."
         execution["status"] = waiting ? "waiting" : "working"
+        execution["status_word"] = waiting ? "Waiting" : "Working"
         execution["sentence"] = run["sentence"]
         execution["primary_run"] = status
         execution["workspaces"] = [workspace]

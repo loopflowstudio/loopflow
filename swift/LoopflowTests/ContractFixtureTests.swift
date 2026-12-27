@@ -182,6 +182,11 @@ struct ContractFixtureTests {
         #expect(readings[3].subject == .unknown)
     }
 
+    @Test func failedAndIdleExecutionsRequireTheStatusWordKey() throws {
+        let rows = try check([WorkExecution].self, "work_executions")
+        #expect(rows.map(\.statusWord) == ["Failed", nil])
+    }
+
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)

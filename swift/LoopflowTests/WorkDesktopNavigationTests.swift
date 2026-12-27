@@ -36,10 +36,12 @@ struct WorkDesktopNavigationTests {
         execution["sentence"] = "Implement exited with status 1."
         execution["status"] = "stopped"
         execution["failed"] = true
+        execution["status_word"] = "Failed"
         var interrupted = execution
         run["state"] = "interrupted"
         interrupted["primary_run"] = run
         interrupted["failed"] = false
+        interrupted["status_word"] = "Stopped"
         interrupted["work_id"] = works[5].id.rawValue
         interrupted["sentence"] = "Implement was interrupted."
         body["works"] = [execution, interrupted]
@@ -100,6 +102,7 @@ struct WorkDesktopNavigationTests {
         run["state"] = "running"
         executions[0]["primary_run"] = run
         executions[0]["status"] = "working"
+        executions[0]["status_word"] = "Working"
         executions[0]["sessions"] = []
         executions[0]["workspaces"] = []
         body["works"] = executions
@@ -129,6 +132,7 @@ struct WorkDesktopNavigationTests {
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
         executions[0]["status"] = "stopped"
+        executions[0]["status_word"] = "Stopped"
         executions[0]["sentence"] = "Held here."
         body["works"] = executions
         let state: MachineState = try decode(body)
@@ -177,6 +181,7 @@ struct WorkDesktopNavigationTests {
         run["state"] = state
         executions[0]["primary_run"] = run
         executions[0]["status"] = status
+        executions[0]["status_word"] = status.capitalized
         executions[0]["checkpoints"] = []
         if !keepingIncident { executions[0]["workspaces"] = [] }
         body["works"] = executions

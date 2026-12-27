@@ -1,0 +1,238 @@
+<h1>Ship review: visual region and element markup on review pages</h1>
+
+<p>Task <code>092086</code> · PR #2292. Compiles verified <code>.lf/scratch/</code> captures into review pages across loopback browser, local/remote Desktop, and Mobile so reviewers box or pin screenshots and mark HTML elements or <code>data-region</code> blocks—delivering numbered items plus annotated composite PNGs with zero protocol revision bump and zero SQLite migration.</p>
+
+<section data-region="what-changes">
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Screenshots are directly markable:</strong> drag a marquee box or click/tap a pin on any embedded <code>.lf/scratch/</code> PNG/JPEG (on touch screens, tap pins and drag scrolls). Pick <strong>Incorporate</strong>, <strong>Like</strong>, <strong>Iterate</strong>, or <strong>Cut</strong>, add prose, or both; cancelling takes no number.</li>
+  <li><strong>HTML elements and regions:</strong> press <code>M</code> (or click <strong>Mark</strong> beside <strong>Comments</strong>) to outline elements in <code>main.lf-page</code>, click an element or drag across a region, and attach the same tag/note.</li>
+  <li><strong>Annotated composites travel with the reply:</strong> each marked screenshot exports one numbered PNG (long edge ≤ 2048 px, high-contrast burgundy <code>#8b1e2d</code> with white halo) saved under <code>.lf/scratch/attachments/</code>. Desktop and Mobile show pending PNGs as chips above the Chat composer and save only on Send; browser loopback uploads via <code>POST /&lt;token&gt;/attachments</code> before <code>steer.send</code>.</li>
+  <li><strong>Stale-pixel guard:</strong> <code>lf page build</code> pins each capture’s SHA-256 and dimensions in <code>#lf-page</code> and hashes them into <code>build_id</code>. Editing a capture on disk invalidates the old marks instead of pairing numbers with changed pixels.</li>
+</ul>
+
+<p>Try it locally on the demo page:</p>
+<pre><code>lf page build .lf/scratch/marks-demo.page.html &amp;&amp; lf page show .lf/scratch/marks-demo.html</code></pre>
+
+<p>Real reply shape received by the steered Session (checkout-relative path on Desktop/Mobile; absolute path in the page’s checkout on browser loopback):</p>
+<pre><code data-no-check>.lf/scratch/attachments/chat-dark-marked-a1b2c3d4.png
+
+(1) `.lf/scratch/marks-demo.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.3–0.55 — gutter too tight (2) `.lf/scratch/marks-demo.html` #2 [Cut] `data-region="sidebar"` (`#sidebar`)</code></pre>
+</section>
+
+<section data-region="visual-verification">
+<h2>Visual verification (Desktop, Mobile, and browser)</h2>
+
+<p>Current rendered Swift UI PNGs from <code>.lf/scratch/screenshots/</code> (<code>OffscreenSnapshotHarnessTests</code>, zero layout changes in <code>ChatComposerView.swift</code> since render) verified in <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>:</p>
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> <code>ChatPageCard</code> (<code>explore.html</code>) stays top-aligned; the pending review summary line sits cleanly above the <code>task-row-marked.png 184 KB</code> chip and composer hairline without crowding or clipping at narrow Desktop (520×720 pt) or compact Mobile (390×844 pt).</li>
+  <li><strong>Control styling from <code>LoopflowDesign</code>:</strong> pending composites reuse <code>ChatAttachmentChip</code> with <code>remove: nil</code> (no independent <code>×</code> button; tooltip explains deleting marks removes the chip) and inherit every surface, border, and accent token across Dark, Light, and Terracotta—zero new Swift chrome, zero nested cards, zero hardcoded colors.</li>
+  <li><strong>No leaks:</strong> no internal IDs or raw host filesystem paths appear in the card, meta strip, or attachment chip.</li>
+  <li><strong>Browser captures:</strong> quiet <code>Mark</code> toggle sits beside <code>Comments 3</code>; <code>#4</code> HTML outline wraps the heading without shifting layout; <code>#1</code> box, <code>#3</code> pin, and the exported <code>#1</code> composite PNG read clearly on both dark and light schemes.</li>
+  <li><strong>Not exercised in headless pass:</strong> live iOS Simulator/device touch marking and live remote Desktop delivery (covered by unit/bridge tests and noted on the PR).</li>
+</ul>
+
+<div role="group" aria-label="Theme captures">
+  <button data-show="ui:dark">Loopflow Dark</button>
+  <button data-show="ui:light">Loopflow Light</button>
+  <button data-show="ui:terracotta">Terracotta</button>
+  <button data-show="ui:browser">Browser &amp; composite</button>
+</div>
+
+<section data-panel="ui:dark">
+  <h3>Loopflow Dark — Desktop (narrow) &amp; Mobile (compact)</h3>
+  <figure data-region="desktop-dark">
+    <img src="screenshots/desktop-page-card-narrow-loopflow-dark.png" alt="Desktop page card and marked-image chip in Loopflow Dark">
+    <figcaption>Desktop 520×720 pt (2×): inline card, pending review summary line, and <code>task-row-marked.png 184 KB</code> chip above the composer.</figcaption>
+  </figure>
+  <figure data-region="mobile-dark">
+    <img src="screenshots/mobile-page-card-compact-loopflow-dark.png" alt="Mobile page card and marked-image chip in Loopflow Dark">
+    <figcaption>Mobile 390×844 pt (2×): same attachment row and summary line in compact width.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="ui:light">
+  <h3>Loopflow Light — Desktop (narrow) &amp; Mobile (compact)</h3>
+  <figure data-region="desktop-light">
+    <img src="screenshots/desktop-page-card-narrow-loopflow-light.png" alt="Desktop page card and marked-image chip in Loopflow Light">
+    <figcaption>Desktop in Loopflow Light: crisp hairline divider, burgundy accent send button, and readable secondary meta line.</figcaption>
+  </figure>
+  <figure data-region="mobile-light">
+    <img src="screenshots/mobile-page-card-compact-loopflow-light.png" alt="Mobile page card and marked-image chip in Loopflow Light">
+    <figcaption>Mobile in Loopflow Light: no overflow or contrast loss on the composite chip.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="ui:terracotta">
+  <h3>Terracotta — Desktop (narrow) &amp; Mobile (compact)</h3>
+  <figure data-region="desktop-terracotta">
+    <img src="screenshots/desktop-page-card-narrow-terracotta.png" alt="Desktop page card and marked-image chip in Terracotta">
+    <figcaption>Desktop in Terracotta: warm surface tokens and blue accent apply uniformly to card, chip, and send button.</figcaption>
+  </figure>
+  <figure data-region="mobile-terracotta">
+    <img src="screenshots/mobile-page-card-compact-terracotta.png" alt="Mobile page card and marked-image chip in Terracotta">
+    <figcaption>Mobile in Terracotta: consistent palette inheritance with no hardcoded light/dark colors.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="ui:browser">
+  <h3>Browser review page (dark &amp; light) and exported composite PNG</h3>
+  <figure data-region="browser-dark">
+    <img src="marks-dark.png" alt="Browser review page with HTML and screenshot marks in dark mode">
+    <figcaption>Dark scheme: <code>#4</code> HTML element mark on heading, <code>#1</code> marquee box, <code>#3</code> pin, and dock chips.</figcaption>
+  </figure>
+  <figure data-region="browser-light">
+    <img src="marks-light.png" alt="Browser review page with HTML and screenshot marks in light mode">
+    <figcaption>Light scheme: same marks and quiet <code>Mark</code> toggle beside <code>Comments 3</code>.</figcaption>
+  </figure>
+  <figure data-region="exported-composite">
+    <img src="dev-composite.png" alt="Exported composite PNG with numbered burgundy box">
+    <figcaption>Exported composite PNG: <code>#8b1e2d</code> outline with white halo and <code>#1</code> square badge over the capture pixels.</figcaption>
+  </figure>
+</section>
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="build" title="lf page build" kicker="Compiler" delta="+images.rs" diff="changed">Validates scratch captures, writes <code>data-lf-src</code>, hashes digests into <code>build_id</code>.</lf-node>
+      <lf-node key="runtime" title="Page runtime" kicker="JS + CSS" delta="+661/-" diff="changed">Loads verified images, draws boxes/pins/HTML overlays, renders 2048 px PNGs.</lf-node>
+      <lf-node key="loopback" title="Loopback HTTP" kicker="Rust server" delta="PageGrant.files" diff="changed">Serves stamped files by SHA-256 and accepts <code>POST /&lt;token&gt;/attachments</code>.</lf-node>
+      <lf-node key="bridge" title="Native bridge" kicker="Swift models" delta="per-path state" diff="changed">Verifies capture digests for WebKit and keeps composites beside page state.</lf-node>
+      <lf-node key="composer" title="Chat composer" kicker="Desktop &amp; Mobile" delta="save on send" diff="changed">Shows pending composite chips and saves via <code>AttachImage</code> before send.</lf-node>
+      <lf-tier label="Build">build</lf-tier>
+      <lf-tier label="Page">runtime</lf-tier>
+      <lf-tier label="Hosts">loopback bridge</lf-tier>
+      <lf-tier label="Chat">composer</lf-tier>
+      <lf-edge from="build" to="runtime" diff="changed"></lf-edge>
+      <lf-edge from="runtime" to="loopback" diff="added"></lf-edge>
+      <lf-edge from="runtime" to="bridge" diff="changed"></lf-edge>
+      <lf-edge from="bridge" to="composer" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:build">
+      <h3>Build-time image stamping</h3>
+      <p><code>images::expand</code> runs after component expansion and before map/diff expansion. Every non-<code>data:</code> <code>&lt;img src&gt;</code> must resolve inside <code>.lf/scratch/</code>, fit within 16 MiB (<code>MAX_BINARY_DATA_BYTES</code>), and carry valid PNG IHDR or JPEG SOF dimensions (no <code>srcset</code>). The compiler strips <code>src</code>/<code>width</code>/<code>height</code>/<code>data-lf-src</code> case-insensitively, writes <code>width</code>, <code>height</code>, and <code>data-lf-src</code>, and hashes every capture’s SHA-256 into <code>build_id</code>.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/page/build.rs" lines="101-126">
+        <lf-note line="105">Hashing capture digests into <code>build_id</code> guarantees a same-size screenshot replacement drops stale marks.</lf-note>
+      </lf-diff>
+      <lf-file path="rust/loopflow/src/lf/commands/page/images.rs" lines="14-96">
+        <lf-note line="78">Deferring <code>src</code> to <code>data-lf-src</code> stops local WebKit from painting unverified bytes before the bridge replies.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:runtime">
+      <h3>Shared runtime: marks, tags, and composite export</h3>
+      <p>Marks live in <code>state.notes[]</code> with <code>kind: "mark"</code>, monotonic <code>n</code> (persisted in <code>state.nextMark</code>, assigned on save only), optional <code>tag</code> (<code>incorporate</code> | <code>like</code> | <code>iterate</code> | <code>cut</code>), normalized <code>rect</code>, and either image <code>src</code> or element <code>{ selector, region, label }</code>. On WebKit, <code>loadImages</code> swaps each stamped <code>&lt;img&gt;</code> to a bridge-fetched <code>blob:</code> URL so <code>&lt;canvas&gt;</code> stays untainted even under a <code>file:</code> base URL.</p>
+      <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="1539-1607">
+        <lf-note line="1542">Long edge capped at 2048 px; double-stroked white halo + burgundy <code>#8b1e2d</code> keeps boxes legible over dark and light captures.</lf-note>
+        <lf-note line="1591">Loopback uploads raw PNG bytes to <code>/&lt;token&gt;/attachments</code> before <code>steer.send</code>; any failure aborts send and keeps drafts.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:loopback">
+      <h3>Loopback grant files and attachment uploads</h3>
+      <p><code>PageGrant.files</code> unifies the HTML document and its stamped captures into one map of canonical path → <code>{ sha256, content_type, limit }</code>, re-verified with <code>O_NOFOLLOW</code> on every <code>GET</code>. <code>POST /&lt;token&gt;/attachments</code> requires exact <code>Host</code>, exact same-origin <code>Origin</code>, a steer grant, a document inside its canonical stamped directory, PNG/JPEG <code>Content-Type</code> + magic bytes, ≤ 20 MiB via <code>http_body_util::Limited</code>, and reserves one of 64 semaphore slots before reading the body. Writes share <code>ops::session::image::save_bytes_in</code> with <code>session.image.save</code>.</p>
+      <lf-diff path="rust/loopflow/src/server/loopback.rs" lines="120-183">
+        <lf-note line="127">One <code>files</code> map replaces separate document/image lookup paths and enforces identical digest checks.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow/src/server/loopback.rs" lines="337-402">
+        <lf-note line="360">Slot reservation happens before reading the body; failed saves release their permit on drop.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:bridge">
+      <h3>Native bridge &amp; per-path review state</h3>
+      <p><code>ReviewPageBridge</code> handles <code>{ type: "image", src }</code> by checking stamp membership, <code>.lf/scratch/</code> prefix, no <code>..</code>, binary/non-readonly snapshot status, magic bytes, and SHA-256 before returning base64. Composites ride on the existing <code>sync</code> message (present only when image marks changed) and live beside <code>buildID</code> and <code>state</code> in <code>ReviewComments.pageStates[path]</code>, so rebuilds, sends, and deletions evict text and pictures together.</p>
+      <lf-diff path="swift/Loopflow/Models/ReviewPageBridge.swift" lines="23-89">
+        <lf-note line="62">Invalid composite payloads reject the entire <code>sync</code> edit so new numbers can never pair with old pixels.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Models/ReviewComments.swift" lines="167-230">
+        <lf-note line="175">Keying <code>pageStates</code> by <code>path</code> instead of <code>(path, buildID)</code> removes the need for a separate stale-state sweep.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:composer">
+      <h3>Chat composer chips &amp; save-before-send</h3>
+      <p><code>ChatComposerView</code> renders <code>comments.composites</code> in the existing horizontal attachment row using <code>ChatAttachmentChip</code>. <code>SessionChatModel.submit</code> saves every composite through <code>attachImage</code> (local <code>ChatImagePayload.save(in:)</code> or remote <code>session.image.save</code>) before clearing <code>comments</code> or <code>composerDraft</code>. If saving fails or the draft/comments change mid-save, the send aborts with <code>imageError</code> and keeps every note intact.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="762-805">
+        <lf-note line="778">Guards against concurrent draft or mark edits during async image upload so stale composites cannot slip into a new message.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key contracts</h3>
+<table>
+  <thead><tr><th>Surface</th><th>Shape</th><th>Lifetime / invariant</th></tr></thead>
+  <tbody>
+    <tr><td><code>#lf-page</code> <code>images[]</code></td><td><code>{ src, path, sha256, width, height, mime }</code></td><td>Produced by <code>lf page build</code>; defaults to empty for older compiled pages.</td></tr>
+    <tr><td><code>state.notes[]</code> mark</td><td><code>{ id, kind: "mark", n, target, rect, tag, text, panel }</code></td><td><code>n</code> is monotonic per page build (<code>state.nextMark</code>); never reused after delete.</td></tr>
+    <tr><td>Loopback upload</td><td><code>POST /&lt;token&gt;/attachments?name=&lt;stem&gt;</code> → <code>{ path, byte_count }</code></td><td>Raw PNG/JPEG ≤ 20 MiB, 64 saves/grant, same-origin + steer grant required.</td></tr>
+    <tr><td>WebKit bridge</td><td><code>image</code> → <code>{ content_base64 }</code>; <code>sync</code> carries optional <code>composites[]</code></td><td>Omitted <code>composites</code> keeps existing images; <code>[]</code> clears; rebuild replaces record.</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section data-region="tradeoffs-security">
+<h2>Trade-offs &amp; security</h2>
+
+<table>
+  <thead><tr><th>Choice made</th><th>Alternative passed over</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>Loopback HTTP <code>POST /&lt;token&gt;/attachments</code></td><td>New <code>scratch.image.save</code> WebSocket op (protocol rev 40)</td><td>Control WS frames cap at 1 MiB and <code>Admission::Page</code> forbids upload tickets; 2048 px base64 PNGs exceed 1 MiB. HTTP takes raw bytes with zero protocol bump.</td></tr>
+    <tr><td>Stamped <code>.lf/scratch/</code> files + bridge <code>blob:</code> URLs</td><td>Inlining captures as <code>data:</code> URIs at build time</td><td>Desktop/Mobile read page text through a 1,000,000-byte limit; one Retina PNG base64-encoded exceeds it.</td></tr>
+    <tr><td>Composites carried on <code>sync</code> in <code>pageStates[path]</code></td><td>Separate <code>composites</code> bridge message + <code>PageKey(path, buildID)</code></td><td>One pending reply per page path; text and pictures cannot drift on rebuild or delete.</td></tr>
+    <tr><td>One-line reply carrier preserved</td><td>Multi-line Markdown reply blocks</td><td>Keeps page notes and code-line notes in one grammar (<code>ReviewComment.message</code> / <code>formatReplyMessage</code>).</td></tr>
+    <tr><td>Defer <code>&lt;lf-mark&gt;</code> &amp; DOM rasterization</td><td>Authored carry-forward tag + third-party DOM-to-canvas</td><td>Agents locate <code>data-region</code>/selectors directly; wait for real multi-round review use before inventing carry-forward syntax.</td></tr>
+  </tbody>
+</table>
+
+<p><strong>Security review completed:</strong> <code>.lf/scratch/security-review.md</code> audited loopback admission, exclusive scratch writes, WebKit digest verification, and native composer submission and found <strong>no blocking issues</strong> for trusted review pages. Keep page URLs private (they grant actions as well as reads) and keep the 64-save cap since scripts in an opened page can upload without a separate gesture. Re-run <code>lf security-review</code> if loopback grant boundaries or bridge read rules change; run <code>lf tech-review</code> if revisiting the <code>loopback.rs</code> → <code>lf::commands::page</code> import or the unified review-reply grammar.</p>
+</section>
+
+<section data-region="fixed-here">
+<h2>Fixed here</h2>
+<ul>
+  <li>Clarified in <code>docs/surfaces.md</code> (<code>f0bff3ab2f</code>) that Desktop and Mobile send checkout-relative composite paths while browser loopback sends the absolute path in the page’s checkout.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="reply-numbers" title="1. Reply grammar: (n) beside #N and compiled element selectors" recommendation="Drop">
+  <p><code>ReviewComment.message</code> prefixes every item with its position <code>(n)</code> while marks carry page-stable <code>#N</code> (for example, <code>(2) `page.html` #1 [Iterate] …</code>). In addition, HTML element CSS selectors index the compiled HTML rather than authored <code>.page.html</code> lines (though <code>data-region</code> and the 60-character label carry authored context).</p>
+  <p><strong>Trade-off:</strong> lettered badges (<code>A</code>, <code>B</code>) or omitting <code>(n)</code> on marks would remove number ambiguity, and emitting source lines would pin selectors to <code>.page.html</code>; the brief specifically asked for numbered pins. Recommend shipping as-is and filing a Task only if agents confuse <code>(n)</code> with <code>#N</code> or miss marked elements in real reviews.</p>
+</lf-component>
+
+<lf-component name="decision" id="direct-image-marks" title="2. Mode-less image marking vs unified Mark mode on touch" recommendation="Drop">
+  <p>Screenshots are markable directly without entering Mark mode, while HTML elements require pressing <code>M</code> / clicking <strong>Mark</strong>. On touch screens, dragging scrolls and tapping drops a pin (which still requires saving a tag or note before taking a number).</p>
+  <p><strong>Trade-off:</strong> one rule (“enter Mark mode for everything”) is simpler to explain and eliminates accidental tap editors on iPhone, at the cost of an extra tap on every desktop screenshot review. Recommend keeping mode-less screenshots until real iOS device testing shows stray taps are annoying.</p>
+</lf-component>
+
+<lf-component name="decision" id="multi-round-marks" title="3. Multi-round carry-forward (&lt;lf-mark&gt;) and DOM element snapshots" recommendation="Drop">
+  <p>Round-2 pages rebuild cleanly (dropping stale <code>build_id</code> marks) and reference prior <code>#N</code> items in prose; HTML element marks travel as <code>data-region</code> + CSS selector + label without rasterizing the DOM.</p>
+  <p><strong>Trade-off:</strong> deferring <code>&lt;lf-mark&gt;</code> and host DOM snapshots keeps pages lightweight and zero-dependency; file a follow-up Task once real multi-round review loops show what carry-forward needs.</p>
+</lf-component>
+
+<h3>Dropped without cards</h3>
+<ul>
+  <li><strong>Per-grant cap of 64 saves:</strong> intentional security bound against runaway page-script uploads; the dock explains reopening via <code>lf page show</code>.</li>
+  <li><strong>Save directory differs by host:</strong> loopback writes under the page checkout and Desktop/Mobile write under the Session checkout; both yield readable paths on the active Machine.</li>
+  <li><strong><code>PageActions.images</code> uses <code>#[serde(default)]</code>:</strong> matches <code>operations</code> so older compiled pages keep steering; <code>#lf-page</code> is a page stamp, not a wire DTO.</li>
+  <li><strong><code>loopback.rs</code> calls <code>read_page_file</code> in <code>lf/commands/page.rs</code>:</strong> matches <code>page_grant.rs</code> and passed <code>architecture-check</code>; revisit only in a broader <code>tech-review</code>.</li>
+  <li><strong>Failed steer after upload leaves PNGs in <code>.lf/scratch/attachments/</code>:</strong> scratch attachments are disposable; retry saves a fresh file.</li>
+</ul>
+
+<div data-question="q1" data-label="Open questions">
+  <h4>4. After trying live Desktop/iOS review, what should change first?</h4>
+  <textarea placeholder="e.g. '1 File Task — switch mark badges to letters' or '2 File Task — require Mark mode on touch'"></textarea>
+</div>
+</section>

@@ -22,7 +22,11 @@ public final class MobilePanelDeck {
     private var modes: [String: CompanionMode] = [:]
 
     public var mode: CompanionMode {
-        get { task.flatMap { modes[$0.id] } ?? .brief }
+        get {
+            guard let task, let saved = modes[task.id],
+                  CompanionMode.modes(for: WorkId(task.id)).contains(saved) else { return .brief }
+            return saved
+        }
         set { if let task { modes[task.id] = newValue } }
     }
 

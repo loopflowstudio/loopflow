@@ -9,9 +9,13 @@ enum MobileCompanion: Hashable {
     case mode(CompanionMode)
     case shell
 
-    @MainActor static let items: [ModeStrip<Self>.Item] = CompanionMode.allCases.map {
-        ModeStrip<Self>.Item(.mode($0), $0.rawValue, symbol: $0.symbol)
-    } + [.init(.shell, "Shell", symbol: "terminal")]
+    @MainActor static func items(for work: WorkId) -> [ModeStrip<Self>.Item] {
+        var items = CompanionMode.modes(for: work).map {
+            ModeStrip<Self>.Item(.mode($0), $0.label(for: work), symbol: $0.symbol)
+        }
+        if !work.isRepository { items.append(.init(.shell, "Shell", symbol: "terminal")) }
+        return items
+    }
 
     @MainActor init(_ mode: CompanionMode, terminal: MobileTerminal) {
         self = terminal.link?.target == .shell ? .shell : .mode(mode)
@@ -81,7 +85,8 @@ struct MobileDeckView: View {
             }
             if let task = deck.task {
                 if deck.resting == .companion {
-                    ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
+                    ModeStrip(items: MobileCompanion.items(for: WorkId(task.id)),
+                              selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
                         case .shell:
                             if terminal.link == nil { terminal.open(.shell, client: client, task: task) }

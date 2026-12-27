@@ -120,6 +120,23 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testRepositoryCompanionShowsOverviewAndReviewWithoutShell() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let repository = try XCTUnwrap(fixture.feed.row(WorkId(HeldServer.repository)))
+        XCTAssertEqual(MobileCompanion.items(for: repository.id).map(\.id), [.mode(.brief), .mode(.review)])
+        XCTAssertEqual(MobileCompanion.items(for: WorkId(fixture.task.id)).map(\.id),
+                       CompanionMode.allCases.map(MobileCompanion.mode) + [.shell])
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let root = fixture.root
+            root.deck.select(MobileTask(repository))
+            root.deck.mode = .workflow
+            root.deck.rest(on: .companion)
+            try await capture(root.scene(theme), name: "mobile-overview-\(theme.name)", width: 375)
+        }
+    }
+
     func testRepositoryReviewOpensWithoutAWorkspaceAndReadsPagesOnlyOnDemand() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

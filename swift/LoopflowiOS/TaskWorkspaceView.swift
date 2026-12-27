@@ -502,7 +502,7 @@ struct TaskWorkspaceView: View {
                         }
                         if detail.brief.isEmpty { StateView("No brief yet") }
                         else { MarkdownBlocks(source: detail.brief).textSelection(.enabled) }
-                        if row?.primaryRun != nil {
+                        if row?.primaryRun != nil, CompanionMode.modes(for: work).contains(.workflow) {
                             Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
                         }
                         ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: task.id) }

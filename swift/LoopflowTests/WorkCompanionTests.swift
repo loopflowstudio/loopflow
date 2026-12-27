@@ -20,6 +20,36 @@ struct WorkCompanionTests {
         return window
     }
 
+    @Test func restoredChangesReturnWhenTheWorkspaceBindingArrives() async throws {
+        let transport = try WorkFixtureTransport()
+        let snapshot = await transport.snapshot()
+        let (machine, report) = try #require(snapshot.machines.first { entry in
+            entry.value.state?.works.contains { !$0.workspaces.isEmpty } == true
+        })
+        let workspace = try #require(report.state?.works.flatMap(\.workspaces).first)
+        let place = ViewAddress.Place.workspace(machineId: machine, id: workspace.id)
+        let changes = ViewAddress.Target.changes(machineId: machine, turn: .init(before: "a", after: "b"))
+        var state = WorkWindowState()
+        state.visits.record(WorkVisit(canvas: place, target: changes))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: nil)
+        let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore())
+        let companion = window.companion(for: place)
+        #expect(companion.shownTarget(for: window.companionWork) == .brief)
+        #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .files])
+        #expect(!WorkAction.modes[1].perform(window))
+        #expect(window.restoringVisit.target == changes)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { window.companionWork != nil }
+            #expect(companion.shownTarget(for: window.companionWork) == changes)
+            #expect(CompanionMode.items(for: window.companionWork).map(\.id) == CompanionMode.allCases)
+        }
+    }
+
     @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
         let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
         let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")

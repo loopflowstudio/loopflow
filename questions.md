@@ -43,3 +43,8 @@ Assumptions and choices settled headless during kickoff; each is reversible befo
 
 15. Every occurrence of a stamped image with the same source shows the same numbered marks. Jumping prefers the panel where the mark was created. Send groups by source, so the agent gets one PNG even if the capture appears twice.
 16. Only mint upload capacity when the document is inside its canonical stamped directory and the confined stamp retains a steer target. Each concurrent upload reserves one of the grant's 64 slots before reading the body. Failed saves release it.
+
+## Pass 3 implementation choices
+
+17. Element outlines and number buttons are document overlays. Inserting them into the marked element would change labels and selectors and fail on inputs. Jump reveals the authored element's panel and scrolls to the marked box. Replies include up to 60 characters of the accessible label or visible text for context.
+18. Mark mode stays on across saves. Escape cancels the active drag or editor first, then exits Mark mode. Touch drags scroll on HTML just as on captures.

@@ -832,10 +832,11 @@ Set `history.retention_days` in `~/.lf/config.yaml` on each Machine. Changes
 take effect on the next read. The default is 90 days. Zero disables expiry.
 
 The server applies this window hourly to Session history in `history.db`,
-legacy observations in `loopflow.db`, and captures in `$LF_HOME/runs/` and
-`$LF_HOME/machines/*/runs/`. It keeps turns and daily spend rollups permanently
-and protects captures referenced by live or dormant Sessions. If the policy
-is unreadable, expiry pauses and `lf doctor` warns on the `history` check.
+legacy observations in `loopflow.db`, captures in `$LF_HOME/runs/` and
+`$LF_HOME/machines/*/runs/`, and retained review pages in `$LF_HOME/review/`.
+It keeps turns and daily spend rollups permanently and protects captures
+referenced by live or dormant Sessions. If the policy is unreadable, expiry
+pauses and `lf doctor` warns on the `history` check.
 
 [Preview cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
 with `lf doctor --disk`. Use `lf doctor --retention` to inspect providers' own

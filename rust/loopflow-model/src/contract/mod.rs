@@ -66,7 +66,10 @@ pub use work::{
     WorkOwner, WorkSpend,
 };
 pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
-pub use work_review::{FollowUp, FollowUpKind, LandedRow, ReviewPageRow, WorkFollows, WorkReview};
+pub use work_review::{
+    FollowUp, FollowUpKind, LandedPr, LandedRow, PrBody, RetainedPageRow, RetainedReviewPage,
+    ReviewPageRow, WorkFollows, WorkReview,
+};
 pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 
 #[cfg(test)]

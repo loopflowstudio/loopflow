@@ -5,8 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Revision 39 adds work.review and requires follows on work.create.
-    public static let revision = 39
-    public static let minRevision = 39
+    public static let revision = 40
+    public static let minRevision = 40
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

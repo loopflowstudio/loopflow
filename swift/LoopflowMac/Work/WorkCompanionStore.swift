@@ -18,7 +18,7 @@ extension ViewAddress.Target {
         case .files, .file: .files
         case .changes: .changes
         case .workflow: .workflow
-        case .review, .page, .landed: .review
+        case .review, .page, .retainedPage, .landed: .review
         }
     }
 }

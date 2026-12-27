@@ -156,7 +156,12 @@ falls back to copying. Browser loopback serves checkouts
 on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
 `.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
 dock. Passing a raw `*.page.html` source to `lf page show` exits with the
-`lf page build` command instead of serving uncompiled tags.
+`lf page build` command instead of serving uncompiled tags. When a Task's PR
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
+`~/.lf/review/<work_id>/` so they stay readable on the landed PR in
+**Companion → Review** and `lf work review`. Loopflow refreshes the copies
+before retirement or pruning removes the checkout. See [retention limits and
+embedded images](work.md#review-pages-and-landed-work).
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -514,14 +519,24 @@ workflow alongside it.
     for the selected Work or repository and its descendants across
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
-    - **Review pages** lists compiled HTML from `.lf/scratch` newest first.
-      An amber dot marks an unanswered checkpoint. Pages open offline.
-      Comments, choices and confirmed actions go to the page’s Work.
+    - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
+      newest first. An amber dot marks an unanswered checkpoint. Pages open
+      offline. Comments, choices and confirmed actions go to the page’s Work.
+      Once a landed Task’s checkout is pruned, its retained pages move to its
+      entry under **Landed**.
     - **Landed** lists merged PRs for open Work first, then completed Work
       by most recent completion, then undated Work. **Show earlier** loads
-      more. Select a PR to read its summary and verification receipts
-      from the Machine that supplied it. If the summary is missing, Review
-      shows the Work’s brief and checks the local Machine for receipts.
+      more. Select a PR to read its summary, retained review pages, and
+      verification receipts. Select a retained page to open a read-only copy
+      from its source Machine with embedded screenshots intact. Choose
+      **Back to landed Work** to return. When no local PR summary exists
+      (for example, on a PR merged from a rental or an offline Machine),
+      Review fetches the PR body and merge commit from GitHub on demand and
+      supplies that merge commit to **Revert…**. If GitHub has no body, Review
+      falls back to the Work’s brief; if GitHub is unavailable, Review falls
+      back to the brief and shows an inline notice with the reason and
+      **Retry**. When receipts are missing on the supplying Machine, Review
+      checks the local Machine.
     - **File follow-up** files your note under the same parent or, if absent,
       the repository. **Revert…** asks for confirmation and an optional
       reason, then starts a Run to open a revert PR for review. Links to

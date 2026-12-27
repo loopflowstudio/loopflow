@@ -31,6 +31,7 @@ const LIVE_DELIVERY_GRACE_SECS: i64 = 60;
 pub struct FileRetentionReport {
     pub captures_removed: usize,
     pub capture_allocated_bytes: u64,
+    pub review_pages_removed: usize,
     pub screens_removed: usize,
     pub by_entry: HashMap<PathBuf, u64>,
     pub warnings: Vec<String>,
@@ -46,6 +47,7 @@ impl FileRetentionReport {
     pub fn any(&self) -> bool {
         !self.warnings.is_empty()
             || self.captures_removed > 0
+            || self.review_pages_removed > 0
             || self.screens_removed > 0
             || self.log_rotated
             || self.process_logs_removed > 0
@@ -117,10 +119,12 @@ pub(crate) fn prune_with_budget(
     cleanup.report.backups_removed = prune_backups(&mut cleanup, database, &owners, now);
     cleanup.report.lock_files_removed = prune_lock_files(&mut cleanup, database, &owners, now);
     cleanup.screens(&owners, now);
+    cleanup.track(&home.join("review"));
     cleanup.track(&home.join("runs"));
     let machines = home.join("machines");
     cleanup.track(&machines);
     if let Some(cutoff) = retention.cutoff(now) {
+        cleanup.review_pages(cutoff);
         cleanup.captures(home, &owners, cutoff);
         for origin in directories(&machines) {
             cleanup.captures(&origin, &owners, cutoff);
@@ -214,6 +218,57 @@ impl<'a> Cleanup<'a> {
                     .warnings
                     .push(format!("{}: {err}", path.display()));
                 false
+            }
+        }
+    }
+
+    fn review_pages(&mut self, cutoff: i64) {
+        for work in entries(&self.home.join("review")) {
+            let root = work.path();
+            if !self.budget.visit() {
+                self.report.truncated = true;
+                break;
+            }
+            if !directory(&root) {
+                continue;
+            }
+            // Keep the age check and unlink together across a concurrent refresh.
+            let _lock = match crate::machine::files::open_directory(&root).and_then(|dir| {
+                dir.lock()?;
+                Ok(dir)
+            }) {
+                Ok(lock) => lock,
+                Err(error) => {
+                    self.report
+                        .warnings
+                        .push(format!("{}: {error}", root.display()));
+                    continue;
+                }
+            };
+            let before = self.report.review_pages_removed;
+            let mut pending = vec![root.clone()];
+            'walk: while let Some(dir) = pending.pop() {
+                for entry in entries(&dir) {
+                    if !self.budget.visit() {
+                        self.report.truncated = true;
+                        break 'walk;
+                    }
+                    let path = entry.path();
+                    if directory(&path) {
+                        pending.push(path);
+                    } else if crate::git::scratch::is_compiled_page(&path)
+                        && modified_unix(&path).is_some_and(|time| time < cutoff)
+                        && self.remove(&path, false)
+                    {
+                        self.report.review_pages_removed += 1;
+                    }
+                }
+            }
+            if !self.dry_run && before != self.report.review_pages_removed {
+                crate::observe::invalidate_scratch_pages(&root);
+            }
+            if self.report.truncated {
+                break;
             }
         }
     }
@@ -717,6 +772,48 @@ mod tests {
             fs::read_to_string(logs.join("lf.log.3")).unwrap(),
             "generation-4-payload\n"
         );
+    }
+
+    #[test]
+    fn review_evidence_expires_with_history_and_respects_scan_budget() {
+        use super::HistoryRetention::{Days, Forever};
+        let home = tempfile::tempdir().unwrap();
+        let db = home.path().join("loopflow.db");
+        drop(crate::store::opening::open_ephemeral(&db).unwrap());
+        let dir = home.path().join("review/work/.lf/scratch/nested");
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.html");
+        let recent = dir.join("recent.html");
+        let outside = home.path().join("outside.html");
+        for path in [&old, &recent, &outside] {
+            fs::write(path, "html").unwrap();
+        }
+        std::os::unix::fs::symlink(home.path(), dir.join("linked")).unwrap();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        set_mtime(&old, now - 45 * 86400);
+        set_mtime(&outside, now - 45 * 86400);
+        assert_eq!(
+            prune(&db, now, Forever, false)
+                .unwrap()
+                .review_pages_removed,
+            0
+        );
+        let mut budget = super::ScanBudget::new();
+        budget.remaining = 1;
+        assert!(
+            super::prune_with_budget(&db, now, Days(30), false, &mut budget)
+                .unwrap()
+                .truncated
+        );
+        let preview = prune(&db, now, Days(30), true).unwrap();
+        assert_eq!(preview.review_pages_removed, 1);
+        assert!(preview
+            .by_entry
+            .contains_key(std::path::Path::new("review")));
+        assert!(old.exists());
+        assert_eq!(preview, prune(&db, now, Days(30), false).unwrap());
+        assert!(!old.exists());
+        assert!(recent.exists() && outside.exists());
     }
 
     #[test]

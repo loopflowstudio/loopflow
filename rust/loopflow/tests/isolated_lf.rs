@@ -12,7 +12,7 @@ pub fn isolated_lf(
         .env_clear()
         .env("HOME", home)
         .env("LF_HOME", home)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}/bin:/usr/bin:/bin", home.display()))
         .current_dir(repo)
         .args(args)
         .stdin(std::process::Stdio::piped())

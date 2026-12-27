@@ -2,8 +2,7 @@ import LoopflowDesign
 import SwiftUI
 
 public struct PageReader<Content: View>: View {
-    let query: RegistryQuery
-    let address: WorkspaceAddress
+    let load: @MainActor () async throws -> String
     let path: String
     let message: (any Error) -> String
     let content: (String, String) -> Content
@@ -14,8 +13,18 @@ public struct PageReader<Content: View>: View {
     public init(query: RegistryQuery, address: WorkspaceAddress, path: String, attempt: Binding<Int>,
                 listFailure: String? = nil, message: @escaping (any Error) -> String = { $0.localizedDescription },
                 @ViewBuilder content: @escaping (String, String) -> Content) {
-        self.query = query
-        self.address = address
+        self.init(path: path, attempt: attempt, listFailure: listFailure, message: message, load: {
+            let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
+            guard file.state == .text else { throw RegistryQueryError(file.state.title) }
+            return file.content ?? ""
+        }, content: content)
+    }
+
+    public init(path: String, attempt: Binding<Int>, listFailure: String? = nil,
+                message: @escaping (any Error) -> String = { $0.localizedDescription },
+                load: @escaping @MainActor () async throws -> String,
+                @ViewBuilder content: @escaping (String, String) -> Content) {
+        self.load = load
         self.path = path
         self.message = message
         self.content = content
@@ -32,10 +41,10 @@ public struct PageReader<Content: View>: View {
         }
         .task(id: attempt) {
             do {
-                let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
+                let html = try await load()
                 try Task.checkCancellation()
-                guard file.state == .text, let html = file.content, !html.isEmpty else {
-                    page = .loading.failed(file.state == .text ? "Empty page" : file.state.title)
+                guard !html.isEmpty else {
+                    page = .loading.failed("Empty page")
                     return
                 }
                 page = .available(html)

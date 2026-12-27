@@ -1,13 +1,14 @@
 //! Work planning on the answering Machine, independent of Git and trackers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    ReviewPageRow, SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkExecution,
-    WorkExecutionStatus, WorkList, WorkReview, WorkSpend,
+    LandedPr, PrBody, RetainedPageRow, RetainedReviewPage, ReviewPageRow, SyncStatus, UnixSeconds,
+    WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkReview,
+    WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -37,6 +38,29 @@ pub fn review(
     else {
         return Ok(None);
     };
+    let live: HashSet<_> = workspaces
+        .iter()
+        .map(|workspace| &workspace.work_id)
+        .collect();
+    let home = crate::store::lf_home_dir();
+    for row in &mut review.landed {
+        if live.contains(&row.work_id) {
+            continue;
+        }
+        let root = super::review_evidence::work_dir(&home, row.work_id.as_str())?;
+        row.pages = crate::observe::scratch_pages(&root)?
+            .into_iter()
+            .map(|(path, modified)| RetainedPageRow {
+                path,
+                modified_at: UnixSeconds(modified),
+            })
+            .collect();
+        row.pages.sort_by(|a, b| {
+            b.modified_at
+                .cmp(&a.modified_at)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+    }
     for workspace in workspaces {
         for (path, modified) in crate::observe::scratch_pages(&workspace.path)? {
             review.pages.push(ReviewPageRow {
@@ -56,6 +80,49 @@ pub fn review(
             .then_with(|| a.path.cmp(&b.path))
     });
     Ok(Some(review))
+}
+
+pub fn review_page(work_id: WorkId, path: &str) -> anyhow::Result<RetainedReviewPage> {
+    let root = super::review_evidence::work_dir(&crate::store::lf_home_dir(), work_id.as_str())?;
+    let (html, modified) =
+        crate::observe::retained_page(&root, Path::new(path)).map_err(|error| {
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                return anyhow::Error::from(Error::new(
+                    ErrorCode::NotFound,
+                    format!("Review page {path} was not found for Work {work_id}"),
+                ));
+            }
+            error
+        })?;
+    Ok(RetainedReviewPage {
+        work_id,
+        path: path.to_owned(),
+        html,
+        modified_at: UnixSeconds(modified.duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64),
+    })
+}
+
+pub fn review_pr(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<LandedPr>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let repo = repo.map(Path::to_string_lossy);
+    let Some((number, url, mut pr)) = store.landed_pr(repo.as_deref(), checkout, address)? else {
+        return Ok(None);
+    };
+    if matches!(pr.body, PrBody::Empty) {
+        if let Err(reason) = super::pr::observe_landed_pr_by_url(&url, number, &mut pr) {
+            pr.body = PrBody::Unavailable { reason };
+        }
+    }
+    Ok(Some(pr))
 }
 
 pub fn detail(

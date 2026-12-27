@@ -159,7 +159,7 @@ struct ChatTurnDiffFile: View {
                 .accessibilityAddTraits(.isHeader)
             if file.blocks.isEmpty { Text(file.status == .binary ? "Binary file" : "No text hunks") }
             VStack(alignment: .leading, spacing: 0) {
-                let rows = file.turnDiffRows
+                let rows = file.rows
                 ForEach(rows.prefix(rowLimit)) { row in
                     switch row.content {
                     case .hunk(let header):
@@ -257,18 +257,15 @@ struct ChatTurnDiffFile: View {
     }
 
     private func lineLabel(_ line: ReviewLine, segments: [ReviewSegment]?, selected: Bool) -> some View {
-        let (marker, highlight): (String, DiffHighlight?) = switch line.kind {
-        case .added: ("+", palette.diffAdded)
-        case .removed: ("−", palette.diffRemoved)
-        case .context: (" ", nil)
-        }
+        let row = DiffSurface.Row(line, segments: segments)
+        let (marker, highlight) = row.change(in: palette)
         let paint = palette.diffLine(highlight, selected: selected)
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: marker)
                 .accessibilityHidden(true)
-            Text(highlightedText(line, segments: segments, wordFill: highlight?.word))
+            row.code(wordFill: highlight?.word)
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -278,47 +275,7 @@ struct ChatTurnDiffFile: View {
         .background(paint.fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }
-
-    private func highlightedText(_ line: ReviewLine, segments: [ReviewSegment]?, wordFill: Color?) -> AttributedString {
-        if let cut = line.cut { return AttributedString(cut.shown + " …") }
-        guard let segments, let wordFill else { return AttributedString(line.text.isEmpty ? " " : line.text) }
-        var text = AttributedString()
-        for segment in segments {
-            var part = AttributedString(segment.text)
-            if segment.changed { part.backgroundColor = wordFill }
-            text.append(part)
-        }
-        return text
-    }
 }
-
-extension ReviewFile {
-    struct TurnDiffRow: Identifiable {
-        enum Content {
-            case hunk(String)
-            case line(ReviewLine, [ReviewSegment]?)
-        }
-        let id: String
-        let content: Content
-    }
-
-    var turnDiffRows: [TurnDiffRow] {
-        func row(_ line: ReviewLine, _ segments: [ReviewSegment]? = nil) -> TurnDiffRow {
-            TurnDiffRow(id: line.id(in: path), content: .line(line, segments))
-        }
-        return blocks.flatMap { block in
-            switch block {
-            case .hunk(let header): [TurnDiffRow(id: block.id(in: path), content: .hunk(header))]
-            case .context(let line): [row(line)]
-            case .moved(let move): move.lines.map { row($0) }
-            case .change(let change):
-                change.pairs.compactMap { pair in pair.removed.map { row($0, pair.removedSegments) } }
-                    + change.pairs.compactMap { pair in pair.added.map { row($0, pair.addedSegments) } }
-            }
-        }
-    }
-}
-
 
 struct ForkOutcomeRow: View {
     let forked: TurnFork

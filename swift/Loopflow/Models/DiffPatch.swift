@@ -172,8 +172,6 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
     /// The file's lines as this patch reads them; a file marked viewed stays
     /// viewed until this changes. Equal only within one run of the app.
     public let fingerprint: Int
-    /// The rows the stream draws for it at most: one per line and hunk.
-    public let rows: Int
     public var id: String { path }
 
     public init(path: String, oldPath: String?, status: Status, blocks: [ReviewBlock]) {
@@ -181,19 +179,16 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
         self.oldPath = oldPath
         self.status = status
         self.blocks = blocks
-        var additions = 0, deletions = 0, rows = 1
+        var additions = 0, deletions = 0
         var hasher = Hasher()
         hasher.combine(status)
-        for block in blocks { if case .hunk = block { rows += 1 } }
         for line in Self.lines(blocks) {
             if line.kind == .added { additions += 1 } else if line.kind == .removed { deletions += 1 }
-            rows += 1
             hasher.combine(line.kind)
             hasher.combine(line.text)
         }
         self.additions = additions
         self.deletions = deletions
-        self.rows = rows
         fingerprint = hasher.finalize()
     }
 
@@ -215,6 +210,32 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
 
     /// The ids of the file's changes and moved blocks, in reading order.
     public var stops: [String] { blocks.filter(\.isStop).map { $0.id(in: path) } }
+
+    public struct Row: Identifiable, Sendable {
+        public enum Content: Sendable {
+            case hunk(String)
+            case line(ReviewLine, [ReviewSegment]?)
+        }
+        public let id: String
+        public let content: Content
+    }
+
+    /// Hunk headers and code in patch order, with word edits on paired lines.
+    public var rows: [Row] {
+        func row(_ line: ReviewLine, _ segments: [ReviewSegment]? = nil) -> Row {
+            Row(id: line.id(in: path), content: .line(line, segments))
+        }
+        return blocks.flatMap { block in
+            switch block {
+            case .hunk(let header): [Row(id: block.id(in: path), content: .hunk(header))]
+            case .context(let line): [row(line)]
+            case .moved(let move): move.lines.map { row($0) }
+            case .change(let change):
+                change.pairs.compactMap { pair in pair.removed.map { row($0, pair.removedSegments) } }
+                    + change.pairs.compactMap { pair in pair.added.map { row($0, pair.addedSegments) } }
+            }
+        }
+    }
 
     /// Every line the patch shows for this file, context included.
     public var lines: [ReviewLine] { Self.lines(blocks) }

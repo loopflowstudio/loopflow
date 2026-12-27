@@ -53,7 +53,7 @@ struct ChatTurnDiffTests {
          scope.isEmpty
 
         """).files.first)
-        let rows = file.turnDiffRows
+        let rows = file.rows
         #expect(rows.count == 4)
         guard case .line(let line, _) = rows[2].content else {
             Issue.record("Missing added line")

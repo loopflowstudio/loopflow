@@ -1,0 +1,14 @@
+<h1>QA: sent line notes tinted in Changes</h1>
+<h2>Checked</h2>
+<ul>
+<li><b>Headless path</b>: <code>swift test --filter 'WorkCompanionTests|ChatTurnDiffTests'</code> — 23 tests pass at HEAD (pin, send, saved-only contribution, shift, rewrite, other-session gather).</li>
+<li><b>Rendered</b>: Transport.swift L4–5 (added lines) tinted beside the saved receipt "L4-5" in Loopflow Dark, Light and Terracotta (wide). The tint is distinct from untinted context rows, the removed line keeps its red, and changed-word fills survive. No new chrome, no leaked IDs or paths.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Interactive Dev-app walkthrough (pin, send, refresh after insert/rewrite): headless run, no display. The shift and rewrite cases are covered by tests only.</li>
+<li>PNGs date from 04:36, before the 04:42 compress commit. The compress pass recorded byte-identical scenes, but I did not re-render.</li>
+<li>Narrow and phone sizes were not inspected.</li>
+</ul>
+<h2>Broken</h2>
+<p>Nothing found. No fixes made.</p>

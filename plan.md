@@ -121,6 +121,15 @@ Compression supersedes the implementation sketches above. `ReviewComments.pin(in
 
 Built in `43531cb599`. All 23 WorkCompanion and ChatTurnDiff tests passed, plus the focused old-side revision check. Review the sent tint on Transport.swift L4–5 in `.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-*.png`.
 
+## Review targets
+
+Concept review of the built branch at `154130e51b`: all met, nothing open.
+
+- Changes tint reads `anchored(in:)` for pinned and sent notes — met (`sentNotesFollowTheirLinesInChangesUntilDismissed`).
+- Original position wins in `anchored(in:)` — met (`repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous`).
+- Sent notes gathered per Work across open Sessions — met (`changesGathersSentNotesFromEverySessionOfThisWork`).
+- Sent tint visible on Transport.swift L4–5 beside the Saved receipt — met (`.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png`).
+
 ## Docs
 
 - `docs/surfaces.md` (**Loopflow Desktop → Companion pane → Changes (⌥⌘2)**): documents sent line note tinting in Changes, working-tree shift/rewrite behavior on **Refresh changes**, and unconfirmed/dismiss/relaunch lifetimes.
@@ -134,3 +143,5 @@ For `ship-review`; none blocks this change.
 - **Pinned notes are per window, sent notes are per Machine.** `WorkSessionDeckStore.comments` is per window deck; `SessionTranscriptRegistry.shared` spans windows, so a note sent from one window tints Changes in another while a pinned one does not. Note only.
 - **Chat cards still paint `original`.** Correct while every turn card compares two OIDs. If a card ever shows the working tree it needs the Changes selector. Note only.
 - **File-source notes are dead.** Nothing constructs `ReviewSelection.Source.file`, and `ReviewComments.reconcile(path:text:)` has no caller. Deleting the case, `isFile`, the `label` arm and that overload leaves one note source (a diff side at a revision). Separate cleanup, about 25 lines removed.
+- **Working tree is also shared across Machines.** With Work on two Machines, a working-tree note sent about one checkout tints the other's Changes when the same lines sit there. Same root as the missing identity above. Note only.
+- **A pinned note's range is computed twice by one rule.** `load` stores it for the message; paint recomputes it from the viewed patch. They agree while the file is on screen; removing the stored copy would hand the diff to `insert(into:)`. Note only.

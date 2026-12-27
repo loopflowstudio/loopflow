@@ -1144,71 +1144,50 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: line notes in the Changes companion</h1>
 
-<p>Area: line notes on a Work's diff in Loopflow Desktop, for one person reading Changes beside Chat while an agent edits the same checkout. This is a plan review. No code exists on the branch yet; <code>.lf/scratch/plan.md</code> has been updated with the fix below.</p>
+<p>Area: line notes on a Work's diff in Loopflow Desktop, for one person reading Changes beside Chat while an agent edits the same checkout. This is a built review of the branch at <code>154130e51b</code>. Verdict: the code now matches the domain model in the area touched; nothing blocks.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
   <thead><tr><th>Domain concept</th><th>In code</th><th>Verdict</th></tr></thead>
   <tbody>
-    <tr><td>A note on a range of diff lines</td><td><code>ReviewComment</code> with <code>original</code>, the line text in <code>anchor</code></td><td>Matches</td></tr>
-    <tr><td>Notes waiting to go with the next message</td><td><code>ReviewComments.items</code>, one store per Work per window</td><td>Matches</td></tr>
-    <tr><td>Notes that were sent</td><td><code>SessionChatModel.sentLineNotes</code>, saved submissions only</td><td>Matches. One owner; the plan reads it instead of copying.</td></tr>
-    <tr><td>Where a note's lines are now</td><td><code>ReviewComment.anchored(in:)</code> sets <code>selection</code> and <code>detached</code></td><td><strong>Mismatch.</strong> The message uses it. The tint ignores it. The plan added a second rule beside it.</td></tr>
-    <tr><td>Which diff a note belongs to</td><td>path, side and revision; the working tree's revision is the string <code>"working tree"</code></td><td>Mismatch, deferred. The string matches itself while the lines change, which is why a drift rule is needed at all.</td></tr>
-    <tr><td>A note on a whole file</td><td><code>ReviewSelection.Source.file</code>, <code>reconcile(path:text:)</code></td><td>Dead. Nothing constructs the case or calls the function.</td></tr>
+    <tr><td>A note on a range of diff lines</td><td><code>ReviewComment</code>: <code>original</code> range plus the line text in <code>anchor</code></td><td>Matches</td></tr>
+    <tr><td>Notes waiting to go with the next message</td><td><code>ReviewComments.items</code>, one store per Work per window; <code>pin(in:)</code> captures the excerpt for both Changes and Chat</td><td>Matches. The two editors no longer each compute the excerpt.</td></tr>
+    <tr><td>Notes that were sent</td><td><code>SessionChatModel.sentLineNotes</code> (saved submissions only), gathered per Work by <code>SessionTranscriptRegistry.sentLineNotes(for:)</code></td><td>Matches. One owner, read in place; nothing is copied into <code>ReviewComments</code>.</td></tr>
+    <tr><td>Where a note's lines are now</td><td><code>ReviewComment.anchored(in:)</code> returns a range or nil</td><td>Matches. The message and the Changes tint both read it. <code>detached</code> and <code>start</code> are gone; "detached" is just nil.</td></tr>
+    <tr><td>Which diff a note belongs to</td><td><code>CompanionPatch.side(of:)</code>: path, side, revision. Gates the tint, the draft selection and the note field.</td><td>Matches in code. The working tree's revision is still the string <code>"working tree"</code> (deferred).</td></tr>
+    <tr><td>A note on a whole file</td><td><code>ReviewSelection.Source.file</code>, <code>reconcile(path:text:)</code></td><td>Dead. Nothing constructs the case or calls the function (deferred).</td></tr>
   </tbody>
 </table>
 
-<p>Review targets: <code>plan.md</code> had none. The plan's own noun inventory holds, with two rows added (below).</p>
+<h2>Review targets</h2>
 
-<h2>Biggest mismatch: two answers to "where is this note now"</h2>
+<p><code>plan.md</code> carried no <code>## Review targets</code>. The two fixes from the plan review are the bar, and both hold:</p>
 
-<p>The code already answers that question once. <code>anchored(in:)</code> looks for the note's lines in the current diff. It moves the note if they shifted and detaches it if they are gone. <code>WorkChangesView.load</code> runs it for pinned notes on every reload, and the sent message reads the result:</p>
+<table>
+  <thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Changes tint reads <code>anchored(in:)</code>; no second drift rule</td><td>Met</td><td><code>selected(by:sent:)</code> below. <code>sentNotesFollowTheirLinesInChangesUntilDismissed</code>: shifted rows <code>[2, 3, 4]</code>, rewritten <code>[]</code>, unconfirmed <code>[]</code>, dismissed <code>[]</code>.</td></tr>
+    <tr><td>Original position wins in <code>anchored(in:)</code></td><td>Met</td><td><code>repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous</code>: a note on the second <code>}</code> stays; once a line is added above, it detaches.</td></tr>
+    <tr><td>Sent notes from every open Session of the Work, and no other Work</td><td>Met</td><td><code>changesGathersSentNotesFromEverySessionOfThisWork</code>, local and peer keys. <code>WorkSessionDeckView.swift:42</code> is the only production key constructor.</td></tr>
+    <tr><td>Sent tint visible in the app</td><td>Met</td><td>Capture below: Transport.swift L4–5 tinted with the Saved receipt in Chat.</td></tr>
+  </tbody>
+</table>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:117-129</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    public func anchored(in lines: [Int: String]) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        guard case .lines(let original) = target else { return self }</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>        var next = self</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        next.start = nil</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        guard let first = anchor.first, anchor.count == original.last - original.first + 1 else { return next }</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        for (number, text) in lines where text == first {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            if anchor.enumerated().allSatisfy({ lines[number + $0.offset] == $0.element }) {</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                guard next.start == nil else { next.start = nil; return next }</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                next.start = number</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>        return next</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:143-147</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            case .lines:</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                let changed = comment.detached ? &quot;· lines since changed &quot; : &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                let words = oneLine(comment.text)</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                let reference = comment.selection?.reference ?? &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                return prefix + reference + changed + words</td></tr>
-</tbody></table></div></div>
+<p>Tests were not rerun in this pass. <code>.lf/scratch/compress-swift.log</code> shows the eight focused tests passing two minutes before the HEAD commit; the working tree is clean. The affected suites belong to gate.</p>
 
-<p>The tint reads <code>original</code> instead, through <code>noteRanges</code>:</p>
+<img width="2880" height="1800" data-lf-src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png"  alt="Changes beside Chat: lines 4 and 5 of Sources/Transport.swift tinted after the note was saved">
 
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:55-59</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    @MainActor func selected(by comments: ReviewComments) -&gt; Set&lt;Int&gt; {</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        let ranges = comments.noteRanges</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        guard !ranges.isEmpty else { return [] }</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    }</td></tr>
-</tbody></table></div></div>
+<h2>Biggest mismatch, now closed: one answer to "where is this note now"</h2>
 
-<p>The plan kept that and added a guard, <code>range.excerpt(in: file) == note.anchor</code>, to stop a sent note tinting rewritten lines. That guard is a second drift rule. It disagrees with the message whenever lines shift without changing.</p>
-
-<p>One example, followed through: a note pinned on L9–11, then the agent adds an import above and Changes is refreshed.</p>
+<p>One example followed through: a note pinned on L1–3, sent, then a line is added above and Changes is refreshed.</p>
 
 <table>
   <thead><tr><th></th><th>Message says</th><th>Changes tints</th></tr></thead>
   <tbody>
-    <tr><td>Today</td><td><code>L10-12</code></td><td>L9–11, now different lines</td></tr>
-    <tr><td>Plan as written</td><td><code>L10-12</code></td><td>nothing</td></tr>
-    <tr><td>Recommended</td><td><code>L10-12</code></td><td>L10–12</td></tr>
+    <tr><td>Before this branch, pinned</td><td><code>L2-4</code></td><td>L1–3, now different lines</td></tr>
+    <tr><td>Before this branch, sent</td><td><code>L1-3</code> (as sent)</td><td>nothing</td></tr>
+    <tr><td>At HEAD, pinned or sent</td><td>pinned: <code>L2-4</code></td><td>L2–4</td></tr>
   </tbody>
 </table>
 
@@ -1216,50 +1195,96 @@ button.lf-mark-number {
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Plan as written: a new rule in <code>CompanionPatch</code>.</p>
-<pre><code>guard let range = note.original, let file, matches(range),
-      !note.anchor.isEmpty,
-      range.excerpt(in: file) == note.anchor else { return nil }
-return range</code></pre>
+    <p>Paint read <code>original</code>; the message read a separate stored <code>start</code>.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:55-59 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-single">55</td><td>    @MainActor func selected(by comments: ReviewComments) -&gt; Set&lt;Int&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-single">56</td><td>        let ranges = comments.noteRanges</td></tr>
+<tr class="lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-single">57</td><td>        guard !ranges.isEmpty else { return [] }</td></tr>
+<tr class="lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-single">58</td><td>        return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })</td></tr>
+<tr class="lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-single">59</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Recommended, now in <code>plan.md</code>: paint what <code>anchored(in:)</code> says, for pinned and sent notes alike.</p>
-<pre><code>guard let range = note.original, let file, matches(range) else { return nil }
-let placed = note.anchored(in: range.numbered(in: file))
-return placed.detached ? nil : placed.selection</code></pre>
+    <p>Paint asks the same rule the message asks, for pinned and sent alike.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkChangesView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkChangesView.swift</span><span class="lf-codeblock-range">:55-74</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    func side(of range: ReviewSelection) -&gt; ReviewSelection.Side? {</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        switch range.source {</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        case .diff(.new, after) where range.path == path: .new</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        case .diff(.old, snapshot.baseCommit) where range.path == (file?.oldPath ?? path): .old</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        default: nil</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td></td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    @MainActor func selected(by comments: ReviewComments, sent: [ReviewComment]) -&gt; Set&lt;Int&gt; {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        var numbered: [ReviewSelection.Side: [Int: String]] = [:]</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        var ranges = (comments.items + sent).compactMap { note -&gt; ReviewSelection? in</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            guard let range = note.original, let side = side(of: range), let file else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            let lines = numbered[side] ?? range.numbered(in: file)</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            numbered[side] = lines</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            return note.anchored(in: lines)</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        if let selection = comments.selection, side(of: selection) != nil { ranges.append(selection) }</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        guard !ranges.isEmpty else { return [] }</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Sent notes are frozen in the Chat model, so the selector re-anchors at paint. It stays a pure function of the patch and does not depend on <code>load</code> having reconciled first.</p>
+<p>The rule itself, with the original position checked before the unique-match search:</p>
 
-<h3>The fix this depends on</h3>
-
-<p><code>anchored(in:)</code> detaches a note when its text matches in two places. Read line 124 above: a one-line note on <code>}</code> or a blank line detaches as soon as the diff holds a second identical line, even though the note never moved. Today that only mislabels the message as "lines since changed". Under the recommended paint rule it would drop the tint the moment such a note is pinned, so the fix belongs to this change:</p>
-
-<pre><code>// ahead of the search: lines still at the original range stay there
-if anchor.enumerated().allSatisfy({ lines[original.first + $0.offset] == $0.element }) {
-    next.start = original.first
-    return next
-}</code></pre>
-
-<p>With it, the plan's excerpt guard is exactly the "still at the original range" case of <code>anchored(in:)</code>. This was read from the code, not reproduced in the app; the plan adds a test that pins it. The only production caller of <code>anchored(in:)</code> is <code>WorkChangesView.load</code>.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:104-118</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -92,40 +88,33 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="92"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>        target = .lines(selection)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="93"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>        self.text = text</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="94"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>        self.anchor = anchor</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        start = selection.first</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="96"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="97"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="98"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>    public init(pagePath: String, reference: String) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="99"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>        target = .page(path: pagePath, reference: reference)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="100"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>        text = &quot;&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="101"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>        anchor = []</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        start = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="102"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="103"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public func anchored(in lines: [Int: String]) -&gt; Self {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard case .lines(let original) = target else { return self }</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>    public func anchored(in lines: [Int: String]) -&gt; ReviewSelection? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>        guard let original, let first = anchor.first, anchor.count == original.last - original.first + 1 else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>        func matches(at number: Int) -&gt; Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>            anchor.enumerated().allSatisfy { lines[number + $0.offset] == $0.element }</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>        if matches(at: original.first) { return original }</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>        var start: Int?</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>        for (number, text) in lines where text == first &amp;&amp; matches(at: number) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>            guard start == nil else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>            start = number</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="115"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>        guard let start else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>        return ReviewSelection(path: original.path, source: original.source, first: start, last: start + anchor.count - 1)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="118"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 
+<p>None meets the bar for another pass. All are in <code>plan.md</code> under <code>## Deferred findings</code> for ship-review.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Changes tint reads anchored(in:), no second drift rule</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A pinned note&#39;s position is computed twice by the same rule</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to <code>plan.md</code>: outcome, noun inventory, selector, tests and walkthrough (new step: add a line above, refresh, tint follows). Reversible; about five more lines than the plan as written.</p>
+  <p><em>Note.</em> <code>load</code> stores the re-anchored range on each pinned note so the message can use it without the file; paint recomputes it from the viewed patch. Same rule, same input while the file is on screen, so they cannot disagree there. Removing the stored copy would mean giving <code>insert(into:)</code> the diff, which Chat does not have. Leave it.</p>
 </div>
-  <div data-choice="f1" data-label="Changes tint reads anchored(in:), no second drift rule">
+  <div data-choice="f1" data-label="A pinned note&#39;s position is computed twice by the same rule">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1269,13 +1294,27 @@ if anchor.enumerated().allSatisfy({ lines[original.first + $0.offset] == $0.elem
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Original position wins in anchored(in:)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">File-source notes are dead code</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Was listed as a possible separate Task in <code>questions.md</code>. Pulled in because f1 reads it. Four lines and one test.</p>
+  <p><em>Separate outcome.</em> Nothing constructs <code>ReviewSelection.Source.file</code>, and <code>reconcile(path:text:)</code> has no caller. Deleting the case, <code>isFile</code>, its <code>label</code> arm and that overload leaves one note source. About 25 lines removed.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:215-226</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>    public func reconcile(path: String, text: String) {</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        let indices = items.indices.filter {</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>            guard let original = items[$0].original else { return false }</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>            return original.path == path &amp;&amp; original.source.isFile</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        guard !indices.isEmpty else { return }</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        let lines = text.utf8.split(separator: 10, omittingEmptySubsequences: false).enumerated().map {</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>            ($0.offset + 1, String(decoding: $0.element.dropLast($0.element.last == 13 ? 1 : 0), as: UTF8.self))</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        let numbered = Dictionary(uniqueKeysWithValues: lines)</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        for index in indices { items[index].selection = items[index].anchored(in: numbered) }</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="Original position wins in anchored(in:)">
+  <div data-choice="f2" data-label="File-source notes are dead code">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1285,43 +1324,13 @@ if anchor.enumerated().allSatisfy({ lines[original.first + $0.offset] == $0.elem
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">File-source notes are dead code</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> Nothing constructs <code>ReviewSelection.Source.file</code>, and <code>reconcile(path:text:)</code> has no caller. Deleting the case, <code>isFile</code>, its <code>label</code> arm and that overload leaves one note source: a diff side at a revision. About 25 lines removed.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:228-239</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    public func reconcile(path: String, text: String) {</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>        let indices = items.indices.filter {</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>            guard let original = items[$0].original else { return false }</td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>            return original.path == path &amp;&amp; original.source.isFile</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>        guard !indices.isEmpty else { return }</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        let lines = text.utf8.split(separator: 10, omittingEmptySubsequences: false).enumerated().map {</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>            ($0.offset + 1, String(decoding: $0.element.dropLast($0.element.last == 13 ? 1 : 0), as: UTF8.self))</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>        let numbered = Dictionary(uniqueKeysWithValues: lines)</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>        for index in indices { items[index] = items[index].anchored(in: numbered) }</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>    }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="File-source notes are dead code">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">The working tree has no identity</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome, note.</em> A content id for the working tree side from the server would let revision matching handle unchanged files. It needs a Rust DTO, fixtures and the Swift mirror, and <code>anchored(in:)</code> would still be needed for shifted lines. Not worth it for this.</p>
+  <p><em>Separate outcome, note.</em> <code>"working tree"</code> matches itself across edits and across Machines. With Work on two Machines, a note sent about one checkout tints the other's Changes when the same lines sit there. A content id from the server needs a Rust DTO, fixtures and the Swift mirror, and <code>anchored(in:)</code> would still be needed for shifted lines.</p>
 </div>
-  <div data-choice="f4" data-label="The working tree has no identity">
+  <div data-choice="f3" data-label="The working tree has no identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1331,21 +1340,17 @@ if anchor.enumerated().allSatisfy({ lines[original.first + $0.offset] == $0.elem
 
 <h3>Notes</h3>
 <ul>
-  <li>Sent tint lasts as long as the receipt. Dismissing it or relaunching clears the tint in Changes and Chat alike. Keeping it longer means storing line notes with the steer, which nobody asked for.</li>
-  <li>Pinned notes are per window; sent notes come from a registry shared across windows. A note sent from one window tints Changes in another, while a pinned one does not. Coherent as "notes sent for this Work".</li>
-  <li>Chat turn cards keep painting <code>original</code>. That is correct while every card compares two commits.</li>
-  <li>Free consequence: Changes opened on a turn (<strong>Open in Changes</strong>) tints notes sent from that turn's Chat card, since the commits match.</li>
+  <li>Sent tint lasts as long as the receipt. Dismiss or relaunch clears it in Changes and Chat alike. Transcript stores are never evicted, so closing a Session pane does not clear it.</li>
+  <li>Pinned notes are per window; sent notes come from a registry shared across windows. A note sent from one window tints Changes in another, while a pinned one does not.</li>
+  <li>Chat turn cards keep painting <code>original</code> through <code>noteRanges</code>. Correct while every card compares two commits.</li>
+  <li>A pinned note's message range updates only when Changes loads that file. Pin, let the agent edit, send without refreshing, and the message carries the range as last seen. The diff on screen is equally stale, so the two agree.</li>
 </ul>
 
-<h2>Open question</h2>
+<h2>Open questions</h2>
 
-<div data-choice="q1" data-label="1. Shifted lines">
-  <p>1. When the agent adds a line above a noted range and Changes refreshes, should the tint move with the lines (recommended, and what the plan now says), or disappear?</p>
-  <button data-value="a">1a. Move with the lines</button>
-  <button data-value="b">1b. Disappear</button>
-</div>
+<p>None new. The four assumptions in <code>.lf/scratch/questions.md</code> stand and are reversible; the one worth a glance at ship-review is whether tint should move with shifted lines (built) or follow the brief's literal union.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line","work":{"kind":"task","issue":"aa151f"},"steer":{"kind":"work","work_id":"aa151f00-fcce-8d1b-b18d-177e6c667700"},"operations":[],"images":[],"base":"051b88866de7e19b1308dcc738798b1a2ad826b2","head":"051b88866d","path":".lf/scratch/concept-review.html","build_id":"acf2380a376e8ad9","controls":[{"kind":"choice","id":"f1","label":"Changes tint reads anchored(in:), no second drift rule","reference":"`.lf/scratch/concept-review.html` § Changes tint reads anchored(in:), no second drift rule: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Original position wins in anchored(in:)","reference":"`.lf/scratch/concept-review.html` § Original position wins in anchored(in:): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"File-source notes are dead code","reference":"`.lf/scratch/concept-review.html` § File-source notes are dead code: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The working tree has no identity","reference":"`.lf/scratch/concept-review.html` § The working tree has no identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Shifted lines","reference":"`.lf/scratch/concept-review.html` § 1. Shifted lines: ","options":[{"value":"a","label":"1a. Move with the lines","reply":"a"},{"value":"b","label":"1b. Disappear","reply":"b"}]}],"protocol":{"revision":40,"min_revision":40}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line","work":{"kind":"task","issue":"aa151f"},"steer":{"kind":"work","work_id":"aa151f00-fcce-8d1b-b18d-177e6c667700"},"operations":[],"images":[{"src":"screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png","path":".lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png","sha256":"5140c45c1639c8b27ff0d6533be42c79f97d1c46b0f1ff09208c8199f12fe5e3","width":2880,"height":1800,"mime":"image/png"}],"base":"7d3dd066f680b42974e5ad98713f8826bde13598","head":"154130e51b","path":".lf/scratch/concept-review.html","build_id":"713c8026ed3914c9","controls":[{"kind":"choice","id":"f1","label":"A pinned note's position is computed twice by the same rule","reference":"`.lf/scratch/concept-review.html` § A pinned note's position is computed twice by the same rule: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"File-source notes are dead code","reference":"`.lf/scratch/concept-review.html` § File-source notes are dead code: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The working tree has no identity","reference":"`.lf/scratch/concept-review.html` § The working tree has no identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":40,"min_revision":40}}</script>
 <script>
 (function () {
   "use strict";

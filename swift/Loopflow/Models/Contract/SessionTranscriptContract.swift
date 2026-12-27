@@ -31,7 +31,7 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
 
     public var isHeadless: Bool { !interactive }
     public var isEnded: Bool { endedAt != nil }
-    var isEndedHeadless: Bool { isHeadless && isEnded }
+    public var isEndedHeadless: Bool { isHeadless && isEnded }
 
     public var headlessTitle: String? {
         guard isHeadless else { return nil }

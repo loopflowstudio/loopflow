@@ -68,10 +68,6 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await write(.workReopen(work: work), requestID: UUID().uuidString)
     }
 
-    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String, draftID: String?) async throws {
-        _ = try await operation(.sessionDraftSet(session: session, task: work.rawValue, seat: seat, text: text, draftID: draftID, machine: machine))
-    }
-
     func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome {
         try await read(.checkpointGet(runStepId: stop.id.runStepId, generation: stop.id.generation,
                                       work: stop.work, machine: stop.machine))

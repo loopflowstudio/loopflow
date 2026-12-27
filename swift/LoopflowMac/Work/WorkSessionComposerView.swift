@@ -16,11 +16,6 @@ struct WorkSteerTarget: Equatable {
 
 @MainActor @Observable
 final class WorkComposer {
-    struct PendingDrop: Equatable {
-        var id: String
-        let session: WorkTreeProjection.SessionAddress?
-    }
-
     enum Receipt {
         case sending(String), unconfirmed(String), saved(SteerReceipt), steer(Steer)
     }
@@ -44,12 +39,6 @@ final class WorkComposer {
     }
     private(set) var hasDraft = false
     private(set) var busy = false
-    private(set) var pendingDrop: PendingDrop?
-    @ObservationIgnored private var chatHost: (id: UUID, session: WorkTreeProjection.SessionAddress)?
-    var chatDropSession: WorkTreeProjection.SessionAddress? { chatHost?.session }
-    @ObservationIgnored private var draftWriter: (@MainActor (String, String?) async -> Void)?
-    @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
-    @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
     private func updateBusy() {
         let next: Bool
@@ -77,67 +66,50 @@ final class WorkComposer {
         editRevision += 1
         if draftTarget == nil { draftTarget = target }
         draft = value
-        syncStagedDraft(value)
     }
 
     func clear() {
-        syncStagedDraft("")
-        resetStagedDraft()
-    }
-
-    private func resetStagedDraft() {
         editRevision += 1
-        draftWriter = nil
-        pendingDrop = nil
         draft = ""
         draftTarget = nil
     }
 
-    func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
-               write: (@MainActor (String, String?) async -> Void)?) throws {
+    func stage(_ text: String, to target: WorkSteerTarget) throws {
         let staged = hasDraft ? draft + Self.dropSeparator + text : text
         guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
         if draftTarget == nil { draftTarget = target }
-        draftWriter = draftWriter ?? write
         draft = staged
-        pendingDrop = PendingDrop(id: pendingDrop?.id ?? UUID().uuidString, session: pendingDrop?.session ?? session)
-        syncStagedDraft(staged, delay: .zero)
     }
 
-    func consumePendingDrop(into model: SessionChatModel, at address: WorkTreeProjection.SessionAddress) async {
-        guard let pendingDrop, pendingDrop.session == nil || pendingDrop.session == address, !busy else { return }
-        // Finish a write already handed off before Chat continuity becomes the writer.
-        await savingDraft?.value
-        guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
-        scheduledDraft?.cancel()
-        model.stageDraft(draft, id: pendingDrop.id)
-        resetStagedDraft()
-    }
-
-    func offerChatDropTarget(_ address: WorkTreeProjection.SessionAddress?, host: UUID) {
-        if let address { chatHost = (host, address) }
-        else if chatHost?.id == host { chatHost = nil }
-    }
-
-    private func syncStagedDraft(_ text: String, delay: Duration = .milliseconds(250)) {
-        guard let draftWriter else { return }
-        let id = text.isEmpty ? nil : pendingDrop?.id
-        scheduledDraft?.cancel()
-        scheduledDraft = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
-            await self?.savingDraft?.value
-            guard !Task.isCancelled, let self else { return }
-            let write = Task { await draftWriter(text, id) }
-            self.savingDraft = write
-            await write.value
+    func moveDraft(to transcript: SessionTranscriptStore, appending text: String = "") throws {
+        let carry = !busy && hasDraft
+        var incoming = carry ? draft : ""
+        if !incoming.isEmpty && !text.isEmpty { incoming += Self.dropSeparator }
+        incoming += text
+        guard !incoming.isEmpty else { return }
+        let existing = transcript.model.draft
+        let separator = existing.isEmpty ? 0 : Self.dropSeparator.utf8.count
+        guard existing.utf8.count + separator + incoming.utf8.count <= WorkDrop.textLimit else {
+            throw WorkDrop.Failure.tooLarge
         }
+        transcript.model.stageDraft(incoming)
+        transcript.draftFile.flush()
+        if carry { clear() }
+    }
+
+    func recoverDraft(from transcript: SessionTranscriptStore, to target: WorkSteerTarget) {
+        guard !busy, !transcript.model.draft.isEmpty else { return }
+        do { try stage(transcript.model.draft, to: target) }
+        catch { return } // Leave an oversized draft on disk.
+        transcript.model.draft = ""
+        transcript.draftFile.flush()
     }
 
     func submit(to window: WorkWindow, delivery: SteerDeliveryMode = .immediate) async {
         guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
         let revision = editRevision
-        let requestID = pendingDrop?.id ?? UUID().uuidString
+        let requestID = UUID().uuidString
         let previous = receipt
         receipt = .sending(text)
         do {
@@ -147,22 +119,12 @@ final class WorkComposer {
             receipt = .saved(saved)
         } catch let error as ServerError where error.isDefiniteRefusal {
             receipt = previous
-            if error.idempotencyConflict, pendingDrop?.id == requestID {
-                pendingDrop?.id = UUID().uuidString
-                window.notices.post(Notice(error.chatSteerRejection))
-            } else {
-                window.notices.post(Notice(error.localizedDescription))
-            }
+            window.notices.post(Notice(error.localizedDescription))
             return
         } catch {
             receipt = .unconfirmed(text)
         }
-        // Any text left after the write belongs to a new request.
-        if pendingDrop?.id == requestID { pendingDrop?.id = UUID().uuidString }
-        guard editRevision == revision else {
-            syncStagedDraft(draft)
-            return
-        }
+        guard editRevision == revision else { return }
         if draft == text { clear() }
         else { edit(String(draft.dropFirst((text + Self.dropSeparator).count)), to: target) }
     }

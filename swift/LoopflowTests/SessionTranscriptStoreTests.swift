@@ -97,6 +97,28 @@ final class SessionTranscriptStoreTests {
         #expect(store.model.draft == "Keep this draft")
     }
 
+    @Test func mountedChatSyncsStagedDropsWithTheirLocalIdentity() async throws {
+        let machine = ContinuityMachine()
+        let key = SessionTranscriptKey(machineId: nil, sessionId: machine.session, task: machine.route)
+        let query = machine.query(transcript: try frame(page(items: [message(1, "Ready")])))
+        let registry = SessionTranscriptRegistry(directory: directory)
+        let mac = await registry.open(key, query: query)
+        let composer = WorkComposer()
+        try composer.moveDraft(to: mac, appending: "Review")
+        let id = try #require(mac.model.draftID)
+        #expect(machine.saves.isEmpty)
+        let host = UUID()
+        mac.activate(host)
+        defer { mac.deactivate(host) }
+        try await eventually { mac.model.confirmedDraftRevision != nil }
+        #expect(machine.saves == ["Review"])
+        try composer.moveDraft(to: mac, appending: "Review")
+        #expect(mac.model.confirmedDraftRevision == nil)
+        try await eventually { mac.model.confirmedDraftRevision != nil }
+        #expect(machine.saves == ["Review", "Review\n\nReview"])
+        #expect(mac.model.draftID == id)
+    }
+
     @Test(arguments: [false, true])
     func relaunchAfterPhoneSendAndServerRestartKeepsOnlyLocalChanges(edited: Bool) async throws {
         let machine = ContinuityMachine()

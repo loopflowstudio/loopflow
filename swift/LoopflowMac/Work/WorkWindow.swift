@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import Loopflow
 import Observation
-import OSLog
 
 @MainActor @Observable
 final class WorkWindow {
@@ -372,31 +371,43 @@ final class WorkWindow {
         let title = store.projection.title(for: selection)
         let text = try await drop.draftText(imageDirectory: store.imageDirectory)
         let composer = composer(for: selection)
-        let visibleChat = composer.chatDropSession
-        let session = composer.pendingDrop?.session ?? visibleChat ?? store.projection.liveSessions(for: selection).first
-        let write: (@MainActor (String, String?) async -> Void)?
-        if let address = session, address != visibleChat {
-            write = { [transport = store.transport] text, draftID in
-                do {
-                    try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
-                                                          seat: .installation(device: "Mac"), text: text, draftID: draftID)
-                } catch {
-                    Logger(subsystem: "studio.loopflow", category: "work").error("Could not sync Work draft: \(String(describing: type(of: error)))")
-                }
-            }
-        } else {
-            write = nil
-        }
-        let target = WorkSteerTarget(.work(workId: id), title: store.projection.work(id)?.title ?? title, machine: nil)
+        let destination = await dropDestination(for: selection)
         do {
-            try composer.stage(text, to: target, session: session, write: write)
+            if let destination {
+                try composer.moveDraft(to: destination.transcript, appending: text)
+            } else {
+                let target = WorkSteerTarget(.work(workId: id), title: store.projection.work(id)?.title ?? title, machine: nil)
+                try composer.stage(text, to: target)
+            }
         } catch {
             if case .image = drop, let saved = URL(string: text) { try? FileManager.default.removeItem(at: saved) }
             throw error
         }
-        notices.post(Notice("Staged in \(title) draft", action: .init("Open") { [weak self] in
-            self?.navigate(to: .init(place: selection), focus: .composer)
+        let warning = destination?.transcript.draftFile.warning.map { " · " + $0 } ?? ""
+        notices.post(Notice("Staged in \(title) draft" + warning, action: .init("Open") { [weak self] in
+            guard let self else { return }
+            let target = store.route(.init(place: selection), from: self, focus: .composer)
+            guard let destination else { return }
+            let sessions = store.projection.chatSessions(for: selection)
+            guard sessions.contains(destination.address) else { return }
+            target.deck.setMode(.chat, for: destination.address, model: destination.transcript.model)
+            target.deck.panes(for: selection, sessions: sessions)?.show(destination.address)
         }))
+    }
+
+    private func dropDestination(for selection: ViewAddress.Place) async
+        -> (address: WorkTreeProjection.SessionAddress, transcript: SessionTranscriptStore)? {
+        var candidates = store.projection.chatSessions(for: selection)
+        if let focused = deck.existingPanes(for: selection)?.focused, let index = candidates.firstIndex(of: focused) {
+            candidates.remove(at: index)
+            candidates.insert(focused, at: 0)
+        }
+        for address in candidates {
+            let key = deck.transcriptKey(for: address, in: store.projection)
+            let transcript = await deck.transcripts.open(key, query: deck.query)
+            if transcript.model.session?.isEndedHeadless != true { return (address, transcript) }
+        }
+        return nil
     }
 
     func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {

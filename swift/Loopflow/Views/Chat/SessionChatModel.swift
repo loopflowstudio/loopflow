@@ -216,10 +216,8 @@ public final class SessionChatModel {
         steerInsteadOf = checkpoint
     }
 
-    public func stageDraft(_ text: String, id: String) {
-        guard !text.isEmpty else { return }
-        if draft.isEmpty { draftID = id }
-        if draft != text { draft = ChatDraft.join(draft, text) }
+    public func stageDraft(_ text: String) {
+        draft = ChatDraft.join(draft, text)
     }
 
     private func sendHeld(_ id: String, busy: Bool) async {

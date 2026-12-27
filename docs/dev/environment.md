@@ -21,7 +21,7 @@ held launch gets the Machine's `LF_HOME` and `LF_BIN`, the holder's
 `PI_CLIPBOARD_OSC52=1` unless `PI_CLIPBOARD_OSC52` is already set in the
 Machine or launch environment (so `PI_CLIPBOARD_OSC52=0` opts out). No caller
 environment travels in `session.open`, and held launches never forge `SSH_*`
-or multiplexer markers to trigger remote clipboard behavior; Codex falls back
+or multiplexer markers to trigger remote clipboard behavior. Codex falls back
 to OSC 52 only on Machines with no native clipboard. A chat runs in the shell
 that opens it.
 

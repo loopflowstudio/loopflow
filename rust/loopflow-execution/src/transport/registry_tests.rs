@@ -448,6 +448,49 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
 }
 
 #[test]
+fn held_start_defaults_pi_clipboard_without_faking_ssh() {
+    for (setting, expected) in [(None, "1"), (Some("0"), "0"), (Some(""), "")] {
+        let mut launch = shell(None, "clipboard", "true").launch;
+        if let Some(value) = setting {
+            launch
+                .command
+                .env
+                .insert("PI_CLIPBOARD_OSC52".into(), value.into());
+        }
+        let start = super::held_start(&TerminalId::new(), "clipboard", launch, 24, 80);
+        let env = &start.launch.command.env;
+        assert_eq!(env["PI_CLIPBOARD_OSC52"], expected);
+        for name in ["SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"] {
+            assert!(!env.contains_key(name), "unexpected {name}");
+        }
+    }
+}
+
+#[test]
+fn live_viewer_receives_osc52_unchanged() {
+    let _ledger = TestLedgerGuard::new();
+    let place = holder();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let script = r#"stty -echo
+printf ready
+read line
+printf '\033]52;c;Y3Jvc3MtbWFjaGluZQ==\007done'
+read line"#;
+    let terminal = registry.start(shell(None, "clipboard", script)).unwrap();
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    view.out.clear();
+    view.type_in(b"\n");
+    view.wait_for("done");
+    assert_eq!(view.out, b"\x1b]52;c;Y3Jvc3MtbWFjaGluZQ==\x07done");
+    view.type_in(b"\n");
+    wait_until("clipboard probe settled", || {
+        !place.terminal(terminal.as_str()).exists()
+    });
+    registry.close();
+}
+
+#[test]
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
     let place = holder();

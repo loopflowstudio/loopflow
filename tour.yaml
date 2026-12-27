@@ -1,0 +1,10 @@
+at: d188cfb0d1d70ef4a91caa25a41fb632c69336aa
+first:
+  - path: docs/troubleshooting.md
+    why: user-visible behavior
+  - path: rust/loopflow-execution/src/repository/location.rs
+    why: the shared live-checkout predicate
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: standing uses the predicate
+  - path: rust/loopflow-execution/src/portfolio.rs
+    why: Remove uses the predicate

@@ -50,7 +50,8 @@ Judged against the workflows people actually run (reviewing screenshots + HTML m
 | `Mark` mode (`M` / toggle button) | **survives** | Distinct interaction boundary needed so clicking/dragging HTML elements does not collide with text selection, buttons, or `data-show` panels. Images stay directly markable without entering Mark mode. |
 | `POST /<token>/attachments` | **survives** | Distinct loopback-only binary upload endpoint replacing the earlier `scratch.image.save` WebSocket op proposal (see below). |
 | `scratch.image.save` (wire op / revision 40) | **deleted** (never added) | **Failed probe:** `service.rs:1034` kills any control WebSocket frame `> MAX_MESSAGE` (1 MiB) and `service.rs:761` / `loopback.rs:355` forbid `Attach` upload tickets on `Admission::Page`. A 2048 px composite PNG easily exceeds 1 MiB in base64. Desktop and Mobile already use `ChatImagePayload.save(in:)` and `session.image.save` (revision 39); only loopback needed a save path, which HTTP `POST /<token>/attachments` handles with raw PNG bytes and zero protocol bump. |
-| `PageComposite` | **survives**, stored with the page's state | In-memory pending PNG per `src`, held in the same per-`PageKey(path, buildID)` record as the page's opaque state, so the existing `pageReady` / `syncPage` eviction drops it with the items it illustrates. Editing marks never writes orphan files; `submit` saves once through `AttachImage`. |
+| `PageComposite` | **survives**, stored with the page's state | In-memory pending PNG per `src`, held in the one `ReviewComments.pageStates[path]` record beside the page's build ID and opaque state. A new build replaces the record, so composites drop with the items they illustrate and no eviction helper exists. Editing marks never writes orphan files; `submit` saves once through `AttachImage`. |
+| `GrantedFile` (`PageGrant.files`) | **collapsed** document + images | One map of canonical path to `{ sha256, content_type, limit }` serves the page and its stamped captures through the same digest check. Replaces the grant's separate `path` and `digest` fields. |
 | `{ type: "image" }` bridge message | **survives** | Fetches stamped image bytes as base64 on the existing `loopflow` handler (checked against `#lf-page` stamp + SHA-256) so `runtime.js` creates untainted `blob:` URLs. |
 | `{ type: "composites" }` bridge message | **collapsed** into `sync` | A page's pending reply is one thing: its items and the pictures they number. `sync` carries `composites` beside `state` and `items`, so Swift never holds `#3` in text without `#3` in the PNG, and no third eviction path exists. `data-question` inputs post `sync` on every keystroke (`runtime.js` `wireControls`), so the key is present only when image marks changed since the last post; absent means unchanged, `[]` means none. |
 | `data:` inlining of images at build | **deleted** (considered) | Would make the page self-contained and remove `StampedImage`, loopback image serving, and the `image` bridge. Fails on a real limit: Desktop and Mobile read the page through a workspace file read capped at `MAX_FILE_BYTES` (1,000,000 bytes of text, `ops/task/snapshot.rs`), and one Retina capture exceeds it once base64-encoded. |
@@ -90,7 +91,7 @@ Migration-only pieces: **none** (no SQLite schema change, no wire protocol revis
      - Copies the text items only; dock status states `"Copied reply (marked-up images not attached — run lf page show <path>)"`.
    - **Desktop & Mobile composer (`ReviewComments.swift`, `ReviewPageBridge.swift`, `SessionChatModel.swift`, `ChatComposerView.swift`, `ChatComposerInputMac.swift`, `ChatComposerInputIOS.swift`):**
      - When image marks changed since the last post, `saveState` renders the composites first and posts them on the same `sync`: `{ type: "sync", build_id, state, items, composites: [{ src, name, content_base64 }] }` (`[]` when the last image mark is removed; key absent when image marks are unchanged).
-     - `ReviewComments.syncPage(path:buildID:state:items:composites:)` stores composites in the same `PageKey` record as `state` (`nil` keeps what it holds) and exposes `composites` across pages. `ChatComposerView.composerAnnex` renders them in the existing horizontal `attachments` row using `ChatAttachmentChip`.
+     - `ReviewComments.syncPage(path:buildID:state:items:composites:)` stores composites in the same per-path record as `state` (`nil` keeps what it holds) and exposes `composites` across pages. `ChatComposerView.composerAnnex` renders them in the existing horizontal `attachments` row using `ChatAttachmentChip`.
      - `SessionChatModel.submit(delivery:including:attachImage:using:)` saves all `comments.composites` through `attachImage` (local `ChatImagePayload.save(in:)` or remote `session.image.save`) *before* clearing `comments` or `composerDraft`, appends the saved `.image(path:, byteCount:)` entries to `draft.attachments`, then calls `comments.insert` and sends.
      - Desktop's existing `localDirectoryOverride` for remote pages is never invoked for image saves because Desktop saves through `SessionChatActions.attachImage` (which already routes local vs remote Session checkouts).
 
@@ -102,7 +103,7 @@ Migration-only pieces: **none** (no SQLite schema change, no wire protocol revis
 | Image edited/deleted on disk after `lf page build` | Loopback returns `404`; Desktop/Mobile bridge returns `{ error: "Image changed since build — rebuild with lf page build" }`; page shows quiet inline notice on the image container rather than silently drawing stale marks. |
 | Unstamped HTML opened via `lf page show` | `grant.actions == None`: zero WebSocket ops, `POST /<token>/attachments` returns `404`, only `grant.path` served on `GET`. |
 | `SessionChatModel.submit` when `attachImage == nil` or remote Machine waking/unreachable | `submit` sets `model.imageError`, aborts before `comments.insert`, and preserves draft, notes, and pending composites. |
-| Page rebuilt (`build_id` changes) while Desktop/Mobile holds old marks/composites | `pageReady` / `syncPage` evict stale `PageKey` entries for `path`; items, state, and composites leave together because they share the record. |
+| Page rebuilt (`build_id` changes) while Desktop/Mobile holds old marks/composites | `pageReady` drops the path's record and items; `syncPage` replaces it. Items, state, and composites leave together because they share the record. |
 | Unconnected / `file://` page | Text reply copies to clipboard; dock explicitly notes images were not attached and names `lf page show <path>`. |
 
 ## Boundaries & security
@@ -152,13 +153,16 @@ Land as one coherent PR across four end-to-end passes, riskiest first:
 
 ## Deferred findings
 
-For `ship-review`; none blocks the outcome.
+For `ship-review`; none blocks the outcome. Built concept review at `595ba91268` found the code matches the model and set no review targets.
 
 - **Two numbers per mark line.** `ReviewComment.message` and `formatReplyMessage` prefix every item with its position `(n)`; a mark also carries its page-stable `#N`. A line reads `(2) \`page.html\` #1 [Iterate] …`, and "2" can mean either. Lettered badges (`A`, `B`) would separate them but the brief asks for numbered pins. Check in QA whether agents answer by `#N`.
 - **Per-grant cap of 64 saves.** Retained to bound automated uploads. The dock names the cap and explains how to reopen the page.
 - **Images markable without Mark mode, elements only inside it.** One rule ("press `M`, then mark anything") is simpler to explain; mode-less images are one step shorter for the main use. Kept as planned. Watch for stray pins on Mobile taps.
 - **Save location differs by host.** Loopback writes under the page's `directory`; Desktop and Mobile write under the steered Session's checkout. Both hand the agent a path it can read on that Machine. A Work target whose Session moved to another Machine would receive an unreadable absolute path; no real case found.
 - **`PageActions.images` uses `#[serde(default)]`.** Matches `operations` and keeps pages compiled before this change steering. Not a wire DTO, so the zero-defaults rule does not reach it.
+- **Saved paths differ in form by host.** Loopback sends an absolute path; Desktop and Mobile send the checkout-relative `.lf/scratch/attachments/…` path. `docs/surfaces.md` shows only the relative form. Either add a sentence or drop the `directory.join` in `handle_attachment`; absolute is safer when the page's directory is not the Session's working directory.
+- **Element selectors name the compiled HTML**, not the authored `.page.html`. `data-region` and the label carry the location in authored terms. Check in QA that agents find the element; if not, cite the compiler's source line.
+- **`loopback.rs` calls `read_page_file` in `lf/commands/page.rs`.** Follows `page_grant.rs`, which already imports from `lf::commands`. For `tech-review`.
 - **Uploads orphan when the steer fails after saving.** A retry saves again. Scratch attachments are disposable; left alone.
 
 ## Docs drafted (`write-docs`)

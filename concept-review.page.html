@@ -3,113 +3,84 @@
 <p>Area: review pages and the reply they send, from <code>lf page build</code> through the loopback
 browser, Loopflow Desktop (local and remote Machine), and Loopflow Mobile. Setup served: one laptop
 reviewing screenshots an agent captured, sometimes with the Session on an always-on Machine.
-This is a plan review. No code exists on the branch yet, so every "after" below is proposed and
-every file excerpt is the code as it stands today.</p>
+This is a built review of <code>595ba91268</code> against <code>ad5a3e1598</code>, after four
+implementation passes and one compress pass.</p>
 
 <h2 data-region="verdict">Verdict</h2>
-<p>The plan's model holds. A mark is a note, a tag is a field on it, and images are authorized by the
-stamp the page already carries. Three places split one concept in two; all three are fixed in
-<code>.lf/scratch/plan.md</code>. Nothing here is irreversible: no protocol revision, no migration,
-and the reply grammar is read only by agents.</p>
+<p>Advance. The code carries the model the plan settled on, and in two places it is simpler than the
+plan. A mark is a note. A tag is a field on it. A capture is a file the stamp authorizes. A page's
+pending reply is one record holding its text and its pictures. No finding blocks the outcome,
+contradicts recorded direction, or shows the model to be wrong. Nothing here is irreversible: no
+protocol revision, no migration, and only agents read the reply grammar.</p>
+<p>Not run in this pass: the test suites (owned by <code>gate</code> and CI), live remote Desktop
+delivery, and an iOS device. The plan records the focused checks each pass ran.</p>
 
 <h2 data-region="domain-vs-code">Domain concepts against the code</h2>
 <table>
 <thead><tr><th>Domain concept</th><th>Where it lives</th><th>Fit</th></tr></thead>
 <tbody>
-<tr><td>A note on a page</td><td><code>state.notes[]</code> in <code>runtime.js</code>, with <code>kind</code> of <code>prose</code> or <code>line</code></td><td>Matches. <code>kind: "mark"</code> joins the same list and inherits persistence, the sidebar, the dock, and clear-after-send.</td></tr>
+<tr><td>A note on a page</td><td><code>state.notes[]</code> in <code>runtime.js</code>; <code>kind</code> is <code>prose</code>, <code>line</code> or <code>mark</code></td><td>Matches. One <code>saveNote</code> creates and edits all three kinds, and one <code>buildNoteEditor</code> edits them. The earlier <code>editNote</code>, <code>saveProseNote</code> and <code>openProseComposer</code> are gone.</td></tr>
+<tr><td>A mark</td><td><code>{ id, kind: "mark", n, target, rect, tag, text, panel }</code></td><td>Matches. A pin is a zero-size rect and an element click is the whole rect. <code>target</code> holds either <code>src</code> or <code>selector</code>, <code>region</code> and <code>label</code>. The number is taken on save, never on cancel.</td></tr>
+<tr><td>What a page may read</td><td><code>PageGrant.files</code> in <code>loopback.rs</code></td><td>Matches, and better than planned. The document and its captures are one map of path to digest, type and size limit. The plan had a document path plus a separate image list.</td></tr>
 <tr><td>What a page may touch</td><td><code>PageActions</code> in <code>page_grant.rs</code>, read from the <code>#lf-page</code> stamp</td><td>Matches. <code>images</code> is one more list on the manifest that already confines operations and the steer target.</td></tr>
-<tr><td>A page's pending reply</td><td><code>ReviewComments.syncPage</code>: opaque state plus item strings per <code>(path, buildID)</code></td><td><strong>Mismatch in the plan.</strong> Pictures went to a second message and a second store. See below.</td></tr>
-<tr><td>The message an agent receives</td><td><code>ChatDraft.wire</code> on Desktop and Mobile; <code>formatReplyMessage</code> on loopback</td><td><strong>Mismatch in the plan.</strong> Two shapes for the same reply, chosen by host.</td></tr>
-<tr><td>A mark</td><td>Proposed: <code>{ id, kind, n, target, rect, tag, text }</code></td><td>One type. A pin is a zero-size rect; an element click is the full rect. <strong>Gap:</strong> the plan never said when a mark starts to exist.</td></tr>
-<tr><td>An image saved for a Session</td><td><code>ops/session/image.rs</code> and <code>ChatImagePayload.save(in:)</code></td><td>Matches. Loopback reuses the Rust save through a shared <code>save_bytes_in</code>.</td></tr>
+<tr><td>A page's pending reply</td><td><code>ReviewComments.pageStates[path]</code>: build ID, opaque state, composites</td><td>Matches, and simpler than planned. See below.</td></tr>
+<tr><td>The message an agent receives</td><td><code>ChatDraft.wire</code> on Desktop and Mobile; <code>sendReview</code> on loopback</td><td>Matches in shape: saved paths as leading paragraphs, a blank line, then numbered items. The paths differ in form (see finding 1).</td></tr>
+<tr><td>An image saved for a Session</td><td><code>ops/session/image.rs</code> <code>save_bytes_in</code>; <code>ChatImagePayload.save(in:)</code></td><td>Matches. Loopback and <code>session.image.save</code> share one validator and one writer.</td></tr>
+<tr><td>Which pixels a mark refers to</td><td><code>build_id</code> hashes the body and each capture's SHA-256</td><td>Matches. Replacing a capture with a same-size file is a new build, so the old marks drop instead of pointing at new pixels.</td></tr>
 </tbody>
 </table>
 
 <h2 data-region="review-targets">Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section. This is the first pass and there is no built code to hold to targets.</p>
+<p><code>plan.md</code> had no <code>## Review targets</code> section going into this pass, and this
+pass adds none.</p>
 
-<h2 data-region="biggest-mismatch">Biggest mismatch: one pending reply, two stores</h2>
-<p>On Desktop and Mobile the page does not send. It tells Swift what it would send, and the composer
-sends later, possibly after the page has unmounted. Today that hand-off is one message:</p>
-
-<lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="545-556"></lf-file>
-<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="205-219"></lf-file>
-
-<p>The plan added a second message, <code>{ type: "composites" }</code>, a second dictionary
-<code>pageComposites</code>, and a third eviction function <code>syncComposites</code>. The items say
-which <code>#N</code> exist; the PNG shows them. Held apart, they can disagree, and each needs its own
-stale-build handling.</p>
+<h2 data-region="biggest-mismatch">Biggest mismatch: the plan's words, not the code</h2>
+<p>The largest gap left is between the plan's vocabulary and what was built. The plan still described
+a <code>PageKey(path, buildID)</code> dictionary. The compress pass replaced it with one record per
+path that carries its build ID, because only one build of a path can ever contribute to the pending
+reply. A second build of the same path was never a real state, only a key that had to be evicted.</p>
 
 <lf-component name="before-after">
 <slot name="before">
-<p><strong>Plan as written (proposed, not built)</strong></p>
-<pre>sync        { build_id, state, items }
-composites  { build_id, images }
+<p><strong>Before this branch</strong></p>
+<pre>pageStates[PageKey(path, buildID)] = state
 
-pageStates[PageKey]      = state
-pageComposites[PageKey]  = [PageComposite]
-
-evicted by: pageReady, syncPage, syncComposites</pre>
+a new build: find and remove stale keys
+  (removeStalePageStates)</pre>
 </slot>
 <slot name="after">
-<p><strong>Plan now (proposed, not built)</strong></p>
-<pre>sync  { build_id, state, items, composites? }
+<p><strong>At HEAD</strong></p>
+<pre>pageStates[path] = (buildID, state, composites)
 
-pages[PageKey] = (state, [PageComposite])
-
-evicted by: pageReady, syncPage</pre>
+a new build: the assignment replaces it</pre>
 </slot>
 </lf-component>
 
-<p>One constraint shapes the "after". Free-text answers post <code>sync</code> on every keystroke:</p>
-<lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="808-815"></lf-file>
-<p>A 2048 px PNG in base64 on each keystroke is megabytes of bridge traffic. So
-<code>composites</code> is present only when image marks changed since the last post. Absent means
-unchanged; an empty list means none. <code>saveState</code> awaits the canvas render before posting,
-so text and picture always arrive together.</p>
+<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="170-220"></lf-file>
+
+<p>Text and pictures leave together on rebuild, on send, and when the last item is removed. The
+noun inventory in <code>plan.md</code> now says this, and lists <code>GrantedFile</code>.</p>
+
+<p>The same collapse on the loopback side:</p>
+<lf-diff path="rust/loopflow/src/server/loopback.rs" lines="118-132"></lf-diff>
 
 <h2 data-region="findings">Findings</h2>
+<p>All are below the bar for another implementation pass. They sit under
+<code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
 
-<h3>1. Composites ride on <code>sync</code>. This work, applied to the plan.</h3>
-<p>Described above. Removes one bridge message, one dictionary, and one eviction path.</p>
-
-<h3>2. One message shape from every host. This work, applied to the plan.</h3>
-<p>Desktop and Mobile already define how attachments meet text:</p>
-<lf-file path="swift/Loopflow/Views/Chat/ChatDraft.swift" lines="12-17"></lf-file>
-<p>An image attachment's wire form is its bare path. The plan had loopback instead append
-<code>marked-up `src`: path</code> to the end of the one-line body. An agent would read two formats
-for the same reply. Loopback now builds the Desktop shape: saved paths as leading paragraphs, a
-blank line, then the numbered items. The file stem (<code>src</code> stem plus <code>-marked</code>)
-ties each PNG to its capture.</p>
-
-<h3>3. A mark exists when its editor saves with a tag or text. This work, applied to the plan.</h3>
-<p>Images are markable without entering a mode, so every stray click on a screenshot opens the
-editor. The plan said a tag alone is complete but not whether a bare box is, or when <code>#N</code>
-is taken. Now: Save needs a tag or text, and cancel discards the shape without taking a number.</p>
-
-<h3>4. Inlining images as <code>data:</code> URLs was not considered. Recorded in the noun inventory.</h3>
-<p>It would make the page self-contained and delete <code>StampedImage</code>, loopback image
-serving, and the <code>image</code> bridge message. It fails on a real limit: Desktop and Mobile read
-the page as a text file capped at 1,000,000 bytes, and one Retina capture exceeds that in base64.
-<code>StampedImage</code> survives, with the reason now written down.</p>
-
-<h3>5. A stale rationale. Corrected in the plan.</h3>
-<p>The one-line carrier was justified by TUI PTY insertion. <code>SessionChatModel.submit</code> is the
-only caller of <code>ReviewComments.insert</code>; nothing inserts into a PTY. The decision stands
-for a different reason: page items and code-line notes share <code>ReviewComment.message</code>.</p>
-
-<h2 data-region="deferred">Deferred to ship-review</h2>
 <table>
 <thead><tr><th>Finding</th><th>Kind</th><th>Cost to change</th></tr></thead>
 <tbody>
-<tr><td>Each mark line carries two numbers: position <code>(n)</code> and page-stable <code>#N</code>. "2" can mean either.</td><td>This work, QA check</td><td>Lettered badges would separate them; the brief asks for numbered pins.</td></tr>
-<tr><td>The cap of 64 saves per grant can fail a long review.</td><td>This work, for <code>security-review</code></td><td>Drop the counter, or name the cap in the dock error.</td></tr>
-<tr><td>Images mark without a mode; elements need Mark mode.</td><td>Held tension</td><td>One rule is simpler to explain; mode-less images are a step shorter.</td></tr>
-<tr><td>Loopback saves under the page's directory; Desktop under the Session's checkout.</td><td>Note, speculative</td><td>Matters only if a steered Work's Session sits on another Machine. No real case found.</td></tr>
-<tr><td>A failed steer after upload leaves orphan PNGs in scratch.</td><td>Note</td><td>None taken; scratch attachments are disposable.</td></tr>
+<tr><td><strong>1. Saved paths differ in form by host.</strong> Loopback puts an absolute path in the message. Desktop and Mobile put the checkout-relative <code>.lf/scratch/attachments/…</code> path. The example in <code>docs/surfaces.md</code> shows the relative form only. Both are readable by the steered Session.</td><td>This work, note</td><td>One sentence in the docs, or drop the <code>directory.join</code> in <code>handle_attachment</code>. Absolute is the safer form when the page's directory is not the Session's working directory.</td></tr>
+<tr><td><strong>2. Element selectors name the compiled HTML.</strong> A selector such as <code>main.lf-page &gt; section:nth-of-type(2) &gt; p</code> counts elements after components and diffs expand, so it does not index into the <code>.page.html</code> the agent wrote. <code>data-region</code> and the 60-character label carry the location in authored terms.</td><td>Note</td><td>None taken. Check in QA that agents find the element from region and label. If not, cite the source line the compiler already tracks.</td></tr>
+<tr><td><strong>3. Two numbers per mark line.</strong> Position <code>(n)</code> and page-stable <code>#N</code>. "2" can mean either.</td><td>This work, QA check</td><td>Lettered badges would separate them. The brief asks for numbered pins.</td></tr>
+<tr><td><strong>4. Images mark without a mode; elements need Mark mode.</strong></td><td>Held tension</td><td>One rule is simpler to explain. Mode-less images are a step shorter. Watch for stray pins from Mobile taps.</td></tr>
+<tr><td><strong>5. The loopback server reads a file through a command module.</strong> <code>read_page_file</code> lives in <code>lf/commands/page.rs</code> and <code>loopback.rs</code> calls it. <code>page_grant.rs</code> already imports from <code>lf::commands</code>, so this follows an existing direction.</td><td>Note for <code>tech-review</code></td><td>Move the function if the architecture check objects.</td></tr>
+<tr><td><strong>6. Cap of 64 saves per grant.</strong> The dock names the cap and how to reopen.</td><td>Kept constraint</td><td>Drop the counter if a long review hits it.</td></tr>
+<tr><td><strong>7. A failed steer after upload leaves PNGs in scratch.</strong></td><td>Note</td><td>None taken. Scratch attachments are disposable.</td></tr>
+<tr><td><strong>8. <code>PageActions.images</code> defaults to empty when absent.</strong> Pages compiled before this change keep steering. The stamp is not a wire DTO.</td><td>Kept constraint</td><td>Remove the default once old pages no longer matter.</td></tr>
 </tbody>
 </table>
 
 <h2 data-region="open-questions">Open questions</h2>
-<p>None that block. The three applied changes are logged as items 9 to 11 in
-<code>.lf/scratch/questions.md</code> with what was passed over.</p>
+<p>None that block. No choice in this change is irreversible once shipped.</p>

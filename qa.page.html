@@ -1,0 +1,15 @@
+<section data-tab="QA">
+<h1>QA: visual region and element marks</h1>
+<h2>Walked</h2>
+<ul>
+<li><code>uv run --with playwright python .lf/qa/review-marks.py</code> (Chrome, checkout runtime and CSS): exit 0.</li>
+<li><code>target/debug/lf page build marks-demo.page.html</code>: builds <code>marks-demo.html</code>, exit 0.</li>
+</ul>
+<h2>Fixed</h2>
+<p>Nothing needed fixing.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Desktop and Mobile rendered screenshots (Dark, Light, Terracotta) and the Simulator pass: not run in this headless session, so the Swift UI gate is incomplete.</li>
+<li>Live loopback upload with a private server, and remote Desktop: not exercised.</li>
+</ul>
+</section>

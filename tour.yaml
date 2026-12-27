@@ -1,0 +1,17 @@
+at: 0d6108ba208163415f186c069e9c770d13cae916
+first:
+  - path: swift/LoopflowDesign/Themes/README.md
+    why: the one resolution order, in prose
+  - path: swift/LoopflowDesign/Tokens/ThemeChoice.swift
+    why: the shared resolver both surfaces call
+  - path: swift/LoopflowMac/Design/AppearanceStore.swift
+    why: Desktop now derives selection and notice from it
+  - path: swift/LoopflowMobile/MachineThemeAnswer.swift
+    why: Mobile uses the same resolver
+  - path: rust/loopflow-execution/src/engine/config/theme.rs
+    why: Machine always sends default-named themes
+  - path: swift/LoopflowTests/ThemeChoiceTests.swift
+    why: resolver cases
+hide:
+  - path: docs/
+    why: one-line doc sync

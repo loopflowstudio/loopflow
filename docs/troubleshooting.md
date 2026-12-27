@@ -300,9 +300,12 @@ lf run ls --work <ID>
 ## Checkout missing or removed
 
 If a Run reports `Checkout missing at <path>` or `Removed from Repositories
-(<path>)`, reconnect the repository on the Machine that runs the Work.
-Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
-use the repository ID printed in the error.
+(<path>)`, reconnect the repository on the Machine that runs the Work. A
+checkout is missing whenever its saved path holds no main Git checkout—whether
+the path is gone or something else now sits there (such as an empty folder,
+regular file, subdirectory of another repository, or linked worktree). Open
+[Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or use the
+repository ID printed in the error.
 
 - For a moved checkout, choose **Reconnect** when Loopflow found it inside
   the portfolio folder, choose **Locate…** for a path elsewhere, or run
@@ -312,6 +315,8 @@ use the repository ID printed in the error.
 - For a deleted checkout, run the suggested `git clone` command if available.
   Enter the clone and run `lf repo --relocate <repo-id>`. Use
   `lf repo --bind <repo-id>` if this Machine never registered the repository.
+- To forget the registration instead, choose **Remove** on the missing row; it
+  never deletes files or folders at the saved path.
 
 Retry the Run after reconnecting.
 

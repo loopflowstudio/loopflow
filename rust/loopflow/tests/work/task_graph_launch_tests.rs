@@ -5054,7 +5054,7 @@ esac
         .execute(
             "UPDATE tasks SET planning_pull_request=?1 WHERE id=?2",
             [
-                r#"{"number":42,"url":"https://github.com/fixture/repo/pull/42","phase":"open"}"#,
+                r#"{"number":42,"url":"https://github.com/fixture/repo/pull/42","phase":"open","merged_at":null}"#,
                 task.id.as_str(),
             ],
         )

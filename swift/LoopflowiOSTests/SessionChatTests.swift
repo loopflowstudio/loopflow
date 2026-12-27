@@ -552,8 +552,12 @@ final class SessionChatTests: XCTestCase {
             }
         }
 
+        // Hosting an active deck starts a new Work observation. Let its first
+        // reading replace the fixture's before disconnecting.
+        let baseline = fixture.feed.reading
         ViewHosting.host(view: root.environment(\.scenePhase, .active))
         defer { ViewHosting.expel() }
+        try await Self.until { fixture.feed.reading > baseline }
         try root.inspect().find(button: fixture.task.title).tap()
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         try await Self.until { stream.isLive }

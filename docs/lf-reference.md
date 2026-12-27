@@ -108,6 +108,7 @@ directly. `lf flow ls` marks Flows that publish or land (`workflow.delivery` is
 ```bash
 lf open LOO-12 --tab                                 # Work selector, Session ID, or loopflow:// URL
 lf open session_4ab --machine code-1 --tab           # Session on another Machine
+lf open --host rex --scope loopflow/platform         # one named session for `all`, `<repo>`, or `<repo>/<wave>`
 lf resume LOO-12                                     # attach where the Session lives (no silent moves)
 lf steer session_675c "keep the retry budget at 3"   # direct a Work or Session
 lf usage LOO-12                                      # cross-Machine Hub spend rollup for LOO-12

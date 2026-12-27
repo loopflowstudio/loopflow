@@ -1,10 +1,7 @@
-//! Fresh native workspaces. Every `lf open --workspace` launches a repository's
-//! or Wave's started Task tabs, once, in a new Rex session, Herdr workspace or
-//! cmux group: each tab is the Task's Session. The host owns them afterwards: LF
-//! records no host, container, tab, layout or creation state.
+//! Fresh native overviews. Hosts own the layout after creation.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
@@ -12,22 +9,13 @@ use serde_json::Value;
 use super::{
     cmux, herdr, rex::Rex, OpenArgs, OpenHost, OpenReceipt, OpenReport, OpenStatus, Resolved,
 };
-use loopflow_model::durable::{MachineId, RepositoryId};
-use loopflow_model::id::WaveId;
-use loopflow_storage::sqlite::selections::WorkspaceTask;
+use super::{ContextExplanation, ContextFact, Registered, Store};
+use loopflow_model::durable::RepositoryId;
+use loopflow_storage::sqlite::work_tree::{WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 
-/// Where a Task's tab opens: its recorded checkout, else the repository.
-fn tool_cwd<'a>(task: &'a WorkspaceTask, repo: &'a Path) -> &'a Path {
-    task.checkout
-        .as_deref()
-        .map(Path::new)
-        .filter(|cwd| cwd.is_dir())
-        .unwrap_or(repo)
-}
-
 fn label(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(80).collect()
+    text.chars().filter(|c| !c.is_control()).take(128).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -46,7 +34,7 @@ enum Native {
 #[derive(Debug, Clone)]
 struct Container {
     id: Option<String>,
-    /// Herdr creates a workspace with one empty tab; the first Task fills it.
+    /// Herdr creates a workspace with one empty tab for the first conversation.
     spare_tab: Option<String>,
 }
 
@@ -67,14 +55,6 @@ impl Native {
             OpenHost::Cmux => Self::Cmux(cmux::Cmux::local()?),
             other => bail!("{} has no native workspace renderer", other.label()),
         })
-    }
-
-    fn open_host(&self) -> OpenHost {
-        match self {
-            Self::Rex(_) => OpenHost::Rex,
-            Self::Herdr(_) => OpenHost::Herdr,
-            Self::Cmux(_) => OpenHost::Cmux,
-        }
     }
 
     fn block(&self, label: &str, cwd: &Path, argv: Vec<String>) -> Value {
@@ -116,7 +96,7 @@ impl Native {
         }
     }
 
-    /// Add one Task tab (or Wave conversation tab) with its splits.
+    /// Add one conversation to the container.
     fn add_tab(
         &self,
         container: &mut Container,
@@ -151,20 +131,6 @@ impl Native {
         }
     }
 
-    /// Add one Task's tab: its Session, attached by `lf open --task <id> --here`'s
-    /// rules, so an ended Session starts its provider as the tab opens.
-    fn add_task_tab(
-        &self,
-        repo: &Path,
-        container: &mut Container,
-        task: &WorkspaceTask,
-    ) -> Result<String> {
-        let cwd = tool_cwd(task, repo);
-        let argv = lf_argv(cwd, &["--work", task.id.as_str(), "open", "--here"])?;
-        let layout = self.block("Conversation", cwd, argv);
-        self.add_tab(container, &task.title, cwd, layout)
-    }
-
     fn focus(&self, container: &Container, tab: &str) -> String {
         let result = match self {
             Self::Rex(rex) => rex.focus(
@@ -182,194 +148,307 @@ impl Native {
 // Opening
 // ---------------------------------------------------------------------------
 
-pub(super) fn run(
-    cli: &crate::lf::Cli,
-    args: &OpenArgs,
-    target: &Resolved,
-    host: OpenHost,
-) -> Result<()> {
-    loopflow_execution::store::read_existing_registry()?.context("Work registry is unavailable")?;
-    let store = loopflow_execution::store::open_sqlite(
-        &loopflow_execution::store::database_path_from_env()?,
-    )?;
-    let report = open_machines(&store, host, target, args).unwrap_or_else(|error| OpenReport {
-        receipts: vec![failed(target, host, format!("{error:#}"))],
-        unknown: Vec::new(),
+/// The root of a native overview. A repository or Wave adds its children
+/// after its own conversation. The portfolio has no conversation of its own.
+enum OpenScope {
+    All,
+    Area(Box<Resolved>),
+}
+
+fn active_paths(store: &SqliteStore) -> Result<Vec<PathBuf>> {
+    let mut paths = store.active_repository_paths()?;
+    paths.sort_by(|a, b| {
+        super::folder_name(a)
+            .cmp(&super::folder_name(b))
+            .then(a.cmp(b))
     });
-    if cli.json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        for receipt in &report.receipts {
-            println!(
-                "{}: {}{}",
-                receipt.label,
-                receipt.reason.as_deref().unwrap_or("opened"),
-                receipt
-                    .destination
-                    .as_ref()
-                    .map(|id| format!(" ({id})"))
-                    .unwrap_or_default()
-            );
+    let mut seen = BTreeSet::new();
+    paths.retain(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())));
+    Ok(paths)
+}
+
+fn open_wave(store: &Store, path: &Path, name: &str) -> Result<WorkRow> {
+    anyhow::ensure!(
+        !name.split('/').any(str::is_empty),
+        "Expected <repo>/<wave>"
+    );
+    store
+        .sqlite
+        .work_at(&path.to_string_lossy(), name)?
+        .filter(|row| row.short_name.is_some() && row.ended_at.is_none() && row.identifier == name)
+        .with_context(|| format!("No open Wave named {name} in {}", path.display()))
+}
+
+fn area(
+    store: &Store,
+    path: &Path,
+    wave: Option<WorkRow>,
+    registered: &[Registered],
+) -> Result<Resolved> {
+    let mut context = ContextExplanation::empty();
+    context.repository_path = ContextFact::bound(path.display(), "registry");
+    super::describe_target(Some(store), &context, None, None, registered, wave)
+}
+
+impl OpenScope {
+    fn resolve(
+        cli: &crate::lf::Cli,
+        args: &OpenArgs,
+        store: Option<&Store>,
+        registered: &[Registered],
+    ) -> Result<Self> {
+        let Some(scope) = &args.scope else {
+            return Ok(Self::Area(Box::new(super::overview(cli, &args.selection)?)));
+        };
+        if scope == "all" {
+            return Ok(Self::All);
         }
-        super::print_unknown(&report.unknown);
+        let (repo, wave) = scope
+            .split_once('/')
+            .map_or((scope.as_str(), None), |(repo, wave)| (repo, Some(wave)));
+        let store = store.context("Work registry is unavailable")?;
+        let mut paths = active_paths(&store.sqlite)?;
+        paths.retain(|path| super::folder_name(path) == Some(repo));
+        let path = match paths.as_slice() {
+            [path] => path,
+            [] => bail!("No active repository named {repo} is registered on this Machine"),
+            _ => {
+                let choices = paths
+                    .iter()
+                    .map(|path| {
+                        super::fallback_text(&[
+                            "lf".into(),
+                            "--cwd".into(),
+                            path.display().to_string(),
+                            "open".into(),
+                            "--workspace".into(),
+                        ])
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                bail!("Several repositories are named {repo}. Choose one:\n{choices}")
+            }
+        };
+        anyhow::ensure!(
+            path.is_dir(),
+            "Repository directory is missing: {}",
+            path.display()
+        );
+        let wave = wave.map(|name| open_wave(store, path, name)).transpose()?;
+        let mut target = area(store, path, wave, registered)?;
+        target.overview = true;
+        Ok(Self::Area(Box::new(target)))
     }
-    // The inter-Machine reader transports per-item failure receipts as data.
-    if args.local_workspace {
-        return Ok(());
+
+    fn name(&self) -> String {
+        match self {
+            Self::All => "all".into(),
+            Self::Area(target) => match target.wave_name() {
+                Some(wave) => format!("{}/{wave}", target.url.repository),
+                None => target.url.repository.clone(),
+            },
+        }
+    }
+
+    fn tabs(
+        self,
+        store: Option<&Store>,
+        registered: &[Registered],
+        unknown: &mut Vec<String>,
+    ) -> Result<Vec<Resolved>> {
+        let mut tabs = Vec::new();
+        let Self::Area(mut target) = self else {
+            if let Some(store) = store {
+                for path in active_paths(&store.sqlite)? {
+                    if path.is_dir() {
+                        tabs.push(area(store, &path, None, registered)?);
+                    } else {
+                        unknown.push(format!("Missing repository directory: {}", path.display()));
+                    }
+                }
+            }
+            return Ok(tabs);
+        };
+        target.overview = false;
+        let wave = target.wave.as_ref().map(|wave| wave.id.clone());
+        let path = target.repository_path.clone();
+        let repository = target.repository_id.clone();
+        tabs.push(*target);
+        let (Some(store), Some(repository)) = (store, repository) else {
+            return Ok(tabs);
+        };
+        let sqlite = &store.sqlite;
+        if wave.is_none() {
+            let query = WorkListQuery {
+                named: true,
+                depth: Some(1),
+                ..Default::default()
+            };
+            for row in sqlite.work_list(&path.to_string_lossy(), &query)? {
+                tabs.push(area(store, &path, Some(row.work), registered)?);
+            }
+        }
+        let mut context = ContextExplanation::empty();
+        context.repository_path = ContextFact::bound(path.display(), "registry");
+        let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
+        context.machine = ContextFact::bound(&local, "local");
+        for task in
+            sqlite.open_workspace_tasks(&RepositoryId::parse(&repository)?, wave.as_ref())?
+        {
+            let route = match loopflow_execution::store::ownership::task_execution_route(
+                sqlite, &task.id,
+            ) {
+                Ok(route) => route,
+                Err(error) => {
+                    unknown.push(format!(
+                        "{}: execution Machine unavailable: {error}",
+                        task.title
+                    ));
+                    continue;
+                }
+            };
+            context.task = ContextFact::bound(&task.id, "registry");
+            context.execution_machine = ContextFact::bound(&route.machine_id, "route");
+            let cwd = task
+                .checkout
+                .filter(|_| route.machine_id == local)
+                .map(PathBuf::from);
+            tabs.push(super::describe_target(
+                Some(store),
+                &context,
+                None,
+                cwd,
+                registered,
+                None,
+            )?);
+        }
+        Ok(tabs)
+    }
+}
+
+pub(super) fn run(cli: &crate::lf::Cli, args: &OpenArgs, explain: bool) -> Result<()> {
+    let preview = explain || args.selection.link;
+    let mut route = super::route(args.selection.host);
+    if args.available {
+        return if preview {
+            super::print_links(cli, super::available(cli)?, &args.selection, route)
+        } else {
+            super::open_available(cli, args)
+        };
+    }
+
+    let store = loopflow_execution::store::read_existing_registry()?;
+    let store = store.as_ref();
+    let registered = super::registered(store)?;
+    let scope = OpenScope::resolve(cli, args, store, &registered)?;
+    let host = route.host.expect("host selection always names a host");
+    if !explain && args.selection.link {
+        if let OpenScope::Area(target) = scope {
+            return super::print_links(cli, (vec![*target], vec![]), &args.selection, route);
+        }
     }
     anyhow::ensure!(
-        !report
-            .receipts
-            .iter()
-            .any(|r| r.status == OpenStatus::Failed),
-        "Some workspace items could not be opened; successful native work was retained"
+        args.selection.server.is_none() || host == OpenHost::Rex,
+        "--server selects a Rex server"
     );
-    Ok(())
-}
-
-fn failed(target: &Resolved, host: OpenHost, reason: String) -> OpenReceipt {
-    target.receipt(Some(host), None, OpenStatus::Failed, Some(reason))
-}
-
-fn open_machines(
-    store: &SqliteStore,
-    host: OpenHost,
-    target: &Resolved,
-    args: &OpenArgs,
-) -> Result<OpenReport> {
-    let repository = target
-        .repository_id
-        .as_deref()
-        .context("Repository has no Work identity")?;
-    let repository = RepositoryId::parse(repository)?;
-    let wave = target
-        .wave
-        .as_ref()
-        .map(|wave| {
-            store
-                .resolve_wave_id(wave, Some(&target.repository_path.to_string_lossy()))?
-                .context("Wave is unavailable")
-        })
-        .transpose()?;
-    let local = loopflow_execution::store::machines::local_machine(store)?.id;
-    let tasks = store.open_workspace_tasks(&repository, wave.as_ref())?;
-    let routed = route(store, &tasks, &local);
+    if host == OpenHost::Desktop {
+        let OpenScope::Area(target) = scope else {
+            bail!("Desktop does not support --scope all");
+        };
+        if explain {
+            return super::print_links(cli, (vec![*target], vec![]), &args.selection, route);
+        }
+        return super::desktop_overview(cli, args, &target);
+    }
+    anyhow::ensure!(
+        matches!(host, OpenHost::Rex | OpenHost::Herdr | OpenHost::Cmux)
+            || (explain && args.selection.host == OpenHost::Auto && host == OpenHost::Terminal)
+            || args.selection.link,
+        "{} does not support workspaces",
+        host.label()
+    );
+    let name = label(&scope.name());
+    let mut unknown = Vec::new();
+    let mut tabs = scope.tabs(store, &registered, &mut unknown)?;
+    for tab in &mut tabs {
+        if let Some(wave) = &tab.wave {
+            tab.label.clone_from(&wave.identifier);
+        }
+    }
+    if preview {
+        route.reason = format!("{} in {name}", route.reason);
+        return super::print_links(cli, (tabs, unknown), &args.selection, route);
+    }
+    let Some(first) = tabs.first() else {
+        return super::print_report(
+            OpenReport {
+                receipts: vec![OpenReceipt {
+                    label: name,
+                    url: String::new(),
+                    host: Some(host),
+                    destination: None,
+                    container: None,
+                    status: OpenStatus::Opening,
+                    reason: Some("No active repositories on disk. Nothing was created.".into()),
+                    fallback_argv: vec!["lf".into(), "open".into(), "--scope".into(), "all".into()],
+                }],
+                unknown,
+            },
+            cli.json,
+        );
+    };
+    let opened = Native::resolve(host, args.selection.server.as_deref()).and_then(|native| {
+        let container = native.create_container(&name, &first.repository_path)?;
+        Ok((native, container))
+    });
+    let (native, mut container) = match opened {
+        Ok(pair) => pair,
+        Err(error) => {
+            let mut receipt = first.receipt(
+                Some(host),
+                None,
+                OpenStatus::Failed,
+                Some(format!("{error:#}")),
+            );
+            receipt.label = name;
+            return super::print_report(
+                OpenReport {
+                    receipts: vec![receipt],
+                    unknown,
+                },
+                cli.json,
+            );
+        }
+    };
     let mut receipts = Vec::new();
-    let mut unknown = routed.unknown;
-    if !args.local_workspace {
-        for peer in routed.peers {
-            match remote_open(store, host, &peer, repository.as_str(), wave.as_ref(), args) {
-                Ok(mut report) => {
-                    receipts.append(&mut report.receipts);
-                    unknown.append(&mut report.unknown);
-                }
-                Err(error) => receipts.push(failed(
-                    target,
-                    host,
-                    format!("Machine {peer}: {error:#}; no local fallback"),
-                )),
+    let mut focused = args.no_focus;
+    for target in tabs {
+        let mut receipt = target.receipt(Some(host), None, OpenStatus::Opening, None);
+        receipt.container = container.id.clone();
+        let cwd = target.cwd();
+        let work = target
+            .task
+            .as_ref()
+            .map(|task| task.id.as_str())
+            .or_else(|| target.wave.as_ref().map(|wave| wave.id.as_str()));
+        let argv = match work {
+            Some(id) => lf_argv(cwd, &["--work", id, "open", "--here"]),
+            None => lf_argv(cwd, &["open", "--here"]),
+        };
+        let opened = argv.and_then(|argv| {
+            let layout = native.block("Conversation", cwd, argv);
+            native.add_tab(&mut container, &target.label, cwd, layout)
+        });
+        if let Ok(tab) = &opened {
+            if !focused {
+                focused = true;
+                receipt.reason = Some(native.focus(&container, tab));
             }
         }
+        settle_receipt(&mut receipt, opened);
+        receipts.push(receipt);
     }
-    if !routed.local.is_empty() {
-        let result = Native::resolve(host, args.selection.server.as_deref())
-            .and_then(|native| launch(store, &native, target, wave.as_ref(), args, &routed.local));
-        match result {
-            Ok(mut opened) => receipts.append(&mut opened),
-            Err(error) => receipts.push(failed(target, host, format!("{error:#}"))),
-        }
-    } else if receipts.is_empty() {
-        receipts.push(target.receipt(
-            Some(host),
-            None,
-            OpenStatus::Opening,
-            Some("No started, unfinished Tasks to open here; nothing was created".into()),
-        ));
-    }
-    Ok(OpenReport { receipts, unknown })
-}
-
-/// Route unfinished Tasks by the Machine that runs them. Another
-/// Machine decides for itself which of its Tasks started; an unknown route never
-/// becomes a local tab.
-#[derive(Default)]
-struct Routed<'a> {
-    local: Vec<&'a WorkspaceTask>,
-    peers: BTreeSet<String>,
-    unknown: Vec<String>,
-}
-
-fn route<'a>(store: &SqliteStore, tasks: &'a [WorkspaceTask], local: &MachineId) -> Routed<'a> {
-    let mut routed = Routed::default();
-    for task in tasks {
-        match loopflow_execution::store::ownership::task_execution_route(store, &task.id) {
-            Ok(route) if route.machine_id == *local => {
-                if task.started_here {
-                    routed.local.push(task);
-                }
-            }
-            Ok(route) => {
-                routed.peers.insert(route.machine_id.to_string());
-            }
-            Err(error) => routed.unknown.push(format!(
-                "{}: execution Machine unavailable: {error}",
-                task.title
-            )),
-        }
-    }
-    routed
-}
-
-/// Ask `machine` for its part of the overview.
-fn remote_open(
-    store: &SqliteStore,
-    host: OpenHost,
-    machine: &str,
-    repository: &str,
-    wave: Option<&WaveId>,
-    args: &OpenArgs,
-) -> Result<OpenReport> {
-    let machine = loopflow_execution::store::machines::machines(store)?
-        .into_iter()
-        .find(|entry| entry.id.as_str() == machine)
-        .context("Task execution Machine has no configured route")?;
-    let mut argv = vec![
-        "open".into(),
-        "--workspace".into(),
-        "--host".into(),
-        host.label().to_lowercase(),
-        "--local-workspace".into(),
-        "--json".into(),
-    ];
-    if let Some(wave) = wave {
-        argv.extend(["--work".into(), wave.to_string()]);
-    }
-    if let Some(agent) = loopflow_execution::config::agent_override() {
-        argv.extend(["--agent".into(), agent]);
-    }
-    if args.no_focus {
-        argv.push("--no-focus".into());
-    }
-    let bytes =
-        loopflow_execution::runtime::block_on(loopflow_execution::machine::ssh::request_with_env(
-            &machine,
-            &argv,
-            None,
-            &[(loopflow_execution::machine::ssh::REPO_ID_ENV, repository)],
-            false,
-        ))?;
-    serde_json::from_slice(&bytes)
-        .context("Remote workspace receipt is unavailable; creation may have succeeded")
-}
-
-fn container_name(store: &SqliteStore, target: &Resolved, wave: Option<&WaveId>) -> Result<String> {
-    if let Some(wave) = wave.map(|id| store.get_wave(id)).transpose()?.flatten() {
-        return Ok(wave.slug().to_owned());
-    }
-    Ok(target.repository_path.file_name().map_or_else(
-        || target.label.clone(),
-        |name| name.to_string_lossy().into_owned(),
-    ))
+    super::print_report(OpenReport { receipts, unknown }, cli.json)
 }
 
 /// One conversation tab, independent of any saved Task layout.
@@ -392,45 +471,6 @@ pub(super) fn conversation_tab(
     let mut receipt = target.receipt(Some(host), Some(tab), OpenStatus::Opening, reason);
     receipt.container = container.id;
     Ok(receipt)
-}
-
-fn launch(
-    store: &SqliteStore,
-    native: &Native,
-    target: &Resolved,
-    wave: Option<&WaveId>,
-    args: &OpenArgs,
-    local_tasks: &[&WorkspaceTask],
-) -> Result<Vec<OpenReceipt>> {
-    let host = native.open_host();
-    let repo = target.repository_path.as_path();
-    let mut container = native.create_container(&container_name(store, target, wave)?, repo)?;
-    let mut receipts = Vec::new();
-    let mut focused = args.no_focus;
-    for task in local_tasks {
-        let mut receipt = target.receipt(Some(host), None, OpenStatus::Opening, None);
-        receipt.container = container.id.clone();
-        receipt.label = format!("{} · {}", task.identifier, task.title);
-        receipt.url = loopflow_execution::work::link::WorkUrl::new(
-            target.url.repository.clone(),
-            loopflow_execution::work::link::WorkTarget::Task(task.identifier.clone()),
-        )
-        .to_string();
-        let opened = native
-            .add_task_tab(repo, &mut container, task)
-            .inspect(|tab| {
-                let showing = if focused {
-                    "Focus preserved".into()
-                } else {
-                    focused = true;
-                    native.focus(&container, tab)
-                };
-                receipt.reason = Some(format!("Created a new Task tab; {showing}"));
-            });
-        settle_receipt(&mut receipt, opened);
-        receipts.push(receipt);
-    }
-    Ok(receipts)
 }
 
 /// Record a tab's native result. A lost reply is reported, never retried.

@@ -389,6 +389,14 @@ impl Cli {
             self.work = self.work.take().or(self.task.take()).or(self.wave.take());
         }
         if let Some(Commands::Open(open)) = &mut self.command {
+            if open.scope.is_some()
+                && (self.work.is_some() || self.task.is_some() || self.wave.is_some())
+            {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "--scope cannot be combined with --work, --task or --wave",
+                ));
+            }
             if open.selection.machine.is_some()
                 && (open.selection.session.is_none()
                     || self.task.is_some()
@@ -3161,6 +3169,23 @@ mod tests {
 
     #[test]
     fn workspace_options_belong_to_open_and_exclude_one_conversation_modes() {
+        for flag in [
+            "--here",
+            "--tab",
+            "--focus",
+            "--workspace",
+            "--available",
+            "target",
+        ] {
+            assert!(Cli::try_parse_from(["lf", "open", "--scope", "all", flag]).is_err());
+        }
+        for flag in ["--session", "--machine", "--work", "--task", "--wave"] {
+            assert!(
+                Cli::try_parse_from(["lf", "open", "--scope", "all", flag, "other"])
+                    .and_then(Cli::checked)
+                    .is_err()
+            );
+        }
         for flags in [
             ["--here", "--tab"],
             ["--here", "--focus"],

@@ -9,6 +9,7 @@ pub struct StoreRevisions {
     pub planning: i64,
     pub sessions: i64,
     pub graphs: i64,
+    pub runs: i64,
     pub processes: i64,
     /// Session history and turns in `history.db`. Moves at every turn's
     /// start and end; only a read that names `history.*` waits on it.
@@ -42,6 +43,7 @@ impl Revisions {
             planning: domain(Self::PLANNING),
             sessions: domain("sessions"),
             graphs: domain("graphs"),
+            runs: domain("runs"),
             processes: domain("processes"),
             history: domain("history"),
         }

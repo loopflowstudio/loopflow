@@ -230,7 +230,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 - `WorkScopes.canScope` admits open repositories and open Work with open children. **Agents** includes live Waiting, Working and Stopped Work, even without a Session.
 - Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
-- Content typography rule (`Old Standard TT` reserved for standalone full-canvas editorial views plus the scoped Desktop `RepositoryRow` Repository-title exception in neutral `text` ink; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
+- [Typography](../DESIGN.md#mac-type-ramp) and tone. Reserve `Old Standard TT` for full-canvas editorial views and Desktop Repository titles (`PlaceTitle`). Use Atkinson semibold `headerTitle` in `WindowHeader`, a quiet `MetaLine` in the docked `Brief`, Atkinson with `.monospacedDigit()` for counts and Spline Sans Mono for machine bytes. Waiting is amber and Working is a hollow neutral mark.
 
 ### Mobile interaction & frame
 

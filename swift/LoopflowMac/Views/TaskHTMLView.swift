@@ -11,28 +11,34 @@ import WebKit
 struct TaskHTMLBridge {
     let comments: ReviewComments
     let path: String
-    var localDirectoryOverride: @MainActor () async throws -> String? = { nil }
-    var sendOperation: @MainActor (JSONValue, String?) async throws -> RawJSON = { operation, requestID in
-        try await ServerClient.rawOperation(operation, requestID: requestID)
-    }
+    let readImage: ReviewPageBridge.ReadImage
+    let localDirectoryOverride: @MainActor () async throws -> String?
 
     var savedState: JSONValue? { comments.savedPageState(path: path) }
+}
 
-    func makeMessageHandler() -> any WKScriptMessageHandlerWithReply {
-        LoopflowScriptMessageHandler(bridge: self)
+@MainActor
+private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    let page: ReviewPageBridge
+    let localDirectoryOverride: @MainActor () async throws -> String?
+
+    init(bridge: TaskHTMLBridge, html: String) {
+        page = ReviewPageBridge(comments: bridge.comments, path: bridge.path, html: html, readImage: bridge.readImage)
+        localDirectoryOverride = bridge.localDirectoryOverride
     }
 
-    func handle(
-        _ body: Any,
-        confirm: @MainActor (JSONValue) async -> Bool = { _ in false }
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
-        guard let payload = body as? [String: Any],
+        guard message.frameInfo.isMainFrame else { return (NSNull(), nil) }
+        guard let payload = message.body as? [String: Any],
               let type = payload["type"] as? String else {
             return (nil, "Invalid bridge message")
         }
         switch type {
-        case "ready", "sync":
-            return (ReviewPageBridge(comments: comments, path: path).reply(to: payload), nil)
+        case "ready", "sync", "image":
+            return (await page.reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
@@ -44,8 +50,10 @@ struct TaskHTMLBridge {
                     fields["directory"] = .string(directory)
                 }
                 let operation = JSONValue.object(fields)
-                guard await confirm(operation) else { return (["cancelled": true], nil) }
-                let raw = try await sendOperation(operation, payload["idempotency_key"] as? String)
+                guard await Self.confirmOperation(operation, in: message.webView?.window) else {
+                    return (["cancelled": true], nil)
+                }
+                let raw = try await ServerClient.rawOperation(operation, requestID: payload["idempotency_key"] as? String)
                 let result = try JSONSerialization.jsonObject(with: raw.bytes, options: .fragmentsAllowed)
                 return (["result": result], nil)
             } catch {
@@ -65,7 +73,7 @@ struct TaskHTMLBridge {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    fileprivate static func confirmOperation(_ operation: JSONValue, in window: NSWindow?) async -> Bool {
+    private static func confirmOperation(_ operation: JSONValue, in window: NSWindow?) async -> Bool {
         guard let window, window.attachedSheet == nil,
               case .string(let kind) = operation["kind"] else { return false }
         let encoder = JSONEncoder()
@@ -89,24 +97,6 @@ struct TaskHTMLBridge {
             alert.beginSheetModal(for: window) { response in
                 continuation.resume(returning: response == .alertSecondButtonReturn)
             }
-        }
-    }
-}
-
-private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
-    let bridge: TaskHTMLBridge
-
-    init(bridge: TaskHTMLBridge) {
-        self.bridge = bridge
-    }
-
-    func userContentController(
-        _ userContentController: WKUserContentController,
-        didReceive message: WKScriptMessage
-    ) async -> (Any?, String?) {
-        guard message.frameInfo.isMainFrame else { return (NSNull(), nil) }
-        return await bridge.handle(message.body) { operation in
-            await TaskHTMLBridge.confirmOperation(operation, in: message.webView?.window)
         }
     }
 }
@@ -158,22 +148,21 @@ struct TaskHTMLView: View {
         if page != nil {
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
         }
-        if page == nil {
-            guard let rules = await ReviewPageRules.offline() else {
-                rulesUnavailable = true
-                return
-            }
-            guard !Task.isCancelled else { return }
-            let configuration = WebPage.Configuration()
-            configuration.userContentController.add(rules)
-            configuration.userContentController.keepEmbeddedPageFocusLocal()
-            if let bridge {
-                configuration.userContentController.addScriptMessageHandler(
-                    bridge.makeMessageHandler(), contentWorld: .page, name: ReviewPageBridge.handlerName)
-            }
-            page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        // A rewritten document gets its own handler and image manifest.
+        guard let rules = await ReviewPageRules.offline() else {
+            rulesUnavailable = true
+            return
         }
-        guard let page else { return }
+        guard !Task.isCancelled else { return }
+        let configuration = WebPage.Configuration()
+        configuration.userContentController.add(rules)
+        configuration.userContentController.keepEmbeddedPageFocusLocal()
+        if let bridge {
+            configuration.userContentController.addScriptMessageHandler(
+                LoopflowScriptMessageHandler(bridge: bridge, html: html), contentWorld: .page, name: ReviewPageBridge.handlerName)
+        }
+        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        self.page = page
         let restore = offset
         loading = true
         defer { if loadToken == token { loading = false } }

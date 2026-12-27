@@ -1,5 +1,8 @@
 Read when the change touches `lf page`, review-page actions or runtime, or a Skill that writes pages.
 
+For Mark mode, run `uv run --with playwright python .lf/qa/review-marks.py` with
+Chrome installed. It loads the checkout's runtime and CSS directly.
+
 Build `target/debug/lf`, write fragments under `.lf/scratch/`, serve that folder with
 `python3 -I -m http.server <port> --bind 127.0.0.1 --directory .lf/scratch`, and drive them in a browser:
 tabs, node clicks, deep links on reload, cross-page links, dark scheme, a narrow window, comment gutters.

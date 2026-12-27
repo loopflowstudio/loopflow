@@ -5,7 +5,7 @@
 //! `GET /<token>/machine` into the Machine protocol. Never writes the token to
 //! disk and never exposes CORS headers, `OPTIONS`, or `/ticket`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use bytes::Bytes;
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{
     HeaderValue, CACHE_CONTROL, CONNECTION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN,
@@ -27,9 +27,12 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::journal::request::spawn_blocking;
+use loopflow_execution::ops::session::image;
+use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
@@ -39,8 +42,10 @@ use super::page_grant::PageActions;
 use super::service::{self, Greeting, Messages, Server};
 use super::ticket::Admission;
 use super::wire::MAX_BULK;
+use crate::lf::commands::page::read_page_file;
 
 const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+const MAX_ATTACHMENTS: usize = 64;
 const MAX_GRANTS: usize = 256;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
@@ -77,26 +82,15 @@ impl Handle {
                 format!("page path contains invalid UTF-8: {}", path.display()),
             )
         })?;
-        let bytes = read_page(&path).await.map_err(page_error(&path))?;
-        let html = content_type_for(&path).starts_with("text/html");
-        let digest = Sha256::digest(&bytes).into();
-        // The grant reads this Machine's plan.
-        let actions = loopflow_execution::journal::request::spawn_blocking(move || {
-            html.then(|| PageActions::from_html(&bytes)).flatten()
-        })
-        .await
-        .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))?;
-        let grant = Arc::new(PageGrant {
-            path,
-            digest,
-            actions,
-        });
+        let grant = spawn_blocking(move || PageGrant::read(&path))
+            .await
+            .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))??;
         let token = random_token();
         let mut grants = self.grants.lock().expect("page grants lock");
         if grants.len() == MAX_GRANTS {
             grants.pop_front();
         }
-        grants.push_back((token.clone(), grant));
+        grants.push_back((token.clone(), Arc::new(grant)));
         Ok(format!(
             "http://127.0.0.1:{}/{token}/f/{encoded}",
             self.port
@@ -123,13 +117,69 @@ impl Handle {
     }
 }
 
+struct GrantedFile {
+    sha256: String,
+    content_type: String,
+    limit: usize,
+}
+
 pub(super) struct PageGrant {
-    path: PathBuf,
-    digest: [u8; 32],
+    files: HashMap<PathBuf, GrantedFile>,
     actions: Option<PageActions>,
+    uploads: Option<Arc<Semaphore>>,
 }
 
 impl PageGrant {
+    fn read(path: &Path) -> Result<Self, Error> {
+        let bytes = read_page_file(path, MAX_BULK).map_err(page_error(path))?;
+        let content_type = content_type_for(path);
+        let document = GrantedFile {
+            sha256: hex::encode(Sha256::digest(&bytes)),
+            content_type: content_type.into(),
+            limit: MAX_BULK,
+        };
+        let mut grant = Self {
+            files: HashMap::from([(path.to_owned(), document)]),
+            actions: None,
+            uploads: None,
+        };
+        if !content_type.starts_with("text/html") {
+            return Ok(grant);
+        }
+        grant.actions = PageActions::from_html(&bytes);
+        let Some(page) = &mut grant.actions else {
+            return Ok(grant);
+        };
+
+        // An authored stamp can only grant file access in the document's checkout.
+        let images = std::mem::take(&mut page.images);
+        let root = &page.directory;
+        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {
+            return Ok(grant);
+        }
+        if page.steer.is_some() {
+            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
+        }
+        for image in images {
+            let absolute = root.join(&image.path);
+            if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
+                continue;
+            }
+            let Some(content_type) = image.verified_mime(root) else {
+                continue;
+            };
+            grant.files.insert(
+                absolute,
+                GrantedFile {
+                    sha256: image.sha256,
+                    content_type,
+                    limit: MAX_BINARY_DATA_BYTES,
+                },
+            );
+        }
+        Ok(grant)
+    }
+
     pub(super) fn allows(&self, operation: &super::wire::Operation) -> bool {
         self.actions
             .as_ref()
@@ -248,15 +298,11 @@ fn header_str(req: &Request<Incoming>, name: hyper::header::HeaderName) -> Optio
 }
 
 async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
-    if req.method() != Method::GET {
-        return empty(StatusCode::NOT_FOUND);
-    }
     // DNS rebinding defense: Host must be exactly `127.0.0.1:<port>`.
     if header_str(&req, HOST) != Some(state.handle.expected_host().as_str()) {
         return empty(StatusCode::NOT_FOUND);
     }
 
-    // Route structure: `/<token>/machine` or `/<token>/f/<absolute path>`.
     let path = req.uri().path();
     let Some(without_leading) = path.strip_prefix('/') else {
         return empty(StatusCode::NOT_FOUND);
@@ -268,6 +314,16 @@ async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<F
         return empty(StatusCode::NOT_FOUND);
     };
 
+    if req.method() == Method::POST && rest == "attachments" {
+        let origin = state.handle.expected_origin();
+        if header_str(&req, ORIGIN) != Some(&origin) {
+            return empty(StatusCode::NOT_FOUND);
+        }
+        return handle_attachment(req, &grant, &origin).await;
+    }
+    if req.method() != Method::GET {
+        return empty(StatusCode::NOT_FOUND);
+    }
     if rest == "machine" {
         return handle_websocket(req, state, Arc::downgrade(&grant));
     }
@@ -276,6 +332,72 @@ async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<F
     }
 
     empty(StatusCode::NOT_FOUND)
+}
+
+async fn handle_attachment(
+    req: Request<Incoming>,
+    grant: &PageGrant,
+    origin: &str,
+) -> Response<Full<Bytes>> {
+    let (Some(page), Some(uploads)) = (&grant.actions, &grant.uploads) else {
+        return empty(StatusCode::NOT_FOUND);
+    };
+    if !matches!(
+        header_str(&req, CONTENT_TYPE),
+        Some("image/png" | "image/jpeg")
+    ) {
+        return empty(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let Ok(url) = reqwest::Url::parse(&format!("{origin}{}", req.uri())) else {
+        return empty(StatusCode::BAD_REQUEST);
+    };
+    let Some(name) = url
+        .query_pairs()
+        .find_map(|(key, value)| (key == "name").then(|| value.into_owned()))
+    else {
+        return empty(StatusCode::BAD_REQUEST);
+    };
+    // Reserve before reading. Failed uploads return their slot, even on disconnect.
+    let Ok(permit) = uploads.clone().try_acquire_owned() else {
+        return empty(StatusCode::TOO_MANY_REQUESTS);
+    };
+    let body = match Limited::new(req.into_body(), image::MAX_BYTES)
+        .collect()
+        .await
+    {
+        Ok(body) => body.to_bytes(),
+        Err(err) if err.is::<http_body_util::LengthLimitError>() => {
+            return empty(StatusCode::PAYLOAD_TOO_LARGE)
+        }
+        Err(_) => return empty(StatusCode::BAD_REQUEST),
+    };
+    let directory = page.directory.clone();
+    let saved = spawn_blocking(move || {
+        if directory.canonicalize().ok().as_ref() != Some(&directory) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        let mut saved =
+            image::save_bytes_in(&directory, &name, &body).map_err(|err| match err.code {
+                ErrorCode::Invalid => StatusCode::BAD_REQUEST,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            })?;
+        permit.forget();
+        saved.path = directory.join(saved.path).to_string_lossy().into_owned();
+        Ok(saved)
+    })
+    .await;
+    match saved {
+        Ok(Ok(result)) => Response::builder()
+            .header(CONTENT_TYPE, "application/json")
+            .header(CACHE_CONTROL, "no-store")
+            .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(Full::new(Bytes::from(
+                serde_json::to_vec(&result).expect("image path serializes"),
+            )))
+            .expect("attachment HTTP response is valid"),
+        Ok(Err(status)) => empty(status),
+        Err(_) => empty(StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 fn handle_websocket(
@@ -370,32 +492,6 @@ where
     ended
 }
 
-async fn read_page(path: &Path) -> io::Result<Vec<u8>> {
-    let file = tokio::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(path)
-        .await?;
-    let metadata = file.metadata().await?;
-    if !metadata.is_file() || metadata.len() > MAX_BULK as u64 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "expected a regular file no larger than 32 MiB",
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_BULK as u64 + 1)
-        .read_to_end(&mut bytes)
-        .await?;
-    if bytes.len() > MAX_BULK {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "page exceeds 32 MiB",
-        ));
-    }
-    Ok(bytes)
-}
-
 async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> {
     let Some(path) = decode_absolute_path(encoded) else {
         return empty(StatusCode::NOT_FOUND);
@@ -403,18 +499,18 @@ async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> 
     let Ok(path) = tokio::fs::canonicalize(path).await else {
         return empty(StatusCode::NOT_FOUND);
     };
-    if path != grant.path {
-        return empty(StatusCode::NOT_FOUND);
-    }
-    let Ok(bytes) = read_page(&path).await else {
+    let Some(file) = grant.files.get(&path) else {
         return empty(StatusCode::NOT_FOUND);
     };
-    // Serve the document that supplied this grant, even if the path was
-    // replaced between canonicalization and opening it.
-    if Sha256::digest(&bytes)[..] != grant.digest {
+    let limit = file.limit;
+    let Ok(Ok(bytes)) = spawn_blocking(move || read_page_file(&path, limit)).await else {
+        return empty(StatusCode::NOT_FOUND);
+    };
+    // A grant covers only the exact bytes present when it was minted.
+    if hex::encode(Sha256::digest(&bytes)) != file.sha256 {
         return empty(StatusCode::NOT_FOUND);
     }
-    let content_type = content_type_for(&path);
+    let content_type = file.content_type.as_str();
     let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, content_type)

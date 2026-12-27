@@ -27,6 +27,50 @@
     window.webkit.messageHandlers &&
     window.webkit.messageHandlers.loopflow;
 
+  const captures = new Map();
+
+  // WebKit pages may have a file: base or no base at all. Load each capture
+  // once from its Workspace and use an origin-clean URL for canvas export.
+  async function loadImages() {
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const src = img.dataset.lfSrc;
+      if (!captures.has(src)) captures.set(src, []);
+      captures.get(src).push(img);
+      const layer = el("span", "lf-capture");
+      img.replaceWith(layer);
+      layer.append(img);
+      img.draggable = false;
+    }
+    function unavailable(img) {
+      img.parentElement.replaceWith(el("p", {
+        cls: "lf-image-error",
+        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
+      }));
+    }
+    for (const {src, mime} of stamp.images || []) {
+      const images = captures.get(src);
+      if (!images) continue;
+      let url = src;
+      if (desktopHandler) {
+        try {
+          const reply = await desktopHandler.postMessage({type: "image", src});
+          if (!reply?.content_base64) throw new Error(reply?.error);
+          const raw = atob(reply.content_base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+        } catch (_) {
+          images.forEach(unavailable);
+          continue;
+        }
+      }
+      for (const img of images) {
+        img.addEventListener("error", () => unavailable(img), {once: true});
+        img.src = url;
+      }
+    }
+  }
+
   let hostMode = desktopHandler ? "desktop" : "clipboard";
   let socket = null;
   let nextReqId = 1;
@@ -36,12 +80,13 @@
   let sendingReply = false;
 
   // Draft & receipt state.
-  // Notes (prose & diff/file lines), choices, multiselects, questions, offline actions,
+  // Notes (prose, marks & diff/file lines), choices, multiselects, questions, offline actions,
   // and optional browser overall direction enter the reply queue.
   // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
   function emptyState() {
     return {
       notes: [],
+      nextMark: 1,
       choices: {},
       multiselects: {},
       questions: {},
@@ -159,6 +204,7 @@
       for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
       for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
       redrawMaps();
+      placeElementMarks();
     }
 
     function select(keys) {
@@ -356,6 +402,7 @@
   }
 
   function formatNoteAnchorLabel(note) {
+    if (note.kind === "mark") return markLabel(note) + " " + markTarget(note);
     if (note.kind === "line") return formatLineAnchor(note);
     return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
   }
@@ -387,9 +434,17 @@
     return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
   }
 
+  function jumpToNote(note) {
+    const mark = elementMarks.get(note.id);
+    if (mark) revealElement(mark.node);
+    pulseElement(mark ? mark.shape : noteAnchorElement(note));
+  }
+
   function noteAnchorElement(note) {
+    if (note.target?.selector) return elementMarks.get(note.id)?.node || null;
     if (note.kind === "line") return rowsForLineNote(note)[0] || null;
-    return mainEl.querySelector('.lf-hl[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+    const scope = panels.get(note.panel) || mainEl;
+    return scope.querySelector('[data-lf-note-id="' + CSS.escape(note.id) + '"]');
   }
 
   function notesInDocumentOrder() {
@@ -415,9 +470,19 @@
     refresh(true);
   }
 
-  function editNote(id, text) {
-    state.notes = state.notes.map((note) => note.id === id ? { ...note, text } : note);
-    sidebarEditingId = null;
+  function saveNote(note) {
+    if (note.id) {
+      // Replace the object so an in-flight send only clears the version it sent.
+      state.notes = state.notes.map((old) => old.id === note.id ? note : old);
+      sidebarEditingId = null;
+    } else {
+      if (note.kind === "mark") note.n = state.nextMark++;
+      if (note.kind === "prose") {
+        pendingSelection = null;
+        clearSelection();
+      }
+      state.notes.push({ ...note, id: randomId() });
+    }
     refresh(true);
   }
 
@@ -425,9 +490,20 @@
     const entries = [];
     for (const note of notesInDocumentOrder()) {
       const text = oneLine(note.text);
-      const jump = () => pulseElement(noteAnchorElement(note));
+      const jump = () => jumpToNote(note);
       const remove = () => deleteNote(note.id);
-      if (note.kind === "line") {
+      if (note.kind === "mark") {
+        const suffix = text ? " — " + text : "";
+        const title = formatNoteAnchorLabel(note) + suffix;
+        entries.push({
+          tag: "mark",
+          summary: markLabel(note) + suffix,
+          title,
+          ref: "`" + pagePath + "` " + title,
+          jump,
+          remove,
+        });
+      } else if (note.kind === "line") {
         const anchor = formatLineAnchor(note);
         entries.push({
           tag: "lines",
@@ -542,16 +618,40 @@
     return oneLine(message);
   }
 
+  // A saved mark's number and geometry are immutable. Text edits need no PNG.
+  function imageMarkIds() {
+    return state.notes.filter(isImageMark).map((note) => note.id).join(",");
+  }
+
+  let syncedImageIds = "";
+  const syncError = el("p", "lf-image-error");
+
   function saveState() {
     if (desktopHandler) {
+      const ids = imageMarkIds();
+      const edit = { type: "sync", build_id: buildId, state, items: queueItems() };
+      function failed(error) {
+        syncedImageIds = null;
+        syncError.textContent = "Chat did not receive this edit. " + errorMessage(error);
+        document.body.prepend(syncError);
+      }
       try {
-        desktopHandler.postMessage({
-          type: "sync",
-          build_id: buildId,
-          state,
-          items: queueItems(),
-        });
-      } catch (_) {}
+        // WebKit edits must post in order, before the next input or Send.
+        // Mark gestures already require a loaded image.
+        if (ids !== syncedImageIds) {
+          edit.composites = Array.from(imageMarks(state.notes), ([src, marks]) => {
+            const { name, canvas } = drawComposite(src, marks);
+            const url = canvas.toDataURL("image/png");
+            canvas.width = canvas.height = 0;
+            if (!url.startsWith("data:image/png;base64,")) throw new Error("Cannot render " + src);
+            return { src, name, content_base64: url.split(",")[1] };
+          });
+        }
+        const reply = desktopHandler.postMessage(edit);
+        syncedImageIds = ids;
+        syncError.remove();
+        reply?.then((result) => { if (result?.error) failed(result.error); }, failed);
+      } catch (error) { failed(error); }
       return;
     }
     try {
@@ -574,6 +674,7 @@
     if (persist) setStatus("", "");
     syncControlsFromState();
     renderHighlights();
+    renderMarks();
     renderSidebar();
     if (persist) saveState();
     renderDock();
@@ -584,6 +685,7 @@
       state = emptyState();
     } else {
       state = {
+        nextMark: loaded.nextMark || 1,
         notes: Array.isArray(loaded.notes) ? loaded.notes : [],
         choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
         multiselects:
@@ -594,23 +696,27 @@
         receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
       };
     }
+    if (desktopHandler) syncedImageIds = imageMarkIds();
     refresh(false);
   }
 
-  // Desktop calls this with `null` after `ReviewComments.insert(into:)` sends the page's items;
-  // Swift has already updated its stored page state, so don't echo a redundant `sync` back.
+  // Desktop applies the remaining state (receipts and numbering) after Send.
+  // Swift already owns this state, so do not echo it back.
   window.__lfDesktopApplyState = function (loaded) {
     if (loaded) applyState(loaded);
-    else clearDrafts({ markReported: true, persist: false });
+    else {
+      syncedImageIds = "";
+      clearDrafts({ markReported: true, persist: false });
+    }
   };
 
   // --- Loopback WebSocket carrier ---
 
-  function loopbackWsUrl() {
+  function loopbackPath() {
     if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
     const parts = window.location.pathname.split("/").filter(Boolean);
     if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
-    return "ws://" + window.location.host + "/" + parts[0] + "/machine";
+    return "/" + parts[0];
   }
 
   function markDisconnected(reason) {
@@ -622,15 +728,15 @@
 
   function connectLoopback() {
     if (desktopHandler) return;
-    const url = loopbackWsUrl();
-    if (!url) return;
+    const path = loopbackPath();
+    if (!path) return;
     if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
       markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
       return;
     }
     let ws;
     try {
-      ws = new WebSocket(url);
+      ws = new WebSocket("ws://" + window.location.host + path + "/machine");
     } catch (_) {
       markDisconnected("");
       return;
@@ -1124,8 +1230,9 @@
   let lastHighlightSig = "";
 
   function renderHighlights() {
+    const notes = state.notes.filter((note) => note.kind !== "mark");
     const sig = JSON.stringify(
-      state.notes.map((n) =>
+      notes.map((n) =>
         n.kind === "line"
           ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
           : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
@@ -1140,7 +1247,7 @@
       tr.removeAttribute("data-lf-line-note-ids");
     });
 
-    for (const note of state.notes) {
+    for (const note of notes) {
       if (note.kind === "line") {
         for (const tr of rowsForLineNote(note)) {
           tr.classList.add("lf-row-has-note");
@@ -1156,6 +1263,339 @@
         if (range) wrapRange(scope, range, note.id);
       }
     }
+  }
+
+  // Image marks share the page's note numbers. Repeated views of a capture
+  // show the same marks and produce a single attachment.
+  const markTags = ["Incorporate", "Like", "Iterate", "Cut"];
+
+  function markLabel(note) {
+    return "#" + note.n + (note.tag ? " [" + note.tag + "]" : "");
+  }
+
+  function formatRect({ x, y, w, h }) {
+    const xy = (v) => Number(v.toFixed(3));
+    return w || h
+      ? "box x " + xy(x) + "–" + xy(x + w) + " y " + xy(y) + "–" + xy(y + h)
+      : "pin x " + xy(x) + " y " + xy(y);
+  }
+
+  function markTarget(note) {
+    const { src, selector, region, label } = note.target;
+    if (src) return "`" + src + "` " + formatRect(note.rect);
+    const css = "`" + selector + "`";
+    const location = region ? '`data-region="' + region + '"` (' + css + ')' : css;
+    const box = note.rect.w === 1 && note.rect.h === 1 ? "" : " " + formatRect(note.rect);
+    return location + box + (label ? ' “' + label + '”' : "");
+  }
+
+  function isImageMark(note) {
+    return note.kind === "mark" && note.target.src;
+  }
+
+  function imageMarks(notes) {
+    const groups = new Map();
+    for (const note of notes) {
+      if (!isImageMark(note)) continue;
+      const src = note.target.src;
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(note);
+    }
+    return groups;
+  }
+
+  function normalizedRect(bounds, start, end) {
+    const fraction = (v) => Math.max(0, Math.min(1, v));
+    const x = (point) => fraction((point.clientX - bounds.left) / bounds.width);
+    const y = (point) => fraction((point.clientY - bounds.top) / bounds.height);
+    return {
+      x: Math.min(x(start), x(end)), y: Math.min(y(start), y(end)),
+      w: Math.abs(x(end) - x(start)), h: Math.abs(y(end) - y(start)),
+    };
+  }
+
+  function positionMark(shape, { x, y, w, h }, bounds) {
+    const pct = (v) => (100 * v) + "%";
+    Object.assign(shape.style, bounds ? {
+      left: scrollX + bounds.left + x * bounds.width + "px",
+      top: scrollY + bounds.top + y * bounds.height + "px",
+      width: w * bounds.width + "px",
+      height: h * bounds.height + "px",
+    } : { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
+    shape.classList.toggle("is-box", Boolean(w || h));
+  }
+
+  function drawMark(layer, note) {
+    const shape = el("span", "lf-mark");
+    if (note.target.src) positionMark(shape, note.rect);
+    const badge = makeButton(String(note.n), (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      showHoverCard(badge, note);
+    }, "lf-mark-number");
+    badge.setAttribute("aria-label", formatNoteAnchorLabel(note));
+    badge.dataset.lfNoteId = note.id;
+    shape.append(badge);
+    layer.append(shape);
+    return shape;
+  }
+
+  // Skip the transient spans inserted by prose highlighting. A selector must
+  // keep finding the authored element after a reload or deleting another note.
+  function elementSelector(node) {
+    const parts = [];
+    while (node !== mainEl) {
+      const id = node.id && "#" + CSS.escape(node.id);
+      if (id && document.querySelectorAll(id).length === 1) return [id, ...parts].join(" > ");
+      const tag = CSS.escape(node.localName);
+      const siblings = Array.from(node.parentElement.children).filter(
+        (child) => child.localName === node.localName && !child.matches(".lf-hl")
+      );
+      let part = tag === "span" ? "span:not(.lf-hl)" : tag;
+      if (siblings.length > 1) {
+        const i = siblings.indexOf(node) + 1;
+        part = tag + (tag === "span" ? ":nth-child(" + i + " of span:not(.lf-hl))" : ":nth-of-type(" + i + ")");
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return ["main.lf-page", ...parts].join(" > ");
+  }
+
+  function elementTarget(node) {
+    return {
+      selector: elementSelector(node),
+      region: node.closest("[data-region]")?.dataset.region || "",
+      label: truncate(node.getAttribute("aria-label") || node.innerText, 60),
+    };
+  }
+
+  // Keep badges out of authored controls, table rows and text selections.
+  // Use document coordinates so ordinary scrolling requires no layout work.
+  const elementMarks = new Map();
+  const markObserver = new ResizeObserver(placeElementMarks);
+  function placeElementMarks() {
+    for (const { node, shape, rect } of elementMarks.values()) {
+      const bounds = node.getBoundingClientRect();
+      shape.hidden = !bounds.width || !bounds.height;
+      if (!shape.hidden) positionMark(shape, rect, bounds);
+    }
+  }
+
+  let lastMarks = "";
+  function renderMarks() {
+    const marks = state.notes.filter((note) => note.kind === "mark");
+    const signature = JSON.stringify(marks);
+    if (signature === lastMarks) return;
+    lastMarks = signature;
+    mainEl.querySelectorAll(".lf-mark").forEach((node) => node.remove());
+    markObserver.disconnect();
+    for (const { shape } of elementMarks.values()) shape.remove();
+    elementMarks.clear();
+    for (const note of marks) {
+      if (note.target.src) {
+        for (const img of captures.get(note.target.src) || []) {
+          if (img.isConnected) drawMark(img.parentElement, note);
+        }
+      } else {
+        const node = document.querySelector(note.target.selector);
+        if (!node || !mainEl.contains(node)) continue;
+        const shape = drawMark(document.body, note);
+        elementMarks.set(note.id, { node, shape, rect: note.rect });
+        markObserver.observe(node);
+      }
+    }
+    if (elementMarks.size) markObserver.observe(mainEl);
+    placeElementMarks();
+  }
+
+  let pendingShape = null;
+  function composeMark(anchor, target, rect, preview) {
+    const note = {
+      kind: "mark", n: state.nextMark, target, rect, tag: "",
+      panel: panelScope(anchor).getAttribute("data-panel") || undefined,
+    };
+    openFloatingComposer(preview.getBoundingClientRect(), note, {
+      placeholder: "Add a note or choose a tag",
+    });
+    pendingShape = preview;
+  }
+
+  let marking = false;
+  const markToggle = makeButton("Mark", () => setMarking(!marking), "lf-mark-toggle");
+  markToggle.title = "Mark an element or drag a box (M)";
+  markToggle.setAttribute("aria-keyshortcuts", "m");
+  setPressed(markToggle, false);
+  const outline = el("span", "lf-mark-outline");
+  let hovered = null;
+
+  function highlight(node) {
+    if (node === hovered) return;
+    hovered = node;
+    if (!node) return outline.remove();
+    outline.dataset.label = node.closest("[data-region]")?.dataset.region || elementSelector(node);
+    document.body.append(outline);
+    const bounds = node.getBoundingClientRect();
+    positionMark(outline, wholeElement, bounds);
+    outline.style.setProperty("--label-width", Math.max(0, innerWidth - bounds.left - 8) + "px");
+  }
+
+  function setMarking(active) {
+    marking = active;
+    setPressed(markToggle, active);
+    mainEl.classList.toggle("lf-marking", active);
+    highlight(null);
+    dismissFloats();
+    hideHoverCard();
+    clearPendingSelection();
+    clearSelection();
+  }
+
+  const wholeElement = { x: 0, y: 0, w: 1, h: 1 };
+
+  function markableElement(target) {
+    if (!marking || target.closest("img, .lf-capture, .lf-gutter-plus, .lf-action-confirm, .lf-image-error")) return null;
+    return target.closest(".lf-hl")?.parentElement || target;
+  }
+
+  function containingElement(node, start, end) {
+    while (node !== mainEl) {
+      const b = node.getBoundingClientRect();
+      const inside = (p) => p.clientX >= b.left && p.clientX <= b.right && p.clientY >= b.top && p.clientY <= b.bottom;
+      if (inside(start) && inside(end)) break;
+      node = node.parentElement;
+    }
+    return node;
+  }
+
+  function wireMarks() {
+    let start, preview, node, image;
+    function cancel() {
+      preview?.remove();
+      preview = start = null;
+    }
+    document.addEventListener("keydown", (e) => {
+      if (start && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        cancel();
+      }
+    }, true);
+    mainEl.addEventListener("pointerleave", () => highlight(null));
+    mainEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      image = e.target.matches("img[data-lf-src]") && e.target.naturalWidth > 0;
+      node = image ? e.target : markableElement(e.target);
+      if (!node) return;
+      e.preventDefault();
+      highlight(null);
+      dismissFloats();
+      clearPendingSelection();
+      clearSelection();
+      hideHoverCard();
+      mainEl.setPointerCapture(e.pointerId);
+      start = e;
+      preview = el("span", "lf-mark-preview");
+      (image ? node.parentElement : document.body).append(preview);
+      update(e);
+    });
+
+    function update(e) {
+      const drag = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= 6;
+      if (drag && e.pointerType === "touch") return cancel();
+      const anchor = image || !drag ? node : containingElement(node, start, e);
+      const bounds = anchor.getBoundingClientRect();
+      const rect = image || drag ? normalizedRect(bounds, start, drag ? e : start) : wholeElement;
+      positionMark(preview, rect, image ? null : bounds);
+      return { anchor, rect };
+    }
+    mainEl.addEventListener("pointermove", (e) => {
+      if (start?.pointerId === e.pointerId) update(e);
+      else if (!start && e.pointerType !== "touch" && !floatComposer) highlight(markableElement(e.target));
+    });
+    mainEl.addEventListener("pointerup", (e) => {
+      if (start?.pointerId !== e.pointerId) return;
+      const result = update(e);
+      if (!result) return;
+      const target = image ? { src: node.dataset.lfSrc } : elementTarget(result.anchor);
+      composeMark(result.anchor, target, result.rect, preview);
+      preview = start = null;
+    });
+    mainEl.addEventListener("lostpointercapture", cancel);
+    // A mark on a link, panel switch or action must never activate it.
+    mainEl.addEventListener("click", (e) => {
+      if (markableElement(e.target) || e.target.matches("img[data-lf-src]")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    mainEl.addEventListener("scroll", placeElementMarks, true);
+    window.addEventListener("resize", () => {
+      highlight(null);
+      placeElementMarks();
+    });
+    mainEl.addEventListener("toggle", placeElementMarks, true);
+  }
+
+  function drawComposite(src, notes) {
+    const img = captures.get(src)?.find((image) => image.isConnected && image.naturalWidth);
+    if (!img) throw new Error("Cannot render " + src + ". Rebuild with lf page build.");
+    const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = el("canvas", { width, height });
+    const ctx = canvas.getContext("2d");
+    const ink = "#8b1e2d";
+    const size = Math.max(18, Math.round(Math.max(width, height) / 52));
+    const stroke = Math.round(size / 10);
+    ctx.drawImage(img, 0, 0, width, height);
+    ctx.font = "bold " + Math.round(size * 0.68) + "px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const { rect } of notes) {
+      if (!rect.w && !rect.h) continue;
+      for (const [color, lineWidth] of [["white", stroke + 2], [ink, stroke]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.strokeRect(rect.x * width, rect.y * height, rect.w * width, rect.h * height);
+      }
+    }
+    for (const { n, rect } of notes) {
+      const w = Math.max(size, Math.ceil(ctx.measureText(String(n)).width) + 6);
+      const x = Math.max(1, Math.min(width - w - 1, Math.round(rect.x * width - w / 2)));
+      const y = Math.max(1, Math.min(height - size - 1, Math.round(rect.y * height - size / 2)));
+      ctx.fillStyle = "white";
+      ctx.fillRect(x - 1, y - 1, w + 2, size + 2);
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, w, size);
+      ctx.fillStyle = "white";
+      ctx.fillText(String(n), x + w / 2, y + size / 2);
+    }
+    return { name: shortPath(src).replace(/\.[^.]+$/, "").slice(0, 57) + "-marked", canvas };
+  }
+
+  async function sendReview(notes, message) {
+    const paths = [];
+    for (const [src, marks] of imageMarks(notes)) {
+      const img = captures.get(src)?.find((image) => image.isConnected);
+      const unavailable = "Cannot render " + src + ". Rebuild with lf page build.";
+      try {
+        await img.decode();
+      } catch (_) {
+        throw new Error(unavailable);
+      }
+      const { name, canvas } = drawComposite(src, marks);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      canvas.width = canvas.height = 0;
+      if (!blob) throw new Error(unavailable);
+      const url = loopbackPath() + "/attachments?name=" + encodeURIComponent(name);
+      const response = await fetch(url, { method: "POST", body: blob, mode: "same-origin", redirect: "error" });
+      if (response.status === 429) throw new Error("64 images saved. Reopen with lf page show " + pagePath);
+      if (!response.ok) throw new Error("Cannot attach " + src + " (HTTP " + response.status + ").");
+      const { path } = await response.json();
+      paths.push(path);
+    }
+    const operation = buildSteerOperation([...paths, message].join("\n\n"));
+    return formatReceipt(operation.kind, await sendOperation(operation, randomId()));
   }
 
   // --- Floating selection pill, composer, and hover cards (1c) ---
@@ -1179,6 +1619,8 @@
   }
 
   function dismissFloatComposer() {
+    pendingShape?.remove();
+    pendingShape = null;
     if (floatComposer) {
       floatComposer.remove();
       floatComposer = null;
@@ -1222,13 +1664,14 @@
     box.style.left = left + "px";
   }
 
-  function buildNoteEditor({ initialText, placeholder, rows, onSave, onCancel, stopProp }) {
-    const ta = el("textarea", { rows: rows || 2, placeholder, value: initialText || "" });
+  function buildNoteEditor(note, { placeholder, onSave, onCancel, stopProp }) {
+    const draft = { ...note };
+    const ta = el("textarea", { rows: 2, placeholder, value: draft.text || "" });
     const commit = () => {
-      const val = oneLine(ta.value);
-      if (val) onSave(val);
+      draft.text = oneLine(ta.value);
+      if (draft.text || draft.tag) onSave(draft);
     };
-    ta.addEventListener("keydown", (e) => {
+    const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
@@ -1238,18 +1681,39 @@
         e.stopPropagation();
         onCancel();
       }
-    });
+    };
+    ta.addEventListener("keydown", onKey);
     const wrap = (fn) => (e) => {
       if (stopProp) e.stopPropagation();
       fn();
     };
+    const save = makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent");
     const actionsEl = el(
       "div",
       "lf-card-actions",
       makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
-      makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent")
+      save
     );
-    return { ta, actionsEl };
+    const fields = [ta];
+    if (draft.kind === "mark") {
+      const tags = el("div", "lf-mark-tags");
+      tags.addEventListener("keydown", onKey);
+      const update = () => {
+        save.disabled = !draft.tag && !oneLine(ta.value);
+        for (const button of tags.children) setPressed(button, draft.tag === button.textContent);
+      };
+      for (const label of markTags) {
+        tags.append(makeButton(label, wrap(() => {
+          draft.tag = label === draft.tag ? "" : label;
+          update();
+        }), "lf-btn-quiet"));
+      }
+      ta.addEventListener("input", update);
+      update();
+      fields.push(tags);
+    }
+    fields.push(actionsEl);
+    return { ta, fields };
   }
 
   function showFloatPill(rect, buttons) {
@@ -1275,44 +1739,25 @@
     clampFixedBox(floatPill, rect, true);
   }
 
-  function saveProseNote(selInfo, text) {
-    const needle = selInfo.match;
-    state.notes.push({
-      id: randomId(),
+  function proseNote({ scope, range, section, quote, match }) {
+    return {
       kind: "prose",
-      panel: selInfo.scope.getAttribute("data-panel") || undefined,
-      section: selInfo.section,
-      quote: selInfo.quote.slice(0, 140),
-      match: needle,
-      occurrence: findOccurrenceForRange(selInfo.scope, selInfo.range, needle),
-      text: oneLine(text),
-    });
-    pendingSelection = null;
-    clearSelection();
-    refresh(true);
+      panel: scope.getAttribute("data-panel") || undefined,
+      section, quote, match,
+      occurrence: findOccurrenceForRange(scope, range, match),
+    };
   }
 
-  function openProseComposer(selInfo) {
-    openFloatingComposer(selInfo.rect, {
-      anchorLabel: formatNoteAnchorLabel({ kind: "prose", section: selInfo.section, quote: selInfo.quote }),
-      onSave: (val) => saveProseNote(selInfo, val),
-    });
-  }
-
-  function openFloatingComposer(rect, opts) {
+  function openFloatingComposer(rect, note, { selectedRows = [], placeholder = "Add comment… (⌘↩ to save)" } = {}) {
     dismissFloats();
     hideHoverCard();
+    for (const tr of selectedRows) tr.classList.add("lf-row-selecting");
 
-    if (opts.selectedRows) {
-      for (const tr of opts.selectedRows) tr.classList.add("lf-row-selecting");
-    }
-
-    const { ta, actionsEl } = buildNoteEditor({
-      initialText: opts.initialText,
-      placeholder: opts.placeholder || "Add comment… (⌘↩ to save)",
-      onSave: (val) => {
+    const { ta, fields } = buildNoteEditor(note, {
+      placeholder,
+      onSave: (draft) => {
         dismissFloatComposer();
-        opts.onSave(val);
+        saveNote(draft);
       },
       onCancel: dismissFloatComposer,
     });
@@ -1320,9 +1765,8 @@
     floatComposer = el(
       "div",
       "lf-float-composer",
-      el("div", { cls: "lf-anchor-quote", text: opts.anchorLabel }),
-      ta,
-      actionsEl
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      ...fields
     );
     document.body.append(floatComposer);
     clampFixedBox(floatComposer, rect, false);
@@ -1336,11 +1780,7 @@
     const editBtn = makeButton("Edit", () => {
       const r = targetEl.getBoundingClientRect();
       hideHoverCard();
-      openFloatingComposer(r, {
-        anchorLabel: formatNoteAnchorLabel(note),
-        initialText: note.text,
-        onSave: (val) => editNote(note.id, val),
-      });
+      openFloatingComposer(r, note);
     }, "lf-btn-quiet");
 
     hoverCardEl = el(
@@ -1400,8 +1840,8 @@
       pendingSelection = selInfo;
 
       showFloatPill(selInfo.rect, [
-        { label: "Comment (c)", onClick: () => openProseComposer(selInfo) },
-        { label: "Flag", onClick: () => saveProseNote(selInfo, "Flagged for follow-up") },
+        { label: "Comment (c)", onClick: () => openFloatingComposer(selInfo.rect, proseNote(selInfo)) },
+        { label: "Flag", onClick: () => saveNote({ ...proseNote(selInfo), text: "Flagged for follow-up" }) },
         {
           label: "Copy",
           onClick: () => {
@@ -1423,8 +1863,9 @@
       }
     });
 
-    mainEl.addEventListener("mouseover", (event) => {
-      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+    document.addEventListener("mouseover", (event) => {
+      if (marking && !event.target.closest(".lf-mark-number")) return;
+      const hl = event.target.closest("[data-lf-note-id]");
       if (hl) {
         const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
         if (note) showHoverCard(hl, note);
@@ -1439,8 +1880,8 @@
       }
     });
 
-    mainEl.addEventListener("mouseout", (event) => {
-      if (event.target.closest(".lf-hl[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+    document.addEventListener("mouseout", (event) => {
+      if (event.target.closest("[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
         hoverHideTimer = setTimeout(hideHoverCard, 220);
       }
     });
@@ -1537,21 +1978,9 @@
           width: Math.max(0, rowRect.right - codeLeft - 12),
         };
 
-        openFloatingComposer(composerRect, {
-          anchorLabel: formatLineAnchor(previewNote),
-          placeholder:
-            lineStart === lineEnd
-              ? "Add comment… (Shift+click another line for range, ⌘↩ to save)"
-              : "Add comment… (⌘↩ to save)",
+        openFloatingComposer(composerRect, previewNote, {
+          placeholder: lineStart === lineEnd ? "Add comment… (Shift+click another line for range, ⌘↩ to save)" : undefined,
           selectedRows: selectedRows.length ? selectedRows : [tr],
-          onSave: (val) => {
-            state.notes.push({
-              ...previewNote,
-              id: randomId(),
-              text: val,
-            });
-            refresh(true);
-          },
         });
       });
     });
@@ -1601,7 +2030,7 @@
       el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
       sidebarListEl
     );
-    document.body.append(commentsToggleBtn, sidebarEl);
+    document.body.append(el("div", "lf-review-tools", markToggle, commentsToggleBtn), sidebarEl);
   }
 
   function openSidebar(focusNoteId) {
@@ -1632,7 +2061,7 @@
       sidebarListEl.append(
         el("div", {
           cls: "lf-sidebar-empty",
-          text: "No comments yet. Drag across text or click + on a code line to leave one.",
+          text: "Select text, click + on a code line, or use Mark to leave a comment.",
         })
       );
       return;
@@ -1646,7 +2075,7 @@
           attrs: { "data-lf-sidebar-note": note.id },
           on: {
             click: (e) => {
-              if (!e.target.closest("button, textarea")) pulseElement(noteAnchorElement(note));
+              if (!e.target.closest("button, textarea")) jumpToNote(note);
             },
           },
         },
@@ -1654,17 +2083,16 @@
       );
 
       if (sidebarEditingId === note.id) {
-        const { ta, actionsEl } = buildNoteEditor({
-          initialText: note.text,
+        const { ta, fields } = buildNoteEditor(note, {
           placeholder: "Edit comment… (⌘↩ to save)",
           stopProp: true,
-          onSave: (val) => editNote(note.id, val),
+          onSave: saveNote,
           onCancel: () => {
             sidebarEditingId = null;
             renderSidebar();
           },
         });
-        item.append(ta, actionsEl);
+        item.append(...fields);
         setTimeout(() => focusEnd(ta), 0);
       } else {
         item.append(
@@ -1761,8 +2189,7 @@
     const receipts = markReported
       ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
       : state.receipts.slice();
-    state = emptyState();
-    state.receipts = receipts;
+    state = { ...emptyState(), nextMark: state.nextMark, receipts };
     sidebarEditingId = null;
     hideHoverCard();
     refresh(persist);
@@ -1789,9 +2216,8 @@
       sendingReply = true;
       setStatus("Sending…", "");
       renderDock();
-      const operation = buildSteerOperation(message);
-      sendOperation(operation, randomId()).then(
-        (result) => {
+      sendReview(sent.notes, message).then(
+        (receiptText) => {
           sendingReply = false;
           state.notes = state.notes.filter((note) => !sent.notes.has(note));
           state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
@@ -1804,7 +2230,7 @@
           for (const receipt of state.receipts) {
             if (sent.receipts.has(receipt)) receipt.reported = true;
           }
-          setStatus(formatReceipt(operation.kind, result), "ok");
+          setStatus(receiptText, "ok");
           saveState();
           refresh(false);
         },
@@ -1817,9 +2243,12 @@
       return;
     }
 
+    const marked = state.notes.some(isImageMark);
     copyText(message).then(
       () => {
-        setStatus(serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        setStatus(marked
+          ? "Copied reply (marked-up images not attached — run lf page show " + pagePath + ")"
+          : serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
         renderDock();
       },
       (err) => {
@@ -1949,11 +2378,15 @@
     }
 
     if (event.key === "Escape") {
-      if (floatComposer || floatPill || hoverCardEl) {
+      if (floatComposer || floatPill) {
         dismissFloats();
         hideHoverCard();
       } else if (sidebarOpen) {
         closeSidebar();
+      } else if (marking) {
+        setMarking(false);
+      } else {
+        hideHoverCard();
       }
       return;
     }
@@ -1962,21 +2395,29 @@
       !event.metaKey &&
       !event.ctrlKey &&
       !event.altKey &&
-      event.key.toLowerCase() === "c" &&
-      pendingSelection &&
-      !(document.activeElement && document.activeElement.closest("input, textarea"))
+      !event.repeat &&
+      !event.isComposing &&
+      !event.target.closest("input, textarea, select, [contenteditable]")
     ) {
+      if (event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        setMarking(!marking);
+        return;
+      }
+      if (event.key.toLowerCase() !== "c" || !pendingSelection) return;
       event.preventDefault();
       const selInfo = pendingSelection;
       dismissFloatPill();
-      openProseComposer(selInfo);
+      openFloatingComposer(selInfo.rect, proseNote(selInfo));
     }
   });
 
+  loadImages();
   const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();
+  wireMarks();
   renderSidebar();
 
   if (desktopHandler) {

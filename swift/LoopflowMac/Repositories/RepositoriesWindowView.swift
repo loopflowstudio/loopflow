@@ -205,7 +205,7 @@ struct RepositoriesWindowView: View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
             HStack(spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(verbatim: seat.title).font(Typography.lede)
+                    PlaceTitle(seat.title)
                     if !seat.status.isEmpty { MetaLine(seat.status).monospacedDigit() }
                 }
                 Spacer(minLength: 0)

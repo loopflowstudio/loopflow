@@ -3,7 +3,7 @@ extends: builtin
 ---
 ## In this repository
 
-For changes to `swift/` UI, embed or link the current rendered QA PNGs from
+For changes to `swift/` UI, embed the current rendered QA PNGs from
 `.lf/scratch/screenshots/` in `.lf/scratch/ship-review.page.html` and state what
 you verified in dark, light, and a non-default bundled theme (pane alignment,
 control styling from `Design/`, hierarchy, and no leaked internal IDs or raw

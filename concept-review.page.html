@@ -1,0 +1,90 @@
+<h1>Concept review: where Agents is unfolded on Loopflow Mobile</h1>
+
+<p>Area: the Agents fold on iPhone's Work list — <code>MobilePanelDeck</code>, <code>MobileDeckView.scope</code>, and the <code>AgentsGrid</code> heading — for one phone paired to one Machine, stepping between <strong>All repositories</strong>, a repository, and an open Work. This is a plan review: <code>HEAD</code> is the base commit and no code exists yet. <code>plan.md</code> has no <code>## Review targets</code>, so none are scored.</p>
+
+<p><strong>Verdict:</strong> the plan's central move is right and proceeds. Two leftovers from the Bool were tightened directly in <code>plan.md</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain (docs/surfaces.md, docs/view-ontology.md)</th><th>Code at HEAD</th><th>Plan after this review</th></tr></thead>
+<tbody>
+<tr><td>Agents is unfolded at <em>one place</em>, or nowhere.</td><td><strong>Mismatch.</strong> <code>agentsExpanded: Bool</code> says "unfolded" and leaves "where" to be multiplied in at the read: <code>level == scope &amp;&amp; deck.agentsExpanded</code>.</td><td><strong>Matches.</strong> One private <code>agentsLevel: WorkId??</code>; the read is <code>deck.agentsExpanded(at: level)</code> and nothing else.</td></tr>
+<tr><td>Changing levels folds it.</td><td>Matches, by an unconditional reset in the <code>scope</code> setter — which also fires when the level did not change.</td><td>Matches. <code>foldAgents(outside:)</code> folds only when the level really changed.</td></tr>
+<tr><td>Opening Work folds it.</td><td>Matches by accident: <code>open()</code> assigns <code>scope</code>, and the setter resets.</td><td>Matches on purpose: <code>select(_:)</code> folds.</td></tr>
+<tr><td>The switcher opens it at the root.</td><td>Matches only if <code>prepareWorkList(scope: nil)</code> runs before <code>jumpToAgents</code>.</td><td>Matches in either order.</td></tr>
+<tr><td>Starts folded at every level.</td><td><strong>Mismatch.</strong> Unfold inside a repository, the repository ends on the Machine, <code>scope</code> falls back to root without the setter: <code>nil == nil &amp;&amp; true</code>, so the root arrives unfolded.</td><td>Matches. The level still names the ended scope, so the root reads folded with no event.</td></tr>
+</tbody>
+</table>
+
+<p>Desktop's <code>WorkWindowState.agentsExpanded</code> is a different concept (a sticky per-window drawer preference) and correctly stays a Bool.</p>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>The Bool stores half a fact. The level is the other half, and once the deck holds it, every extra condition beside the query is the old split coming back. The original plan kept two: <code>level == scope &amp;&amp;</code> in the binding and a <code>public private(set)</code> double optional that tests would compare against <code>.some(nil)</code>. Both are now removed in <code>plan.md</code>.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>HEAD: the setter resets, the getter re-derives "where".</p>
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="48-61"></lf-file>
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="218-225"></lf-file>
+<lf-file path="swift/LoopflowMobile/MobilePanelDeck.swift" lines="37-41"></lf-file>
+</div>
+<div slot="after">
+<p><em>Proposed (not yet written):</em></p>
+<pre><code>// MobilePanelDeck
+private var agentsLevel: WorkId??
+
+public func agentsExpanded(at level: WorkId?) -&gt; Bool {
+    agentsLevel == .some(level)
+}
+public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {
+    if expanded { agentsLevel = .some(level) }
+    else if agentsLevel == .some(level) { agentsLevel = nil }
+}
+public func foldAgents(outside scope: WorkId?) {
+    if agentsLevel != .some(scope) { agentsLevel = nil }
+}
+// jumpToAgents: agentsLevel = .some(nil)
+// select:       agentsLevel = nil
+
+// MobileDeckView.scope setter
+deck.foldAgents(outside: newValue)
+
+// MobileDeckView.workList
+agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
+                        set: { deck.setAgentsExpanded($0, at: level) }),
+
+// ⌘O
+if deck.resting == .list &amp;&amp; deck.homePage == .work &amp;&amp; deck.agentsExpanded(at: nil) {</code></pre>
+</div>
+</lf-component>
+
+<p>One real walk, root to report: tap <strong>Agents</strong> at All repositories (<code>.some(nil)</code>) → step into <code>loopflow</code> (setter: level changed, <code>nil</code>) → tap <strong>Agents</strong> there (<code>.some(loopflow)</code>) → Back (setter: <code>nil</code>, root folded as documented) → open a Work from Chat's switcher: <code>scope = nil</code> and <code>jumpToAgents</code> in either order both end at <code>.some(nil)</code>, and <code>TaskListView</code> draws tiles because <code>agentsExpanded(at: nil)</code> is true.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Make agentsLevel private; read only through agentsExpanded(at:)" recommendation="Fix here">
+<p><em>This work — applied to plan.md.</em> <code>public private(set) var agentsLevel: WorkId??</code> exported the double optional so tests could assert <code>== .some(nil)</code>. The query already says the same thing, and a private field keeps Swift's <code>WorkId?</code> → <code>WorkId??</code> promotion inside four lines of the deck. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Drop `level == scope &amp;&amp;` from the binding and `scope == nil &amp;&amp;` from ⌘O" recommendation="Fix here">
+<p><em>This work — applied to plan.md.</em> With the setter hook in place, <code>agentsLevel</code> is only ever <code>nil</code>, the current scope, or a scope that just ended. In the third case the ended scope's page keeps its tiles for the length of its pop instead of folding mid-pop. What someone sees otherwise is identical. Not verifiable on this Machine (Swift 6.1.2); CI's <code>work-agents-*</code> captures are the check, and restoring the one condition is the fallback. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The scope setter still tells the deck about level changes" recommendation="Drop">
+<p><em>Separate outcome, not recommended.</em> <code>foldAgents(outside:)</code> is the one remaining event. Removing it means either the deck owns scope (moves <code>@AppStorage("scope")</code> and the ended-Work fallback into <code>LoopflowMobile</code>; roughly a day plus Simulator passes) or Back remembers expansion (a docs change in two files). The task asked for order-independence, and the hook is now idempotent, so it already has it.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The Run is on `code`; AGENTS.md puts Swift UI changes on `mobile`" recommendation="Drop">
+<p><em>Process, carried to ship-review.</em> The change is state-only with no visual edits, and this Machine cannot build Swift 6.2, so a <code>mobile</code> Run here could not render anything either. CI's iOS suite produces the relevant captures. Recorded under <code>## Deferred findings</code> for <code>ship-review</code> to rule on.</p>
+</lf-component>
+
+<h2>Notes (speculative)</h2>
+<ul>
+<li>Calling <code>jumpToAgents()</code> while a scope is on top, without <code>scope = nil</code>, would leave the root unfolded underneath and on Back. Only <code>showAgents()</code> calls it in production and always sets scope; tests call it at the root.</li>
+<li>The collapse guard in <code>setAgentsExpanded(false, at:)</code> is unreachable from the UI (<code>AgentsGrid</code> only toggles the visible heading), but it is the meaning of the binding rather than a defensive check, so it stays with one unit test.</li>
+</ul>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. All state here is in-memory; no schema, preference key, or wire shape changes.</p>

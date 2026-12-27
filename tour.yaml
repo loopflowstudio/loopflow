@@ -1,0 +1,4 @@
+at: 817b5cd965b47b8e681f138eeeda37ccc1086fef
+first:
+  - path: DESIGN.md
+    why: Contrast rule now matches readabilityErrors

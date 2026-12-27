@@ -1273,7 +1273,8 @@ ancestor up to **All repositories**.
 Choosing any status filter other than **All** (or searching) flattens the
 current scope to every matching descendant. Every row in a filtered or
 searched list opens its Work directly—parents included—with no chevron or open
-count. Status filters do not hide **Agents** tiles. Quiet leaves without a
+count. Status filters keep **Agents** visible. Typing a search hides the tiles
+until you clear the search or open a result. Quiet leaves without a
 conversation stay collapsed under **N without a conversation**; parents and
 live rows stay visible.
 

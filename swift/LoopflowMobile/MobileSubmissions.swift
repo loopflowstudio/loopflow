@@ -159,7 +159,7 @@ public final class MobileSubmissions {
     private let refreshTasks: @MainActor () -> Void
     public private(set) var pending: [PendingCreation] = []
     public private(set) var storageUnavailable = false
-    private var live: [RepositoryTasks] = []
+    private var live: [WorkId: MobileTaskRow] = [:]
     private var active = true
     private var sends: [UUID: Task<Answer, Never>] = [:]
     private var checking: Task<Void, Never>?
@@ -182,12 +182,8 @@ public final class MobileSubmissions {
     public var rows: [PendingCreation] {
         pending.filter { item in
             guard case .unconfirmed = item.state, let id = item.task else { return true }
-            return liveTask(id)?.ended ?? true
+            return live[id]?.ended ?? true
         }
-    }
-
-    private func liveTask(_ id: WorkId) -> MobileTaskRow? {
-        live.lazy.flatMap(\.tasks).first { $0.id == id }
     }
 
     public func note(for work: WorkId) -> String? {
@@ -324,15 +320,15 @@ public final class MobileSubmissions {
     }
 
     /// Only live, unfiltered readings from the Work watch reach this point.
-    public func observed(_ repositories: [RepositoryTasks]) {
+    public func observed(_ rows: [WorkId: MobileTaskRow]) {
         guard active else { return }
-        live = repositories
+        live = rows
         for item in pending where item.state != .sending { settle(item, newReading: true) }
     }
 
     private func settle(_ item: PendingCreation, newReading: Bool) {
         guard let id = item.task else { return }
-        let task = liveTask(id)
+        let task = live[id]
         if case .unconfirmed(let message) = item.state {
             if let task, !task.ended {
                 if task.primaryRun != nil { discard(item.id); return }

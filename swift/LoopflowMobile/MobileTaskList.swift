@@ -1,13 +1,7 @@
 import Foundation
 import Loopflow
 
-public enum WorkingGroup: String, CaseIterable, Sendable {
-    case active, shipping
-
-    public var title: String { rawValue.capitalized }
-}
-
-/// One Task on the phone: its planning row from `work.ls` joined to what each
+/// One Work on the phone: its planning row from `work.ls` joined to what each
 /// Machine's `machines.state` says runs it.
 public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public struct Placement: Equatable, Sendable {
@@ -27,8 +21,10 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public let title: String
     /// The Machine that owns the Work; nil when it is unassigned.
     public let owner: String?
-    /// The Work above this one, nearest first.
-    public let lineage: [WorkId]
+    public let shortName: String?
+    public let isRepository: Bool
+    public let repository: WorkId?
+    public var displayName: String { shortName ?? identifier ?? title }
     public let openChildren: Int
     public var placements: [Placement]
     /// Why the owner Machine could not be read; its execution is unknown, not idle.
@@ -38,14 +34,17 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public var auto: Bool
     public var attended: Bool
 
-    public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil, lineage: [WorkId] = [],
+    public init(id: WorkId, identifier: String? = nil, title: String, owner: String? = nil,
+                shortName: String? = nil, isRepository: Bool = false, repository: WorkId? = nil,
                 openChildren: Int = 0, placements: [Placement] = [], unread: String? = nil, ended: Bool = false,
                 owned: Bool? = nil) {
         self.id = id
         self.identifier = identifier
         self.title = title
         self.owner = owner
-        self.lineage = lineage
+        self.shortName = shortName?.isEmpty == true ? nil : shortName
+        self.isRepository = isRepository
+        self.repository = isRepository ? id : repository
         self.openChildren = openChildren
         self.placements = placements
         if placements.allSatisfy({ $0.cachedAt != nil }), let date = placements.compactMap(\.cachedAt).max(by: { $0.rawValue < $1.rawValue }) {
@@ -103,7 +102,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     /// The most pressing of the Machines' answers.
-    private var execution: WorkExecution? {
+    fileprivate var execution: WorkExecution? {
         ordered.lazy.filter { $0.cachedAt == nil }.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
 
@@ -129,51 +128,51 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     /// The Machine's sentence while something is happening or asked.
     public var context: String? {
-        guard !ended, let execution, execution.status != .idle,
-              execution.status != .stopped || execution.failed else { return nil }
+        guard !ended, let execution, execution.status.isAgent else { return nil }
         return execution.sentence
     }
 }
 
-/// One repository's Tasks, in `work.ls` order.
-public struct RepositoryTasks: Equatable, Sendable {
-    /// The repository Work's ID.
-    public let repository: String
-    public let name: String
-    public let tasks: [MobileTaskRow]
+/// Visible repository subtrees. Preorder makes each scope a contiguous slice,
+/// even when work.ls lists a child before its parent.
+public struct MobileWorkTree: Equatable, Sendable {
+    public struct Rollup: Equatable, Sendable {
+        public fileprivate(set) var open = 0
+        public fileprivate(set) var strongest: WorkExecution?
+        fileprivate let index: Int
+        fileprivate var count = 0
 
-    public init(repository: String, name: String, tasks: [MobileTaskRow]) {
-        self.repository = repository
-        self.name = name
-        self.tasks = tasks
+        fileprivate var descendants: Range<Int> { (index + 1)..<(index + 1 + count) }
+
+        fileprivate mutating func include(_ child: Rollup, ended: Bool) {
+            open += child.open + (ended ? 0 : 1)
+            count += child.count + 1
+            if let execution = child.strongest, execution.statusPriority > (strongest?.statusPriority ?? -1) {
+                strongest = execution
+            }
+        }
     }
-}
 
-/// Work that groups Tasks inside a repository.
-public struct MobileWave: Equatable, Identifiable, Sendable {
-    public let id: String
-    public let name: String
-    public let repository: String
-}
-
-/// Tasks and Waves in visible repositories, with the Machines that run them.
-public struct MobileTaskTree: Equatable, Sendable {
-    public let repositories: [RepositoryTasks]
-    public let waves: [MobileWave]
+    public let scopes: WorkScopes
+    public let rows: [WorkId: MobileTaskRow]
+    public let repositories: [WorkId]
     public let machineLabels: [String: String]
+    private let order: [WorkId]
+    private let active: [WorkId]
+    private let rollups: [WorkId: Rollup]
 
-    /// A Task is Work with a tracker issue, or with nothing under it. A tracker
-    /// project, or untracked Work with children, is a Wave.
-    init(works: [Work], fleet: FleetState) {
+    init(works: [Work], fleet: FleetState, restored: Bool = false) {
+        let scopes = WorkScopes(works: works)
+        self.scopes = scopes
         let hidden: Set<WorkId> = switch fleet.setAside {
         case .known(let repositories): Set(repositories)
         case .unknown: []
         }
-        let byID = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var children: [WorkId: [Work]] = [:]
-        for work in works {
-            if let parent = work.parentId { children[parent, default: []].append(work) }
+        let repositories = scopes.topLevel.filter { id in
+            guard let work = scopes.works[id], work.isRepository else { return false }
+            return work.ended == nil && !hidden.contains(id)
         }
+        self.repositories = repositories
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
         var labels: [String: String] = [:]
@@ -184,7 +183,7 @@ public struct MobileTaskTree: Equatable, Sendable {
             switch machine.reading {
             case .live(let value):
                 state = value
-                cachedAt = nil
+                cachedAt = restored ? value.observedAt : nil
             case .cached(let at, let value):
                 state = value
                 cachedAt = at
@@ -197,43 +196,74 @@ public struct MobileTaskTree: Equatable, Sendable {
             }
         }
 
-        var order: [WorkId] = []
-        var tasks: [WorkId: [MobileTaskRow]] = [:]
-        var waves: [MobileWave] = []
-        for work in works where !work.isRepository {
-            var lineage: [WorkId] = []
-            var repository: WorkId?
-            var next = work.parentId
-            while let id = next, !lineage.contains(id), let parent = byID[id] {
-                lineage.append(id)
-                if parent.isRepository { repository = id; break }
-                next = parent.parentId
-            }
-            guard let repository, !hidden.contains(repository) else { continue }
-            let below = children[work.id] ?? []
-            let tracked = work.tracker.map { $0.kind != "project" }
-            if tracked == false || (tracked == nil && !below.isEmpty) {
-                if work.ended == nil {
-                    waves.append(MobileWave(id: work.id.rawValue, name: work.shortName ?? work.title,
-                                            repository: repository.rawValue))
-                }
-                continue
-            }
-            let owner = work.owner?.machineId
-            if tasks[repository] == nil { order.append(repository) }
-            tasks[repository, default: []].append(MobileTaskRow(
-                id: work.id, identifier: work.tracker?.identifier, title: work.title, owner: owner, lineage: lineage,
-                openChildren: below.count { $0.ended == nil }, placements: placements[work.id] ?? [],
-                unread: placements[work.id] == nil ? owner.flatMap { unread[$0] } : nil,
-                ended: work.ended != nil, owned: work.owner != nil))
-        }
-        repositories = order.map { id in
-            let work = byID[id]
-            return RepositoryTasks(repository: id.rawValue, name: work?.shortName ?? work?.title ?? "Repository",
-                                   tasks: tasks[id] ?? [])
-        }
-        self.waves = waves.sorted { $0.name < $1.name }
         machineLabels = labels
+
+        var rows: [WorkId: MobileTaskRow] = [:]
+        var order: [WorkId] = []
+        var rollups: [WorkId: Rollup] = [:]
+        var active: [WorkId] = []
+        var stack = repositories.reversed().map { ($0, $0) }
+        while let (id, repository) = stack.popLast() {
+            guard rows[id] == nil, let work = scopes.works[id] else { continue }
+            let children = scopes.children[id] ?? []
+            let owner = work.owner?.machineId
+            let row = MobileTaskRow(
+                id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
+                shortName: work.shortName, isRepository: work.isRepository, repository: repository,
+                openChildren: children.count { scopes.works[$0]?.ended == nil }, placements: placements[id] ?? [],
+                unread: placements[id] == nil ? owner.flatMap { unread[$0] } : nil,
+                ended: work.ended != nil, owned: work.owner != nil)
+            rows[id] = row
+            let execution = row.execution
+            if execution?.status.isAgent == true { active.append(id) }
+            rollups[id] = Rollup(strongest: row.ended ? nil : execution, index: order.count)
+            order.append(id)
+            for child in children.reversed() { stack.append((child, repository)) }
+        }
+        self.rows = rows
+        self.order = order
+        self.active = active
+
+        for id in order.reversed() {
+            guard var branch = rollups[id] else { continue }
+            for child in scopes.children[id] ?? [] {
+                if let subtree = rollups[child], let childRow = rows[child] {
+                    branch.include(subtree, ended: childRow.ended)
+                }
+            }
+            rollups[id] = branch
+        }
+        self.rollups = rollups
+    }
+
+    public func rows(in scope: WorkId?) -> [MobileTaskRow] {
+        let ids = scope.map { scopes.children[$0] ?? [] } ?? repositories
+        return ids.compactMap { rows[$0] }
+    }
+
+    public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
+        guard let scope else { return order.compactMap { rows[$0] } }
+        guard let branch = rollups[scope] else { return [] }
+        return order[branch.descendants].compactMap { rows[$0] }
+    }
+
+    public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
+        let range = scope.map { rollups[$0]?.descendants ?? 0..<0 } ?? order.indices
+        let candidates = active.compactMap { id -> MobileTaskRow? in
+            guard let branch = rollups[id], range.contains(branch.index) else { return nil }
+            return rows[id]
+        }
+        // A pending pause changes priority. Completion or unassign can remove a tile.
+        return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
+            guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }
+            return (row, execution.statusPriority)
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    /// Only a row in the unfiltered tree steps into its children.
+    public func parent(_ id: WorkId, filter: WorkStatusFilter, search: String) -> Rollup? {
+        guard filter == .all, search.isEmpty, scopes.canScope(id) else { return nil }
+        return rollups[id]
     }
 }
 
@@ -251,7 +281,8 @@ extension PendingChanges {
                 case .workUnassign(work):
                     let row = rows[index]
                     rows[index] = MobileTaskRow(id: work, identifier: row.identifier, title: row.title,
-                                                lineage: row.lineage, openChildren: row.openChildren, ended: row.ended)
+                                                shortName: row.shortName, isRepository: row.isRepository,
+                                                repository: row.repository, openChildren: row.openChildren, ended: row.ended)
                 case .workAuto(work, let on, _, _): rows[index].auto = on
                 case .workAttend(work, let on, _): rows[index].attended = on
                 case .runPause(work, _, false, _):

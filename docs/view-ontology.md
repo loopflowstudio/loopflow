@@ -245,7 +245,8 @@ live **Waiting**, **Working**, or **Stopped** descendant of the current scope
 (and any live visible repository at **All repositories**), ordered most
 pressing first. **Idle** and cached/unreachable Work never produce tiles;
 when nothing is live, both the grid and heading disappear. Live Work without a Session still appears as a tile, showing its status sentence
-and opening **Companion**. Status filters do not hide **Agents** tiles.
+and opening **Companion**. Status filters keep the tiles visible. A search
+hides them until the query is cleared or a result opens.
 
 In an unfiltered, unsearched list, parent rows (`WorkScopes.canScope`) render
 with semibold title, strongest live subtree status (preserving `failed`), open

@@ -33,42 +33,38 @@ struct MobileDeckView: View {
     @State private var terminal = MobileTerminal()
     @State private var incomingLink: URL?
     @State private var selectedSession: String?
-    @AppStorage("repository") private var savedRepository = ""
+    @AppStorage("scope") private var savedScope = ""
     @Environment(SceneActivity.self) private var activity: SceneActivity?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
 
-    private var repository: Binding<String> {
-        Binding(get: {
-            !feed.loaded || feed.repositories.contains { $0.repository == savedRepository } ? savedRepository : ""
-        }, set: {
-            savedRepository = $0
-            feed.wave = nil
-        })
+    private var scope: WorkId? {
+        get {
+            guard !savedScope.isEmpty else { return nil }
+            let id = WorkId(savedScope)
+            guard !feed.loaded || feed.tree?.rows[id]?.ended == false else { return nil }
+            return id
+        }
+        nonmutating set { savedScope = newValue?.rawValue ?? "" }
+    }
+
+    private var path: Binding<[WorkId]> {
+        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { scope = $0.last })
     }
 
     private var followsReady: Bool {
         guard scenePhase == .active else { return false }
         if sheet.shownSession != nil { return true }
-        if deck.resting != .list && deck.task != nil && !deck.showingOverview && terminal.link == nil { return true }
+        if deck.resting != .list && deck.task != nil && terminal.link == nil { return true }
         return deck.resting == .list && deck.homePage == .waiting
     }
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { viewport in
-                ZStack {
-                    track(size: viewport.size)
-                        .allowsHitTesting(!deck.showingOverview)
-                        .accessibilityHidden(deck.showingOverview)
-                    if deck.showingOverview {
-                        SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
-                                                emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
-                                                link: feed.pendingChanges.link, open: open, close: closeOverview)
-                    }
-                }
+                track(size: viewport.size)
             }
             // Float below the Work header, clear of the composer and bottom tabs.
             .overlay(alignment: deck.resting == .list ? .bottom : .top) {
@@ -77,7 +73,7 @@ struct MobileDeckView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
             }
-            if let task = deck.task, !deck.showingOverview {
+            if let task = deck.task {
                 if deck.resting == .companion {
                     ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
@@ -161,17 +157,17 @@ struct MobileDeckView: View {
                 else { deck.rest(on: deck.resting) }
             }
         })
-        let pinch = MobileOverviewPinch(admits: { view in
-            deck.resting == .chat && !deck.isDragging && !deck.showingOverview
+        let pinch = MobileAgentsPinch(admits: { view in
+            deck.resting == .chat && !deck.isDragging
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
-        }, open: openOverview)
+        }, open: { show(scope: nil) })
         return ZStack {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest,
-                                  openList: openList, openOverview: openOverview,
+                                  showAgents: { show(scope: nil) },
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)
@@ -184,17 +180,24 @@ struct MobileDeckView: View {
         .gesture(pinch)
     }
 
+    private func workList(_ level: WorkId?) -> some View {
+        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,
+                     scope: level, active: deck.task?.id, stepIn: { scope = $0 })
+    }
+
     private var home: some View {
         VStack(spacing: 0) {
             DeckTabBar([(.waiting, "Waiting"), (.work, "Work")], selection: deck.homePage) { deck.homePage = $0 }
             ZStack {
-                TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
-                             open: open, repository: repository)
-                    .opacity(deck.homePage == .work ? 1 : 0)
-                    .allowsHitTesting(deck.homePage == .work)
-                    .accessibilityHidden(deck.homePage != .work)
+                NavigationStack(path: path) {
+                    workList(nil)
+                        .navigationDestination(for: WorkId.self) { workList($0) }
+                }
+                .opacity(deck.homePage == .work ? 1 : 0)
+                .allowsHitTesting(deck.homePage == .work)
+                .accessibilityHidden(deck.homePage != .work)
                 if deck.homePage == .waiting {
-                    MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && !deck.showingOverview && sheet.top == nil,
+                    MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && sheet.top == nil,
                                     retry: { connectionRetry += 1 }, open: open)
                 }
             }
@@ -205,12 +208,14 @@ struct MobileDeckView: View {
         if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
                 Button("Agents") {
-                    if deck.showingOverview { closeOverview() } else { openOverview() }
+                    if deck.resting == .list && deck.homePage == .work && scope == nil {
+                        rest(.chat)
+                    } else {
+                        show(scope: nil)
+                    }
                 }.keyboardShortcut("o")
-                if !deck.showingOverview {
-                    Button("Previous panel") { step(-1) }.keyboardShortcut("[")
-                    Button("Next panel") { step(1) }.keyboardShortcut("]")
-                }
+                Button("Previous panel") { step(-1) }.keyboardShortcut("[")
+                Button("Next panel") { step(1) }.keyboardShortcut("]")
             }
             .opacity(0)
             .allowsHitTesting(false)
@@ -220,13 +225,8 @@ struct MobileDeckView: View {
 
     private var snapAnimation: Animation? { reduceMotion ? nil : .snappy }
 
-    private var overviewCards: [SessionOverviewCard] {
-        SessionOverviewCard.cards(in: feed.shownRepositories(in: repository.wrappedValue),
-                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels)
-    }
-
     private var connectionLine: MobileConnectionLine? {
-        let asOf = if deck.showingOverview || (deck.resting == .list && deck.homePage == .work) {
+        let asOf = if deck.resting == .list && deck.homePage == .work {
             MobileConnectionLine.asOf(feed.receivedAt)
         } else if deck.resting == .list {
             nil as String?
@@ -257,15 +257,6 @@ struct MobileDeckView: View {
         .background(theme.palette.surfaceMuted)
     }
 
-    private func openOverview() {
-        guard deck.task != nil, sheet.top == nil else { return }
-        terminal.close()
-        deck.rest(on: deck.resting)
-        deck.showingOverview = true
-    }
-
-    private func closeOverview() { deck.showingOverview = false }
-
     private func requestDeepLink(_ url: URL) {
         if url.scheme?.lowercased() == "loopflow" { incomingLink = url }
     }
@@ -290,8 +281,10 @@ struct MobileDeckView: View {
                     selectedSession = target.session
                     if selectedSession != nil { rest(.chat) }
                 }
-            } else if let repositoryID = target.repositoryId, target.session == nil, target.path == nil {
-                openList(repositoryID, target.wave)
+            } else if target.session == nil, target.path == nil {
+                let id = try await target.workID(using: client.query)
+                guard !Task.isCancelled else { return }
+                show(scope: id)
             } else {
                 throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
@@ -303,18 +296,18 @@ struct MobileDeckView: View {
         }
     }
 
-    private func openList(_ repositoryID: String, _ wave: String?) {
+    private func show(scope: WorkId?) {
         terminal.close()
         sheet.dismissAll()
-        repository.wrappedValue = repositoryID
-        feed.wave = wave
         deck.homePage = .work
-        closeOverview()
+        self.scope = scope
         rest(.list)
     }
 
     private func open(_ task: MobileTask) {
-        feed.submissions.opened(WorkId(task.id))
+        let id = WorkId(task.id)
+        feed.submissions.opened(id)
+        scope = feed.tree?.scopes.nearestScope(of: id) ?? scope
         incomingLink = nil
         selectedSession = nil
         terminal.close()
@@ -343,7 +336,7 @@ enum MobilePanelAsOf: PreferenceKey {
 }
 
 /// Use the native recognizer's window to yield to UIKit text selection.
-private struct MobileOverviewPinch: UIGestureRecognizerRepresentable {
+private struct MobileAgentsPinch: UIGestureRecognizerRepresentable {
     let admits: (UIView) -> Bool
     let open: () -> Void
 

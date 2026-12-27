@@ -436,99 +436,77 @@ final class SessionChatTests: XCTestCase {
         XCTAssertFalse(ChatTranscriptSelection.isActive(in: window))
     }
 
-    func testChatTitleOpensAgentsAndACardOpensItsTranscriptWithoutATerminal() async throws {
+    func testChatTitleReturnsToRootAndOnlyLiveAgentsGetTiles() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let other = try XCTUnwrap(fixture.feed.shownRepositories().first?.tasks.dropFirst().first)
-        let otherSession = try XCTUnwrap(other.primarySession)
         await fixture.server.showTranscript(try fixture.page(message: "First live reply"))
-        await fixture.server.showTranscript(try fixture.page(message: "Second live reply", sessionID: otherSession))
         let root = fixture.root.environment(\.hardwareKeyboardConnected, true)
-
+        let reading = fixture.feed.reading
         try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
+            try await Self.until { fixture.feed.reading > reading }
             let first = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
-            try root.inspect().find(button: fixture.task.title).tap()
+            try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
             try await Self.until { first.isLive }
-            XCTAssertNoThrow(try root.inspect().find(TaskWorkspaceView.self).find(button: "Find in transcript"))
             let subscriptions = await fixture.server.transcriptSubscriptions
-            try root.inspect().find(button: fixture.task.title).tap()
-            let grid = try root.inspect().find(SessionOverviewGridView.self)
-            XCTAssertNoThrow(try grid.find(text: "Agents"))
-            XCTAssertEqual(try grid.actualView().cards.map(\.sessionID), [fixture.sessionID, otherSession])
-            XCTAssertNoThrow(try grid.find(text: "First live reply"))
-            XCTAssertTrue(try root.inspect().find(SessionChatView.self).isDisabled())
-            let overviewSubscriptions = await fixture.server.transcriptSubscriptions
-            XCTAssertEqual(overviewSubscriptions, subscriptions)
-
-            try grid.find(button: other.title).tap()
-            XCTAssertThrowsError(try root.inspect().find(SessionOverviewGridView.self))
-            let next = try root.inspect().find(TaskWorkspaceView.self).actualView()
-            XCTAssertEqual(next.task.id, other.id.rawValue)
-            XCTAssertEqual(next.deck.resting, .chat)
-            let second = fixture.feed.sessionChats.stream(for: otherSession, task: next.task.id)
-            try await Self.until { second.isLive && !first.isLive }
-            XCTAssertNoThrow(try next.inspect().find(text: "Second live reply"))
-            XCTAssertThrowsError(try next.inspect().find(TerminalView.self))
+            let workspace = try root.inspect().find(TaskWorkspaceView.self)
+            try workspace.find(button: fixture.task.title).tap()
+            let grid = try root.inspect().find(AgentsGrid.self)
+            XCTAssertEqual(try grid.actualView().cards.map(\.row.primarySession), [fixture.sessionID])
+            XCTAssertEqual(try grid.actualView().active, fixture.task.id)
+            XCTAssertEqual(fixture.root.deck.resting, .list)
+            let after = await fixture.server.transcriptSubscriptions
+            XCTAssertEqual(after, subscriptions)
+            try grid.find(button: fixture.task.title).tap()
+            XCTAssertEqual(fixture.root.deck.resting, .chat)
+            XCTAssertThrowsError(try workspace.find(TerminalView.self))
         }
-        let operations = await fixture.server.terminalOperations
-        XCTAssertEqual(operations, [])
     }
 
-    func testOpenNamedGroupShowsTheFilteredWorkList() async throws {
-        let previous = UserDefaults.standard.string(forKey: "repository")
-        defer { UserDefaults.standard.set(previous, forKey: "repository") }
+    func testParentStepsInAndAFilteredParentOpensItsWork() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
-                                    leadingRepository: ("studio", ["Release notes"]))
+                                    openChildren: [0: 1], leadingRepository: ("studio", ["Release notes"]))
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
-        let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
-        root.deck.select(MobileTask(task))
-        try await ViewHosting.host(root) {
-            let workspace = try root.inspect().find(TaskWorkspaceView.self)
-            try workspace.find(button: "Open “Delivery”").tap()
-            XCTAssertEqual(root.deck.resting, .list)
-            XCTAssertEqual(root.deck.homePage, .work)
-            let list = try root.inspect().find(TaskListView.self).actualView()
-            XCTAssertEqual(list.repository, "repo_leading")
-            XCTAssertNoThrow(try list.inspect().find(text: "Under"))
-            XCTAssertNoThrow(try list.inspect().find(text: "All Work"))
-            XCTAssertEqual(feed.wave, "project_delivery")
-            XCTAssertEqual(feed.shownRepositories(in: list.repository).flatMap(\.tasks).map(\.id), [task.id])
-        }
-        try await capture(root.scene(.light), name: "work-under")
-        root.deck.select(MobileTask(task))
-        root.deck.showingOverview = true
-        try await capture(root.scene(.light), name: "agents")
+        let repository = WorkId("repo_leading")
+        let project = WorkId("project_delivery")
+        XCTAssertEqual(feed.shown(in: repository).rows.map(\.id), [project])
+        XCTAssertEqual(feed.shown(in: project).rows.map(\.title), ["Release notes"])
+        XCTAssertTrue(feed.shown(in: project).agents.isEmpty)
+        var opened: MobileTask?
+        var scope: WorkId?
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
+                                scope: repository, active: nil, stepIn: { scope = $0 })
+        let row = try XCTUnwrap(feed.row(project))
+        try list.link(row).inspect().find(button: row.title).tap()
+        XCTAssertEqual(scope, project)
+        XCTAssertNil(opened)
+        feed.filter = .working
+        let live = try XCTUnwrap(feed.shown(in: nil).rows.first)
+        let results = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
+                                   scope: nil, active: nil, stepIn: { _ in XCTFail("A filtered row stepped in") })
+        try results.link(live).inspect().find(button: live.title).tap()
+        XCTAssertEqual(opened?.id, live.id.rawValue)
     }
 
-    func testWorkListScrollsRepositoryHeaderOffScreenAtLargeText() async throws {
-        let name = "delivery"
+    func testWorkListScrollsAtLargeText() async throws {
         let titles = (1...8).map { "Review retry handling for webhook delivery after connection loss in region \($0)" }
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
-                                    leadingRepository: (name, titles))
+                                    leadingRepository: ("delivery", titles))
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await Self.until { feed.loaded }
-        XCTAssertEqual(feed.shownRepositories().map(\.name), [name, "fixture"])
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in }, repository: .constant(""))
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in },
+                                scope: WorkId("project_delivery"), active: nil, stepIn: { _ in })
             .environment(\.dynamicTypeSize, .accessibility3)
         try await capture(list, name: "work-scrolled-large-text") { window in
             let rows = try XCTUnwrap(window.firstView(UICollectionView.self))
-            let first = IndexPath(item: 0, section: 0)
-            XCTAssertNoThrow(try list.inspect().find(ViewType.List.self).find(text: name))
-            XCTAssertTrue(rows.indexPathsForVisibleItems.contains(first))
-
-            // Scroll within the first repository, with a wrapped title under the navigation bar.
+            let first = try XCTUnwrap(rows.indexPathsForVisibleItems.min())
             rows.setContentOffset(CGPoint(x: 0, y: rows.bounds.midY), animated: false)
             rows.layoutIfNeeded()
-            XCTAssertTrue(rows.indexPathsForVisibleItems.contains { $0.section == first.section })
             XCTAssertFalse(rows.indexPathsForVisibleItems.contains(first))
-            let headers = rows.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
-            XCTAssertFalse(headers.contains { $0.frame.intersects(rows.bounds) }, "Repository pinned over Work")
         }
     }
 
@@ -610,7 +588,7 @@ final class SessionChatTests: XCTestCase {
         let asOf = try XCTUnwrap(MobileConnectionLine.asOf(fixture.feed.receivedAt))
         XCTAssertEqual(try connectionLines(), ["Reconnecting · \(asOf)"])
         workspace.showPanel(.chat)
-        try root.inspect().find(button: fixture.task.title).tap()
+        try workspace.inspect().find(button: fixture.task.title).tap()
         XCTAssertEqual(try connectionLines(), ["Reconnecting · \(asOf)"])
 
         try await Self.until(for: PendingChanges.awayAfter + .seconds(2)) { link.link == .away }
@@ -626,7 +604,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(operations, [])
     }
 
-    func testOpeningOverviewEndsARawTerminalBeforeItCanTakeTheGrid() async throws {
+    func testOpeningAgentsEndsARawTerminalBeforeItCanTakeTheGrid() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let root = fixture.root
@@ -638,7 +616,7 @@ final class SessionChatTests: XCTestCase {
         let terminal = try XCTUnwrap(workspace.terminal.link)
 
         try workspace.inspect().find(button: fixture.task.title).tap()
-        XCTAssertNoThrow(try root.inspect().find(SessionOverviewGridView.self))
+        XCTAssertEqual(workspace.deck.resting, .list)
         XCTAssertNil(workspace.terminal.link)
         terminal.fit(columns: 46, rows: 40)
         await terminal.open()
@@ -898,7 +876,7 @@ final class SessionChatTests: XCTestCase {
     func testOfflineWorkRestoresTerminalTextWithoutAttaching() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let row = try XCTUnwrap(fixture.feed.shownRepositories().first?.tasks.last)
+        let row = try XCTUnwrap(fixture.feed.shown(in: WorkId(HeldServer.repository)).rows.last)
         XCTAssertNil(row.primarySession)
         let text = String(repeating: "Compare the original response with the saved copy.\n", count: 16) + "Keep the next edit intact."
         let saved = TerminalReplies(cache: fixture.cache, task: row.id.rawValue)
@@ -1271,7 +1249,7 @@ final class SessionChatTests: XCTestCase {
             do {
                 let feed = self.feed
                 try await SessionChatTests.until { feed.loaded }
-                let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+                let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
                 task = MobileTask(row)
                 sessionID = try XCTUnwrap(row.primarySession)
             } catch {

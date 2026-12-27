@@ -16,12 +16,13 @@ public final class RemoteTaskObservation {
         case unavailable(String)
     }
 
-    public let readings: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>
-    private let continuation: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>.Continuation
+    public let readings: AsyncThrowingStream<Reading<MobileWorkTree>, any Error>
+    private let continuation: AsyncThrowingStream<Reading<MobileWorkTree>, any Error>.Continuation
     private let saved: SavedReadings
     private var watches: [Part: ServerWatch<ServerSubscriptionUpdate>] = [:]
     private var readers: [Task<Void, Never>] = []
     private var latest: [Part: Content] = [:]
+    private var generation = 0
     private var answered: [Part: UInt64] = [:]
     private var nextCheckpoint: UInt64 = 0
     private var refreshing: (id: UInt64, continuation: CheckedContinuation<Void, any Error>)?
@@ -39,6 +40,7 @@ public final class RemoteTaskObservation {
                         guard case .reading(let output) = update else {
                             // The control link reports the outage. Wait for this part to
                             // return before treating another joined reading as live.
+                            self?.generation += 1
                             self?.latest[part] = nil
                             continue
                         }
@@ -46,7 +48,7 @@ public final class RemoteTaskObservation {
                         // would stall a scroll for each one.
                         let decoded = try await Task.detached { try Self.decode(part, update) }.value
                         guard let self, !self.closed else { return }
-                        self.receive(part, decoded.content, answers: decoded.answers, wire: output.bytes)
+                        await self.receive(part, decoded.content, answers: decoded.answers, wire: output.bytes)
                     }
                     throw RegistryQueryError("Work updates ended. Refresh to reconnect.")
                 } catch { self?.close(error: error) }
@@ -93,11 +95,18 @@ public final class RemoteTaskObservation {
         refreshing = nil
     }
 
-    private func receive(_ part: Part, _ content: Content, answers: UInt64?, wire: Data) {
+    private func receive(_ part: Part, _ content: Content, answers: UInt64?, wire: Data) async {
         latest[part] = content
         if case .unavailable = content {} else { saved.save(wire, part) }
         if let answers { answered[part] = answers }
-        if let reading = Self.join(latest, machine: saved.machine) { continuation.yield(reading) }
+        // The two watches can interleave while the tree is built off-main.
+        generation += 1
+        let current = generation
+        let reading = await Task.detached { [latest, machine = saved.machine] in
+            Self.join(latest, machine: machine)
+        }.value
+        guard current == generation, !closed else { return }
+        if let reading { continuation.yield(reading) }
         if let refreshing, Part.allCases.allSatisfy({ (answered[$0] ?? 0) >= refreshing.id }) {
             self.refreshing = nil
             refreshing.continuation.resume()
@@ -105,14 +114,14 @@ public final class RemoteTaskObservation {
     }
 
     /// The readings the last connection saved, joined as live ones are.
-    public nonisolated static func restore(_ saved: SavedReadings) -> Reading<MobileTaskTree>? {
+    public nonisolated static func restore(_ saved: SavedReadings) -> Reading<MobileWorkTree>? {
         var latest: [Part: Content] = [:]
         for part in Part.allCases {
             guard let wire = saved.load(part),
                   let content = try? decode(part, .reading(ReadOutput(wire))).content else { return nil }
             latest[part] = content
         }
-        return join(latest, machine: saved.machine)
+        return join(latest, machine: saved.machine, restored: true)
     }
 
     private nonisolated static func decode(_ part: Part, _ update: ServerSubscriptionUpdate) throws -> (answers: UInt64?, content: Content) {
@@ -130,7 +139,7 @@ public final class RemoteTaskObservation {
 
     /// Nil until both subscriptions have answered. The reading is as old as the
     /// older of the Work tree and the paired Machine's own state.
-    private nonisolated static func join(_ latest: [Part: Content], machine: String) -> Reading<MobileTaskTree>? {
+    private nonisolated static func join(_ latest: [Part: Content], machine: String, restored: Bool = false) -> Reading<MobileWorkTree>? {
         for part in Part.allCases {
             if case .unavailable(let reason) = latest[part] {
                 return .unavailable(lastGood: nil, reason: reason)
@@ -146,6 +155,6 @@ public final class RemoteTaskObservation {
                 }
             }
         }
-        return .available(MobileTaskTree(works: list.works, fleet: fleet), readAt: readAt)
+        return .available(MobileWorkTree(works: list.works, fleet: fleet, restored: restored), readAt: readAt)
     }
 }

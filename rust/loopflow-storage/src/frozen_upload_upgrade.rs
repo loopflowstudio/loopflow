@@ -426,8 +426,7 @@ fn frozen_publication_retries_on_its_sequence_then_ships_known_review_facts() {
             .unwrap();
         } else {
             hub.execute("DELETE FROM plan_received", []).unwrap();
-            conn.execute("INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,github_url,merge_commit,merged_at,created_at,updated_at)
-                VALUES('pr_11111111111111111111111111111111',?1,1,'pr','branch','base',1,1,'https://github.com/a/b/pull/1','merged',123,1,1)",[TASK]).unwrap();
+            crate::sqlite::workspaces::seed_v5_merged_pr(&conn, TASK, 123);
         }
         conn.execute(
             "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",

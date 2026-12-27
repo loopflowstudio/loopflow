@@ -1386,6 +1386,19 @@ pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskP
 }
 
 #[cfg(test)]
+pub(crate) fn seed_v5_merged_pr(conn: &Connection, task: &str, merged_at: i64) {
+    conn.execute(
+        "INSERT INTO pull_requests(
+            id,task_id,sequence,slug,branch,base_commit,publication_requested_at,
+            github_number,github_url,merge_commit,merged_at,created_at,updated_at
+         ) VALUES('pr_11111111111111111111111111111111',?1,1,'pr','branch','base',1,
+                  1,'https://github.com/a/b/pull/1','merged',?2,1,1)",
+        params![task, merged_at],
+    )
+    .unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -1,0 +1,12 @@
+at: 154130e51b839e709be0e59797b820ff8da3ca26
+first:
+  - path: docs/surfaces.md
+    why: sent-note tint behavior in Changes and Chat
+  - path: swift/Loopflow/Models/ReviewComments.swift
+    why: note range tracking and re-anchoring
+  - path: swift/LoopflowMac/Work/WorkChangesView.swift
+    why: paints sent notes in Changes
+  - path: swift/LoopflowMac/SessionTranscriptStore.swift
+    why: supplies sent notes per Work
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
+    why: anchoring and paint tests

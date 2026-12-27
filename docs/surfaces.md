@@ -499,12 +499,20 @@ workflow alongside it.
   the split. Each window remembers its own split across Work. Below 840 pt of canvas width,
   use the pane header to switch between **Conversation**, **Companion** and
   an open **Shell**. Resizing and zooming keep terminals mounted.
-  - **Brief (⌥⌘1)** shows the brief, children (as a single-line list defaulting
+
+  Companion shows only the modes that apply to the open Place: repositories
+  show **Overview** (**⌥⌘1**) and **Review** (**⌥⌘5**); unbound Workspaces
+  and Sessions show **Brief** (**⌥⌘1**) and **Files** (**⌥⌘3**); bound Tasks
+  and Areas show all five modes. Shortcuts keep fixed numbers, and commands or
+  shortcuts for hidden modes stay disabled (including **⌘P** on repositories).
+  Your last selected mode stays saved and returns whenever the Place allows it
+  again (for example, once an unbound Workspace is bound to Work).
+  - **Brief / Overview (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
-    routing costs. Use the header bell control to **Attend** or unattend Work,
-    or manage [memory](work.md#memory). A local unbound Session offers **Bind
-    to Work…**.
+    routing costs. On a repository, this mode is labeled **Overview**. Use the
+    header bell control to **Attend** or unattend Work, or manage
+    [memory](work.md#memory). A local unbound Session offers **Bind to Work…**.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
@@ -536,10 +544,12 @@ workflow alongside it.
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
-      newest first. An amber dot marks an unanswered checkpoint. Pages open
-      offline. Comments, choices and confirmed actions go to the page’s Work.
-      Once a landed Task’s checkout is pruned, its retained pages move to its
-      entry under **Open merged** or **Landed**.
+      newest first. Each row leads with the page’s H1 title and places its
+      filename in the subtitle, falling back to the filename when untitled. An
+      amber dot marks an unanswered checkpoint. Pages open offline. Comments,
+      choices and confirmed actions go to the page’s Work. Once a landed Task’s
+      checkout is pruned, its retained pages move to its entry under **Open
+      merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** by merge time. Selection and
@@ -553,8 +563,9 @@ workflow alongside it.
       (falling back to completion time for completed Work without a synced merge
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,
-      and verification receipts. Select a retained page to open a read-only copy
-      from its source Machine with embedded screenshots intact. Choose
+      and verification receipts. Select a retained page (labeled by H1 title
+      when present) to open a read-only copy from its source Machine with
+      embedded screenshots intact. Choose
       **Back to landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and
@@ -621,9 +632,9 @@ workflow alongside it.
 |---|---|
 | **⌘N** | Open a new independent Work window at the focused window's scope |
 | **⌘K** | Open the Command Palette (Work, Conversations, Companion modes, Files, and Commands) |
-| **⌘P** | Quick-open a file in **Companion → Files** |
+| **⌘P** | Quick-open a file in **Companion → Files** (disabled on repositories) |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
-| **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Review**) |
+| **⌥⌘1–5** | Switch **Companion** mode (**Brief**/**Overview**, **Changes**, **Files**, **Workflow**, **Review**; unavailable modes for the current Place stay disabled) |
 | `M` | Open **All repositories** at the root or **All Work** in the current scope, outside editors, terminals and web views |
 | **⌘↓** | Scope into the focused repository or parent Work in the sidebar |
 | **⌘↑** | Go to the parent scope, outside editors, terminals and web views |
@@ -1365,13 +1376,28 @@ steering and switching Work preserve the terminal grid on your Machine.
   or, for a parent, its children. Swipe left from the list’s trailing edge
   to return to the open Work. Swiping a row keeps its usual actions. Panels
   keep their scroll positions through rotation.
-- **Switch Companion modes.** Swipe the strip above the tabs to reach
-  **Brief**, **Changes**, **Files**, **Workflow**, **Review** and **Shell**.
-  **Brief** and **Workflow** can open before a Workspace exists. The other
-  modes show **No Workspace yet** until one is available. On Mobile,
-  **Review** displays compiled review pages for the Work’s Workspace.
-  Returning to a Work restores its last reading mode. Open **Shell**
-  explicitly to connect.
+- **Switch Companion modes.** Swipe the strip above the tabs to reach the
+  modes for the open Place: repositories show **Overview** and **Review** (no
+  **Shell**), and bound Work shows **Brief**, **Changes**, **Files**,
+  **Workflow**, **Review**, and **Shell**. **Brief** / **Overview**,
+  **Workflow**, and **Review** work before a Workspace exists; **Changes**,
+  **Files**, and **Shell** show **No Workspace yet** until one is available.
+  Returning to a Work restores its last reading mode (falling back to
+  **Brief** / **Overview** if that mode does not apply to the Place). Open
+  **Shell** explicitly to connect.
+- **Review pages and landed Work.** **Companion → Review** shows the same list
+  as Desktop across all live Machines for the selected Work or repository and
+  its descendants: **Review pages** (labeled by H1 title, with the filename in
+  the subtitle, or filename when untitled), **Open merged** (with inline
+  **Complete**, opening the **Move Children Up** / **Abandon Children** dialog
+  when a parent has open children), **Landed**, and **Show earlier**. Tap a
+  live page to open and annotate it; notes on a descendant’s page steer that
+  page’s owning Work. Tap a landing to inspect its PR summary, read-only
+  retained pages, verification receipts, and follow-ups, or use **File
+  follow-up** and **Revert…**. Use **‹ All N** and **Back to landed Work** to
+  step back in place. If any Machine is offline or fails to answer, **Review**
+  notes it above the list with **Retry** while keeping answers from live
+  Machines.
 - **Agents.** Tap the summary row at any level to show or hide the grid.
   Changing levels or opening Work folds it again. The grid shows **Waiting**,
   **Working** and **Stopped** Work below you, most pressing first. The root

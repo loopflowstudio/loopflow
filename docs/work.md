@@ -332,13 +332,14 @@ lf work review LOO-42 --pr --json
 
 ```text
 $ lf work review flow
-Review pages (1)
-  .lf/scratch/ship-review.html · Record the run · record-run
+Review pages (2)
+  Ship review · .lf/scratch/ship-review.html · Record the run · record-run
+  .lf/scratch/notes.html · Record the run · record-run
 Open merged (1)
   #44 Pair a second Mac · https://github.com/loopflowstudio/loopflow/pull/44 · 00000000-0000-4000-8000-000000000006
 Landed (1)
   #42 Keep run history · https://github.com/loopflowstudio/loopflow/pull/42
-    Page · .lf/scratch/qa.html
+    Page · QA checklist · .lf/scratch/qa.html
     Follow-up · Record the run · 00000000-0000-4000-8000-000000000004
 ```
 
@@ -350,7 +351,11 @@ includes open Work. Use the ID at the end of each open row with
 landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
-  newest first. Source files ending in `.page.html` stay out of the list.
+  newest first. Source files ending in `.page.html` stay out of the list. Each
+  row includes `title` from the page’s `<title>` tag (written from its first
+  `<h1>` by `lf page build`), or `null` when absent, empty, or equal to the
+  file stem. Plain output leads with the title when present and falls back to
+  the path alone when untitled.
 - `landed` lists Work with merged PRs, open rows first. Completed, canceled
   and abandoned Work and rows without a planning state have `open: false`.
   Each group sorts by synced `merged_at` or, if missing, completion time,
@@ -360,7 +365,8 @@ landings with details from the answering Machine without contacting GitHub.
   `body` and `merge_commit` are null.
 - While the answering Machine has a live Workspace for a landed Work, its
   pages appear only in top-level `pages`. After the last Workspace closes,
-  `landed[].pages` lists the copies retained on that Machine.
+  `landed[].pages` lists the copies retained on that Machine with the same
+  required-nullable `title`.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
 - `follow_ups` lists follow-ups and reverts filed for the returned landings,
@@ -387,8 +393,9 @@ image files and pages over 8 MiB, and retains up to 64 MiB per Work.
 [History retention](config.md#loopflow-history-retention) counts from each
 page’s original modification time.
 
-[Loopflow Desktop](surfaces.md#loopflow-desktop) combines these responses
-across live Machines in **Companion → Review** (**⌥⌘5**).
+[Loopflow Desktop](surfaces.md#loopflow-desktop) and
+[Loopflow Mobile](surfaces.md#loopflow-mobile) combine these responses across
+live Machines in **Companion → Review** (**⌥⌘5** on Mac).
 
 ## Adopt work already in progress
 

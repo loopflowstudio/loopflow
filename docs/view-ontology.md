@@ -28,7 +28,7 @@ Each surface has one role.
 |---|---|---|---|
 | **Place** | Where a window or scene is. Holds a `ViewAddress.Place` (paired with `scope: WorkId?` in each Desktop visit) and joins Back/Forward history when navigable. | One active scope and Place per Work window. `lf open` or a `loopflow://` URL routes to a matching window. | **All repositories** / **All Work**, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
 | **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
-| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Review in Companion (plus Shell in Mobile Companion) |
+| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. Companion scopes visible modes by bound Work (`Overview · Review` on repositories, `Brief · Files` on unbound Desktop Workspaces/Sessions, all five modes plus Mobile `Shell` on bound Work), clamping on read so saved targets survive until allowed again. | Chat and TUI in Session; Brief (Overview on repositories), Changes, Files, Workflow, and Review in Companion (plus Shell in Mobile Companion on bound Work) |
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
@@ -77,7 +77,7 @@ For example, an empty pane can say “No conversation yet.”
 Each row or tile in **Agents** represents one Work ID. Runs and Sessions
 belong to that Work. In Settings and Skill routing, **Agents** lists
 the harness and model choices for a Skill. **Review** opens compiled `lf page`
-output on both platforms and includes landed Work on Desktop.
+output and landed Work on both Desktop and Mobile.
 
 Desktop keeps `Portfolio` only in internal type names for the root Work view.
 Machine-local checkout selection uses the `repositories` configuration key and
@@ -220,7 +220,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
 | **Files & Changes** | Per-directory `workspace.files.ls`/`.find`/`.grep`/`.symbols`/`.watch`, `workspace.file.read`/`save` over read revision (file snapshots, saves and watches require a bound Work); Work diff (`base`/`head`, staged/unstaged/untracked, nullable line counts, raw patch, binary/truncated flags) and `session.turn_diffs`. | `null` line count is unknown, not `0`. Highlight locally; cache per `Machine + Workspace + path`; qualify or refuse ambiguous checkouts rather than showing another Workspace's diff. |
-| **Shell, Review, Bind, Land** | `work.review` (subtree live scratch pages, synced merged Work with `open` status and post-prune retained `pages`, synced follow-ups; zero GitHub calls), `work.review.page` (retained compiled HTML), `work.review.pr` (on-demand local-or-GitHub PR body and `merge_commit`), `work.create` (`follows`), `work.proof` (optional `machine`); `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | Fan out `work.review` across live Machines for pages and local PR details while any one Machine answers the complete synced landed list; list each page once (live `pages` while a Workspace exists, `landed[].pages` after pruning); fetch remote PR summaries only on demand when opening a landed PR whose local `body` is absent; opening a row mutates nothing (zero implicit read/acknowledge state), while open merged rows (`landed[].open`) separate into **Open merged** with an explicit inline **Complete** action (`work.complete`). No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
+| **Shell, Review, Bind, Land** | `work.review` (subtree live scratch pages with `<title>` H1 titles, synced merged Work with `open` status and post-prune retained `pages` with titles, synced follow-ups; zero GitHub calls), `work.review.page` (retained compiled HTML), `work.review.pr` (on-demand local-or-GitHub PR body and `merge_commit`), `work.create` (`follows`), `work.proof` (optional `machine`); `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | Desktop and Mobile share `ReviewContents`, `ReviewList`, and `LandedDetail`: fan out `work.review` across live Machines for pages and local PR details while any one Machine answers the complete synced landed list; list each page once (live `pages` while a Workspace exists, `landed[].pages` after pruning) by H1 title (falling back to filename); fetch remote PR summaries only on demand when opening a landed PR whose local `body` is absent; omit the JS bridge on read-only retained pages; opening a row mutates nothing (zero implicit read/acknowledge state), while open merged rows (`landed[].open`) separate into **Open merged** with an explicit inline **Complete** action (`work.complete`). No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
 
 ---
 
@@ -255,9 +255,12 @@ and a parent shows its children.
 
 Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
 with a neutral selection underline. The scrollable Companion `ModeStrip` sits
-above the tabs. **Shell** follows the live terminal and stays out of saved
-reading modes. Nested readers use `MobileSheetContainerView`. Failed reads
-show dated cached content or a `StateView` with recovery actions. See
+above the tabs, narrowing to `Overview · Review` (no **Shell**) on repositories.
+**Shell** follows the live terminal on bound Work and stays out of saved
+reading modes. **Review** (`MobileReviewView`) hosts the shared `ReviewList`
+and `LandedDetail` with in-panel back navigation (`‹ All N` / `Back to landed
+Work`). Nested readers use `MobileSheetContainerView`. Failed reads show dated
+cached content or a `StateView` with recovery actions. See
 [Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
@@ -353,7 +356,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkOutlinerView.swift` | Place (**All repositories** / **All Work** outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
-| `Work/WorkReview.swift` | Merge Machine replies, checkpoint links and paged landings by Work ID | `non-view` |
+| `Work/WorkReview.swift` | Thin Desktop wrapper calling shared `ReviewContents` fleet merge | `non-view` |
 | `Work/WorkReviewView.swift` | Subtree review pages, open merged inline completion, landed Work detail, and follow-up/revert actions | `framed` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
@@ -387,7 +390,8 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
-| `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
+| `MobileReviewPage.swift` | Mode / Layer (interactive review page & optional bridge; read-only when retained) | `not yet` |
+| `MobileReviewView.swift` | Mode (shared `ReviewList`, `LandedDetail`, and `MobileReviewPage` host) | `framed` |
 | `MobileSheetContainerView.swift` | Layer (detented nested reader sheet stack) | `not yet` |
 | `MobileWorkflowView.swift` | Mode (executed steps and earlier workflows) | `framed` |
 | `Perf.swift` | Performance signposts | `non-view` |

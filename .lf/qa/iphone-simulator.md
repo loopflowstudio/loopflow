@@ -35,7 +35,7 @@ Adjacent panels stay mounted.
 Choose one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
 for all commands. Clone under `$HOME/src/<name>` with `insteadOf` pointing at
 the local origin. For repos elsewhere, use
-`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`.
+`lf config set repositories '{mode: manual, paths: [<repo>]}' --global`.
 
 1. In the private clone, seed the Machine with `lf work create 'Check the harvest'`.
    With several harnesses, set `lf config set default_agent <harness> --global`
@@ -78,7 +78,7 @@ dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
 ## Disposable Tasks on the live Machine
 
 Give the clone a local bare origin and Git identity. New Work lists the
-Machine’s configured Repositories (`lf config get portfolio --json`). In folder
+Machine’s configured Repositories (`lf config get repositories --json`). In folder
 mode, put the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
 and use a Flow with no agent steps.
 

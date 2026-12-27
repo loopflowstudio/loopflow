@@ -72,15 +72,15 @@ struct RepositoriesWindowView: View {
     }
 
     @ViewBuilder private var scanButton: some View {
-        if let portfolio = store.portfolio.current, portfolio.mode == .folder {
-            Button("Scan \(folderLabel(portfolio.root))") {
+        if let repositories = store.repositories.current, repositories.mode == .folder {
+            Button("Scan \(folderLabel(repositories.root))") {
                 if NSEvent.modifierFlags.contains(.option) {
                     pick(add: false)
                 } else {
                     Task { await store.change(.folder(path: nil)) }
                 }
             }
-            .help("Scan \(portfolio.root). Option-click to choose another folder.")
+            .help("Scan \(repositories.root). Option-click to choose another folder.")
             .buttonStyle(LoopflowButtonStyle(.quiet))
         }
     }
@@ -96,9 +96,9 @@ struct RepositoriesWindowView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = add
         panel.prompt = add ? "Add repo" : "Scan"
-        if let root = store.portfolio.value?.root { panel.directoryURL = URL(filePath: root, directoryHint: .isDirectory) }
+        if let root = store.repositories.value?.root { panel.directoryURL = URL(filePath: root, directoryHint: .isDirectory) }
         guard panel.runModal() == .OK, let folder = panel.urls.first else { return }
-        let change: PortfolioChange = add ? .add(paths: panel.urls.map(\.path)) : .folder(path: folder.path)
+        let change: RepositoryChange = add ? .add(paths: panel.urls.map(\.path)) : .folder(path: folder.path)
         Task { await store.change(change) }
     }
 
@@ -113,7 +113,7 @@ struct RepositoriesWindowView: View {
                 Button("Retry") { refresh += 1 }
             }
         }
-        if let failure = store.portfolio.failure {
+        if let failure = store.repositories.failure {
             InlineCallout("Couldn’t read repository membership", machine: failure) {
                 Button("Retry") { refresh += 1 }
             }
@@ -235,9 +235,9 @@ struct RepositoriesWindowView: View {
             ForEach(stage.missingSetAside, id: \.machine) { group in
                 MissingCheckouts(store: store, group: group)
             }
-            if let portfolio = store.portfolio.current {
-                if let error = portfolio.error {
-                    InlineCallout("Couldn’t scan \(portfolio.root)", machine: error)
+            if let repositories = store.repositories.current {
+                if let error = repositories.error {
+                    InlineCallout("Couldn’t scan \(repositories.root)", machine: error)
                 }
                 ForEach(stage.checkoutErrors, id: \.path) { repo in
                     InlineCallout(repo.path, machine: repo.error)
@@ -245,12 +245,12 @@ struct RepositoriesWindowView: View {
                 if !stage.untracked.isEmpty {
                     let count = stage.untracked.count
                     let names = stage.untracked.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-                    MetaText("\(count) \(count == 1 ? "checkout" : "checkouts") in \(folderLabel(portfolio.root)) \(count == 1 ? "is" : "are") not tracked: \(names).")
+                    MetaText("\(count) \(count == 1 ? "checkout" : "checkouts") in \(folderLabel(repositories.root)) \(count == 1 ? "is" : "are") not tracked: \(names).")
                     Button("Add them") { Task { await store.change(.add(paths: stage.untracked)) } }
                         .padding(.leading, -Spacing.sm)
                         .disabled(store.changing)
                 }
-                if portfolio.mode == .manual {
+                if repositories.mode == .manual {
                     MetaText("Showing a manual list.")
                     Button("Show every repository again") { Task { await store.change(.folder(path: nil)) } }
                         .padding(.leading, -Spacing.sm)

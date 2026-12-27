@@ -217,10 +217,10 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repositories_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repositories_set.json"),
     include_str!(
-        "../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json"
+        "../../../loopflow-execution/tests/fixtures/dto/server/repositories_set_relocate.json"
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
@@ -341,14 +341,14 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
     ),
     (
-        "portfolio_get_answer",
-        "portfolio.get",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get_answer.json"),
+        "repositories_get_answer",
+        "repositories.get",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repositories_get_answer.json"),
     ),
     (
-        "portfolio_set_answer",
-        "portfolio.set",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json"),
+        "repositories_set_answer",
+        "repositories.set",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repositories_set_answer.json"),
     ),
     (
         "usage_repositories_answer",
@@ -808,14 +808,30 @@ mod tests {
     }
 
     #[test]
+    fn legacy_repository_requests_serialize_with_canonical_methods() {
+        use crate::server::wire::ClientMessage;
+
+        let fixtures = fixtures();
+        for (name, alias) in [
+            ("repositories_get", "portfolio.get"),
+            ("repositories_set", "portfolio.set"),
+        ] {
+            let mut legacy = fixtures[name].clone();
+            legacy["operation"]["kind"] = alias.into();
+            let request: ClientMessage = serde_json::from_value(legacy).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), fixtures[name]);
+        }
+    }
+
+    #[test]
     fn machine_pins_and_handoff_fields_round_trip_and_require_keys() {
         use crate::server::wire::ClientMessage;
 
         let mut fixtures = fixtures();
         for (name, fields) in [
             ("checkpoint_get", &["work_id", "machine"][..]),
-            ("portfolio_set", &["machine"][..]),
-            ("portfolio_set_relocate", &["machine"][..]),
+            ("repositories_set", &["machine"][..]),
+            ("repositories_set_relocate", &["machine"][..]),
             (
                 "session_reading_handoff",
                 &["machine", "draft", "expected_draft_revision"][..],

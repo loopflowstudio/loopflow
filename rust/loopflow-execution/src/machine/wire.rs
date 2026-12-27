@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 41 requires merged_at on published PR summaries.
-pub const REVISION: u32 = 41;
-pub const MIN_REVISION: u32 = 41;
+/// Revision 42 names repository selection RPCs repositories.get and repositories.set.
+pub const REVISION: u32 = 42;
+pub const MIN_REVISION: u32 = 42;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

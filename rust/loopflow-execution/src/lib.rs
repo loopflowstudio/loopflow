@@ -33,7 +33,6 @@ pub mod os_process;
 pub mod output;
 pub mod performance;
 pub mod platform;
-pub mod portfolio;
 pub mod pr_landing;
 pub mod process;
 pub mod profile;

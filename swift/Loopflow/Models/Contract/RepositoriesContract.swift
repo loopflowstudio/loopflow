@@ -1,12 +1,12 @@
-public enum PortfolioMode: String, Codable, Sendable {
+public enum RepositoryMode: String, Codable, Sendable {
     case folder, manual
 }
 
-public struct Portfolio: Codable, Equatable, Sendable {
+public struct Repositories: Codable, Equatable, Sendable {
     public let configured: Bool
-    public let mode: PortfolioMode
+    public let mode: RepositoryMode
     public let root: String
-    public let repos: [PortfolioRepo]
+    public let repos: [SelectedRepository]
     public let error: String?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -20,9 +20,9 @@ public struct Portfolio: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         configured = try fields.decode(Bool.self, forKey: .configured)
-        mode = try fields.decode(PortfolioMode.self, forKey: .mode)
+        mode = try fields.decode(RepositoryMode.self, forKey: .mode)
         root = try fields.decode(String.self, forKey: .root)
-        repos = try fields.decode([PortfolioRepo].self, forKey: .repos)
+        repos = try fields.decode([SelectedRepository].self, forKey: .repos)
         error = try fields.decode(String?.self, forKey: .error)
     }
 
@@ -36,7 +36,7 @@ public struct Portfolio: Codable, Equatable, Sendable {
     }
 }
 
-public struct PortfolioRepo: Codable, Equatable, Sendable {
+public struct SelectedRepository: Codable, Equatable, Sendable {
     public let path: String
     public let explicitlyAdded: Bool
     public let error: String?
@@ -62,7 +62,7 @@ public struct PortfolioRepo: Codable, Equatable, Sendable {
     }
 }
 
-public enum PortfolioChange: Encodable, Equatable, Sendable {
+public enum RepositoryChange: Encodable, Equatable, Sendable {
     case folder(path: String?)
     case manual
     case add(paths: [String])

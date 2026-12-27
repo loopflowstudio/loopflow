@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 41 requires an exact match
-(`x-revision: 41`, `x-min-revision: 41`). Older clients receive `incompatible`.
+servers together. Protocol revision 42 requires an exact match
+(`x-revision: 42`, `x-min-revision: 42`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -260,8 +260,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
-| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
-| `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
+| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repositories-and-usage). |
+| `repositories.{get,set}` | Read [repository membership](#repositories-and-usage) on this Machine (`repositories.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`repositories.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -718,7 +718,7 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
-### Repository usage and portfolio
+### Repositories and usage
 
 Both reads are one-shot operations on this Machine. `usage.repositories` reads
 only `loopflow.db`. Pass `as_of` in Unix seconds.
@@ -749,20 +749,29 @@ count gives `hourly_missing`. Machines with no rollups ever report
 `never_reported`. All others report `complete`. Use `machine.ls` for names and
 local identity. `sync_error` covers this Machine's Personal Hub connection.
 
-`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts on this Machine
-without opening SQLite. Both portfolio operations return the target Machine's
-`Portfolio`, with `explicitly_added` on every checkout.
+`repositories.get` reads `~/.lf/config.yaml` and checkout layouts on this
+Machine without opening SQLite. Both `repositories.get` and `repositories.set`
+return the target Machine's
+[`Repositories`](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_get_answer.json)
+with `explicitly_added` on every checkout.
 
-`portfolio.set` requires `change` and `machine`. Send `"machine": null` for this
-Machine or a Machine ID to target a connected peer over the resident link.
+```json
+{"kind": "repositories.get"}
+```
+
+`repositories.set` requires `change` and `machine`. Send `"machine": null` for
+this Machine or a Machine ID to target a connected peer over the resident link.
 Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
-retry. Keep the local portfolio cache intact after a peer write and read the
+retry. Keep the local repositories cache intact after a peer write and read the
 peer's registrations from `machines.state` as its `planning` revision advances.
+
+After a revision-42 handshake, callers can still use `portfolio.get` and
+`portfolio.set` for this release. Both spellings share idempotency keys.
 
 | `change.action` | Other fields in `change` | Effect on the target Machine |
 | --- | --- | --- |
 | `folder` | `path` (string or explicit `null` to reuse the saved folder) | Switches to folder mode and scans for authored Waves. |
-| `manual` | None | Switches to the saved list in `portfolio.paths`. |
+| `manual` | None | Switches to the saved list in `repositories.paths`. |
 | `add` | `paths` (array of checkout paths) | Saves each main checkout explicitly. A matching Git locator reconnects a moved checkout and replaces its old entry. |
 | `remove` | `path` | Drops explicit membership. If the checkout is missing, also marks its registration as removed, retaining its ID and Work history. |
 | `relocate` | `repository` (repository ID), `path` | Reconnects the named repository, even at its original path after removal. Repairs Git worktrees on a move and replaces an explicit path or adds it in manual mode. |
@@ -784,10 +793,10 @@ A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
 can still return it with `explicitly_added: false`. In either mode, removing a
 missing checkout leaves files at the saved path and any linked worktree's
 main repository untouched. Neither `relocate` nor missing-path `remove` creates
-a `portfolio:` section if absent.
+a `repositories:` section if absent.
 
 For `checkout_missing` registrations, `machine.state` checks unregistered main
-checkouts directly under `repo_root` (default `~/src`) in both portfolio modes.
+checkouts directly under `repo_root` (default `~/src`) in both modes.
 It skips hidden folders. A Git locator matches if it names the missing ID or
 an earlier ID at the same saved path. The Machine lists matching canonical
 paths in sorted order in `found_at` and includes them in `sentence`.
@@ -803,7 +812,7 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 ```
 
 `found_at` is `[]` for other standings or when the scan finds no match.
-To reconnect, send a matching path to `portfolio.set` with
+To reconnect, send a matching path to `repositories.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
 In `machine.state`, `sentence` explains manual exclusions, forgotten checkouts,
@@ -818,10 +827,10 @@ and deleted temporary checkouts.
 Starting a Run against a removed registration still returns a
 [`checkout_missing` error](#missing-or-removed-checkout).
 
-See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),
-[local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
-and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
-and [repository portfolio settings](config.md#repository-portfolio).
+See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set_relocate.json),
+[local add request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set_answer.json),
+and [repository selection settings](config.md#repositories).
 
 ## Restart the server
 

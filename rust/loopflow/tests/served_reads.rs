@@ -4501,7 +4501,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     fs::remove_file(&calls).unwrap();
     fs::write(&stub, gh).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let _server = Server::start(repo.path(), home.path());
+    let server = Server::start(repo.path(), home.path());
     let list = |work_id: &WorkId| Read::WorkReview {
         work_id: work_id.clone(),
         machine: None,
@@ -4529,6 +4529,8 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     assert_eq!(live["landed"][0]["pages"], serde_json::json!([]), "{live}");
     assert_eq!(compare(pr(&root))["body"]["text"], "Local summary");
     fs::write(checkout.join(".lf/scratch/late.html"), "late").unwrap();
+    // Startup maintenance also prunes completed worktrees.
+    drop(server);
     // A merge alone leaves Work open. Pruning ends only completed placements.
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
     store.complete_task_now(&fixture.task, None, None).unwrap();
@@ -4551,6 +4553,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         fs::read_to_string(retained.with_file_name("late.html")).unwrap(),
         "late"
     );
+    let _server = Server::start(repo.path(), home.path());
     let landed = compare(list(&root));
     assert_eq!(landed["pages"], serde_json::json!([]));
     let pages = landed["landed"][0]["pages"].as_array().unwrap();

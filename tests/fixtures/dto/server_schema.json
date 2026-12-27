@@ -7687,6 +7687,7 @@
                   }
                 ],
                 "status": "waiting",
+                "status_word": "Waiting",
                 "work_id": "00000000-0000-4000-8000-000000000004",
                 "workspaces": [
                   {
@@ -18970,6 +18971,13 @@
         "status": {
           "$ref": "#/$defs/WorkExecutionStatus"
         },
+        "status_word": {
+          "description": "Display word for the Run status, null while idle.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -18986,6 +18994,7 @@
         "auto",
         "status",
         "failed",
+        "status_word",
         "primary_run",
         "agent",
         "checkpoints",
@@ -20595,6 +20604,7 @@
               "sentence": "Watching here with nothing running.",
               "sessions": [],
               "status": "idle",
+              "status_word": null,
               "work_id": "task_00000000000040008000000000000001",
               "workspaces": []
             },
@@ -20676,6 +20686,7 @@
               "sentence": "Nothing running.",
               "sessions": [],
               "status": "idle",
+              "status_word": null,
               "work_id": "task_00000000000040008000000000000001",
               "workspaces": []
             },
@@ -22068,8 +22079,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 45,
-  "x-revision": 45,
+  "x-min-revision": 46,
+  "x-revision": 46,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -41,7 +41,9 @@ attention, or `null` when healthy, and `repositories: Vec<RepositoryRegistration
 reporting each registered checkout's `repository_id`, `path`, `standing`, and
 verbatim `sentence`). Each `WorkExecution`
 carries `attended`, one canonical Rust-derived `status: WorkExecutionStatus`
-(`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
+(`waiting`, `working`, `stopped`, `idle`), a separate `failed` bit, and a
+required `status_word` for display. `WorkExecutionStatus::word` returns
+`"Failed"` for a failed stop and `None` (JSON `null`) while idle. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. `agent` identifies the live agent running the
 primary Run's current step on this Machine while the Work is `working`, or is

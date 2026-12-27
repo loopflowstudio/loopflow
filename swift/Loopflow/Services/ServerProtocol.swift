@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 45 requires a nullable title on live and retained Review pages.
-    public static let revision = 45
-    public static let minRevision = 45
+    /// Revision 46 requires a nullable status word on WorkExecution.
+    public static let revision = 46
+    public static let minRevision = 46
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

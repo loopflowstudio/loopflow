@@ -17,15 +17,6 @@ extension WorkExecution {
         case .idle: .none
         }
     }
-
-    var statusWord: String? {
-        switch status {
-        case .waiting: "Waiting"
-        case .working: "Working"
-        case .stopped: failed ? "Failed" : "Stopped"
-        case .idle: nil
-        }
-    }
 }
 
 struct UnboundRow {

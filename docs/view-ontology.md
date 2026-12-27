@@ -84,7 +84,10 @@ Machine-local checkout selection uses the `repositories` configuration key and
 `repositories.get` / `repositories.set`, labeled **Repository selection** in
 Settings.
 
-Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and Mobile agree on Waiting, Working, Stopped (distinguishing failure from normal stop), Held, non-person waits, and unreachable/unknown Machines. Unknown reach is never evidence of `Idle`.
+Rust reports the Run state and display word together on `WorkExecution`.
+Desktop, Mobile, and terminal titles display `status_word` verbatim and omit
+the word when it is `null`. [Machine routing](server.md#machine-routing)
+covers holds, non-person waits, failures, and unreachable Machines.
 
 ---
 
@@ -211,7 +214,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 
 | Area | Server response | Guardrail (Do Not Invent) |
 |---|---|---|
-| **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
+| **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `status_word: string \| null`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
 | **Set-aside repositories** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`). Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
 | **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `harness.catalog`, `repo.tracker`. | Use repository rows from **All repositories → Repositories** (`WorkTreeProjection.portfolioRows`). Shared `WorkStore.repositoryUsage` feeds both the Repositories window and `RepositoryRow` sparklines; unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar, and `RepositoryRow` leaves the sparkline empty while loading, failed, or all-zero. |
 | **Checkout membership** | `repositories.get`, `repositories.set` (required `machine`, null for local, and `change`). | Send `add` for displayed local checkouts before `manual`. Offer **Remove from this Mac** only for live local `explicitly_added` checkouts in manual mode. When the fleet conclusion is known, preview removal using the remaining current checkouts and reported subtree execution. Keep peer responses out of the local repositories cache. |

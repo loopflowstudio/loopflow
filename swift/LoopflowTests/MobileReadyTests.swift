@@ -85,15 +85,13 @@ struct MobileReadyTests {
     }
 
     private func live(_ generation: Int = 2, removeLand: Bool = false) throws -> MachineReading<MachineState> {
-        let data = try loadFixtureData("contract_machine_state.json")
-        var body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try loadFixture("contract_machine_state.json")
         var works = try #require(body["works"] as? [[String: Any]])
         var checkpoints = try #require(works[0]["checkpoints"] as? [[String: Any]])
         checkpoints[0]["addressee"] = ["kind": "person"]
         checkpoints[0]["generation"] = generation
         if removeLand { checkpoints[0]["options"] = [["value": "hold", "label": "Keep open"]] }
         works[0]["checkpoints"] = checkpoints
-        works[0]["status"] = "waiting"
         body["works"] = works
         let state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
         return MachineReading(machine: "mini", label: "Mini", reading: .live(value: state))

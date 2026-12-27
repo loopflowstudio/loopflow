@@ -9,7 +9,6 @@
 use crate::store::session_projection;
 use crate::terminal_host::{in_rex, in_tmux, RexBlock};
 use anyhow::Context;
-use loopflow_model::contract::WorkExecutionStatus;
 use loopflow_storage::session::PrimaryScope;
 use serde_json::json;
 use std::collections::HashMap;
@@ -988,11 +987,11 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
         }
     }
     if let Some(task) = &task {
-        let (status, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
-        let status = (status != WorkExecutionStatus::Idle).then(|| status.label());
-        for part in [status, step.as_deref()].into_iter().flatten() {
+        let (word, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
+        let step = step.as_deref().map(capitalized);
+        for part in [word, step].into_iter().flatten() {
             terminal.push_str(" · ");
-            terminal.push_str(&capitalized(part));
+            terminal.push_str(&part);
         }
     }
     terminal.retain(|c| !c.is_control());
@@ -1520,8 +1519,10 @@ esac
     #[test]
     fn live_and_stopped_titles_follow_the_primary_cursor() {
         use crate::store::task_work::{start_task_graph_run, task_graph_row};
-        use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
-        for code in [0, 1] {
+        use loopflow_model::contract::WorkExecutionStatus;
+        use loopflow_model::id::LfProcessId;
+        use loopflow_storage::graph_process::{ExecutionStart, GraphContinuation, RunOwner};
+        for (code, word) in [(0, "Stopped"), (1, "Failed")] {
             let fixture = TitleFixture::new();
             fixture.park_after_explore();
             let store = &fixture.store;
@@ -1529,7 +1530,7 @@ esac
             let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
             let session = store.session(&fixture.session_id).unwrap().unwrap();
             let row = task_graph_row(store, task).unwrap().unwrap();
-            let carrier = loopflow_model::id::LfProcessId::new();
+            let carrier = LfProcessId::new();
             let pid = std::process::id();
             let start = ExecutionStart {
                 pid: Some(pid),
@@ -1538,7 +1539,21 @@ esac
             };
             let cursor = row.graph.find("explore").unwrap().cursor();
             assert!(start_task_graph_run(store, task, &row, &cursor, (&carrier, &start)).unwrap());
-            let check = |expected| {
+            let attempt = LfProcessId::new();
+            let compiled = crate::graph::compiled::compile(&row.graph.name, &row.graph.steps);
+            store
+                .record_graph(
+                    &attempt,
+                    &compiled,
+                    Some(task),
+                    &start,
+                    None,
+                    None,
+                    None,
+                    Some(GraphContinuation::TaskCarrier(&carrier)),
+                )
+                .unwrap();
+            let check = |expected, word: &str| {
                 let execution = crate::ops::machine_state::execution(store, &work).unwrap();
                 assert_eq!(execution.status, expected);
                 assert_eq!(
@@ -1547,22 +1562,19 @@ esac
                         .names
                         .terminal,
                     format!(
-                        "{} work session · {expected:?} · Explore",
+                        "{} work session · {word} · Explore",
                         fixture.task_identifier
                     )
                 );
             };
-            check(super::WorkExecutionStatus::Working);
+            check(WorkExecutionStatus::Working, "Working");
             store
-                .finish_run(
-                    RunOwner::TaskCarrier,
-                    &carrier,
-                    now_unix(),
-                    Some(code),
-                    None,
-                )
+                .finish_run(RunOwner::GraphRun, &attempt, now_unix(), Some(code), None)
                 .unwrap();
-            check(super::WorkExecutionStatus::Stopped);
+            store
+                .finish_run(RunOwner::TaskCarrier, &carrier, now_unix(), None, None)
+                .unwrap();
+            check(WorkExecutionStatus::Stopped, word);
         }
     }
 
@@ -1581,17 +1593,12 @@ esac
             title.names.terminal
         );
         let conn = rusqlite::Connection::open(&fixture.path).unwrap();
-        for sql in [
-            "UPDATE runs SET is_primary=0 WHERE task_id=?1",
-            "INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,'{}') ON CONFLICT(work_id) DO UPDATE SET paused_at=1,paused_by='{}'",
+        for (sql, suffix) in [
+            ("UPDATE runs SET is_primary=0 WHERE task_id=?1", ""),
+            ("INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,'{}') ON CONFLICT(work_id) DO UPDATE SET paused_at=1,paused_by='{}'", " · Stopped"),
         ] {
             conn.execute(sql, [fixture.task_id.as_str()]).unwrap();
-            let work = loopflow_model::id::WorkId::parse(fixture.task_id.as_str()).unwrap();
-            let status = crate::ops::machine_state::execution(&fixture.store, &work).unwrap().status;
-            let mut expected = format!("{} work session", fixture.task_identifier);
-            if status != super::WorkExecutionStatus::Idle {
-                expected.push_str(&format!(" · {status:?}"));
-            }
+            let expected = format!("{} work session{suffix}", fixture.task_identifier);
             let ViewerPoll::Read(names) = title.poll_names().unwrap() else { panic!("viewer missed {sql}") };
             assert_eq!(names.terminal, expected);
             assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), expected);

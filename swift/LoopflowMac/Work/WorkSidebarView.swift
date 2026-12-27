@@ -427,9 +427,9 @@ private struct WorkSidebarRow: View {
     }
 }
 
-@MainActor @ViewBuilder private func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
-    if let report, report.value.status != .idle {
-        let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+@MainActor @ViewBuilder func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
+    if let report, let word = report.value.statusWord {
+        let sentence = "\(word) · \(report.value.sentence) · \(workEvidence(report))"
         StatusDot(report.value.statusMark)
             .help(sentence)
             .accessibilityLabel(sentence)

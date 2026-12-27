@@ -38,7 +38,7 @@ struct MachineThemeAnswerTests {
         #expect(pair.light.terminal.background.hex == 0xEFF1F5)
     }
 
-    private func resolved(_ value: String, _ files: [[String: String]]) throws -> (light: ThemeDefinition, dark: ThemeDefinition) {
+    private func resolved(_ value: String, _ files: [[String: String]]) throws -> ThemeChoice.Resolved {
         var fixture = try loadFixture("theme_declaration.json")
         fixture["value"] = value
         fixture["themes"] = files

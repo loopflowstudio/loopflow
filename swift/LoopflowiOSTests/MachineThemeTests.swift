@@ -92,10 +92,13 @@ final class MachineThemeTests: XCTestCase {
         let client = try HeldServer(machineID: machineID).client()
         connection.connect(client)
         XCTAssertEqual(connection.theme(dark: true), .dark)
-        let broken = try answer("light:Broken,dark:Fig", files: [
+        let files = [
             ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-text=ffffff"]
-        ])
-        connection.rememberTheme(broken, from: client)
+        ]
+        connection.rememberTheme(try answer("Broken", files: files), from: client)
+        XCTAssertEqual(connection.theme(dark: false), .light)
+        XCTAssertEqual(connection.theme(dark: true), .light)
+        connection.rememberTheme(try answer("light:Broken,dark:Fig", files: files), from: client)
         XCTAssertEqual(connection.theme(dark: false), .light)
         XCTAssertEqual(connection.theme(dark: true).name, "Fig")
         connection.rememberTheme(try answer("light:Fig Leaf,dark:Unknown"), from: client)

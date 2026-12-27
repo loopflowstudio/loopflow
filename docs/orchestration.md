@@ -475,21 +475,28 @@ attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
 ### Build and customize review pages
 
 Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
-compile it into a self-contained page with `lf page build`.
+compile it with `lf page build`. Keep referenced screenshots alongside the page.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
 <h1>Retry budget per Task</h1>
+
+<figure data-region="retry-card">
+  <img src="screenshots/retry-card-dark.png" alt="Retry card in Loopflow Dark">
+  <figcaption>Rendered desktop capture (drag a box or click to pin marks).</figcaption>
+</figure>
 
 <h2>How it works</h2>
 <lf-diff path="src/retry.rs" lines="40-68">
   <lf-note line="52">Counts attempts per Task ID rather than per process.</lf-note>
 </lf-diff>
 
-<h2>Findings</h2>
-<lf-component name="decision" id="f1" title="Cap retry log growth" recommendation="File Task">
-  <p>Long-running Tasks append one row per backoff tick without pruning.</p>
-</lf-component>
+<section data-region="findings">
+  <h2>Findings</h2>
+  <lf-component name="decision" id="f1" title="Cap retry log growth" recommendation="File Task">
+    <p>Long-running Tasks append one row per backoff tick without pruning.</p>
+  </lf-component>
+</section>
 
 <button data-lf='{"kind":"work.create","title":"Prune retry log rows"}'>File Task now</button>
 
@@ -508,6 +515,7 @@ lf page show .lf/scratch/ship-review.html                    # show in your brow
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
 and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,
 and a `controls` list describing each `data-choice`, `data-multiselect`, and
 `data-question` control—including controls emitted by `<lf-component
@@ -556,6 +564,13 @@ and expands:
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
   components are `decision` (`id`, `title`, `recommendation`, body slot) and
   `before-after` (`before` and `after` slots).
+- `<img src="screenshots/…">` embeds a PNG or JPEG under `.lf/scratch/`
+  (up to 16 MiB, relative to the page). The compiler sets the dimensions and
+  records the source, path, SHA-256, dimensions, and MIME type in `#lf-page`.
+  The stylesheet scales the image to fit. If you replace a capture, rebuild
+  the page. Loopback and the apps refuse changed or missing images.
+- `data-region="<name>"` labels an element and its descendants. Marking one
+  includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
@@ -621,6 +636,11 @@ stay at 860 px:
   `<lf-diff>` path or range not present in the diff, or an unknown `changes`
   value on `<lf-file>` (only `inline` is allowed), an unknown `rev` (only
   `base`), `rev="base"` combined with `changes`, or a path absent at the base.
+- Any non-`data:` `<img src>` that uses a remote URL (`http://`, `https://`,
+  `file://`, `//`) or absolute path, resolves outside `.lf/scratch/` (including
+  through symlinks), is missing, exceeds 16 MiB, or lacks a PNG or JPEG
+  header with dimensions. Use one source per capture. An `<img>` or
+  `<source>` with `srcset` could swap the pixels under a mark and fails the build.
 - Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
   out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
   `<head>` tag.

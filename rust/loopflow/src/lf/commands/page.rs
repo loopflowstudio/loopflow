@@ -1,5 +1,7 @@
 //! Build and open interactive human-comprehension review pages.
 
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -12,6 +14,7 @@ mod components;
 mod controls;
 mod diff;
 mod html;
+pub(crate) mod images;
 mod map;
 mod operations;
 mod panels;
@@ -87,6 +90,29 @@ fn is_page_source(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.to_ascii_lowercase().ends_with(".page.html"))
+}
+
+pub(crate) fn read_page_file(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("expected a regular file no larger than {} MiB", limit >> 20),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "file exceeds size limit",
+        ));
+    }
+    Ok(bytes)
 }
 
 fn resolve_existing_file(path: &Path) -> Result<PathBuf> {

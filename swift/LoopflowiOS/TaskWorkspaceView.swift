@@ -540,7 +540,9 @@ struct TaskWorkspaceView: View {
                 let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
                 CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
                                requested: $requestedPage, message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, openDeepLink: openDeepLink)
+                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, readImage: {
+                        try await client.query.workspaceFile(address.workspace, machine: address.machine, path: $0)
+                    }, openDeepLink: openDeepLink)
                 }
                 .id(address).id(connectionRetry)
                 .buttonStyle(LoopflowButtonStyle())
@@ -810,7 +812,9 @@ struct TaskFileView: View {
                 if let content = file.content {
                     if let comments, let openDeepLink,
                        content.contains(ReviewPageBridge.stamp) {
-                        MobileReviewPage(html: content, path: path, comments: comments, client: client, openDeepLink: openDeepLink)
+                        MobileReviewPage(html: content, path: path, comments: comments, client: client, readImage: {
+                            try await client.file(task: task.id, path: $0)
+                        }, openDeepLink: openDeepLink)
                     } else {
                         source(content)
                     }

@@ -61,7 +61,10 @@ struct MobileDeckView: View {
     }
 
     private var path: Binding<[WorkId]> {
-        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { scope = $0.last })
+        let revision = deck.workNavigationRevision
+        return Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { path in
+            if revision == deck.workNavigationRevision, path.last != scope { scope = path.last }
+        })
     }
 
     private var followsReady: Bool {
@@ -217,6 +220,7 @@ struct MobileDeckView: View {
                      scope: level, active: deck.task?.id,
                      agentsExpanded: Binding(get: { level == scope && deck.agentsExpanded },
                                              set: { deck.agentsExpanded = $0 }),
+                     agentsJump: level == nil ? deck.agentsJump : 0,
                      stepIn: { scope = $0 })
     }
 
@@ -228,6 +232,7 @@ struct MobileDeckView: View {
                     workList(nil)
                         .navigationDestination(for: WorkId.self) { workList($0) }
                 }
+                .id(deck.workNavigationRevision)
                 .opacity(deck.homePage == .work ? 1 : 0)
                 .allowsHitTesting(deck.homePage == .work)
                 .accessibilityHidden(deck.homePage != .work)
@@ -319,7 +324,8 @@ struct MobileDeckView: View {
             } else if target.session == nil, target.path == nil {
                 let id = try await target.workID(using: client.query)
                 guard !Task.isCancelled else { return }
-                show(scope: id)
+                prepareWorkList(scope: id)
+                rest(.list)
             } else {
                 throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
@@ -332,16 +338,24 @@ struct MobileDeckView: View {
     }
 
     private func showAgents() {
-        show(scope: nil)
-        deck.agentsExpanded = true
+        let wasScoped = scope != nil
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            prepareWorkList(scope: nil)
+            let agents = feed.shown(in: nil).agents
+            let hasActiveTile = agents.contains { $0.id.rawValue == deck.task?.id }
+            // A fresh root avoids a pop restoring its offset and puts the heading at the top.
+            deck.jumpToAgents(replacingWorkNavigation: !agents.isEmpty && (wasScoped || !hasActiveTile))
+        }
+        rest(.list)
     }
 
-    private func show(scope: WorkId?) {
+    private func prepareWorkList(scope: WorkId?) {
         terminal.close()
         sheet.dismissAll()
         deck.homePage = .work
         self.scope = scope
-        rest(.list)
     }
 
     private func open(_ task: MobileTask) {

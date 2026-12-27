@@ -118,6 +118,17 @@ actor HeldServer: ServerCarrier {
         self.executions = executions
     }
 
+    func addTasks(_ count: Int, working: Bool = true) {
+        for _ in 0..<count {
+            let number = works.count + 1
+            works.append(Self.work(Self.task(number), parent: Self.repository, title: "Review change \(number)",
+                                   owner: machineID))
+            executions.append(Self.execution(number, status: working ? "working" : "idle",
+                                             session: "session_fixture_\(number)", workspace: nil,
+                                             sentence: working ? "Running checks." : "Idle."))
+        }
+    }
+
     func nestWork(quiet: Bool = false) {
         let project = "project_flow"
         let parent = Self.task(5)

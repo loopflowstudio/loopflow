@@ -274,7 +274,11 @@ struct TaskListView: View {
     let scope: WorkId?
     let active: String?
     @Binding var agentsExpanded: Bool
+    var agentsJump = 0
     let stepIn: (WorkId) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var handledAgentsJump = 0
+    @State private var laidOutAgents = false
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -313,39 +317,57 @@ struct TaskListView: View {
         let (visible, quiet) = grouped(shown.rows)
         let current = self.current
         let title = current?.displayName ?? "All repositories"
-        return List {
-            if !shown.agents.isEmpty {
-                AgentsGrid(agents: shown.agents, feed: feed, expanded: $agentsExpanded, active: active, open: open)
-            }
-            if !pending.isEmpty {
-                Section {
-                    ForEach(pending) { pendingRow($0) }
+        let columns = typeSize.isAccessibilitySize ? 1 : 2
+        let showsTiles = agentsExpanded && !shown.agents.isEmpty
+        let jump = agentsExpanded ? agentsJump : 0
+        let target = shown.agents.isEmpty ? nil : shown.agents.agentJumpTarget(active: active, columns: columns)
+        let readyJump = laidOutAgents || target == nil ? jump : 0
+        return ScrollViewReader { scroll in
+            List {
+                if !shown.agents.isEmpty {
+                    AgentsGrid(agents: shown.agents, columns: columns, feed: feed,
+                               expanded: $agentsExpanded, active: active, open: open)
                 }
-            }
-            Section {
-                ForEach(visible) { link($0) }
-                if !quiet.isEmpty {
-                    DisclosureGroup("\(quiet.count) without a conversation") {
-                        ForEach(quiet) { link($0) }
+                if !pending.isEmpty {
+                    Section {
+                        ForEach(pending) { pendingRow($0) }
                     }
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
-                    .listRowBackground(theme.palette.stage)
                 }
-                if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
-                    emptyState(title)
+                Section {
+                    ForEach(visible) { link($0) }
+                    if !quiet.isEmpty {
+                        DisclosureGroup("\(quiet.count) without a conversation") {
+                            ForEach(quiet) { link($0) }
+                        }
+                        .font(Typography.meta)
+                        .foregroundStyle(theme.palette.textSecondary)
                         .listRowBackground(theme.palette.stage)
-                        .listRowSeparator(.hidden)
+                    }
+                    if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
+                        emptyState(title)
+                            .listRowBackground(theme.palette.stage)
+                            .listRowSeparator(.hidden)
+                    }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(theme.palette.stage)
+            .overlay {
+                if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
+            }
+            .refreshable { await feed.refresh() }
+            .onChange(of: showsTiles) {
+                if !showsTiles { laidOutAgents = false }
+            }
+            // A newly mounted List reports empty geometry before its rows lay out.
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, height in
+                if showsTiles, !laidOutAgents, height > 0 { laidOutAgents = true }
+            }
+            .onChange(of: readyJump, initial: true) {
+                scrollToAgents(readyJump, target: target, in: scroll)
+            }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(theme.palette.stage)
-        .overlay {
-            if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
-        }
-        .refreshable { await feed.refresh() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $feed.search, prompt: "Search Work")
@@ -414,6 +436,15 @@ struct TaskListView: View {
             Button("OK") { captureError = nil }
         } message: { Text(captureError ?? "") }
         .tint(theme.palette.text)
+    }
+
+    private func scrollToAgents(_ jump: Int, target: AgentGridRow?, in scroll: ScrollViewProxy) {
+        guard jump > handledAgentsJump else { return }
+        handledAgentsJump = jump
+        guard let target else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
     }
 
     private func newTask() {

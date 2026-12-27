@@ -24,6 +24,18 @@ struct MobilePanelDeckTests {
         #expect(deck.resting == .chat)
     }
 
+    @Test func everySwitcherJumpUnfoldsAgentsAndRequestsPositioning() {
+        let deck = MobilePanelDeck()
+        deck.agentsExpanded = true
+        #expect(deck.agentsJump == 0)
+        deck.agentsExpanded = false
+        deck.jumpToAgents()
+        #expect(deck.agentsExpanded)
+        #expect(deck.agentsJump == 1)
+        deck.jumpToAgents()
+        #expect(deck.agentsJump == 2)
+    }
+
     @Test func homeStartsOnWaitingAndModesStayWithTheirWork() {
         let deck = MobilePanelDeck()
         #expect(deck.homePage == .waiting)

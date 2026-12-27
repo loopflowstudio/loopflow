@@ -22,9 +22,6 @@ public final class SessionLiveTailController {
     private var anchor: String?
     private var latest: SessionLiveTail?
     private var reader: Task<Void, Never>?
-    private var watchID: UUID?
-    private var checkpointSequence = 0
-    private var pendingCheckpoint: Int?
     private var retryDelay = Duration.milliseconds(250)
 
     public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, machine: String? = nil) {
@@ -63,67 +60,33 @@ public final class SessionLiveTailController {
               model.session?.isEnded == false, model.reading.current != nil else {
             reader?.cancel()
             reader = nil
-            watchID = nil
             retryDelay = .milliseconds(250)
             clear()
             return
         }
         guard reader == nil, let stream = try? query.subscribeSessionLiveTail(session: session, task: task, machine: machine) else { return }
-        let id = UUID()
-        watchID = id
-        checkpointSequence = 0
-        pendingCheckpoint = nil
-        stream.onReconnect { [weak self, checkpoint = stream.checkpoint] in
-            await self?.reconnect(id: id, checkpoint: checkpoint)
-        }
         reader = Task { [weak self] in
             var retry = true
             do {
-                for try await bytes in stream.lines {
-                    guard let self, watchID == id, !Task.isCancelled else { break }
-                    let frame = try JSONDecoder().decode(SubscriptionFrame<SessionLiveTail>.self, from: bytes)
-                    if let pendingCheckpoint, (frame.answers ?? 0) < pendingCheckpoint { continue }
-                    pendingCheckpoint = nil
+                for try await frame in stream.updates {
+                    guard let self, !Task.isCancelled else { break }
                     if frame.unavailable == nil { retryDelay = .milliseconds(250) }
                     receive(frame.unavailable == nil ? frame.body : nil)
                 }
             } catch {
-                retry = ServerLink.lostLink(error) || error is ServerWatchUnavailable
-                    || (error as? ServerError)?.code == .unavailable
+                retry = (error as? ServerError)?.code == .unavailable
             }
-            await stream.cancel()
-            guard let delay = self?.end(id: id, retry: retry) else { return }
-            do { try await Task.sleep(for: delay) } catch { return }
-            self?.reopen(id: id)
+            stream.cancel()
+            guard !Task.isCancelled else { return }
+            self?.clear()
+            if retry, let delay = self?.retryDelay {
+                self?.retryDelay = min(delay * 2, .seconds(8))
+                do { try await Task.sleep(for: delay) } catch { return }
+                guard !Task.isCancelled else { return }
+            }
+            self?.reader = nil
+            if retry { self?.refresh() }
         }
-    }
-
-    private func end(id: UUID, retry: Bool) -> Duration? {
-        guard watchID == id else { return nil }
-        clear()
-        if retry {
-            let delay = retryDelay
-            retryDelay = min(delay * 2, .seconds(8))
-            return delay
-        }
-        reader = nil
-        watchID = nil
-        return nil
-    }
-
-    private func reopen(id: UUID) {
-        guard watchID == id else { return }
-        reader = nil
-        watchID = nil
-        refresh()
-    }
-
-    private func reconnect(id: UUID, checkpoint: @Sendable (Int) -> Void) {
-        guard id == watchID else { return }
-        clear()
-        checkpointSequence += 1
-        pendingCheckpoint = checkpointSequence
-        checkpoint(checkpointSequence)
     }
 
     private func receive(_ frame: SessionLiveTail?) {

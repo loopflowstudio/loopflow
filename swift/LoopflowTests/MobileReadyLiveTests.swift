@@ -98,10 +98,9 @@ extension MobileReadyTests {
             let receipt = try #require(restored.receipt(for: target))
             #expect(receipt.target.checkpoint == target.checkpoint)
             // The reply starts a carrier that still has to reach the next stop.
-            let watch = client.observe(.machinesState(status: [.waiting]))
+            let watch = client.observeMachines(status: [.waiting])
             defer { watch.cancel() }
-            for try await reading in watch.updates {
-                let fleet = try reading.decode(SubscriptionFrame<FleetState>.self)
+            for try await fleet in watch.updates {
                 if let state = fleet.body { restored.apply(state.machines) }
                 if let stop = restored.readyTarget(for: work), stop.id != target.id { break }
             }

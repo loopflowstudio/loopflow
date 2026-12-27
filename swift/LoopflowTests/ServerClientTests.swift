@@ -85,7 +85,7 @@ struct ServerClientTests {
             }
             return true
         }
-        let watch = ServerLink.watchReadings(.machinesState(), as: String.self, retry: .persistent()) {
+        let watch = ServerLink.watchReadings(.machinesState(), as: String.self) {
             let peer: ServerPeer
             switch opens.increment() {
             case 1: peer = dropped
@@ -124,7 +124,7 @@ struct ServerClientTests {
         }
         let opens = Mutex(0)
         let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self,
-                                             retry: .persistent(baselineDeadline: .milliseconds(200))) {
+                                             baselineDeadline: .milliseconds(200)) {
             switch opens.increment() {
             case 1: return try await ServerLink.open(.unix(path: stalled.path))
             case 2: return try await ServerLink.open(.unix(path: refused.path))
@@ -160,7 +160,7 @@ struct ServerClientTests {
             return true
         }
         let link = try await ServerLink.open(.unix(path: peer.path))
-        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) {
+        let watch = ServerLink.watchReadings(.workLs(), as: WorkList.self) {
             _ = opens.increment()
             return link
         }
@@ -173,7 +173,7 @@ struct ServerClientTests {
         await #expect { try await frames.next() } throws: { error in
             switch reason {
             case "incompatible": (error as? ServerError)?.code == .incompatible
-            case "bad DTO": error.localizedDescription == link.unreadable
+            case "bad DTO": error.localizedDescription == "\(link.unreadable) (unexpected value at body)"
             default: error.localizedDescription == ServerLink.closed
             }
         }
@@ -458,8 +458,8 @@ struct ServerClientTests {
             }
             return true // Reads are never answered.
         }
-        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
-        var frames = subscription.lines.makeAsyncIterator()
+        let subscription = ServerClient.watchReadings(.workLs(), as: String.self, location: peer.location)
+        var frames = subscription.updates.makeAsyncIterator()
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         for _ in 0..<ServerLink.stalledReads {
             do {
@@ -470,9 +470,8 @@ struct ServerClientTests {
             }
         }
         let outage = try #require(try await frames.next())
-        let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: outage)
-        #expect(frame.unavailable != nil)
-        await subscription.cancel()
+        #expect(outage.unavailable != nil)
+        subscription.cancel()
     }
 
     @Test func refusedWriteThrowsItsCodeAndWritesReturnTheirValue() async throws {
@@ -561,14 +560,14 @@ struct ServerClientTests {
             let id = message["id"]!
             respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
             respond(["type": "reading", "id": id, "resume": "received-baseline",
-                     "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
+                     "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline", "read_at": NSNull()]])
             return true
         }
-        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
-        var frames = subscription.lines.makeAsyncIterator()
-        defer { Task { await subscription.cancel() } }
+        let subscription = ServerClient.watchReadings(.workLs(), as: String.self, location: peer.location)
+        var frames = subscription.updates.makeAsyncIterator()
+        defer { subscription.cancel() }
         let baseline = try #require(try await frames.next())
-        #expect(String(decoding: baseline, as: UTF8.self).contains("baseline"))
+        #expect(baseline.body == "baseline")
         let resumed = Mutex(false)
         peer.serve { message, respond in
             switch message["type"] as? String {
@@ -581,21 +580,19 @@ struct ServerClientTests {
                 #expect(resumed.get())
                 #expect(message["mark"] as? Int == 100)
                 respond(["type": "reading", "id": message["id"]!, "resume": "confirmed-baseline",
-                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "body": "confirmed"]])
+                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "read_at": NSNull(), "body": "confirmed"]])
             case "cancel": return false
             default: break
             }
             return true
         }
         // Only the newest confirmation needs replay; it answers every earlier request.
-        for id in 1...100 { subscription.checkpoint(id) }
+        for id in UInt64(1)...100 { subscription.checkpoint(id) }
         let outage = try #require(try await frames.next())
-        #expect(try JSONDecoder().decode(SubscriptionFrame<String>.self, from: outage).unavailable == ServerLink.disconnected)
+        #expect(outage.unavailable == ServerLink.disconnected)
         let confirmed = try #require(try await frames.next())
-        let value = try JSONSerialization.jsonObject(with: confirmed) as! [String: Any]
-        #expect(value["body"] as? String == "confirmed")
-        #expect(value["answers"] as? Int == 100)
-        await subscription.cancel()
+        #expect(confirmed.body == "confirmed")
+        #expect(confirmed.answers == 100)
     }
 
     @Test func disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() async throws {
@@ -605,18 +602,17 @@ struct ServerClientTests {
             let id = message["id"]!
             respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
             respond(["type": "reading", "id": id, "resume": "queued-baseline",
-                     "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
+                     "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline", "read_at": NSNull()]])
             return false
         }
         let attempts = Mutex(0)
-        let subscription = ServerLink.lines(.workLs(), retry: .persistent()) {
+        let subscription = ServerLink.subscribe(.workLs()) {
             switch attempts.increment() {
             case 2, 3: throw ServerWatchUnavailable(ServerLink.disconnected)
             default: return try await ServerLink.open(.unix(path: peer.path))
             }
-        }
-        subscription.onReconnect { Issue.record("Persistent lines already report the outage in order") }
-        defer { Task { await subscription.cancel() } }
+        }.frames(String.self)
+        defer { subscription.cancel() }
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         let resumed = Mutex(false)
         peer.serve { message, respond in
@@ -627,7 +623,7 @@ struct ServerClientTests {
                 resumed.set(true) // The unchanged baseline is omitted on this connection.
             case "mark":
                 respond(["type": "reading", "id": message["id"]!, "resume": "queued-baseline",
-                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "body": "baseline"]])
+                         "frame": ["answers": message["mark"]!, "unavailable": NSNull(), "read_at": NSNull(), "body": "baseline"]])
             case "cancel": return false
             default: break
             }
@@ -637,19 +633,17 @@ struct ServerClientTests {
         let deadline = Date().addingTimeInterval(10)
         while !resumed.get(), Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         try #require(resumed.get())
-        var frames = subscription.lines.makeAsyncIterator()
+        var frames = subscription.updates.makeAsyncIterator()
         let baseline = try #require(try await frames.next())
-        let value = try JSONSerialization.jsonObject(with: baseline) as! [String: Any]
-        #expect(value["body"] as? String == "baseline")
-        #expect(value["answers"] is NSNull)
+        #expect(baseline.body == "baseline")
+        #expect(baseline.answers == nil)
         let outage = try #require(try await frames.next())
-        #expect(try JSONDecoder().decode(SubscriptionFrame<String>.self, from: outage).unavailable == ServerLink.disconnected)
+        #expect(outage.unavailable == ServerLink.disconnected)
         let confirmed = try #require(try await frames.next())
-        let confirmation = try JSONSerialization.jsonObject(with: confirmed) as! [String: Any]
-        #expect(confirmation["body"] as? String == "baseline")
-        #expect(confirmation["answers"] as? Int == 0)
+        #expect(confirmed.body == "baseline")
+        #expect(confirmed.answers == 0)
         #expect(attempts.get() == 4)
-        await subscription.cancel()
+        subscription.cancel()
         #expect(try await frames.next() == nil)
     }
 
@@ -699,15 +693,18 @@ struct ServerClientTests {
             return true
         }
         let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
-        defer { Task { await subscription.cancel() } }
+        defer { subscription.cancel() }
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         #expect(try await ServerClient.read(.machineLs, location: peer.location).decode(String.self) == "independent")
         release.signal()
-        var frames = subscription.lines.makeAsyncIterator()
-        let first = try await frames.next()
-        let second = try await frames.next()
-        #expect(first.map { String(decoding: $0, as: UTF8.self) } == "\"first\"")
-        #expect(second.map { String(decoding: $0, as: UTF8.self) } == "\"second\"")
+        var frames = subscription.updates.makeAsyncIterator()
+        guard case .reading(let first) = try await frames.next(),
+              case .reading(let second) = try await frames.next() else {
+            Issue.record("Expected two ordered bulk readings")
+            return
+        }
+        #expect(try first.decode(String.self) == "first")
+        #expect(try second.decode(String.self) == "second")
         #expect(try await frames.next() == nil)
     }
 
@@ -800,11 +797,11 @@ struct ServerClientTests {
                 let id = message["id"] as! String
                 subscriptionID.set(id)
                 respond(["type": "response", "revisions": NSNull(), "id": id, "trace_id": "trace", "result": NSNull()])
-                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["answers": 1, "unavailable": NSNull(), "body": NSNull()]])
+                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["read_at": NSNull(), "answers": 1, "unavailable": NSNull(), "body": NSNull()]])
             case ("mark", _):
                 #expect(message["mark"] as? Int == 4)
                 let id = subscriptionID.get()!
-                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["answers": 4, "unavailable": "gone", "body": NSNull()]])
+                respond(["type": "reading", "id": id, "resume": "fixture-checkpoint", "frame": ["read_at": NSNull(), "answers": 4, "unavailable": "gone", "body": NSNull()]])
                 respond(["type": "error", "revisions": NSNull(), "id": id, "code": "unavailable", "message": "gone", "data": NSNull()])
             case ("request", _):
                 respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace", "result": "still here"])
@@ -812,13 +809,13 @@ struct ServerClientTests {
             }
             return true
         }
-        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
-        var frames = subscription.lines.makeAsyncIterator()
+        let subscription = ServerClient.watchReadings(.workLs(), as: String.self, location: peer.location)
+        var frames = subscription.updates.makeAsyncIterator()
         let first = try #require(try await frames.next())
-        #expect((try JSONSerialization.jsonObject(with: first) as? [String: Any])?["answers"] as? Int == 1)
+        #expect(first.answers == 1)
         subscription.checkpoint(4)
         let last = try #require(try await frames.next())
-        #expect((try JSONSerialization.jsonObject(with: last) as? [String: Any])?["unavailable"] as? String == "gone")
+        #expect(last.unavailable == "gone")
         do {
             _ = try await frames.next()
             Issue.record("An ended subscription kept its stream open")
@@ -828,7 +825,7 @@ struct ServerClientTests {
         }
         // The connection outlives the subscription.
         #expect(try await ServerClient.read(.repoPath(id: "repo_1"), location: peer.location).decode(String.self) == "still here")
-        await subscription.cancel()
+        subscription.cancel()
     }
 
     @Test func visitorReportsStoppedServerAndRecoversOnNextRead() async throws {
@@ -880,8 +877,8 @@ struct ServerClientTests {
             $0.localizedDescription.contains(diagnosis)
         }
 
-        let subscriptions = (0..<2).map { _ in ServerClient.subscribe(query, location: location) }
-        var frames = subscriptions.map { $0.lines.makeAsyncIterator() }
+        let subscriptions = (0..<2).map { _ in ServerClient.watchReadings(query, as: WorkList.self, location: location) }
+        var frames = subscriptions.map { $0.updates.makeAsyncIterator() }
         let server = LocalServerFixture(lf)
         do {
             await #expect {
@@ -890,8 +887,7 @@ struct ServerClientTests {
                 $0.localizedDescription.contains(diagnosis)
             }
             for index in frames.indices {
-                let line = try #require(try await frames[index].next())
-                let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: line)
+                let frame = try #require(try await frames[index].next())
                 #expect(frame.unavailable?.contains(diagnosis) == true)
                 #expect(frame.body == nil)
             }
@@ -902,18 +898,17 @@ struct ServerClientTests {
             let reading = try await ServerClient.read(query, location: location)
             #expect(reading.text.contains("Recovered Work"))
             for index in frames.indices {
-                let line = try #require(try await frames[index].next())
-                let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: line)
+                let frame = try #require(try await frames[index].next())
                 #expect(frame.unavailable == nil)
                 #expect(frame.body?.works.contains { $0.title == "Recovered Work" } == true)
             }
             #expect(installs.get() == 1)
         } catch {
-            for subscription in subscriptions { await subscription.cancel() }
+            for subscription in subscriptions { subscription.cancel() }
             await server.stop()
             throw error
         }
-        for subscription in subscriptions { await subscription.cancel() }
+        for subscription in subscriptions { subscription.cancel() }
         await server.stop()
     }
 

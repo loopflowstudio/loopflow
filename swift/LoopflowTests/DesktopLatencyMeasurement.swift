@@ -58,8 +58,8 @@ final class DesktopLatencyMeasurement {
 
     private func deck(in directory: URL) -> WorkSessionDeckStore {
         let query = RegistryQuery(subscribeRead: { _ in
-            let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
-            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() }, unreadable: { nil })
+            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
         }) { _, _ in
             Issue.record("Unexpected Desktop subprocess")
             throw CancellationError()

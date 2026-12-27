@@ -831,9 +831,8 @@ final class WorkWindowSnapshotFixture {
     lazy var deck = WorkSessionDeckStore(
         query: CompanionFixture.query(stage: stage, subscribeRead: { _ in
             // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
-            let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
-            return LineSubscription(lines: lines, checkpoint: { _ in },
-                                    cancel: { continuation.finish() }, unreadable: { nil })
+            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 

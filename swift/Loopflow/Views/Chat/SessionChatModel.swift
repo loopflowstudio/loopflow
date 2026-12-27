@@ -913,17 +913,16 @@ public final class SteerDeliverySubscriptions {
                   let stream = try? query.subscribeSteer(steerID: id, task: receipt.task, machine: machine) else { continue }
             readers[id] = Task { [weak self] in
                 do {
-                    for try await bytes in stream.lines {
+                    for try await frame in stream.updates {
                         guard !Task.isCancelled else { break }
-                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<Steer>.self, from: bytes),
-                           frame.unavailable == nil, let steer = frame.body {
+                        if frame.unavailable == nil, let steer = frame.body {
                             self?.model.apply(steer.sentence, forSteer: id)
                         }
                     }
                 } catch {
                     // The last saved sentence survives a failed stream.
                 }
-                await stream.cancel()
+                stream.cancel()
                 if !Task.isCancelled { self?.readers.removeValue(forKey: id) }
             }
         }

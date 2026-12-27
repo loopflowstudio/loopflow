@@ -36,7 +36,7 @@ public final class RemoteTaskObservation {
             readers.append(Task { [weak self] in
                 do {
                     for try await update in watch.updates {
-                        guard case .reading(let frame) = update else {
+                        guard case .reading(let output) = update else {
                             // The control link reports the outage. Wait for this part to
                             // return before treating another joined reading as live.
                             self?.latest[part] = nil
@@ -44,9 +44,9 @@ public final class RemoteTaskObservation {
                         }
                         // A reading is tens to hundreds of kilobytes; decoding it here
                         // would stall a scroll for each one.
-                        let decoded = try await Task.detached { try Self.decode(part, frame: frame) }.value
+                        let decoded = try await Task.detached { try Self.decode(part, update) }.value
                         guard let self, !self.closed else { return }
-                        self.receive(part, decoded.content, answers: decoded.answers, wire: frame.bytes)
+                        self.receive(part, decoded.content, answers: decoded.answers, wire: output.bytes)
                     }
                     throw RegistryQueryError("Work updates ended. Refresh to reconnect.")
                 } catch { self?.close(error: error) }
@@ -109,19 +109,18 @@ public final class RemoteTaskObservation {
         var latest: [Part: Content] = [:]
         for part in Part.allCases {
             guard let wire = saved.load(part),
-                  let content = try? decode(part, frame: RawJSON(wire)).content else { return nil }
+                  let content = try? decode(part, .reading(ReadOutput(wire))).content else { return nil }
             latest[part] = content
         }
         return join(latest, machine: saved.machine)
     }
 
-    private nonisolated static func decode(_ part: Part, frame: RawJSON) throws -> (answers: UInt64?, content: Content) {
+    private nonisolated static func decode(_ part: Part, _ update: ServerSubscriptionUpdate) throws -> (answers: UInt64?, content: Content) {
         func read<Body: Decodable>(_: Body.Type, _ content: (Body) -> Content) throws -> (UInt64?, Content) {
-            let frame = try frame.decode(SubscriptionFrame<Body>.self)
-            let answers = frame.answers.map(UInt64.init)
-            if let reason = frame.unavailable { return (answers, .unavailable(reason)) }
+            let frame = try SubscriptionFrame<Body>(update)
+            if let reason = frame.unavailable { return (frame.answers, .unavailable(reason)) }
             guard let body = frame.body else { throw RegistryQueryError("Work reading is missing its contents") }
-            return (answers, content(body))
+            return (frame.answers, content(body))
         }
         return switch part {
         case .works: try read(WorkList.self, Content.works)

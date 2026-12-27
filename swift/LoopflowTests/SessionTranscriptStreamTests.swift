@@ -378,6 +378,36 @@ struct SessionTranscriptStreamTests {
         #expect(fixture.stream().model.draft == "")
     }
 
+    @Test func linkRetryBeforeTheFirstReadingKeepsTheHeldMessageUntilTheMachineAnswers() async throws {
+        let first = TranscriptPeer()
+        let second = TranscriptPeer()
+        let fixture = try Fixture(peers: [first, second])
+        let stream = fixture.stream()
+        defer { stream.suspend(); first.close(); second.close(); fixture.remove() }
+        stream.resume()
+        try await first.waitForMessages("subscribe", kind: "session.transcript")
+        let began = try #require(stream.model.awaitingFirstLive)
+        stream.model.draft = "Wait for a live answer"
+        await stream.model.submit(using: stream.steer)
+        first.close()
+
+        try await second.waitForMessages("subscribe", kind: "session.transcript")
+        #expect(try await second.nextCheckpoint() == 0)
+        #expect(stream.model.awaitingFirstLive == began)
+        #expect(stream.model.submissions.first?.state == .held)
+        #expect(await second.steerWrites.isEmpty)
+
+        try await second.reading(nil, unavailable: "Machine offline")
+        try await eventually("server outage returns held text", timeout: .seconds(2)) {
+            stream.model.reading.failure == "Machine offline"
+        }
+        #expect(stream.model.awaitingFirstLive == nil)
+        #expect(stream.model.draft == "Wait for a live answer")
+        try await second.reading(page(items: [item(1, "Ready")]))
+        try await eventually("live after outage", timeout: .seconds(2)) { stream.isLive }
+        #expect(await second.steerWrites.isEmpty)
+    }
+
     @Test func wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
@@ -547,6 +577,9 @@ struct SessionTranscriptStreamTests {
         let resumed = try #require(await second.messages.first { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") })
         #expect(resumed["resume"] != .null)
         let checkpoint = try await second.nextCheckpoint()
+        #expect(checkpoint == 0)
+        #expect(stream.model.reading.failure == "Reconnecting for a live transcript.")
+        #expect(!stream.isLive)
         #expect(!stream.model.canSubmit)
         #expect(rows(stream) == ["working"])
         try await second.reading(tail, answers: checkpoint)

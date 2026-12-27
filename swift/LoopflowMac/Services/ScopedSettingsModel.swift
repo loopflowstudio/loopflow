@@ -46,9 +46,9 @@ final class ScopedSettingsModel {
     }
     private(set) var errors: [SettingDeclaration.ID: RowError] = [:]
     private(set) var saving = false
-    @ObservationIgnored private var stream: LineSubscription?
-    @ObservationIgnored private var checkpoint = 0
-    @ObservationIgnored private var confirmations: [Int: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var stream: ServerWatch<SubscriptionFrame<ConfigurationScope>>?
+    @ObservationIgnored private var checkpoint: UInt64 = 0
+    @ObservationIgnored private var confirmations: [UInt64: CheckedContinuation<Void, Never>] = [:]
 
     init(location: ServerLocation = .shared) { self.location = location }
 
@@ -85,7 +85,7 @@ final class ScopedSettingsModel {
         }
     }
 
-    private func finishConfirmations(through id: Int) {
+    private func finishConfirmations(through id: UInt64) {
         for key in confirmations.keys.filter({ $0 <= id }) {
             confirmations.removeValue(forKey: key)?.resume()
         }
@@ -103,7 +103,6 @@ final class ScopedSettingsModel {
         let id = observation
         var delay = Duration.seconds(1)
         while !Task.isCancelled, observation == id {
-            var opened: LineSubscription?
             do {
                 if catalogue.isEmpty || reading.failure != nil {
                     let definitions = try await ServerClient.configuration(.configCatalog, location: location).decode([ConfigurationDefinition].self)
@@ -111,12 +110,11 @@ final class ScopedSettingsModel {
                     catalogue = definitions
                 }
                 let scope = ServedRead.configScope(directory: work.checkout, workId: work.wave, target: work.target)
-                let subscription = ServerClient.subscribe(scope, location: location)
-                opened = subscription
+                let subscription = ServerClient.watchReadings(scope, as: ConfigurationScope.self, location: location)
+                defer { subscription.cancel() }
                 stream = subscription
-                for try await line in subscription.lines {
+                for try await frame in subscription.updates {
                     guard !Task.isCancelled, observation == id else { break }
-                    let frame = try JSONDecoder().decode(SubscriptionFrame<ConfigurationScope>.self, from: line)
                     if let value = frame.body {
                         delay = .seconds(1)
                         reading = .available(value)
@@ -127,12 +125,9 @@ final class ScopedSettingsModel {
             } catch {
                 if !Task.isCancelled, observation == id { reading = reading.failed(error.localizedDescription) }
             }
-            if observation == id {
-                stream = nil
-                finishConfirmations(through: .max)
-            }
-            await opened?.cancel()
             guard observation == id else { return }
+            stream = nil
+            finishConfirmations(through: .max)
             do { try await Task.sleep(for: delay) } catch { return }
             delay = min(delay * 2, .seconds(30))
         }

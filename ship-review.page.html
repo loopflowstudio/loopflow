@@ -1,0 +1,169 @@
+<h1>Ship review: One persistent watch for every Swift live read</h1>
+
+<p>Task <code>568be6</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2279">PR #2279</a> · HEAD <code>fd1c86fad</code>.
+Every Swift live subscription on Desktop and Mobile now shares one persistent watch engine (<code>ServerSubscription</code>:
+100&nbsp;ms → 4&nbsp;s backoff, 15&nbsp;s baseline deadline, <code>mark(0)</code> on reconnect) and constructs outage frames in one typed initializer
+(<code>SubscriptionFrame.init(_:)</code>). Hand-encoded outage JSON, <code>LineSubscription</code>, <code>ServerWatchRetry</code>, and
+<code>onReconnect</code> are deleted.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Desktop (Chat, Settings, Memory, Work lists):</strong> no layout or flow change. Settings, Memory, and transcripts all decode off <code>@MainActor</code> and surface the two-build mismatch sentence with the exact failing field path (for example, <code>This Loopflow (0.9.46) can't read what the server (0.9.45) sent. (unexpected value at body)</code>) instead of a raw <code>DecodingError</code>.</li>
+  <li><strong>Mobile Chat and Files:</strong> a dropped control link no longer ends the watch with a manual Retry error. Cached rows stay on screen, Chat clears the live tail, shows <code>"Reconnecting for a live transcript."</code> (suppressed while the deck's single <code>MobileConnectionLine</code> is visible), keeps any held message and the 30&nbsp;s waking timer running, recycles a stalled connection after 15&nbsp;s instead of failing after 60&nbsp;s, and recovers automatically when the link returns. Opening Chat offline retries the same way until backgrounded (<code>suspend()</code> cancels every watch). Server refusals (<code>not_found</code>, incompatible protocol) still end the watch; server-reported <code>frame.unavailable</code> still shows its verbatim reason with <strong>Retry</strong>.</li>
+</ul>
+
+<p>Verify locally without a display:</p>
+<pre><code>swift test --package-path swift --filter 'RegistryQueryTests|ServerClientTests/persistentWatch|SessionTranscriptStoreTests|SessionContinuityControllerTests|SessionTranscriptStreamTests'
+grep -rnE 'LineSubscription|ServerWatchRetry|afterBaseline|onReconnect|"unavailable":' swift --include='*.swift'</code></pre>
+<p>The grep matches only wire fixtures under <code>swift/LoopflowTests/</code> and <code>swift/LoopflowiOSTests/</code>.</p>
+
+<h3>Visual verification (Dark, Light, Terracotta)</h3>
+
+<p>Zero SwiftUI layout, styling, or chrome changed (only subscription types and stream wiring in <code>WorkMemoryView</code> and the Chat/Mobile controllers). Offscreen snapshots were captured via <code>uv run python scripts/loopflow-dev.py screenshots</code> across <code>Loopflow Dark</code>, <code>Loopflow Light</code>, and <code>Terracotta</code> and inspected directly:</p>
+
+<ul>
+  <li><strong>Verified across all three themes:</strong> pane alignment and 6pt gutters are intact; composer controls (<code>+</code>, model picker, <code>Steer</code>/<code>Queue</code>, send), live tail typography, and the stale <code>Changes unavailable</code> banner with <code>Retry</code> come strictly from <code>LoopflowDesign</code>; transcript rows and diff content dominate the hierarchy; no internal IDs or raw filesystem paths leak into any surface.</li>
+  <li><strong>Deferred to live device / Simulator:</strong> iOS Simulator capture of Mobile's reconnecting transcript banner under <code>MobileConnectionLine</code>, and stopping/restarting <code>lf server</code> while a paired phone has Chat open.</li>
+</ul>
+
+<figure>
+  <p><strong>Mobile Chat</strong> — Loopflow Dark · Loopflow Light · Terracotta</p>
+  <p>
+    <a href="screenshots/mobile-chat-compact-loopflow-dark.png"><img src="screenshots/mobile-chat-compact-loopflow-dark.png" alt="Mobile Chat in Loopflow Dark" width="240"></a>
+    <a href="screenshots/mobile-chat-compact-loopflow-light.png"><img src="screenshots/mobile-chat-compact-loopflow-light.png" alt="Mobile Chat in Loopflow Light" width="240"></a>
+    <a href="screenshots/mobile-chat-compact-terracotta.png"><img src="screenshots/mobile-chat-compact-terracotta.png" alt="Mobile Chat in Terracotta" width="240"></a>
+  </p>
+</figure>
+
+<figure>
+  <p><strong>Desktop Work Window (Reconnecting / Cached Changes)</strong> — Loopflow Dark · Loopflow Light · Terracotta</p>
+  <p>
+    <a href="screenshots/desktop-stale-changes-wide-loopflow-dark.png"><img src="screenshots/desktop-stale-changes-wide-loopflow-dark.png" alt="Desktop stale changes in Loopflow Dark" width="320"></a>
+    <a href="screenshots/desktop-stale-changes-wide-loopflow-light.png"><img src="screenshots/desktop-stale-changes-wide-loopflow-light.png" alt="Desktop stale changes in Loopflow Light" width="320"></a>
+    <a href="screenshots/desktop-stale-changes-wide-terracotta.png"><img src="screenshots/desktop-stale-changes-wide-terracotta.png" alt="Desktop stale changes in Terracotta" width="320"></a>
+  </p>
+</figure>
+
+<h2>How it works</h2>
+
+<p>Select any stage to inspect the built code and key contracts future work builds on.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="engine" title="ServerLink" kicker="Transport" delta="one policy" diff="changed">Single persistent watch engine (100 ms → 4 s, 15 s deadline, mark(0)).</lf-node>
+      <lf-node key="frame" title="SubscriptionFrame" kicker="Typed decode" delta="added" diff="added">Typed outage init + pull-based frames(_:) via ReadOutput.decode.</lf-node>
+      <lf-node key="raw" title="ServerSubscriptionUpdate" kicker="Raw seam" delta="ReadOutput" diff="changed">Preserves link vs server outage origin for Mobile Chat &amp; Tasks.</lf-node>
+      <lf-node key="desktop" title="Desktop consumers" kicker="Surface" delta="−180 lines" diff="changed">Transcript, live tail, continuity, steer, Settings, Memory.</lf-node>
+      <lf-node key="mobile" title="Mobile consumers" kicker="Surface" delta="persistent" diff="changed">Chat transcript, Files tree, Task list, Sessions, Machines.</lf-node>
+      <lf-tier label="Transport">engine</lf-tier>
+      <lf-tier label="Decode seam">frame raw</lf-tier>
+      <lf-tier label="Surfaces">desktop mobile</lf-tier>
+      <lf-edge from="engine" to="frame" diff="changed"></lf-edge>
+      <lf-edge from="engine" to="raw" diff="changed"></lf-edge>
+      <lf-edge from="frame" to="desktop" diff="changed"></lf-edge>
+      <lf-edge from="raw" to="mobile" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:engine">
+      <h3>Single persistent watch engine</h3>
+      <p><code>ServerLink.subscribe</code> and <code>ServerLink.watchReadings</code> both enter one private <code>ServerSubscription</code>. Every watch retries lost links (even before its first reading), arms a 15&nbsp;s baseline deadline on each link, and sends <code>mark(0)</code> on reconnect so an unchanged baseline still confirms.</p>
+      <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="321-348">
+        <lf-note line="325">Raw seam returns ServerWatch&lt;ServerSubscriptionUpdate&gt;; no LineSubscription or ServerWatchRetry remains.</lf-note>
+        <lf-note line="332">watchReadings decodes on the link reader; RegistryQuery watches decode on pull via frames(_:). See f1.</lf-note>
+      </lf-file>
+      <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="727-756">
+        <lf-note line="729">Each reading wraps RawJSON in ReadOutput carrying that sending link's build-mismatch sentence.</lf-note>
+        <lf-note line="746">Checkpoint confirmation peeks answers through ReadOutput.decode so mismatch errors report the field path.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:frame">
+      <h3>Typed outage frames and pull decoding</h3>
+      <p><code>SubscriptionFrame</code> requires every wire key (<code>answers: UInt64?</code>, <code>unavailable: String?</code>, <code>body: Body?</code>, <code>read_at: Revisions?</code>). Adding a required field fails to compile at the <code>.unavailable</code> branch rather than silently breaking hand-encoded JSON.</p>
+      <lf-file path="swift/Loopflow/Services/SubscriptionFrame.swift" lines="1-56">
+        <lf-note line="16">Routes through ReadOutput.decode(Self.self) — fixed in ship-review so ReadOutput internals stay private.</lf-note>
+        <lf-note line="18">Every required field is initialized directly; adding a field breaks compilation here.</lf-note>
+        <lf-note line="42">Swift 6.2 can poll an unfolding stream after a throw; clearing source and calling cancel() stops queued frames from escaping after a decode error.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:raw">
+      <h3>Raw seam preserving outage origin</h3>
+      <p><code>ServerSubscriptionUpdate</code> has two cases: <code>.reading(ReadOutput)</code> and <code>.unavailable(String)</code>. A queued reading keeps the build-mismatch sentence of the link that sent it even after a reconnect opens a newer link.</p>
+      <lf-diff path="swift/Loopflow/Services/RegistryQuery.swift" lines="334-364">
+        <lf-note line="337">json and unreadable stay private; decode(_:) is the sole place assembling the build-mismatch sentence and field path.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>Desktop consumers</h3>
+      <p><code>SessionTranscriptStore</code>, <code>SessionLiveTailController</code>, <code>SessionContinuityController</code>, <code>SteerDeliverySubscriptions</code>, <code>ScopedSettingsModel</code>, and <code>WorkMemoryView</code> all consume <code>ServerWatch&lt;SubscriptionFrame&lt;…&gt;&gt;</code>. Manual UUID watch tokens, checkpoint counters, and <code>onReconnect</code> callbacks are gone — Task cancellation fences stale watches.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionLiveTailController.swift" lines="60-90">
+        <lf-note line="77">Only a server refusal coded .unavailable still triggers the outer 250 ms → 8 s reopen loop (see f2).</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="216-238"></lf-diff>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>Mobile consumers</h3>
+      <p><code>SessionTranscriptStream</code> and <code>RemoteTaskObservation</code> consume <code>ServerSubscriptionUpdate</code> directly so they can distinguish a lost control link (<code>.reconnecting</code>, keeping the waking clock and held message) from a server-reported outage (<code>frame.unavailable</code>, returning held text to the composer with Retry). <code>TaskFilesTree</code> uses <code>.frames(TaskFilesRevision.self)</code>.</p>
+      <lf-file path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="170-229">
+        <lf-note line="175">Lost link stays non-terminal: held text and the 30 s waking clock survive link retries.</lf-note>
+        <lf-note line="220">Server-sent frame.unavailable decodes through the same SubscriptionFrame initializer.</lf-note>
+      </lf-file>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Collapsed Mobile onto the persistent policy (<code>questions.md</code> #1):</strong> deletes <code>ServerWatchRetry</code>, <code>.afterBaseline</code>, <code>onReconnect</code>, and Mobile transcript's 60&nbsp;s deadline + checkpoint counter. Cost: a foregrounded phone with Chat open and no route retries every ≤4&nbsp;s until backgrounded (<code>suspend()</code> cancels every watch). Reversible if battery telemetry objects.</li>
+  <li><strong>Pull-based <code>ServerWatch.frames(_:)</code> vs decoding on the link actor:</strong> <code>RegistryQuery</code> stays closure-based (no factory protocol) and keeps transcript-page decoding off the link actor, leaving <code>watchReadings</code> on the link actor until measured (see <code>f1</code>).</li>
+  <li><strong><code>SubscriptionFrame.answers</code> widened to <code>UInt64?</code>:</strong> matches Rust's <code>Option&lt;u64&gt;</code>; zero wire change, and negative values now fail decoding cleanly instead of trapping.</li>
+  <li><strong>Security &amp; schema review:</strong> zero Rust, SQLite, auth, Tailscale, credential-forwarding, or wire-protocol changes. <code>lf security-review</code> is not needed. Run <code>lf tech-review</code> only if a follow-up unifies the two decode placements or changes server <code>unavailable</code> refusal semantics.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li><code>fd1c86fad</code> — Routed <code>SubscriptionFrame.init(_:)</code> and <code>ServerSubscription.receive</code>'s <code>answers</code> peek through <code>ReadOutput.decode</code>, returned <code>ReadOutput.json</code> and <code>ReadOutput.unreadable</code> to <code>private</code>, and updated <code>RegistryQueryTests</code> and <code>ServerClientTests</code> so subscription decode failures include the failing field path alongside the two-build mismatch sentence.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Two routes from a raw watch to a typed one" recommendation="File Task">
+  <p><code>ServerLink.watchReadings</code> decodes on the link reader inside private <code>subscribe(map:)</code>; <code>ServerWatch.frames(_:)</code> decodes on pull off the caller's actor. Collapsing <code>watchReadings</code> onto <code>subscribe(...).frames(...)</code> makes <code>ServerSubscription</code> non-generic and deletes <code>map:</code>, but pull decoding reaches the 8-frame "fell behind" cutoff sooner, so it needs a <code>DesktopLatencyMeasurement</code> check on a <code>work.ls</code> burst first (~1 day).</p>
+  <button data-lf='{"kind":"work.create","title":"Unify ServerLink.watchReadings onto ServerWatch.frames after burst measurement"}'>File Task for f1</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Server refusals coded unavailable still have outer retry loops" recommendation="File Task">
+  <p><code>ServerSubscription</code> retries lost links only. On a server refusal coded <code>unavailable</code>, <code>SessionLiveTailController</code> reopens at 250&nbsp;ms → 8&nbsp;s and <code>ScopedSettingsModel</code> reopens at 1&nbsp;s → 30&nbsp;s on any error, while transcripts and Memory wait for Retry. Auditing which reads return <code>unavailable</code> permanently would let the engine own transient refusals and delete both outer loops (can bundle with <code>f1</code> into one <code>ServerLink</code> watch follow-up Task).</p>
+  <button data-lf='{"kind":"work.create","title":"Audit server unavailable refusals and remove outer Swift watch retry loops"}'>File Task for f2</button>
+</lf-component>
+
+<p><strong>Dropped without Tasks:</strong></p>
+<ul>
+  <li><strong>Verb cleanup (<code>subscribe*</code> / <code>watch*</code> / <code>observe*</code>):</strong> purely cosmetic; cheap anytime.</li>
+  <li><strong>Mobile deck Retry restarting an already-reconnecting watch:</strong> harmless and remains the escape hatch for server refusals.</li>
+  <li><strong>Carrying outage origin on <code>SubscriptionFrame</code>:</strong> only two raw consumers exist (<code>SessionTranscriptStream</code>, <code>RemoteTaskObservation</code>); revisit if a third appears.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Foreground Mobile Chat offline retries">
+  <p><strong>1.</strong> When Mobile Chat opens with no route to the Machine, keep persistent ≤4&nbsp;s retries while foregrounded (pauses on <code>suspend()</code>), or restore a first-connect stop?</p>
+  <button data-value="1a">1a — Keep persistent retries while foregrounded (recommended)</button>
+  <button data-value="1b">1b — Stop after first-connect failure and wait for Retry</button>
+</div>
+
+<div data-choice="q2" data-label="2. Follow-up Tasks for f1 and f2">
+  <p><strong>2.</strong> How should we handle the two watch follow-ups (<code>f1</code> decode placement + <code>f2</code> <code>unavailable</code> refusal loops)?</p>
+  <button data-value="2a">2a — Bundle f1 + f2 into one ServerLink watch follow-up Task (recommended)</button>
+  <button data-value="2b">2b — File f1 and f2 as separate Tasks</button>
+  <button data-value="2c">2c — Drop both for now</button>
+</div>

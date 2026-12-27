@@ -1,6 +1,7 @@
 //! A Git common directory carries a locator for its existing planning identity.
 //! Ordinary clones do not copy it; remotes and directory names never identify Work.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 
 use crate::observe;
-use crate::repository::CanonicalRepo;
+use crate::repository::{selection, CanonicalRepo};
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
@@ -148,7 +149,7 @@ fn without_http_credentials(origin: &str) -> Option<String> {
 }
 
 /// Discovery checks main checkouts only. Linked worktrees have a .git file.
-pub(crate) fn observed_locator(checkout: &Path, machine: &MachineId) -> Option<RepositoryId> {
+fn observed_locator(checkout: &Path, machine: &MachineId) -> Option<RepositoryId> {
     const LIMIT: usize = 128;
     let git = checkout.join(".git");
     let path = locator_directory(&git, machine).join(LOCATOR);
@@ -162,8 +163,57 @@ pub(crate) fn observed_locator(checkout: &Path, machine: &MachineId) -> Option<R
     RepositoryId::parse(std::str::from_utf8(&bytes).ok()?.trim()).ok()
 }
 
-pub(crate) fn missing_sentence(path: &str) -> String {
-    format!("Checkout missing at {path}.")
+pub(crate) fn moved_checkouts<'a>(
+    store: &SqliteStore,
+    home: &Path,
+    config: &serde_yaml_ng::Value,
+    registrations: impl Iterator<Item = (&'a str, &'a str)>,
+    mut seen: BTreeSet<PathBuf>,
+) -> Result<HashMap<String, Vec<String>>> {
+    let root = selection::discovery_root(config, home)?;
+    let entries = selection::discovery_entries(&root)?;
+    let machine = store.saved_local_machine()?;
+    let mut found = HashMap::<String, Vec<String>>::new();
+    // The Git locator may still name an earlier ID at the same saved path.
+    let mut addresses = HashMap::new();
+    for (id, path) in registrations {
+        addresses.insert(id, path);
+        if seen.insert(PathBuf::from(path)) {
+            seen.extend(observe::try_canonicalize(Path::new(path)).ok().flatten());
+        }
+    }
+    for entry in entries {
+        if seen.contains(&entry) {
+            continue;
+        }
+        let Ok(Some(path)) = observe::try_canonicalize(&entry) else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(&source) =
+            observed_locator(&path, &machine.id).and_then(|id| addresses.get(id.as_str()))
+        else {
+            continue;
+        };
+        if let Ok(path) = path.into_os_string().into_string() {
+            found.entry(source.to_owned()).or_default().push(path);
+        }
+    }
+    for paths in found.values_mut() {
+        paths.sort_unstable();
+    }
+    Ok(found)
+}
+
+pub(crate) fn missing_sentence(path: &str, found_at: &[String]) -> String {
+    let missing = format!("Checkout missing at {path}.");
+    match found_at {
+        [] => missing,
+        [only] => format!("{missing} Found at {only}."),
+        [others @ .., last] => format!("{missing} Found at {} and {last}.", others.join(", ")),
+    }
 }
 
 pub(crate) fn removed_sentence(path: &str) -> String {
@@ -197,11 +247,77 @@ pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<C
     saved_checkout(record.path.as_deref()?)
 }
 
+pub fn checkout_refusal(
+    store: Option<&SqliteStore>,
+    id: &RepositoryId,
+    record: &RepositoryCheckoutRecord,
+) -> crate::engine::Error {
+    checkout_refusal_in(store, &crate::store::lf_home_dir(), id, record)
+}
+
+fn checkout_refusal_in(
+    store: Option<&SqliteStore>,
+    home: &Path,
+    id: &RepositoryId,
+    record: &RepositoryCheckoutRecord,
+) -> crate::engine::Error {
+    use crate::engine::{Error, ErrorCode};
+
+    let matches = |path: &str| {
+        let store = store?;
+        let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
+        let plans = store.repository_plan_facts().ok()?;
+        let addresses = plans
+            .iter()
+            .map(|plan| (plan.id.as_str(), plan.path.as_str()));
+        moved_checkouts(store, home, &config, addresses, BTreeSet::new())
+            .ok()?
+            .remove(path)
+    };
+    let (standing, action, command, found_at) = match record.path.as_deref() {
+        None => (
+            "No checkout of this repository on this Machine.".to_owned(),
+            "Add repo",
+            "bind",
+            vec![],
+        ),
+        Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate", vec![]),
+        Some(path) => {
+            let paths = matches(path).unwrap_or_default();
+            let action = if paths.is_empty() {
+                "Locate…"
+            } else {
+                "Reconnect"
+            };
+            (missing_sentence(path, &paths), action, "relocate", paths)
+        }
+    };
+    let fix = format!("lf repo --{command} {id}");
+    let from = match found_at.as_slice() {
+        [] => "the checkout",
+        [only] => only,
+        _ => "the one to keep",
+    };
+    let mut message =
+        format!("{standing} Choose {action} in Repositories or run `{fix}` from {from}.");
+    if let Some(url) = record
+        .remote_url
+        .as_deref()
+        .filter(|_| found_at.is_empty())
+        .and_then(|url| shlex::try_quote(url).ok())
+    {
+        message.push_str(&format!(
+            " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
+        ));
+    }
+    Error::new(ErrorCode::NotFound, message)
+        .with(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
+}
+
 /// Resolve a launch directory without registering, restoring or cloning anything.
 pub fn require_checkout(store: &SqliteStore, id: &RepositoryId) -> Result<CanonicalRepo> {
     let record = store.repository_checkout_record(id)?;
-    registered_checkout(&record)
-        .ok_or_else(|| crate::engine::Error::checkout_missing(id, &record).into())
+    registered_checkout(&record).ok_or_else(|| checkout_refusal(Some(store), id, &record).into())
 }
 
 pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
@@ -224,7 +340,7 @@ pub fn checkout_of(
     }
     let origin = origin
         .filter(|_| record.removed || record.path.is_none())
-        .ok_or_else(|| crate::engine::Error::checkout_missing(repository, &record))?;
+        .ok_or_else(|| checkout_refusal(Some(store), repository, &record))?;
     if let Some(repo) = record.path.as_deref().and_then(saved_checkout) {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
@@ -647,6 +763,48 @@ mod tests {
             root
         );
         assert_eq!(crate::observe::thread_spawns(), before);
+    }
+
+    #[test]
+    fn checkout_missing_lists_copies_with_an_earlier_locator_and_falls_back_without_a_scan() {
+        use super::{checkout_refusal_in, locator_directory, write_locator};
+        use std::fs;
+
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let store = crate::store::opening::open_ephemeral(&root.join("store.db")).unwrap();
+        let saved = root.join("old");
+        let saved = saved.to_str().unwrap();
+        let id = ensure_repository(&store, saved).unwrap();
+        let earlier = RepositoryId::new();
+        assert!(store.locate_repository(saved, &earlier).unwrap());
+        let machine = store.saved_local_machine().unwrap().id;
+        let mut record = store.repository_checkout_record(&id).unwrap();
+        record.remote_url = Some("git@github.com:acme/payments.git".into());
+        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record).message;
+        let config = root.join("config.yaml");
+        fs::write(&config, "repo_root: src\n").unwrap();
+        let unavailable = refusal();
+        assert!(unavailable.contains("Choose Locate…"));
+        assert!(unavailable.contains("git clone"));
+
+        let a = root.join("src/a");
+        let b = root.join("src/b");
+        for path in [&b, &a] {
+            let directory = locator_directory(&path.join(".git"), &machine);
+            fs::create_dir_all(&directory).unwrap();
+            write_locator(&directory, &earlier).unwrap();
+        }
+        let before = crate::observe::thread_spawns();
+        assert_eq!(
+            refusal(),
+            format!(
+                "Checkout missing at {saved}. Found at {} and {}. Choose Reconnect in Repositories or run `lf repo --relocate {id}` from the one to keep.",
+                a.display(), b.display()
+            )
+        );
+        assert_eq!(crate::observe::thread_spawns(), before);
+        assert_eq!(store.repository_path(&id).unwrap().as_deref(), Some(saved));
     }
 
     #[test]

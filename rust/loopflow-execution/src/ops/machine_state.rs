@@ -10,7 +10,7 @@ use loopflow_model::contract::{
     RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::address::TemporaryRoots;
@@ -130,72 +130,24 @@ pub(crate) fn repository_registrations(
     if !rows.iter().any(|row| row.standing == CheckoutMissing) {
         return Ok(rows);
     }
-    let entries = config
-        .as_ref()
-        .and_then(|config| selection::discovery_root(config, home).ok())
-        .and_then(|root| selection::discovery_entries(&root).ok());
-    if let (Some(entries), Ok(machine)) = (entries, store.saved_local_machine()) {
-        find_moved_checkouts(&mut rows, registered, entries, &machine.id);
-    }
-    Ok(rows)
-}
-
-fn find_moved_checkouts(
-    rows: &mut [RepositoryRegistration],
-    mut seen: BTreeSet<PathBuf>,
-    entries: impl Iterator<Item = PathBuf>,
-    machine: &MachineId,
-) {
-    // The Git locator may still name an earlier ID at the same saved path.
-    let mut addresses = HashMap::new();
-    for row in rows.iter() {
-        addresses.insert(row.repository_id.as_str(), row.path.as_str());
-        // Forgotten registrations skipped the standing check.
-        if seen.insert(PathBuf::from(&row.path)) {
-            seen.extend(
-                observe::try_canonicalize(Path::new(&row.path))
-                    .ok()
-                    .flatten(),
-            );
-        }
-    }
-    let mut found = HashMap::<String, Vec<String>>::new();
-    for entry in entries {
-        if seen.contains(&entry) {
-            continue;
-        }
-        let Ok(Some(path)) = observe::try_canonicalize(&entry) else {
-            continue;
-        };
-        if !seen.insert(path.clone()) {
-            continue;
-        }
-        let Some(&source) =
-            location::observed_locator(&path, machine).and_then(|id| addresses.get(id.as_str()))
-        else {
-            continue;
-        };
-        if let Ok(path) = path.into_os_string().into_string() {
-            found.entry(source.to_owned()).or_default().push(path);
-        }
-    }
+    let addresses = rows
+        .iter()
+        .map(|row| (row.repository_id.as_str(), row.path.as_str()));
+    let Some(found) = config.and_then(|config| {
+        location::moved_checkouts(store, home, &config, addresses, registered).ok()
+    }) else {
+        return Ok(rows);
+    };
     for row in rows
         .iter_mut()
-        .filter(|row| row.standing == RegistrationStanding::CheckoutMissing)
+        .filter(|row| row.standing == CheckoutMissing)
     {
-        let Some(paths) = found.get(&row.path) else {
-            continue;
-        };
-        row.found_at.clone_from(paths);
-        row.found_at.sort_unstable();
-        match row.found_at.as_slice() {
-            [] => {}
-            [only] => row.sentence.push_str(&format!(" Found at {only}.")),
-            [others @ .., last] => row
-                .sentence
-                .push_str(&format!(" Found at {} and {last}.", others.join(", "))),
+        if let Some(paths) = found.get(&row.path) {
+            row.found_at.clone_from(paths);
+            row.sentence = location::missing_sentence(&row.path, paths);
         }
     }
+    Ok(rows)
 }
 
 fn checkout_standing(
@@ -223,7 +175,7 @@ fn checkout_standing(
     }
     match resolved.and_then(|path| location::live_checkout(path.as_deref())) {
         Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
-        Ok(None) => (CheckoutMissing, location::missing_sentence(path)),
+        Ok(None) => (CheckoutMissing, location::missing_sentence(path, &[])),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
     }
 }
@@ -700,9 +652,24 @@ mod tests {
         cache.refresh_all();
         assert_eq!(read().0.found_at, [a.to_str().unwrap()]);
         main_checkout(&old);
-        repository(&store, root.join("other").to_str().unwrap());
+        let other = root.join("other");
+        let saved = other.to_str().unwrap();
+        let retained = RepositoryId::new();
+        assert!(store.locate_repository(saved, &retained).unwrap());
         let rows = repository_registrations(&store, &home).unwrap();
         assert!(rows.iter().all(|row| row.found_at.is_empty()));
+
+        // Until one ID is selected, both retained IDs report the same missing path.
+        assert!(store
+            .locate_repository(saved, &RepositoryId::new())
+            .unwrap());
+        let moved = checkout("moved", retained.as_str());
+        let rows = repository_registrations(&store, &home).unwrap();
+        let shared: Vec<_> = rows.iter().filter(|row| row.path == saved).collect();
+        assert_eq!(shared.len(), 2);
+        for row in shared {
+            assert_eq!(row.found_at, [moved.to_str().unwrap()]);
+        }
     }
 
     #[test]

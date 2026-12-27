@@ -21,6 +21,15 @@ actor HeldServer: ServerCarrier {
     private var workLinks: [String: JSONValue] = [:]
     private(set) var reviewReads: [JSONValue] = []
     private var offlinePeer = false
+    private var archivePaths: [String] = []
+    private var archiveSource: ArchiveSource = .live
+
+    enum ArchiveSource { case live, cached, peer, unavailable }
+
+    func showArchive(foundAt: [String], source: ArchiveSource) {
+        archivePaths = foundAt
+        archiveSource = source
+    }
 
     func addOfflinePeer() {
         offlinePeer = true
@@ -109,6 +118,17 @@ actor HeldServer: ServerCarrier {
         self.executions = executions
     }
 
+    func addTasks(_ count: Int, working: Bool = true) {
+        for _ in 0..<count {
+            let number = works.count + 1
+            works.append(Self.work(Self.task(number), parent: Self.repository, title: "Review change \(number)",
+                                   owner: machineID))
+            executions.append(Self.execution(number, status: working ? "working" : "idle",
+                                             session: "session_fixture_\(number)", workspace: nil,
+                                             sentence: working ? "Running checks." : "Idle."))
+        }
+    }
+
     func nestWork(quiet: Bool = false) {
         let project = "project_flow"
         let parent = Self.task(5)
@@ -189,15 +209,20 @@ actor HeldServer: ServerCarrier {
     private func listBody(_ kind: String) -> Any {
         if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
         let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
+        var sentence = "Checkout missing at /src/archive."
+        if !archivePaths.isEmpty { sentence += " Found at " + archivePaths.joined(separator: " and ") + "." }
         let state: [String: Any] = [
             "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
             "repositories": [["repository_id": Self.archive, "path": "/src/archive",
-                              "found_at": [], "standing": "checkout_missing", "sentence": "Checkout missing at /src/archive."]],
+                              "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence]],
             "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
             "provider_limits": [Any](), "disk": NSNull(),
         ]
-        let machine: [String: Any] = ["machine": machineID, "label": "studio",
-                                      "reading": ["kind": "live", "value": state] as [String: Any]]
+        let reading: [String: Any] = archiveSource == .cached
+            ? ["kind": "cached", "at": 1_796_507_000, "value": state]
+            : ["kind": "live", "value": state]
+        let machine: [String: Any] = ["machine": archiveSource == .peer ? "mini" : machineID,
+                                      "label": "studio", "reading": reading]
         let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
         var machines = [machine]
         if offlinePeer {
@@ -424,8 +449,11 @@ actor HeldServer: ServerCarrier {
                 "work": work, "lineage": [work], "brief": "Keep the original draft when a connection drops.\n\n## Verify on iPhone\n\n- Disconnect during a reply.\n- Reconnect and check the draft before sending.",
                 "memory": [Any](), "settings": [Any](),
                 "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
-        case "request" where kind == "machines.state":
-            answer(json["id"] as? String, result: listBody(kind))
+        case "request" where kind == "work.ls" || kind == "machines.state":
+            if kind == "machines.state", archiveSource == .unavailable { notFound(id); return }
+            answer(id, result: listBody(kind))
+        case "request" where kind == "repo.path":
+            answer(id, result: operation?["id"] as? String == Self.archive ? "/src/archive" : "/src/fixture")
         case "request" where kind == "workspace.ls":
             let work = operation?["work_id"] as? String
             let workspaces = executions.filter { $0["work_id"] as? String == work }

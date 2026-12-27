@@ -5,6 +5,15 @@ import Testing
 @testable import LoopflowMobile
 
 struct MobileAgentsTests {
+    @Test func jumpTargetsTheRowContainingTheActiveTileOrTheHeading() throws {
+        let agents = try (1...4).map { try row($0, session: nil, machine: "local") }
+        #expect(agents.agentJumpTarget(active: "task_3", columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: "task_4", columns: 2) == .tiles(2))
+        #expect(agents.agentJumpTarget(active: "task_4", columns: 1) == .tiles(3))
+        #expect(agents.agentJumpTarget(active: "idle", columns: 2) == .heading)
+        #expect(agents.agentJumpTarget(active: nil, columns: 2) == .heading)
+    }
+
     @Test func onlyOtherMachinesHaveLabels() throws {
         let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
         let local = try row(1, session: "s-local", machine: paired)

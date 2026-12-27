@@ -9,6 +9,8 @@ public final class MobilePanelDeck {
     public enum HomePage { case waiting, work }
     public var homePage = HomePage.waiting
     public var agentsExpanded = false
+    public private(set) var agentsJump = 0
+    public private(set) var workNavigationRevision = 0
 
     public enum Panel: Int {
         case list = -1, chat = 0, companion = 1
@@ -31,6 +33,12 @@ public final class MobilePanelDeck {
     }
 
     public init() {}
+
+    public func jumpToAgents(replacingWorkNavigation: Bool = false) {
+        agentsExpanded = true
+        agentsJump += 1
+        if replacingWorkNavigation { workNavigationRevision = agentsJump }
+    }
 
     public func select(_ task: MobileTask) {
         homePage = .work

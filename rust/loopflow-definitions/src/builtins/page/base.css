@@ -657,13 +657,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 .lf-hl {
   color: var(--lf-text);
   background: var(--lf-highlight);
-  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent-ink));
+  border-bottom: 2px solid var(--lf-highlight-line);
   border-radius: 2px;
   cursor: pointer;
   transition: background 0.12s ease;
 }
 
-.lf-hl:hover { background: var(--lf-highlight-active, var(--lf-highlight)); }
+.lf-hl:hover { background: var(--lf-highlight-active); }
 
 .lf-pulse-ring {
   outline: 2px solid var(--lf-accent-ink);
@@ -683,14 +683,14 @@ button.lf-btn-quiet[aria-pressed="true"] {
   background: var(--lf-bubble-bg, var(--lf-text));
   color: var(--lf-bubble-text, var(--lf-bg));
   border: 1px solid var(--lf-bubble-border, transparent);
-  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.2));
+  box-shadow: var(--lf-shadow);
   font-size: 12px;
 }
 
 .lf-float-pill button {
   background: transparent;
   border: none;
-  color: var(--lf-bubble-text, var(--lf-bg));
+  color: inherit;
   padding: 4px 8px;
   border-radius: 5px;
   font-size: 12px;
@@ -711,7 +711,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   position: fixed;
   background: var(--lf-surface);
   border: 1px solid var(--lf-border-strong);
-  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  box-shadow: var(--lf-shadow);
   font-size: 13px;
   display: flex;
   flex-direction: column;
@@ -786,7 +786,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   color: var(--lf-text);
   font-size: 12.5px;
   font-weight: 500;
-  box-shadow: var(--lf-shadow-sm, 0 3px 12px rgba(0, 0, 0, 0.08));
+  box-shadow: var(--lf-shadow-sm);
 }
 
 .lf-comments-toggle.has-notes { border-color: var(--lf-accent-ink); }
@@ -816,7 +816,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   z-index: 940;
   background: var(--lf-surface);
   border-left: 1px solid var(--lf-border-strong);
-  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  box-shadow: var(--lf-shadow);
   display: flex;
   flex-direction: column;
   transform: translateX(104%);
@@ -877,7 +877,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   background: var(--lf-surface);
   border: 1px solid var(--lf-border-strong);
   border-radius: 11px;
-  box-shadow: var(--lf-shadow, 0 8px 28px rgba(0, 0, 0, 0.16));
+  box-shadow: var(--lf-shadow);
   font-size: 13px;
   display: flex;
   flex-direction: column;

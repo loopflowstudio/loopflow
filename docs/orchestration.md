@@ -639,22 +639,19 @@ stay at 860 px:
 
 Customize review pages for your repository without forking builtins:
 
-- **Theme:** add `.lf/theme.css` setting only the CSS custom properties you
-  want to override. `lf page build` always embeds the built-in theme (Loopflow
-  Light and Loopflow Dark, switching on `prefers-color-scheme`) and appends
-  `.lf/theme.css` after it. Move `--lf-accent` (filled buttons and badges) and
-  `--lf-accent-ink` (accent text, borders, and focus rings) together—changing
-  `--lf-accent` alone updates fills while leaving ink on the built-in color.
-  Set `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line` as
-  well if you want note highlights to match.
+- **Theme overrides** in `.lf/theme.css` follow the built-in Loopflow Light
+  and Dark themes in `lf page build`. Set only the properties you need.
+  A bare `:root` rule applies in both modes, so give background and text
+  colors dark values too.
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
 - **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
   repository-specific checks to a built-in review skill.
 
-For example, this `.lf/theme.css` changes the accent to blue in both modes
-while keeping every other built-in surface, text, status, and font token intact:
+To switch to blue, set both `--lf-accent` for button and badge fills and
+`--lf-accent-ink` for links, borders, and focus rings. Note highlights use
+their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
 
 ```css
 /* .lf/theme.css */

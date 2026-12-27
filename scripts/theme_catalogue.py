@@ -409,11 +409,10 @@ def read_theme(path):
     return t
 
 
-def prototype(themes):
+def prototype(themes: list[dict]) -> str:
     """`desktop-themes.js`: the roles the prototypes paint, in the app's order: Loopflow, then by name."""
-    entries = [read_theme(CATALOGUE / name) for name in HANDWRITTEN] + sorted(themes, key=lambda t: t["name"])
     blocks = []
-    for t in entries:
+    for t in themes:
         rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
         rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
         blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
@@ -424,18 +423,16 @@ def prototype(themes):
     return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
 
 
-def website():
+def website(light: dict) -> str:
     """`theme.css`: Loopflow Light's roles and light terminal, the only colors the site has."""
-    t = read_theme(CATALOGUE / "Loopflow Light")
-    rows = [f"    --{role}: {t['roles'][role]};" for role in WEBSITE_ROLES]
-    rows += [f"    --terminal-{key}: {t['term'][key]};" for key in ("background", "foreground")]
-    rows += [f"    --terminal-{i}: {c};" for i, c in enumerate(t["ansi"])]
+    rows = [f"    --{role}: {light['roles'][role]};" for role in WEBSITE_ROLES]
+    rows += [f"    --terminal-{key}: {light['term'][key]};" for key in ("background", "foreground")]
+    rows += [f"    --terminal-{i}: {c};" for i, c in enumerate(light["ansi"])]
     header = "/* Written by scripts/theme_catalogue.py from Loopflow Light; do not edit. */\n"
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
-def _page_root(name: str) -> str:
-    theme = read_theme(CATALOGUE / name)
+def _page_root(theme: dict) -> str:
     roles = theme["roles"]
     dark = theme["dark"]
 
@@ -469,25 +466,25 @@ def _page_root(name: str) -> str:
     return ":root {\n" + "\n".join(rows) + "\n}"
 
 
-def page_theme() -> str:
-    light, dark = map(_page_root, HANDWRITTEN)
-    return (
-        "/* Written by scripts/theme_catalogue.py from Loopflow Light and Loopflow Dark. "
-        "Do not edit.\n"
-        " * Override individual properties in .lf/theme.css. */\n"
-        f"{light}\n\n"
-        "@media (prefers-color-scheme: dark) {\n"
-        f"{indent(dark, '  ')}\n"
-        "}\n"
-    )
+def page_theme(light: dict, dark: dict) -> str:
+    names = " and ".join(HANDWRITTEN)
+    return f"""/* Written by scripts/theme_catalogue.py from {names}. Do not edit.
+ * Override individual properties in .lf/theme.css. */
+{_page_root(light)}
+
+@media (prefers-color-scheme: dark) {{
+{indent(_page_root(dark), '  ')}
+}}
+"""
 
 
 def outputs():
+    light, dark = (read_theme(CATALOGUE / name) for name in HANDWRITTEN)
     themes = catalogue()
     files = {CATALOGUE / t["name"]: theme_file(t) for t in themes}
-    files[PROTOTYPE] = prototype(themes)
-    files[WEBSITE] = website()
-    files[PAGE_THEME] = page_theme()
+    files[PROTOTYPE] = prototype([light, dark, *sorted(themes, key=lambda t: t["name"])])
+    files[WEBSITE] = website(light)
+    files[PAGE_THEME] = page_theme(light, dark)
     return files
 
 

@@ -14,7 +14,8 @@ def _over(rgba: str, background: str) -> str:
 
 
 def test_review_page_contrast() -> None:
-    light, dark = theme_catalogue.page_theme().split("@media (prefers-color-scheme: dark)")
+    stylesheet = theme_catalogue.PAGE_THEME.read_text()
+    light, dark = stylesheet.split("@media (prefers-color-scheme: dark)")
     for mode, css in (("light", light), ("dark", dark)):
         tokens = dict(re.findall(r"--lf-([\w-]+): ([^;]+);", css))
 

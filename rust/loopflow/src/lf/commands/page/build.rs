@@ -86,6 +86,17 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let body = diffs.expand_diffs(&body)?;
     let body_html = diffs.expand_files(&body)?;
 
+    let mut css = PAGE_DEFAULT_THEME_CSS.to_owned();
+    if let Ok(overrides) = std::fs::read_to_string(repo_root.join(".lf/theme.css")) {
+        css.push_str(&overrides);
+    }
+    css.push('\n');
+    css.push_str(PAGE_BASE_CSS);
+    for extra in component_styles.values() {
+        css.push('\n');
+        css.push_str(extra);
+    }
+
     let output_abs = cwd.join(&output_path);
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
     let path = rel_output.to_string_lossy().replace('\\', "/");
@@ -116,14 +127,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
             .unwrap_or("Review page")
             .to_owned()
     });
-
-    let mut css = load_theme_css(&stamp.actions.directory);
-    css.push('\n');
-    css.push_str(PAGE_BASE_CSS);
-    for extra in component_styles.values() {
-        css.push('\n');
-        css.push_str(extra);
-    }
 
     let document = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<style>\n{}\n</style>\n</head>\n<body>\n<main class=\"lf-page\">\n{}\n</main>\n<script type=\"application/json\" id=\"lf-page\">{}</script>\n<script>\n{}\n</script>\n</body>\n</html>\n",
@@ -199,14 +202,6 @@ fn repo_relative_path(output_abs: &Path, repo_root: &Path, fallback: &Path) -> P
         }
     }
     fallback.to_path_buf()
-}
-
-fn load_theme_css(repo_root: &Path) -> String {
-    let mut css = PAGE_DEFAULT_THEME_CSS.to_owned();
-    if let Ok(overrides) = std::fs::read_to_string(repo_root.join(".lf/theme.css")) {
-        css.push_str(&overrides);
-    }
-    css
 }
 
 fn resolve_diff_base(repo_root: &Path, override_base: Option<&str>) -> Result<String> {

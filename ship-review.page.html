@@ -1,0 +1,230 @@
+<h1>Ship review — scoped left pane and independent Work windows</h1>
+
+<p>Task <code>f1349a</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2281">#2281</a> · HEAD <code>deab52235</code> (base <code>12a89269b</code>).</p>
+
+<p>Every Loopflow Desktop Work window now scopes its left pane to <strong>All repositories</strong>, a single <strong>Repository</strong>, or a single <strong>Wave</strong>, and people can open independent macOS Work windows at any scope — each with its own location (scope + Place), Back/Forward history, sidebar state, split seams, and terminal viewers — while sharing one live Work observation and projection.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Scope header &amp; quiet back link.</strong> The top sidebar row (<code>ScopeHeader</code>) shows <code>All repositories ⌄</code>, a neutral <code>[L]</code> monogram + Repository name, or a Wave name, carrying that scope Work's status dot (silent when idle) and selected fill when viewing it. Clicking opens the scope picker (<code>Open “&lt;scope&gt;”</code> first when away from the scope Work, <code>All repositories</code>, non-set-aside Repositories with indented Waves, and <code>Open in New Window</code>). Above it, the 32 pt sidebar header strip adds a quiet <code>‹ All repositories</code> or <code>‹ loopflow</code> back link next to the sidebar toggle when scoped.</li>
+  <li><strong>Scoped tree, chips, shortcuts, and Portfolio.</strong> Sidebar rows and Portfolio start below the active scope. <code>Waiting</code> and <code>Working</code> chips count strictly matching Work below the scope so clicking a chip always shows that exact count. <code>⌘1…9</code> address the visible scoped rows. Portfolio hides the <code>Repositories | All records</code> switch, unbound rows, and <code>N set aside</code> footer when scoped.</li>
+  <li><strong>Location said once.</strong> With the sidebar open, <code>WindowHeader</code> omits the scope and every ancestor above it; collapsing the sidebar brings full crumbs back. The macOS window title matches the scope (<code>Loopflow</code>, <code>loopflow</code>, <code>loopflow › flow</code>).</li>
+  <li><strong>Independent windows &amp; routing.</strong> <code>⌘N</code> (<code>File ▸ New Window</code>) opens a second window at the focused scope. Row context menus in the sidebar and Portfolio offer <code>Open in New Window</code> and (on Repositories/Waves) <code>Scope Window to “&lt;name&gt;”</code>. Cross-scope links (<code>⌘K</code>, crumbs, Waiting popover, Repositories, deep links, notifications) stay in the origin window if it contains the target, otherwise focus the narrowest containing open window (most recently key), otherwise widen the origin window up its own scope chain to the first enclosing ancestor — and <code>⌘[</code> restores the prior scope in the same window.</li>
+  <li><strong>Relaunch &amp; multi-viewer terminals.</strong> Quitting preserves all open windows' scopes and places and restores them in key order on relaunch. Two windows viewing the same Session or Shell own independent <code>GhosttySurfacePool</code> viewers.</li>
+</ul>
+
+<p>Try it in a Dev build (interactive checks that headless QA could not reach):</p>
+<pre><code>uv run python scripts/loopflow-dev.py run</code></pre>
+<p>Pick <code>loopflow</code> in <code>ScopeHeader</code>, press <code>⌘[</code> and <code>⌘]</code>, right-click a Wave ▸ <strong>Open in New Window</strong>, press <code>⌘N</code>, pick a Task in another repository from <code>⌘K</code>, then quit and relaunch to confirm both windows return in frontmost order.</p>
+
+<h3>Rendered UI verification (Dark, Light, and Terracotta)</h3>
+
+<p>QA rendered the offscreen screenshot harness at <code>deab52235</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (<code>.lf/scratch/screenshots/qa-*/</code> and <code>catalog/controls-*.png</code>) plus a 244 pt long-name probe (<code>.lf/scratch/long-link.png</code>). Verified across all three themes:</p>
+<ul>
+  <li><strong>Pane alignment:</strong> <code>ScopeHeader</code> owns <code>.frameAnchor(.sidebarFirstControl)</code> and aligns flush with the stage pane top edge across All, Repository, and Wave scopes. The quiet back link sits inside the existing 32 pt sidebar header strip beside the toggle, adding zero vertical height and tail-truncating cleanly at Compact 244 pt.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> <code>ScopeHeader</code> lives in <code>swift/LoopflowDesign/Controls/ScopeHeader.swift</code> using <code>Typography.textStrong</code>, neutral <code>surfaceElement</code> 18×18 monogram tile (zero hue/chroma, no badge clutter), <code>StatusDot</code> (silent when idle), and <code>LoopflowButtonStyle(.quiet)</code> for the back link — no stock bezels, accent bars, or capsules.</li>
+  <li><strong>Hierarchy &amp; crumbs:</strong> Active canvas title and chat/Brief panes dominate; <code>ScopeHeader</code> leads the sidebar with Search, Portfolio, and chips receding below. Crumbs drop ancestors at/above the scope when the sidebar is visible (<code>connections / Resume after sleep</code> in Repository scope; <code>Resume after sleep</code> in Wave scope) and restore full crumbs (<code>Portfolio / loopflow / connections / Resume after sleep</code>) when collapsed.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> Checked across every capture; chip count (<code>Working 1</code>) matches the listed row below the scope.</li>
+</ul>
+
+<p>
+  <button type="button" data-show="shot:dark">Dark · Repository &amp; All</button>
+  <button type="button" data-show="shot:light">Light · Repository &amp; Wave</button>
+  <button type="button" data-show="shot:terracotta">Terracotta · Wave &amp; Collapsed</button>
+  <button type="button" data-show="shot:controls">Design Catalog · ScopeHeader</button>
+</p>
+
+<section data-panel="shot:dark">
+  <figure>
+    <img src="screenshots/qa-Loopflow%20Dark/desktop-scope-repository-narrow-loopflow-dark.png" alt="Loopflow Dark — Repository scope, narrow" />
+    <figcaption>Loopflow Dark · Repository scope (<code>loopflow</code>): <code>‹ All repositories</code> back link, neutral <code>L</code> monogram, <code>Working 1</code> chip, folded crumbs <code>connections / Resume after sleep</code>. (<a href="screenshots/qa-Loopflow%20Dark/desktop-scope-repository-narrow-loopflow-dark.png">PNG</a>)</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/qa-Loopflow%20Dark/desktop-portfolio-narrow-loopflow-dark.png" alt="Loopflow Dark — All repositories Portfolio, narrow" />
+    <figcaption>Loopflow Dark · All repositories Portfolio: unscoped header, <code>Repositories | All records</code> switch, and <code>4 set aside</code> footer. (<a href="screenshots/qa-Loopflow%20Dark/desktop-portfolio-narrow-loopflow-dark.png">PNG</a>)</figcaption>
+  </figure>
+</section>
+
+<section data-panel="shot:light">
+  <figure>
+    <img src="screenshots/qa-Loopflow%20Light/desktop-scope-repository-narrow-loopflow-light.png" alt="Loopflow Light — Repository scope, narrow" />
+    <figcaption>Loopflow Light · Repository scope (<code>loopflow</code>): flush top-row alignment, quiet back link, neutral monogram tile. (<a href="screenshots/qa-Loopflow%20Light/desktop-scope-repository-narrow-loopflow-light.png">PNG</a>)</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/qa-Loopflow%20Light/desktop-scope-wave-wide-loopflow-light.png" alt="Loopflow Light — Wave scope, wide" />
+    <figcaption>Loopflow Light · Wave scope (<code>connections</code>): <code>‹ loopflow</code> back link, silent idle header, only the Wave's three Tasks listed, crumbs hold only the Task title. (<a href="screenshots/qa-Loopflow%20Light/desktop-scope-wave-wide-loopflow-light.png">PNG</a>)</figcaption>
+  </figure>
+</section>
+
+<section data-panel="shot:terracotta">
+  <figure>
+    <img src="screenshots/qa-Terracotta/desktop-scope-wave-wide-terracotta.png" alt="Terracotta — Wave scope, wide" />
+    <figcaption>Terracotta · Wave scope (<code>connections</code>): theme palette compliance across desk, stage, and quiet back link. (<a href="screenshots/qa-Terracotta/desktop-scope-wave-wide-terracotta.png">PNG</a>)</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/qa-Terracotta/desktop-scope-collapsed-narrow-terracotta.png" alt="Terracotta — Collapsed sidebar in Wave scope, narrow" />
+    <figcaption>Terracotta · Collapsed sidebar in Wave scope: full crumbs return (<code>Portfolio / loopflow / connections / Resume after sleep</code>). (<a href="screenshots/qa-Terracotta/desktop-scope-collapsed-narrow-terracotta.png">PNG</a>)</figcaption>
+  </figure>
+</section>
+
+<section data-panel="shot:controls">
+  <figure>
+    <img src="screenshots/catalog/controls-loopflow-dark-compact.png" alt="Design Catalog Controls — Loopflow Dark" />
+    <figcaption>Design Catalog (Loopflow Dark, Compact): <code>ScopeHeader</code> in All repositories, Repository (<code>L loopflow</code>), and selected active Wave (<code>platform ○</code>) states. (<a href="screenshots/catalog/controls-loopflow-dark-compact.png">PNG</a>)</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/controls-terracotta-compact.png" alt="Design Catalog Controls — Terracotta" />
+    <figcaption>Design Catalog (Terracotta, Compact): same three <code>ScopeHeader</code> states in a non-default bundled theme, plus <a href="long-link.png">244 pt long back-link truncation</a>. (<a href="screenshots/catalog/controls-terracotta-compact.png">PNG</a>)</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+
+<p>The change splits per-window UI state out of <code>WorkStore</code> into <code>WorkWindow</code>, puts <code>scope: WorkId?</code> directly on each <code>WorkVisit</code>, and moves the app scene to a typed <code>WindowGroup</code>. Select any subsystem on the map to inspect its code.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="arch">
+      <lf-node key="sidebar" title="ScopeHeader &amp; Sidebar" kicker="SwiftUI · Design" diff="changed">Scope picker, quiet back link, folded crumbs</lf-node>
+      <lf-node key="app" title="LoopflowApp" kicker="Scenes · AppKit" diff="changed">Typed WindowGroup, ⌘N, reopen, quit drain</lf-node>
+      <lf-node key="window" title="WorkWindow" kicker="Per-window state" diff="added">Scope, visits, deck, composers, notices</lf-node>
+      <lf-node key="store" title="WorkStore" kicker="App-wide truth" diff="changed">Single observe(), window registry, route()</lf-node>
+      <lf-node key="prefs" title="Visits &amp; Preferences" kicker="Persistence" diff="changed">WorkVisit.scope, multi-window JSON + migration</lf-node>
+      <lf-node key="projection" title="WorkTreeProjection" kicker="Read model" diff="changed">isScope, scopePath, resolvedScope, activity</lf-node>
+      <lf-tier label="Scenes &amp; UI">sidebar app</lf-tier>
+      <lf-tier label="Ownership">window store</lf-tier>
+      <lf-tier label="Model &amp; Persistence">prefs projection</lf-tier>
+      <lf-edge from="sidebar" to="window" diff="changed"/>
+      <lf-edge from="app" to="store" diff="changed"/>
+      <lf-edge from="window" to="prefs" diff="added"/>
+      <lf-edge from="window" to="projection" diff="added"/>
+      <lf-edge from="store" to="projection" diff="changed"/>
+    </lf-map>
+  </div>
+  <div>
+    <section data-panel="arch:sidebar">
+      <h3>ScopeHeader, quiet back link, and folded crumbs</h3>
+      <p><code>ScopeHeader</code> lives in <code>LoopflowDesign</code> as a borderless menu trigger with an optional neutral monogram square and trailing chevron.</p>
+      <lf-file path="swift/LoopflowDesign/Controls/ScopeHeader.swift" lines="1-52">
+        <lf-note line="28">Neutral <code>surfaceElement</code> square — zero hue, passing <code>ChromaBudgetTests</code> across all 24 themes.</lf-note>
+        <lf-note line="43">Uses <code>selectionFill</code> while viewing the scope Work itself so the header stands in for its omitted tree row.</lf-note>
+      </lf-file>
+      <p><code>WorkSidebarHeader</code> adds the quiet back link inside the existing 32 pt title strip, and <code>WorkTopBarView</code> drops crumbs at and above the visible scope.</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkSidebarView.swift" lines="253-282">
+        <lf-note line="264">Rendered only when <code>window.scope != nil</code>; navigates up via <code>scopeParent(of:)</code> and tail-truncates inside Compact width.</lf-note>
+      </lf-file>
+      <lf-diff path="swift/LoopflowMac/Work/WorkTopBarView.swift" lines="20-48"></lf-diff>
+    </section>
+
+    <section data-panel="arch:app">
+      <h3>Typed WindowGroup, ⌘N, Dock reopen, and quit drain</h3>
+      <p>The singleton <code>Window("Loopflow", id: "workspace")</code> is replaced by <code>WindowGroup(id: "workspace", for: WorkWindowID.self)</code> with restoration disabled so <code>WorkStore</code> owns launch ordering. <code>⌘N</code> is wired as <code>WorkAction.newWindow</code> so <code>WorkKeyMonitor</code> intercepts it over Ghostty terminals.</p>
+      <lf-file path="swift/LoopflowMac/LoopflowApp.swift" lines="56-98">
+        <lf-note line="62">Freezes <code>preferences.windows</code> before AppKit closes windows, then detaches and polls relays across every open window's surface pool up to 2 s.</lf-note>
+        <lf-note line="84"><code>WorkScene</code> retains its <code>WorkWindow</code> and registers the scene's <code>openWindow</code> action with <code>WorkStore</code>.</lf-note>
+      </lf-file>
+      <lf-file path="swift/LoopflowMac/LoopflowApp.swift" lines="145-162"></lf-file>
+    </section>
+
+    <section data-panel="arch:window">
+      <h3>WorkWindow — per-window state and computed scope</h3>
+      <p>Each open window owns its <code>WorkWindowState</code>, isolated <code>WorkSessionDeckStore</code> (<code>GhosttySurfacePool</code>), switcher, shell dock, companions, composers, triage selection, and <code>NoticeCenter</code>. Scope is never stored twice — it is computed from <code>restoringVisit.scope</code> against the live projection.</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="7-56">
+        <lf-note line="33">Missing or ended scopes fall back on read without mutating history — if a cold cache lacks the scope, it returns automatically when the live frame arrives.</lf-note>
+        <lf-note line="50"><code>PortfolioQuery.root</code> re-roots both Portfolio and sidebar walks to the active scope.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="arch:store">
+      <h3>WorkStore — shared observation, registry, and routing</h3>
+      <p><code>WorkStore</code> keeps one <code>observe()</code> loop, disk snapshot cache, checkpoint replies, run reads, attention notifications, shared <code>shellTabs</code>, and the key-ordered window registry. Any window filtering Done enables <code>includeEnded</code>, while other windows still filter ended rows out on read.</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="141-197">
+        <lf-note line="174">Step 1 — stay in the origin window when its scope contains the target.</lf-note>
+        <lf-note line="178">Step 2 — otherwise focus the narrowest containing open window, breaking ties by key order.</lf-note>
+        <lf-note line="185">Step 3 — otherwise widen the origin window up its own scope chain to the nearest shared ancestor (never jumping sideways).</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="arch:prefs">
+      <h3>WorkVisit.scope and multi-window DesktopPreferences</h3>
+      <p>Putting <code>scope: WorkId?</code> on <code>WorkVisit</code> ensures Back/Forward and <code>⌃Tab</code> restore scope alongside Place without leaving the window. <code>DesktopPreferences</code> stores <code>windows: [WorkWindowState]</code> in key order plus shared <code>shellTabs</code>, while its decoder upgrades legacy single-window files in place.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkVisitLog.swift"></lf-diff>
+      <lf-file path="swift/LoopflowMac/Work/DesktopPreferencesStore.swift" lines="55-120">
+        <lf-note line="63">Fallback decoder upgrades pre-existing flat single-window <code>desktop-preferences.json</code> into one All-repositories window.</lf-note>
+        <lf-note line="76">Serial <code>OperationQueue</code> coalesces rapid saves and drains independently of the main actor during quit.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="arch:projection">
+      <h3>WorkTreeProjection — scope predicates, paths, and counts</h3>
+      <p>One <code>scopePath(for:)</code> helper drives containment, routing, window titles, and row menus. <code>activity(for:)</code> computes chip counts matching the active query so chips and listed rows cannot disagree.</p>
+      <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="649-692">
+        <lf-note line="651">Swift copy of the Rust storage Wave predicate — see Outside findings #1 to move this onto the wire.</lf-note>
+        <lf-note line="679">Always retains the current scope and its ancestor chain even if set aside so the picker checkmark never disappears.</lf-note>
+      </lf-file>
+    </section>
+  </div>
+</div>
+
+<h3>Key contracts &amp; persistence shapes</h3>
+<table>
+  <thead><tr><th>Type / File</th><th>Shape / Role</th><th>Compatibility</th></tr></thead>
+  <tbody>
+    <tr><td><code>WorkVisit</code></td><td>Adds optional <code>scope: WorkId?</code> beside <code>canvas</code>.</td><td>Absent key decodes as <code>nil</code> (All repositories).</td></tr>
+    <tr><td><code>WorkWindowID</code> / <code>WorkWindowState</code></td><td>UUID scene value + per-window visits, sidebar, split ratios, expansion, and <code>portfolioRecords</code>.</td><td><code>portfolioRecords</code> keeps serialized key <code>"portfolioScope"</code>.</td></tr>
+    <tr><td><code>desktop-preferences.json</code></td><td><code>{ "windows": [WorkWindowState], "shellTabs": { ... } }</code> (most-recently-key first; last closed window retained).</td><td>Flat single-window files upgrade on decode; legacy <code>selection</code> / <code>collapsedWork</code> keys removed.</td></tr>
+    <tr><td><code>PortfolioQuery</code></td><td>Adds <code>root: WorkId?</code> (part of <code>Equatable</code> memo key; LRU cap raised from 2 to 8).</td><td><code>focusBranch</code> kept for drill-down inside a scope.</td></tr>
+    <tr><td><code>WorkAction.newWindow</code></td><td><code>id: "new-window"</code>, <code>⌘N</code> shared by <code>WorkKeyMonitor</code>, <code>WorkPalette</code>, Shortcuts, and <code>File ▸ New Window</code>.</td><td>Intercepts Ghostty's built-in <code>cmd+n</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Scope lives on <code>WorkVisit</code>, not a separate window property.</strong> Eliminates synchronization bugs and makes <code>⌘[</code> undo a widen or scope switch in the same window. Alternative passed over: storing scope beside history (Back could not undo widening cleanly).</li>
+  <li><strong>Keep <code>WorkStore</code> as the app-wide owner; add <code>WorkWindow</code>.</strong> Preserves what <code>WorkStore</code> means in <code>RepositoriesStore</code> and <code>docs/view-ontology.md</code>. Alternative passed over: introducing <code>WorkLibrary</code> and turning <code>WorkStore</code> into the per-window object.</li>
+  <li><strong>App-wide header Waiting vs scoped sidebar chips.</strong> Header Waiting popover and <code>⌘⇧U</code> stay app-wide so urgent stops in other repositories remain visible from a scoped window, while sidebar/Portfolio chips count strictly descendants below the scope.</li>
+  <li><strong>Multi-window terminal sizing.</strong> Two windows showing the same Session or Shell open independent server viewers; PTY size ownership transfers on input/focus in <code>rust/loopflow-execution/src/transport.rs</code>, so both windows can resize a shared Shell as you interact with each.</li>
+  <li><strong>Quit budget &amp; drafts.</strong> Quit waits up to 2 s across all open windows to flush preferences and detach running relays. Work-level unsent composer drafts live on <code>WorkWindow</code> and discard when closing a non-last window (matching quit today; Session drafts sync to the server).</li>
+  <li><strong>Security &amp; schema review:</strong> Local Desktop UI and preferences refactor only — no Rust, SQLite, wire DTO, credential, telemetry, remote auth, or release/install code changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings &amp; open questions</h2>
+
+<p>Concept review at <code>deab52235</code> matched the plan with no review targets opened, and QA reported nothing broken in the offscreen captures. Live macOS multi-window checks (quit/relaunch frontmost order, cross-Space routing, Dock reopen, and deep links into a <code>WindowGroup</code> with two windows open) remain for the interactive Dev build; CI (<code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code>) is still running on PR #2281.</p>
+
+<lf-component name="decision" id="f1" title="1. Put the Work kind on the wire" recommendation="File Task">
+  <p><strong>Why:</strong> “Is this Work a Wave?” is now decided in three places — Rust storage (<code>rust/loopflow-storage/src/sqlite/planning_order.rs:89-90</code>), <code>SettingsProjects.swift:25-32</code>, and <code>WorkTreeProjection.isScope</code> (<code>WorkTreeProjection.swift:651-656</code>). A parent Task with children is offered in Settings' target picker but not in the window scope picker. Repository rules put shared CLI/Desktop predicates once in Rust on the wire.</p>
+  <p><strong>Scope (~half a day):</strong> Add a kind field to the <code>Work</code> wire contract (Rust + Swift mirrors + <code>tests/fixtures/dto/</code>) and point both <code>WorkTreeProjection.isScope</code> and <code>SettingsProjects.waves</code> at it.</p>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"Put Work kind on the wire so Desktop scope and Settings pickers share Rust Wave rule"}'>File Task</button></p>
+</lf-component>
+
+<h3>Dropped notes</h3>
+<ul>
+  <li><strong><code>⌘⇧U</code> walks app-wide waiting items from a scoped window</strong> — Drop: follows the documented app-wide Waiting header in <code>docs/surfaces.md</code> (one-line change to prefer in-scope items first if desired later).</li>
+  <li><strong><code>WorkWindow.state</code> mirrored alongside <code>preferences.windows</code></strong> — Drop: deliberate isolation so scroll-offset writes in one window do not re-render every other window.</li>
+  <li><strong>Work-level composer drafts discarded when closing a non-last window</strong> — Drop: matches existing quit behavior; Session drafts already sync to the server.</li>
+  <li><strong><code>SettingsTargetPicker</code> / <code>ConfigurationScope</code> also use “scope”</strong> — Drop: confined to Settings and never shares a window with left-pane scope.</li>
+  <li><strong>Demo check — <code>loopflow://</code> deep links into <code>WindowGroup</code></strong> — Check in Dev build with two windows open: verify opening a link to Work in the back window focuses it without spawning a third window (if macOS spawns an extra scene, add <code>handlesExternalEvents</code> to the group).</li>
+</ul>
+
+<h3>Open questions (judge in the Dev build)</h3>
+
+<div data-choice="q1" data-label="1. Out-of-scope pick from inside a window">
+  <p><strong>1. Out-of-scope pick when another open window contains the target.</strong> In a <code>loopflow</code> window, <code>⌘K</code> picks a <code>manabot</code> Task while a <code>manabot</code> (or All) window is open on another Space. Today that window comes forward. Should the current window widen instead (undoable with <code>⌘[</code>)?</p>
+  <button type="button" data-value="a">1a. Focus the containing window (built)</button>
+  <button type="button" data-value="b">1b. Always widen this window</button>
+</div>
+
+<div data-choice="q2" data-label="2. Out-of-scope pick with no containing window">
+  <p><strong>2. Out-of-scope pick when no open window contains the target.</strong> Same pick with no <code>manabot</code> or All window open. Today the <code>loopflow</code> window widens to All repositories. Should Desktop open a new <code>manabot</code> window and leave <code>loopflow</code> scoped?</p>
+  <button type="button" data-value="a">2a. Widen this window to common ancestor (built)</button>
+  <button type="button" data-value="b">2b. Open a new window at target's Repository</button>
+</div>
+
+<div data-choice="q3" data-label="3. ScopeHeader title click">
+  <p><strong>3. Clicking the scope header title.</strong> Today the whole header opens the scope picker, with <code>Open “&lt;scope&gt;”</code> first in the menu. Should clicking the title open the scope Work directly and only the chevron open the picker?</p>
+  <button type="button" data-value="a">3a. Whole header opens the picker (built)</button>
+  <button type="button" data-value="b">3b. Split control: title opens Work, chevron picks</button>
+</div>

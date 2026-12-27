@@ -86,17 +86,20 @@ struct ThemeTests {
     @Test func loopflowUsesNeutralWorkSelection() {
         let light = ThemeDefinition.light.palette.definition
         #expect(ThemeDefinition.light.name == "Loopflow Light")
-        #expect(light.background.hex == 0xFAF8F5)
-        #expect(light.surface.hex == 0xFFFDF9)
-        #expect(light.surfaceMuted.hex == 0xF3EEE7)
-        #expect(light.surfaceElement.hex == 0xECE6DD)
-        #expect(light.text.hex == 0x2A2624)
-        #expect(light.textSecondary.hex == 0x5F5752)
-        #expect(light.accent.hex == 0x722F37)
-        #expect(light.accentHover.hex == 0x5E2630)
-        #expect(light.emphasisInk.hex == 0x722F37)
-        #expect(light.workSelectedFill.hex == 0xE1D9CE)
-        #expect(light.workSelectedText.hex == 0x2A2624)
+        #expect(light.background.hex == 0xFFFFFF)
+        #expect(light.surface.hex == 0xFFFFFF)
+        #expect(ThemeDefinition.light.terminal.background == light.stage)
+        #expect(light.desk.hex == 0xF6F6F4)
+        #expect(light.border.hex == 0xE8E8E5)
+        #expect(light.surfaceMuted.hex == 0xF3F3F1)
+        #expect(light.surfaceElement.hex == 0xE9E9E6)
+        #expect(light.text.hex == 0x171615)
+        #expect(light.textSecondary.hex == 0x565551)
+        #expect(light.accent.hex == 0x8B1E2D)
+        #expect(light.accentHover.hex == 0x781A27)
+        #expect(light.emphasisInk.hex == 0x8B1E2D)
+        #expect(light.workSelectedFill.hex == 0xE5E5E2)
+        #expect(light.workSelectedText.hex == 0x171615)
         let dark = ThemeDefinition.dark.palette.definition
         #expect(ThemeDefinition.dark.name == "Loopflow Dark")
         #expect(dark.background.hex == 0x2B2D30)
@@ -158,14 +161,14 @@ struct ThemeTests {
     @Test func oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() throws {
         let old = ThemeFile.text(.light).split(separator: "\n").filter {
             !$0.hasPrefix("loopflow-desk") && !$0.hasPrefix("loopflow-link-ink")
+                && !$0.hasPrefix("loopflow-surface =") && !$0.hasPrefix("loopflow-text =")
         }.joined(separator: "\n")
-        let revised = old.replacingOccurrences(of: "loopflow-surface = #FFFDF9", with: "loopflow-surface = #FFFFFF")
-            .replacingOccurrences(of: "loopflow-text = #2A2624", with: "loopflow-text = #242424")
+        let revised = old + "\nloopflow-surface = #FAFAFA\nloopflow-text = #242424"
         let theme = try imported(revised).theme
         let palette = theme.palette.definition
         #expect(theme.terminal == ThemeDefinition.light.terminal)
-        #expect(palette.stage.hex == 0xFFFFFF)
-        #expect(palette.desk == GhosttyThemeMapping.desk(for: ThemeRGB(0xFFFFFF)))
+        #expect(palette.stage.hex == 0xFAFAFA)
+        #expect(palette.desk == GhosttyThemeMapping.desk(for: ThemeRGB(0xFAFAFA)))
         #expect(palette.linkInk.hex == 0x242424)
         #expect(palette.selectionFill == ThemeDefinition.light.palette.definition.selectionFill)
         #expect(theme.readabilityErrors.isEmpty)

@@ -132,6 +132,7 @@ struct MobileNewTaskView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.lg)
         .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
     }
 
     private func submit(defaultAgent: String? = nil) {

@@ -1,14 +1,4 @@
-
-  /* Tokens. Names follow LoopflowPalette, Typography, Spacing and CornerRadius.
-     Colors are the bundled Loopflow Light and Loopflow Dark themes, unchanged. */
   :root {
-    --desk: #efebe3; --background: #faf8f5; --surface: #fffdf9; --surface-muted: #f3eee7; --surface-element: #ece6dd;
-    --border: #e6dfd6; --border-strong: #d6ccc0;
-    --text: #2a2624; --text-secondary: #5f5752; --text-tertiary: #685f58; --emphasis-ink: #722f37;
-    --accent: #722f37; --accent-text: #faf8f5; --keyboard-focus: #722f37;
-    --work-selected-fill: #e1d9ce; --work-selected-text: #2a2624; --work-selected-secondary: #5f5752;
-    --working: #3269aa; --waiting: #87601b; --available: #5d3539; --success: #3b734c; --failure: #b0443b;
-
     --display: 34px; --title: 26px; --lede: 17px; --text-size: 13px; --meta: 11px; --mono-size: 12px;
     --terminal: 13px; /* the terminal's default cell size; a person's Ghostty config overrides it */
     --xxs: 2px; --xs: 4px; --sm: 8px; --md: 12px; --lg: 16px; --xl: 20px; --xxl: 24px; --xxxl: 32px;

@@ -481,15 +481,22 @@ compile it into a self-contained page with `lf page build`.
 <!-- .lf/scratch/ship-review.page.html -->
 <h1>Retry budget per Task</h1>
 
+<figure data-region="retry-card">
+  <img src="screenshots/retry-card-dark.png" alt="Retry card in Loopflow Dark">
+  <figcaption>Rendered desktop capture (drag a box or click to pin marks).</figcaption>
+</figure>
+
 <h2>How it works</h2>
 <lf-diff path="src/retry.rs" lines="40-68">
   <lf-note line="52">Counts attempts per Task ID rather than per process.</lf-note>
 </lf-diff>
 
-<h2>Findings</h2>
-<lf-component name="decision" id="f1" title="Cap retry log growth" recommendation="File Task">
-  <p>Long-running Tasks append one row per backoff tick without pruning.</p>
-</lf-component>
+<section data-region="findings">
+  <h2>Findings</h2>
+  <lf-component name="decision" id="f1" title="Cap retry log growth" recommendation="File Task">
+    <p>Long-running Tasks append one row per backoff tick without pruning.</p>
+  </lf-component>
+</section>
 
 <button data-lf='{"kind":"work.create","title":"Prune retry log rows"}'>File Task now</button>
 
@@ -508,6 +515,7 @@ lf page show .lf/scratch/ship-review.html                    # show in your brow
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
 and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,
 and a `controls` list describing each `data-choice`, `data-multiselect`, and
 `data-question` control—including controls emitted by `<lf-component
@@ -556,6 +564,17 @@ and expands:
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
   components are `decision` (`id`, `title`, `recommendation`, body slot) and
   `before-after` (`before` and `after` slots).
+- `<img src="screenshots/…">`: embeds PNG or JPEG captures under `.lf/scratch/`
+  (resolved relative to the page file, up to 16 MiB). `lf page build` verifies
+  the image bytes, injects `width` and `height`, and records `{ src, path,
+  sha256, width, height, mime }` in `#lf-page` (`images`) so loopback browsers,
+  local and remote Desktop, and Mobile serve the exact capture and support
+  direct box and pin markup. Responsive image sizing is built into the page
+  stylesheet, so inline `max-width` styles are unnecessary.
+- `data-region="<name>"`: optional label on any HTML element or container in
+  the page body. When a reviewer enters **Mark** mode (`M`) and marks that
+  element or a descendant, the reply cites `data-region="<name>"` alongside its
+  CSS selector.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
@@ -621,6 +640,10 @@ stay at 860 px:
   `<lf-diff>` path or range not present in the diff, or an unknown `changes`
   value on `<lf-file>` (only `inline` is allowed), an unknown `rev` (only
   `base`), `rev="base"` combined with `changes`, or a path absent at the base.
+- Any non-`data:` `<img src>` that uses a remote URL (`http://`, `https://`,
+  `file://`, `//`) or absolute path, resolves outside `.lf/scratch/` (including
+  through symlinks), is missing, exceeds 16 MiB, or is not valid PNG or JPEG
+  bytes.
 - Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
   out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
   `<head>` tag.

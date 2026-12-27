@@ -59,10 +59,10 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 
 | Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
-| Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** | Notes, choices, and answers from the card or the full page go with your next message |
+| Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | Uploads composite PNGs for marked images to `.lf/scratch/attachments/`, then sends `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server` with the saved image paths ahead of the one-line reply; the dock prints the server's delivery line |
+| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** (with embedded `.lf/scratch/` screenshots rendered on both local and remote checkouts) | Notes, choices, answers, and marked-image composite PNG chips from the card or the full page go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
-| Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
+| Offline (`file://` or stopped server) | Double-click the file | Copies the one-line text reply to the clipboard and notes that marked-up images were not attached |
 
 On the page:
 
@@ -76,13 +76,46 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
+- **Visual and element marks.** Mark embedded `.lf/scratch/` PNG or JPEG
+  screenshots directly without switching modes: drag a marquee box or click to
+  drop a pin (on iPhone and iPad, tap drops a pin while dragging scrolls
+  normally). To mark HTML elements instead, press `M` outside text inputs or
+  click the top-right **Mark** toggle beside **Comments** (`Esc` exits), hover
+  to outline any element in the page body, and click an element or drag across
+  a region. Every mark opens a floating editor with four optional tags
+  (**Incorporate**, **Like**, **Iterate**, **Cut**) and optional note text—a
+  tag alone is a complete note, and cancelling or pressing `Esc` discards the
+  shape without consuming a number. Saved marks take page-stable numbers
+  (`#1`, `#2`, …) that never shift if an earlier mark is deleted, appear in the
+  **Comments** sidebar (click to jump, revealing hidden `data-panel` views) and
+  hover cards (**Edit** / **Delete**), and queue into the reply. On send, each
+  marked image exports one annotated composite PNG (capped at 2048 px on the
+  long edge, with `#N` outlines and badges drawn onto the capture) saved under
+  `.lf/scratch/attachments/<stem>-marked-<suffix>.png` and placed on its own
+  paragraph ahead of the one-line items:
+
+  ```text
+  .lf/scratch/attachments/chat-dark-marked-a1b2c3d4.png
+
+  (1) `.lf/scratch/ship-review.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.30–0.55 — gutter too tight (2) `.lf/scratch/ship-review.html` #2 [Cut] `data-region="sidebar"` (`aside.lf-sidebar`)
+  ```
+
+  In Desktop and Mobile (**Companion → Review**), marked images appear
+  immediately as chips in the Chat composer's attachment row and save through
+  the composer when sent (or clear together with their notes if the page is
+  rebuilt). If an embedded image is edited or deleted on disk after
+  `lf page build`, the page shows an inline notice to rebuild rather than
+  drawing marks on stale pixels. Offline (`file://` or a disconnected server),
+  `⌘↩` copies only the text items and reports
+  `Copied reply (marked-up images not attached — run lf page show <path>)`.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
   URL hash (`#node:work`, `#view:api&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
   `tech-map.html#node:cli`) open in the browser. Open each
-  page with `lf page show` because a loopback token only serves its own file.
+  page with `lf page show` because a loopback token only serves its own HTML
+  file and stamped `.lf/scratch/` images.
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).
   Clicking a note in the **Comments** sidebar or a chip in the dock switches
@@ -775,6 +808,8 @@ Each completed reference stays editable at the caret and travels as typed.
   Chat keeps PNG and JPEG, converts TIFF to PNG and other formats to JPEG, and
   turns rotated images upright. The limit is 64 megapixels and 25 MiB in a local
   Mac checkout or 20 MiB on iPhone, iPad, and remote Mac checkouts.
+  Marked screenshots from **Companion → Review** also appear in this attachment
+  row as chips and save when you send.
   Attachments precede your message as file paths for images, fenced text for
   pastes and shell output, and blockquotes for citations.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status

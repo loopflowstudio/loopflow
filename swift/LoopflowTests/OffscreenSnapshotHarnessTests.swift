@@ -787,7 +787,7 @@ struct OffscreenSnapshotHarnessTests {
                 comments.select(path: path, source: source, line: 24, extend: false)
                 comments.select(path: path, source: source, line: 25, extend: true)
                 comments.draft = "Keep the existing color when the Task is waiting."
-                comments.add(anchor: ["let subtitle = task.waitingReason", "let color = palette.textSecondary"])
+                comments.pin(in: try #require(ReviewDiff.parse(rawPatch).files.first))
                 return make([request], interval: interval, patch: patch,
                             press: ChatTurnDiffCard.summary(interval), visible: "Remove note")
 
@@ -1158,12 +1158,12 @@ final class WorkWindowSnapshotFixture {
         let presentation = deck.presentation(for: session, reading: nil, in: projection)
         let chat = try #require(presentation?.transcript?.model)
         let comments = deck.reviewComments(for: work)
-        let selection = ReviewSelection(path: CompanionFixture.path, source: .diff(side: .new, revision: "working tree"),
-                                        first: 4, last: 5)
-        comments.selection = selection
+        let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
+        let patch = CompanionPatch(snapshot)
+        let file = try #require(patch.file)
+        comments.selection = ReviewSelection(path: file.path, source: .diff(side: .new, revision: patch.after), first: 4, last: 5)
         comments.draft = "Keep the handshake on reconnect."
-        let lines = CompanionFixture.source.components(separatedBy: "\n")
-        comments.add(anchor: Array(lines[(selection.first - 1)..<selection.last]))
+        comments.pin(in: file)
         await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
         try #require(deck.transcripts.sentLineNotes(for: work).count == 1)
     }

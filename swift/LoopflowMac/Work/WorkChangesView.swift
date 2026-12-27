@@ -66,8 +66,7 @@ struct CompanionPatch: Sendable {
             guard let range = note.original, let side = side(of: range), let file else { return nil }
             let lines = numbered[side] ?? range.numbered(in: file)
             numbered[side] = lines
-            let placed = note.anchored(in: lines)
-            return placed.detached ? nil : placed.selection
+            return note.anchored(in: lines)
         }
         if let selection = comments.selection, side(of: selection) != nil { ranges.append(selection) }
         guard !ranges.isEmpty else { return [] }
@@ -198,7 +197,7 @@ struct WorkChangesView: View {
                         @Bindable var comments = comments
                         HStack {
                             InputField("Note on \(selection.range)", text: $comments.draft)
-                            Button("Pin note") { comments.add(anchor: selection.excerpt(in: file)) }
+                            Button("Pin note") { comments.pin(in: file) }
                                 .disabled(comments.draft.allSatisfy(\.isWhitespace))
                             RexIconButton("xmark", "Cancel note") { comments.selection = nil }
                         }

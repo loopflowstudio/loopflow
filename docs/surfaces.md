@@ -507,23 +507,20 @@ workflow alongside it.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
-    line, Shift-click the end of the range, write a note, and choose **Pin
-    note**. Draft and pinned notes tint their lines in both Changes and Chat
-    when the view matches the note’s snapshot, and sent notes from any open
-    Session of the Work keep their tint in Changes once the Machine saves the
-    message (tint only; note text and **Sent HH:MM** stay in Chat). For
-    example, pin a note on three added lines and send from Chat: those lines
-    stay tinted in Changes after the steer saves; insert a line above them and
-    press **Refresh changes** to see the tint follow the lines down, or
-    rewrite them and refresh to see the tint clear instead of marking
-    unrelated code (pinned notes follow the same rule on refresh). Sent notes
-    stay untinted while **Delivery unconfirmed** or **Steer failed**, and
-    choosing **Dismiss** on the steer receipt or relaunching Desktop clears
-    sent tints. Changed words stay highlighted, and long lines scroll
-    horizontally and copy in full. The grey cursor marks your place across
-    **Whole file** and **Back to diff**. Choose a Machine for Work on several
-    Machines. Changes needs a bound Work and cannot distinguish two of its
-    active Workspaces on the same Machine.
+    line, Shift-click the end of the range, write a note, and choose **Pin note**.
+    Draft and pinned notes tint matching lines in Changes and Chat. Changes
+    also shows the tint for notes the Machine saves from any open Session of
+    this Work. The note text and time stay in Chat. Failed or unconfirmed
+    messages leave no tint. **Dismiss** on the receipt or relaunching Desktop
+    clears the sent tint.
+
+    After **Refresh changes**, pinned and sent tints follow lines that moved
+    and clear if the lines were rewritten or their new location is ambiguous.
+    Changed words stay highlighted, and long lines scroll horizontally and copy
+    in full. The grey cursor marks your place across **Whole file** and **Back
+    to diff**. Choose a Machine for Work on several Machines. Changes needs a
+    bound Work and cannot distinguish two of its active Workspaces on the same
+    Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags

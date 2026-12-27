@@ -2836,7 +2836,7 @@ mod tests {
                     let laptop = machine(&dir, "laptop");
                     let mut item = TrackerItem {
                         id: uuid::Uuid::new_v4().to_string(),
-                        identifier: "TEST-42".into(),
+                        identifier: Some("TEST-42".into()),
                         revision: None,
                         branch_name: None,
                         url: None,
@@ -3825,7 +3825,7 @@ mod tests {
             REPO_PATH,
             &TrackerItem {
                 id: tracker_id.to_owned(),
-                identifier: task.identifier,
+                identifier: Some(task.identifier),
                 revision: Some(READING.into()),
                 branch_name: None,
                 url: None,

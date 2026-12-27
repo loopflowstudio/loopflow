@@ -5,7 +5,6 @@ import SwiftUI
 
 struct RepositoriesWindowView: View {
     @State var store: RepositoriesStore
-    let showWorkWindow: () -> Void
     @Binding var settings: SettingsNavigation
     @Environment(\.appearsActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +28,7 @@ struct RepositoriesWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .overlay(alignment: .bottom) { NoticeView(center: work.notices) }
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .ignoresSafeArea(.container, edges: .top)
         .measuredWindowMetrics()
         .font(Typography.text)
@@ -38,7 +37,7 @@ struct RepositoriesWindowView: View {
         .onDisappear { Perf.finish(.repositoriesReady, id: "repositories", owner: interval, outcome: .cancelled) }
         .task(id: refresh) { await store.refresh() }
         .onChange(of: active) { _, focused in
-            if focused && !store.usage.isLoading { refresh += 1 }
+            if focused && !work.repositoryUsage.isLoading { refresh += 1 }
         }
     }
 
@@ -109,7 +108,7 @@ struct RepositoriesWindowView: View {
                 Button("Retry") { work.retryFleet() }
             }
         }
-        if let failure = store.usage.failure {
+        if let failure = work.repositoryUsage.failure {
             InlineCallout("Couldn’t refresh usage", machine: failure) {
                 Button("Retry") { refresh += 1 }
             }
@@ -127,7 +126,7 @@ struct RepositoriesWindowView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let usage = store.usage.value, work.publishedWorkTree {
+        if let usage = work.repositoryUsage.value, work.publishedWorkTree {
             let stage = store.stage(usage)
             Group {
                 if let seat = stage.seats.first {
@@ -143,7 +142,7 @@ struct RepositoriesWindowView: View {
                 }
             }
             .onChange(of: stage.seats.map(\.id), initial: true) { _, ids in store.settle(ids) }
-        } else if store.usage.failure == nil && work.workListError == nil {
+        } else if work.repositoryUsage.failure == nil && work.workListError == nil {
             ZStack {
                 if showLoading { StateView("Loading repositories", compact: true) }
             }
@@ -211,15 +210,14 @@ struct RepositoriesWindowView: View {
                 }
                 Spacer(minLength: 0)
                 Button("Open Work window") {
-                    work.navigate(to: .init(place: .work(seat.id)))
-                    showWorkWindow()
+                    work.route(.init(place: .work(seat.id)))
                 }
                 .buttonStyle(LoopflowButtonStyle(.accent))
             }
             RepositoryGraph(series: seat.usage?.series, window: $store.window)
                 .onAppear { Perf.end(.repositoriesReady, id: "repositories", owner: interval) }
             StudioColumns {
-                RepositoryWaiting(store: store, repository: seat.id, showWorkWindow: showWorkWindow)
+                RepositoryWaiting(store: store, repository: seat.id)
             } trailing: {
                 RepositorySetup(store: store, seat: seat, stage: stage, refresh: refresh, navigation: $settings)
             }
@@ -231,7 +229,6 @@ struct RepositoriesWindowView: View {
             if stage.setAside > 0 {
                 Button("\(stage.setAside.formatted()) set aside") {
                     work.showAllRecords()
-                    showWorkWindow()
                 }
                 .padding(.leading, -Spacing.sm)
             }

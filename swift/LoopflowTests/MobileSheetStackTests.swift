@@ -20,14 +20,20 @@ struct MobileSheetStackTests {
 
     @Test func aResolvedReferenceReplacesItsPageWithoutAddingABackStep() {
         let stack = MobileSheetStack()
-        stack.present(.fileReference(path: "README.md"))
-        stack.resolveFileReference("a different file", changed: true)
-        #expect(stack.top == .fileReference(path: "README.md"))
-        stack.resolveFileReference("README.md", changed: true)
-        #expect(stack.pages == [.diff(path: "README.md")])
-        stack.push(.file(path: "README.md"))
+        let reference = MobileSheetStack.Page.fileReference(path: "README.md", line: 12)
+        let diff = MobileSheetStack.Page.diff(path: "README.md", line: 12)
+        let file = MobileSheetStack.Page.file(path: "README.md", line: 12)
+        stack.present(reference)
+        stack.replace(.fileReference(path: "README.md", line: 1), with: .diff(path: "README.md", line: 1))
+        #expect(stack.top == reference)
+        stack.replace(reference, with: diff)
+        #expect(stack.pages == [diff])
+        stack.push(file)
+        stack.replace(diff, with: file)
+        #expect(stack.pages == [diff, file])
         stack.pop()
-        #expect(stack.top == .diff(path: "README.md"))
+        stack.replace(diff, with: file)
+        #expect(stack.pages == [file])
     }
 
     @Test func onlyTheTopPageShowsAChildConversation() throws {

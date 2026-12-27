@@ -2,7 +2,7 @@
 
 One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 18), and the **Loopflow Website** (`website/static/style.css`; web editorial pages share the same voice, materials, and restraint without desktop pane geometry).
 
-Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, the controls in `TaskWorkflowControls.swift`, and `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
+Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow` and the controls in `TaskWorkflowControls.swift`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
 
 ## Framing a Desktop window
 
@@ -10,11 +10,11 @@ Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and contr
 import LoopflowDesign
 
 WindowScaffold(
-    sidebarVisible: !store.preferences.sidebarCollapsed,
-    sidebarHeader: sidebarToggle,
-    header: WorkTopBarView(store: store)
+    sidebarVisible: !window.state.sidebarCollapsed,
+    sidebarHeader: WorkSidebarHeader(window: window),
+    header: WorkTopBarView(window: window)
 ) {
-    WorkSidebarView(store: store)
+    WorkSidebarView(window: window)
 } canvas: {
     Pane(isFocused: detailFocused) {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +26,7 @@ WindowScaffold(
 .measuredWindowMetrics()
 ```
 
-At both tested window sizes (`1440×900` and `900×720`), the sidebar search trigger starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). `CanvasLayout` renders the wide Session + Companion split at `>= 840 pt` canvas width (with an optional full-width `⌘J` Shell dock) and collapses to a single framed pane below `840 pt` without unmounting live terminals. A Machine warning indicator appears in the running head and preserves that alignment.
+At both tested window sizes (`1440×900` and `900×720`), the sidebar's `ScopeHeader` starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). `CanvasLayout` renders the wide Session + Companion split at `>= 840 pt` canvas width (with an optional full-width `⌘J` Shell dock) and collapses to a single framed pane below `840 pt` without unmounting live terminals. A Machine warning indicator appears in the running head and preserves that alignment.
 
 ## Visual principles
 
@@ -44,19 +44,19 @@ A terminal with a memory. The terminal pane is the product; everything around it
 
 Editorial warmth and developer minimalism share one instrument by owning distinct layers:
 
-1. **Materials are warm.** Cream paper (`#faf8f5`), warm charcoal (`#2b2d30`), fired terracotta (`#391e16`), and warm ink (`#2a2624` / `#f5f1ea`). Warmth lives in the substrate and costs zero decoration.
+1. **Materials are warm.** In Loopflow Light, an alabaster desk and burgundy accents (`#8b1e2d`) frame charcoal ink (`#171615`) on white paper. Loopflow Dark uses warm ink (`#f5f1ea`) on charcoal (`#2b2d30`). Terracotta uses fired clay (`#391e16`).
 2. **Geometry is cold.** Radii `2 / 3 / 4 / 6 / 8`, `1 pt` hairlines, strict alignment, one `20 pt` control height per `PaneHeader` row, and zero decorative gradients or frosted glass blurs over reading surfaces.
 3. **Typography follows the content kind.**
 
 | Content | Bundled Typeface | Exact Uses |
 |---|---|---|
-| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Reserved for full-width reading pages, About, Licenses, and the website (`26 pt`, ligatures off, `-3%` tracking, intrinsic multiline height, set in `emphasisInk`). In the Work window, the active Work title sits once in the `32 pt` `WindowHeader` in `14.5 pt` semibold `Atkinson` (`Typography.headerTitle`, `text` ink) and the docked right-hand `Brief` pane opens with a quiet `MetaLine` rather than repeating the title in serif. Never narrow right-hand companion panes, `Portfolio`, `StateView`, empty states, errors, or product prompts such as `"What do you want?"`. |
+| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Full-width reading pages, About, Licenses and the website use `title`. Only Repository names in the Desktop sidebar use `place`. The active Work title appears once in `WindowHeader` in Atkinson `headerTitle`. The docked `Brief` opens with a `MetaLine`. Keep serif out of companion panes, Portfolio, empty states, errors and prompts. |
 | **Interface & counts** | `Atkinson Hyperlegible Next` (Regular `400` / SemiBold `600`) | Every Loopflow label, heading, state sentence, button, `StateView` title, and UI count. Numeric counts and aligned columns apply `.monospacedDigit()` (Atkinson defaults to proportional figures; `.monospacedDigit()` equalizes digit advances on both macOS and iOS). |
 | **Machine bytes** | `Spline Sans Mono` (Regular `400` / Bold `700`) | Terminal-pasteable bytes only: paths, IDs, SHAs, commands, diffs, code, terminal cells, and verbatim machine errors. |
 
 ## Surfaces, borders, radii & lift
 
-In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and `surfaceMuted` (`#f3eee7`). Surfaces are defined by **role and direction from the stage**, never a fake monotonic shade ladder:
+Choose surfaces by **role and direction from the stage**. In light themes, `stage` is lighter than both `desk` and `surfaceMuted`. Loopflow Light uses white (`#ffffff`) for both `stage` and `background` so panes, terminals and sheets match. The desk is `#f6f6f4` and `surfaceMuted` is `#f3f3f1`.
 
 | Role | Token | Direction & Usage |
 |---|---|---|
@@ -66,7 +66,7 @@ In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and
 | **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **No shadows on panes.** Elevation between `desk`, `stageUnfocused`, and `stage` comes from ground contrast and a `1 pt` hairline.
+- **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
 - **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` for sheets and popovers. Never `Capsule()` in chrome.
 - **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`.
@@ -83,13 +83,14 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | Tone | Meaning | Restraint |
 |---|---|---|
 | `warning` | Human decision needed (**Waiting**, checkpoints); also disk-warning / unreachable severity on the `WindowHeader` Machine health indicator | Never used on healthy or idle rows |
-| `failure` | Genuine Run failure / error, destructive verbs, diff deletions (`−`) | Never links; distinct from normal stopped-without-error |
-| `success` | Landed / completed state, diff additions (`+`) | Never `"Undo"` notice actions (use neutral text ink) |
+| `failure` | Genuine Run failure / error, destructive verbs | Never links or diffs; distinct from normal stopped-without-error |
+| `success` | Landed / completed state | Never diffs or `"Undo"` notice actions (use neutral text ink) |
 | `working` | Executing step indicator inside `Run` | **Never on sidebar or Work index rows.** Working rows carry a hollow `6 pt` neutral dot in `textSecondary` plus the word so amber Waiting stays the sole resting attention hue (with genuine failure as the only other semantic exception). |
 
 ### Colour invariants
 
 - **≥ 4.5:1 for all readable text.** `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every audited ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and selected rows on both `stage` and `stageUnfocused` — across all 24 themes.
+- **Diff fills.** `diff-added` and `diff-removed` tint lines at 45% opacity. Selection replaces the tint and leaves changed words highlighted at full opacity. Use `text` for code and `textSecondary` for markers and diff-card line numbers. Both must reach 4.5:1 on each fill, or 7:1 in `Contrast` and `Contrast Light`. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).
 - **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.
 - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
 - **Hue is never alone.** Waiting = filled amber dot + word; Stopped/failed = filled failure dot + word; Working = hollow neutral dot + word; Idle = blank mark column. Because several themes have tight warning-to-text or failure-to-link hue angles, shape and wording always accompany color.
@@ -103,6 +104,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | Step | Size | Face | Uses |
 |---|---|---|---|
 | `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
+| `place` | 17 pt | `Old Standard TT` (`.serif(.place)`) | Repository titles in `PlaceRow` only (`text` ink, ligatures off, `-3%` tracking) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
 | `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
 | `headerTitle` | 14.5 pt | `Atkinson 600` (`-1.5%` tracking) | Active Work title in the `32 pt` `WindowHeader` (`text` ink) |
@@ -124,9 +126,9 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
-- `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle clears the traffic lights while the first sidebar control stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
+- `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle—and, when scoped, the quiet parent-scope back link—clear the traffic lights while `ScopeHeader` stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
-- `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
+- `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first, and omitting the window's scope and ancestors above it while the sidebar is visible), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
 - `Pane` draws the focused or unfocused sheet and publishes its frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
 - `CanvasLayout` computes pane frames for the identity-preserving flat `ZStack` Work canvas: measure-capped wide split (`min(62%, 720 + 2 * columnInset)` with `[measureCap, 0.5]` snap targets), optional horizontal Session split (`"Open beside"`), `< 840 pt` single-pane deck, `⇧⌘↩` zoom, and optional full-width bottom `Shell` dock (`⌘J`). `SplitSizing` keeps the draggable `SplitDivider` seams inside the `6 pt` gutters.
 
@@ -139,19 +141,26 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
-- **Status marks:** `StatusDot` (`6 pt` mark inside an `8 pt` slot: `.filled(WorkTone)` for Waiting/failed, `.hollow` `1.5 pt` neutral stroke for Working, `.muted` for non-failed Stopped, `.none` for Idle) and `StatusMark` (phrase plus optional dot). A standalone dot needs a name alongside it and an accessible status label.
+- **Status marks:** `StatusDot` draws a 6 pt mark inside an 8 pt slot. Waiting and failed runs use a filled dot, Working a hollow circle with a 1.5 pt neutral stroke, and Stopped a muted dot unless the run failed. Idle leaves the slot empty. A standalone dot needs a name alongside it and an accessible status label.
 
 ### Data (`swift/LoopflowDesign/Data/`)
 
-- **`MetaLine`:** Priority-ordered inline `Fact`s evaluated in a single $O(n)$ SwiftUI `Layout` that drops lowest-priority facts whole when constrained, joins with tertiary `·`, tail-truncates only the last surviving fact, and exposes the full comma list to VoiceOver.
-- **`TreeRow`:** `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]` with `selectionFill` + crisp ink, zero left stripe, and zero font-weight shift on selection or parent rows.
+- **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
+- **`RowChrome`** shares hover, selection fill, corner clipping and keyboard focus across a row’s primary button and independent controls. Selection never adds a stripe or changes weight.
+- **`PlaceRow`** pairs a `MonogramTile` and `SerifStep.place` title with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
+- **`InitiativeRow`** pairs the branch’s strongest `StatusDot` with a `textStrong` title on `desk`. The optional second line shows nonzero counts and the remote Machine. Inset the hairline between Waves to the title. Scope into Waves without disclosure triangles.
+- **`TreeRow`** uses `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]`. Parent and leaf titles both use `palette.text`.
+- **`CrewDrawer`** puts a `1 pt` hairline above a one-row summary. Expand to show up to five rows before scrolling. Hide when empty.
+- **`UsageButterfly`** mirrors token counts across one baseline. Heights are `176 pt` (full), `40 pt` (card) and `16 pt` (spark, without ticks or hover). Unmetered buckets stay blank.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
 - **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI.
 - **`CodeMetrics`, `DiffSurface`, `CodeSurface`, and `RunRail`:** Companion reading surfaces sharing $O(1)$ gutter sizing (`CodeMetrics`), lazy per-line local syntax highlighting mapped to `LoopflowPalette` (`CodeSurface`), unified patch hunks and Shift-click line notes (`DiffSurface`), and ordered executed Run steps (`RunRail`).
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
-- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
+- **`MonogramTile`:** `18×18 pt` neutral one-letter tile (`surfaceElement`, `CornerRadius.control`, `Typography.meta.bold()`) shared by `ScopeHeader` and `PlaceRow`.
+- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a `MonogramTile` for Repositories. The whole row opens the picker. Show the scope Work's `StatusDot` and apply `selectionFill` when that Work is open.
+- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Review` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
@@ -160,10 +169,12 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Switches, menus, inputs & settings (`SegmentedSwitch`, `DropdownMenu`, `InputField`, `InputField.trigger`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells and matching button-backed search triggers with `1 pt` border and focus ring (never `.roundedBorder`); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
 
-The chroma check samples rendered Work header and sidebar pixels in Loopflow Dark,
-Loopflow Light, and Terracotta. Its neutral range comes from each theme's ground,
-ink, and fills. The check excludes individual semantic marks with a one-device-pixel
-margin, and an injected stripe verifies that excess color fails.
+The chroma check samples rendered Work header and sidebar pixels at both **All
+repositories** (`PlaceRow` + `InitiativeRow`) and **Wave scope** (leaf `TreeRow`)
+in Loopflow Dark, Loopflow Light, and Terracotta. Its neutral range comes from
+each theme's ground, ink, and fills. The check excludes individual semantic
+marks with a one-device-pixel margin (ignoring zero-size anchors from dropped
+`MetaLine` facts), and an injected stripe verifies that excess color fails.
 
 When a shared control replaces app-local styling, update the affected target's
 count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
@@ -177,7 +188,7 @@ count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
 | Stage focus lift, mode cross-fade | `160 ms` ease-in-out | Exits at `120 ms`. Never animates frame or terminal geometry. |
 | Keyboard-initiated navigation | Instant (`0 ms`) | `⌘K`, `⌃Tab`, pane/mode focus, Next Waiting respond immediately. |
 | Popover / Palette entrance | `120 ms` ease-out (`0.98 → 1.0` scale) | Sheets never bounce. |
-| Split seams & pane frames | Never animate geometry | Instant snap; color/opacity animate only. |
+| Split seams, pane frames & `CrewDrawer` | Never animate geometry | Instant snap (`0 ms`) so Ghostty TUI resizes in one pass; color/opacity animate only. |
 | Loading indicator | Silent for `180 ms` | Avoids flash on fast local reads. |
 
 - **Haptics:** On Mac, play `MacHaptics.seamSnap` (`.alignment`) only when a dragged split seam hits a snap point — never on routine pane focus changes. `Reduce Motion` zeroes all animations and Mac haptics.

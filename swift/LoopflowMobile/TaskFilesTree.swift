@@ -166,11 +166,10 @@ public final class TaskFilesTree {
     }
 
     private func watchFiles(_ workspace: WorkspaceId, machine: String) async {
-        let watch = client.observe(.workspaceFilesWatch(workspace, machine: machine))
+        let watch = client.observe(.workspaceFilesWatch(workspace, machine: machine)).frames(TaskFilesRevision.self)
         defer { watch.cancel() }
         do {
-            for try await frame in watch.updates {
-                let reading = try JSONDecoder().decode(SubscriptionFrame<TaskFilesRevision>.self, from: frame.bytes)
+            for try await reading in watch.updates {
                 if Task.isCancelled { return }
                 guard let body = reading.body else {
                     unavailable = reading.unavailable ?? "Live file observation unavailable"

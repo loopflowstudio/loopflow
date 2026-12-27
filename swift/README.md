@@ -1,6 +1,6 @@
 # Loopflow for macOS
 
-User-visible Desktop behavior lives in `docs/surfaces.md`; visual rules and view architecture live in `DESIGN.md` and `docs/view-ontology.md`. Pure visual tokens, fonts, themes, frame primitives, and controls live in `swift/LoopflowDesign/`; domain adapters (`TaskRow`, `TaskWorkflowControls`, `StatusMark(status:)`) stay in `swift/Loopflow/Design/`.
+User-visible Desktop behavior lives in `docs/surfaces.md`; visual rules and view architecture live in `DESIGN.md` and `docs/view-ontology.md`. Pure visual tokens, fonts, themes, frame primitives, and controls live in `swift/LoopflowDesign/`; domain adapters (`TaskRow`, `TaskWorkflowControls`) stay in `swift/Loopflow/Design/`.
 
 ## Build & test
 
@@ -20,11 +20,12 @@ uv run python scripts/check_desktop_launch.py
 
 ## Desktop Work surface
 
-The primary window renders the cached Work tree and Machine reports from
-`desktop-snapshot.json` in the Desktop cache (8 MiB limit). `LiveWorkTransport`
-then subscribes to `work.ls` and `machines.state`. The tree projection indexes
-the Machines watching each Work. `WorkStore` overlays pending Open and Close
-requests until the owning Machine reports back.
+One `WorkStore` loads the Work tree and Machine reports from
+`desktop-snapshot.json` in the Desktop cache (8 MiB limit), then observes
+`work.ls` and `machines.state` through `LiveWorkTransport`. It overlays pending
+attendance changes until the owning Machine reports back. Each `WorkWindow`
+keeps its own scope, visits, sidebar, and terminal deck. Shell tab IDs are
+shared across windows, while each viewer keeps its own selection.
 
 Each Page keeps its draft across navigation. A visible, editable Chat pane
 reserves the composer while its transcript opens; an active TUI pane keeps its

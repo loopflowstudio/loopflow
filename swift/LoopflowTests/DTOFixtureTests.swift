@@ -293,17 +293,15 @@ struct DTOFixtureTests {
 
     @Test("Session page retains complete enumeration and requires entries")
     func sessionPageFixture() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("tests/fixtures/dto/session_page.json")
-        let data = try Data(contentsOf: url)
-        let page = try JSONDecoder().decode(SessionPage.self, from: data)
+        let page = try JSONDecoder().decode(SessionPage.self, from: loadFixtureData("session_page.json"))
         #expect(page.entries.count == 1)
-        #expect(page.entries[0].agentProcessId == AgentProcessId(rawValue: "44444444-4444-4444-8444-444444444444"))
-        #expect(page.entries[0].account == "work")
-        #expect(page.entries[0].programStatus?.summary?.state == .blocked)
-        #expect(page.entries[0].programStatus?.summary?.kind == .question)
-        #expect(page.entries[0].programStatus?.summary?.msg == "Use **literal** text?")
+        let session = try #require(page.entries.first)
+        #expect(session.agentProcessId == AgentProcessId(rawValue: "44444444-4444-4444-8444-444444444444"))
+        #expect(session.account == "work")
+        let report = try #require(session.programStatus?.records.first)
+        #expect(report.state == .blocked)
+        #expect(report.kind == .question)
+        #expect(report.msg == "Use **literal** text?")
         #expect(page.next == nil)
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(SessionPage.self, from: Data(#"{"next":null}"#.utf8))
@@ -518,7 +516,6 @@ struct DTOFixtureTests {
         #expect(session.availability == .available)
         #expect(session.titleSource == .generated)
         #expect(session.action?.label == "Open here")
-        #expect(session.statusLabel == "Available")
         #expect(session.openArgv.suffix(3) == [
             "session", "resume", "task_00000000000000000000000000000001:task-design:review_kickoff:0"
         ])

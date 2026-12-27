@@ -28,15 +28,22 @@ public struct ModeStrip<Mode: Hashable>: View {
 
     public var body: some View {
         #if os(iOS)
+        scrollingStrip
+        #else
+        ViewThatFits(in: .horizontal) {
+            strip.fixedSize()
+            scrollingStrip
+        }
+        #endif
+    }
+
+    private var scrollingStrip: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) { strip }
                 .defaultScrollAnchor(.center, for: .alignment)
                 .onChange(of: selection, initial: true) { _, id in reader.scrollTo(id, anchor: .center) }
         }
         .fixedSize(horizontal: false, vertical: true)
-        #else
-        strip.fixedSize()
-        #endif
     }
 
     private var strip: some View {

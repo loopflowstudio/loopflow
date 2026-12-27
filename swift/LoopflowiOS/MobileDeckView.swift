@@ -23,7 +23,6 @@ enum MobileCompanion: Hashable {
 struct MobileDeckView: View {
     let feed: TaskFeed
     private var client: RemoteMobileClient { feed.client }
-    let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     private var ready: MobileReadyFeed { feed.ready }
@@ -128,9 +127,6 @@ struct MobileDeckView: View {
                 terminal.close()
                 feed.sessionChats.setForeground(false)
             }
-        }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active { await machineTheme.refresh(client) }
         }
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await feed.start() } else { feed.stop() }

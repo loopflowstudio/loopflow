@@ -11,6 +11,13 @@ struct WorkCompanionTests {
     typealias Fixture = CompanionFixture
     let files = WorkspaceAddress(workspace: Fixture.workspace, machine: Fixture.machine)
 
+    private func companionWindow(_ fixture: WorkWindowSnapshotFixture, query: RegistryQuery) throws -> WorkWindow {
+        let source = try #require(fixture.page)
+        let window = source.store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+        window.navigate(to: .init(place: source.canvas))
+        return window
+    }
+
     @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
         let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
         let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
@@ -21,34 +28,19 @@ struct WorkCompanionTests {
         #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
     }
 
-    @Test func choosingAWorkspaceKeepsTheCheckpointPage() {
-        let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
-        let companion = WorkCompanionStore()
-        let path = ".lf/scratch/checkpoint.html"
-        companion.select(.page(machineId: files.machine, workspace: nil, path: path))
-        #expect(companion.resolve([files, sibling]) == nil)
-        let target = companion.choose(sibling)
-        #expect(target == .page(machineId: files.machine, workspace: sibling.workspace, path: path))
-        companion.select(target)
-        #expect(companion.resolve([files, sibling]) == sibling)
-    }
-
     @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let transport = try #require(store.transport as? WorkFixtureTransport)
-            let work = try #require(store.projection.workID(for: store.canvas))
-            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
-            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            store.navigate(to: try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
-                                                     path: Fixture.path, line: 3))
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }
-            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = host
+            let workWindow = try companionWindow(fixture, query: query)
+            let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
+            let work = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
+            let remote = try #require(workWindow.store.projection.unboundWorkspaces.first { $0.machine != workWindow.store.localMachineId })
+            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
+            workWindow.navigate(to: try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
+                                                     path: Fixture.path, line: 3))
+            let view = WorkPage(window: workWindow, selection: place)
+            let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
             try await host.waitForAX("Sources")
             let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
@@ -112,21 +104,21 @@ struct WorkCompanionTests {
 
     @Test func modeShortcutsAndPinnedTurnsStayInOneVisit() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let place = store.canvas
-            let visit = store.restoringVisit.id
-            let companion = store.companion(for: place)
+            let workWindow = try #require(fixture.page)
+            let place = workWindow.canvas
+            let visit = workWindow.restoringVisit.id
+            let companion = workWindow.companion(for: place)
             let target = ViewAddress.Target.changes(machineId: files.machine, turn: .init(before: "a", after: "b"))
-            store.navigate(to: .init(place: place, target: target))
+            workWindow.navigate(to: .init(place: place, target: target))
             companion.diff = DiffPosition(path: Fixture.path, row: 4)
-            #expect(WorkAction.openFile.perform(store))
-            #expect(companion.target == .files && store.visitFocus == .companion)
-            #expect(WorkAction.modes[1].perform(store))
-            #expect(store.restoringVisit.id == visit && companion.target == target)
+            #expect(WorkAction.openFile.perform(workWindow))
+            #expect(companion.target == .files && workWindow.visitFocus == .companion)
+            #expect(WorkAction.modes[1].perform(workWindow))
+            #expect(workWindow.restoringVisit.id == visit && companion.target == target)
             #expect(companion.diff.row == 4)
-            store.navigate(to: .init(place: .portfolio))
-            store.navigate(to: .init(place: place))
-            #expect(store.restoringVisit.target == target)
+            workWindow.navigate(to: .init(place: .portfolio))
+            workWindow.navigate(to: .init(place: place))
+            #expect(workWindow.restoringVisit.target == target)
             let other = WorkspaceAddress(workspace: files.workspace, machine: "elsewhere")
             #expect(companion.resolve([other]) == nil)
             #expect(companion.resolve([other, files]) == files)
@@ -135,20 +127,17 @@ struct WorkCompanionTests {
 
     @Test(.timeLimit(.minutes(1))) func turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let place = store.canvas
-            let work = try #require(store.projection.workID(for: place))
-            let checkout = try #require(store.projection.checkouts(for: place).first)
             let (reads, send) = AsyncStream.makeStream(of: ServedRead.self)
             defer { send.finish() }
             let query = Fixture.query { read in send.yield(read) }
+            let workWindow = try companionWindow(fixture, query: query)
+            let place = workWindow.canvas
+            let work = try #require(workWindow.store.projection.workID(for: place))
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
             let target = ViewAddress.Target.changes(machineId: checkout.machine, turn: .init(before: "aaa", after: "bbb"))
-            store.navigate(to: .init(place: place, target: target))
-            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
-            let frame = NSRect(x: 0, y: 0, width: 500, height: 650)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: view)
-            window.contentView = host
+            workWindow.navigate(to: .init(place: place, target: target))
+            let view = WorkDetailView(window: workWindow, selection: place)
+            let (window, host) = Fixture.mount(view, width: 500, height: 650)
             defer { window.contentView = nil }
             var calls: [ServedRead] = []
             window.layoutIfNeeded()
@@ -167,11 +156,10 @@ struct WorkCompanionTests {
         let outage = CheckoutOutage()
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let window = mount(WorkFilesView(store: store, companion: WorkCompanionStore(),
-                                             files: files, query: query, bound: false))
+            let workWindow = try #require(fixture.page)
+            let view = WorkFilesView(window: workWindow, companion: WorkCompanionStore(), files: files, query: query, bound: false)
+            let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             try await host.waitForAX("README.md")
             await outage.fail(.folder)
             try await host.pressAX("Show more")
@@ -193,17 +181,16 @@ struct WorkCompanionTests {
 
     @Test func cachedChangesKeepOneNoticeAndRefreshOnRecovery() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let transport = try #require(store.transport as? WorkFixtureTransport)
-            let place = store.canvas
-            let machine = try #require(store.projection.checkouts(for: place).first?.machine)
-            let state = try #require(store.machines[machine]?.state)
             let outage = CheckoutOutage()
             let query = Fixture.query { try await outage.read($0) }
-            store.navigate(to: .init(place: place, target: .changes(machineId: machine)))
-            let window = mount(WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+            let workWindow = try companionWindow(fixture, query: query)
+            let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
+            let place = workWindow.canvas
+            let machine = try #require(workWindow.store.projection.checkouts(for: place).first?.machine)
+            let state = try #require(workWindow.store.machines[machine]?.state)
+            workWindow.navigate(to: .init(place: place, target: .changes(machineId: machine)))
+            let (window, host) = Fixture.mount(WorkDetailView(window: workWindow, selection: place))
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             let line = "func reconnect(to machine: Machine) async throws -> Connection {"
             try await host.waitForAX(line)
             await outage.fail(.patch)
@@ -225,16 +212,15 @@ struct WorkCompanionTests {
 
     @Test func failedReloadKeepsTheSelectedDiffAndWholeFile() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let place = store.canvas
-            let checkout = try #require(store.projection.checkouts(for: place).first)
             let outage = CheckoutOutage()
             let query = Fixture.query { try await outage.read($0) }
-            store.navigate(to: .init(place: place, target: .changes(machineId: checkout.machine)))
-            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
-            let window = mount(view)
+            let workWindow = try companionWindow(fixture, query: query)
+            let place = workWindow.canvas
+            let checkout = try #require(workWindow.store.projection.checkouts(for: place).first)
+            workWindow.navigate(to: .init(place: place, target: .changes(machineId: checkout.machine)))
+            let view = WorkDetailView(window: workWindow, selection: place)
+            let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             let line = "func reconnect(to machine: Machine) async throws -> Connection {"
             try await host.waitForAX(line)
             await outage.fail(.patch)
@@ -263,16 +249,26 @@ struct WorkCompanionTests {
 
     @Test func pageRefreshKeepsRenderedHTML() async throws {
         let outage = CheckoutOutage()
-        let query = Fixture.query(stage: .kickoff) { try await outage.read($0) }
-        let window = mount(CompanionPages(query: query, address: files, checkpoints: [],
-            requested: .constant(nil)) { _, html in
-            Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
-        })
+        let query = Fixture.query { try await outage.read($0) }
+        struct Reader: View {
+            let query: RegistryQuery
+            let files: WorkspaceAddress
+            @State var attempt = 0
+
+            var body: some View {
+                VStack {
+                    Button("Reload") { attempt += 1 }
+                    PageReader(query: query, address: files, path: ".lf/scratch/review.html", attempt: $attempt) { _, html in
+                        Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
+                    }
+                }
+            }
+        }
+        let (window, host) = Fixture.mount(Reader(query: query, files: files))
         defer { window.contentView = nil }
-        let host = try #require(window.contentView)
         try await host.waitForAX("Rendered review")
         await outage.fail(.file)
-        try await host.pressAX("Refresh pages")
+        try await host.pressAX("Reload")
         try await host.waitForAX("Page unavailable")
         #expect(host.axElement("Rendered review") != nil)
         await outage.fail(nil)
@@ -281,14 +277,6 @@ struct WorkCompanionTests {
             window.layoutIfNeeded()
             return host.axElement("Page unavailable") == nil && host.axElement("Rendered review") != nil
         }
-    }
-
-    private func mount(_ view: some View) -> NSWindow {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 650, height: 760),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: view)
-        return window
     }
 
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
@@ -312,10 +300,9 @@ struct WorkCompanionTests {
             default: throw RegistryQueryError("Unexpected history read \(read)")
             }
         })
-        let window = mount(WorkflowHistory(query: query, work: Fixture.work,
+        let (window, host) = Fixture.mount(WorkflowHistory(query: query, work: Fixture.work,
             machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
         defer { window.contentView = nil }
-        let host = try #require(window.contentView)
         try await host.waitForAX("Previous run")
         await outage.fail(.history)
         try await host.pressAX("Show more")
@@ -366,8 +353,8 @@ struct WorkCompanionTests {
     @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
         let path = ".lf/scratch/review.html"
         #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
-        #expect(WorkPagesView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
-        #expect(WorkPagesView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+        #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
+        #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
     }
 }
 
@@ -391,6 +378,15 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        return (window, host)
+    }
+
     static let earlierRuns = ReadOutput("""
         {"entries":[{"run_id":"run_00000000000000000000000000000002","state":"ended","sentence":"The one-off Flow finished."}],"next":null}
         """)
@@ -409,16 +405,12 @@ enum CompanionFixture {
         """
 
     static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
-                      subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil) -> RegistryQuery {
+                      subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {
             case .runLs: return earlierRuns
             case .sessionTurnDiffs: return ReadOutput("[]")
-            case .workspaceFilesFind where stage != nil:
-                return ReadOutput("""
-                    {"paths":[],"scratch":[".lf/scratch/review.html"],"latest_scratch_page":".lf/scratch/review.html","truncated":false}
-                    """)
             case .workspaceFilesLs(_, _, ".", nil, _) where stage != nil:
                 return ReadOutput("""
                     {"path":"","next_cursor":null,"entries":[{"path":".lf","kind":"directory"},

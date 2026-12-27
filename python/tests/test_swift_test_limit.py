@@ -1,7 +1,6 @@
 import json
-import os
+import signal
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -11,12 +10,30 @@ from scripts import swift_test_limit
 # Stands in for `swift test`: writes one test function's events to the stream
 # it is given, then either finishes it or blocks the way a hung test does.
 _FAKE_SWIFT_TEST = """
-import json, sys, time
+import json, signal, subprocess, sys, time
+from pathlib import Path
+
 path = sys.argv[sys.argv.index("--event-stream-output-path") + 1]
 test = "LoopflowTests.Suite/hangs()/Suite.swift:3:6"
 def emit(stream, record):
     stream.write(json.dumps({"version": 0, **record}) + "\\n")
     stream.flush()
+
+if sys.argv[1] == "hang":
+    # The child runs in its own group and exits on EOF if the parent disappears.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    )
+
+    def stop(signum, frame):
+        # Reap the child before reporting how it exited.
+        Path(sys.argv[3]).write_text(str(child.wait()))
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+
 suite = {"id": "LoopflowTests.Suite", "kind": "suite", "name": "Suite"}
 function = {"id": test, "kind": "function", "name": "hangs()", "displayName": "Builds a world"}
 with open(path, "w") as stream:
@@ -25,11 +42,6 @@ with open(path, "w") as stream:
     for started in (suite["id"], test):
         emit(stream, {"kind": "event", "payload": {"kind": "testStarted", "testID": started}})
     if sys.argv[1] == "hang":
-        # Like swift test's helper and Process fixtures: a descendant in its own group.
-        import subprocess
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],
-                                 start_new_session=True)
-        open(sys.argv[3], "w").write(str(child.pid))
         time.sleep(600)
     if sys.argv[1] == "leak":
         sys.stdout.write("Test hangs() started.\\n")
@@ -40,22 +52,19 @@ sys.exit(int(sys.argv[2]))
 """
 
 
-def _command(mode: str, status: int, descendant: Path | None = None) -> list[str]:
-    return [sys.executable, "-c", _FAKE_SWIFT_TEST, mode, str(status), str(descendant)]
+def _command(mode: str, status: int, descendant_status: Path | None = None) -> list[str]:
+    return [sys.executable, "-c", _FAKE_SWIFT_TEST, mode, str(status), str(descendant_status)]
 
 
 def test_hung_test_is_named_and_stops_the_run(
     monkeypatch: pytest.MonkeyPatch, capsys, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(swift_test_limit, "TIME_LIMIT_SECONDS", 1)
-    descendant = tmp_path / "descendant.pid"
-    started = time.monotonic()
+    descendant_status = tmp_path / "descendant.status"
 
-    assert swift_test_limit.run(_command("hang", 0, descendant)) == 1
+    assert swift_test_limit.run(_command("hang", 0, descendant_status)) == 1
 
-    assert time.monotonic() - started < 30
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(descendant.read_text()), 0)
+    assert int(descendant_status.read_text()) == -signal.SIGTERM
     assert (
         '"Builds a world" (LoopflowTests.Suite/hangs()/Suite.swift:3:6) exceeded'
         in capsys.readouterr().err

@@ -75,20 +75,67 @@ Task here, such as one started on a rental.
 ## Open a workspace overview
 
 ```bash
-lf open product --workspace               # open every started, unfinished Task in `product`
-lf open --workspace                       # open every started, unfinished Task in this repo
-lf open --available                       # open conversations ready for your next turn
-lf work diff ENG-123 --base parent --difftool  # inspect one Task's changes in your diff tool
+lf open --host rex --scope all
+lf open --host rex --scope loopflow
+lf open --host rex --scope loopflow/platform
+lf open --workspace                                 # same overview for this repo
+lf open platform --workspace                        # same overview for a Wave in this repo
+lf open --scope loopflow/platform --explain --json  # preview the tabs without opening anything
+lf open --available                                 # open conversations ready for your next turn
+lf work diff ENG-123 --base parent --difftool       # inspect one Task's changes in your diff tool
 ```
 
-`--workspace` opens an overview of started, unfinished Tasks: Desktop opens its
-backlog, while Rex, Herdr, and cmux open native Task tabs (one per Task
-conversation, in a new Rex session, Herdr workspace, or cmux group). Pass
+`--scope` works from any directory. It names a new Rex session, cmux group,
+or Herdr workspace. Outside these hosts, choose one with `--host`. Use
 `--no-focus` to keep your current tab selected.
+
+| Scope | Tabs opened |
+|---|---|
+| `all` | One per active registered repository on disk. Missing directories appear in `unknown`. |
+| `<repo>` | Repository conversation, open top-level Waves, and started unfinished Tasks outside Waves |
+| `<repo>/<wave>` | Wave conversation and its started unfinished Tasks, including those in nested Waves |
+
+For a nested Wave, `--scope loopflow/platform/sync` starts with the repository
+folder name. From that repository, `lf open platform/sync --workspace` opens
+the same overview. If several repositories share a folder name, Loopflow
+prints an `lf --cwd <path> open --workspace` command for each.
+
+Tabs open on this Machine. A remote claim counts as started, and its tab
+attaches through this Machine's server. Loopflow Desktop opens its backlog
+for a repository or Wave and rejects `--scope all`. Tmux and plain terminals
+have no workspace overview.
+
+`--scope` cannot be combined with a positional target, `--work`/`--task`/`--wave`,
+`--session`, `--machine`, or another mode (`--here`, `--tab`, `--focus`,
+`--workspace`, `--available`).
 
 External hosts own their own layouts: add splits, shells, and editors with
 your terminal's normal controls. Desktop remembers your per-Task pane layout on
 each Mac independently.
+
+## Live tab titles
+
+```text
+LOO-12 Add tab naming · Working · Implement        # Task with an active Run
+LOO-12 Add tab naming · Available · Waiting · After-explore  # Task waiting at a breakpoint
+LOO-12 Add tab naming · Stopped · Gate             # held, failed, or interrupted Run
+loopflow/platform                                  # Wave conversation
+loopflow · Available                               # repository conversation ready for input
+Resume repair                                      # unbound chat Session
+```
+
+Interactive Sessions update their terminal title live as the Session title,
+availability, or Run state changes. Task tabs pair the Task identifier and
+short Session purpose with `Available` (when the conversation is ready for
+input), the Work execution status (`Working`, `Waiting`, `Stopped` — matching
+the Work list and Desktop; `Idle` is silent), and the current step or
+breakpoint when one is known.
+
+In Rex, cmux, and tmux, Loopflow updates the host's native tab or window label
+alongside standard OSC sequences. Inside Rex, `lf` updates the tab's window
+label over the local Unix socket without touching the enclosing Rex session
+label, and tracks the block if it detaches or moves between sessions. Headless
+runs (`lf -b` and Flow workers) never rename the caller's tab.
 
 ## Split in the right directory
 

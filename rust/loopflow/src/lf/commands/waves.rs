@@ -1,6 +1,6 @@
 //! Released Desktop roadmap, Task status and peer reads.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -16,13 +16,12 @@ use crate::lf::commands::task_row::{
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::machine::ssh;
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
-use loopflow_execution::store::selections::{task_activity, TaskActivity};
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
-use loopflow_storage::sqlite::selections::{task_selection_states, task_sort_key};
+use loopflow_storage::sqlite::selections::task_sort_key;
 use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
@@ -449,8 +448,6 @@ pub struct RoadmapTask {
     pub reference: TaskReferenceSnapshot,
     /// Effective lifecycle, including planning withdrawal of never-started work.
     pub lifecycle: TaskState,
-    /// Lifecycle, section and observed conversation activity for this Task.
-    pub selection_states: BTreeSet<loopflow_storage::work::selection::SelectionState>,
     pub runtime: Option<TaskRuntimeSnapshot>,
     pub next_move: NextMove,
     pub condition: TaskConditionSnapshot,
@@ -1751,7 +1748,6 @@ fn gather_task_details(
 struct RepositoryReads {
     path: String,
     you: loopflow_storage::sqlite::task_ownership::You,
-    activity: TaskActivity,
 }
 
 /// Everything the Task details of one reading share: the reading's own
@@ -1832,7 +1828,6 @@ impl<'a> DetailReads<'a> {
                     .get(&task.repository_id)
                     .ok_or_else(|| anyhow!("Task {} repository is unavailable", task.id))?;
                 entry.insert(RepositoryReads {
-                    activity: task_activity(&store.sqlite, path)?,
                     you: loopflow_execution::store::ownership::you(
                         &store.sqlite,
                         &task.repository_id,
@@ -2191,14 +2186,6 @@ async fn snapshot_task_detail(
                 *group
             }
         }),
-        selection_states: task_selection_states(
-            observed,
-            section,
-            runtime.owner.is_some() || pr.as_ref().is_some_and(|pr| pr.publication.is_some()),
-            facts.auto.get(&task.id).map(|mark| mark.state),
-            breakpoint.is_some(),
-            repository.activity.get(&task.id),
-        ),
         runtime: Some(runtime),
         next_move,
         condition,
@@ -2706,7 +2693,6 @@ mod tests {
     #[tokio::test]
     async fn task_concepts_share_lifecycle_activity_membership_and_order() {
         use loopflow_model::program_status::{Records, Report, State};
-        use loopflow_storage::work::selection::SelectionState;
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("registry.db");
         let store = Arc::new(
@@ -2717,10 +2703,8 @@ mod tests {
             .unwrap(),
         );
         let db = rusqlite::Connection::open(&database).unwrap();
-        db.execute_batch(include_str!(
-            "../../../../loopflow-execution/tests/fixtures/task_activity.sql"
-        ))
-        .unwrap();
+        db.execute_batch(include_str!("../../../tests/fixtures/task_concepts.sql"))
+            .unwrap();
         let active = "task_22222222222222222222222222222222";
         let other = "task_11111111111111111111111111111111";
         let graph =
@@ -2732,8 +2716,6 @@ mod tests {
             rusqlite::params![active, serde_json::to_string(&graph).unwrap()],
         )
         .unwrap();
-        db.execute_batch(include_str!("../../../tests/fixtures/task_concepts.sql"))
-            .unwrap();
         for (id, bound, cwd, scope) in [
             ("bound", Some(active), "/elsewhere", None),
             ("checkout", Some(active), "/repo/fix-2/nested", None),
@@ -2756,32 +2738,32 @@ mod tests {
             )
             .unwrap();
         }
-        fn read<'a>(
-            store: &'a loopflow_execution::store::SharedStore,
-            name: &'a str,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = serde_json::Value> + 'a>> {
-            Box::pin(async move {
-                let shared = super::SharedTaskReads::read(store).await.unwrap();
-                let tasks = super::snapshot_tasks(
-                    store,
-                    store.list_tasks(None).await.unwrap(),
-                    false,
-                    &shared,
-                )
-                .unwrap();
-                let sessions = loopflow_execution::ops::session::list(
-                    store,
-                    &loopflow_execution::session::SessionFilter {
-                        repo: Some("/repo".into()),
-                        limit: 0,
-                        after: Some(String::new()),
-                        ..Default::default()
-                    },
-                )
-                .await
-                .unwrap();
-                serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
-            })
+        async fn read(store: &super::SharedStore, name: &str) -> serde_json::Value {
+            let shared = super::SharedTaskReads::read(store).await.unwrap();
+            let tasks =
+                super::snapshot_tasks(store, store.list_tasks(None).await.unwrap(), false, &shared)
+                    .unwrap();
+            let sessions = loopflow_execution::ops::session::list(
+                store,
+                &loopflow_execution::session::SessionFilter {
+                    repo: Some("/repo".into()),
+                    limit: 0,
+                    after: Some(String::new()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
+        }
+
+        fn session<'a>(frame: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+            frame["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|session| session["id"] == id)
+                .unwrap()
         }
         let initial = read(&store, "owned_unknown").await;
         let initial_task = initial["tasks"]
@@ -2792,22 +2774,15 @@ mod tests {
             .unwrap();
         assert_eq!(initial_task["lifecycle"], "active");
         assert_eq!(initial_task["section"], "working");
-        assert!(!initial_task["selection_states"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s == "busy" || s == "available"));
-        let sessions = initial["sessions"].as_array().unwrap();
         for id in ["bound", "checkout"] {
-            let session = sessions.iter().find(|s| s["id"] == id).unwrap();
-            assert_eq!(session["task_ids"], serde_json::json!([active]));
+            assert_eq!(
+                session(&initial, id)["task_ids"],
+                serde_json::json!([active])
+            );
         }
         // Membership is the recorded Task; a directory inside a checkout adds none.
         for id in ["unknown", "repository", "wave"] {
-            assert_eq!(
-                sessions.iter().find(|s| s["id"] == id).unwrap()["task_ids"],
-                serde_json::json!([])
-            );
+            assert_eq!(session(&initial, id)["task_ids"], serde_json::json!([]));
         }
         db.execute(
             "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo/fix-1',(SELECT repository_id FROM tasks WHERE id=?1))",
@@ -2878,13 +2853,14 @@ mod tests {
         let owned_working = read(&store, "owned_working").await;
         check_order(&owned_working);
         report_states(3, &[State::Blocked, State::Working]);
-        let available = read(&store, "owned_available_and_busy").await;
-        let states: std::collections::BTreeSet<SelectionState> =
-            serde_json::from_value(available["tasks"][1]["selection_states"].clone()).unwrap();
-        assert!(states.contains(&SelectionState::Available));
-        assert!(states.contains(&SelectionState::Busy));
-        assert!(states.contains(&SelectionState::Blocked));
-        check_order(&available);
+        let blocked = read(&store, "owned_blocked_and_working").await;
+        check_order(&blocked);
+        let bound = session(&blocked, "bound");
+        assert_eq!(bound["availability"], "available");
+        let records = bound["program_status"]["records"].as_array().unwrap();
+        for state in ["blocked", "working"] {
+            assert!(records.iter().any(|record| record["state"] == state));
+        }
         for id in [active, other] {
             db.execute(
                 "INSERT INTO task_auto(task_id,state,set_at,set_by) VALUES(?1,'on',1,json_object('kind','person','name','Ada'))",
@@ -2903,7 +2879,7 @@ mod tests {
                 .unwrap();
             assert_eq!(row["working_group"], group);
         }
-        let fixture = serde_json::json!([initial, owned_available, owned_working, available]);
+        let fixture = serde_json::json!([initial, owned_available, owned_working, blocked]);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/dto/task_concepts.json");
         if std::env::var_os("UPDATE_TASK_CONCEPT_FIXTURE").is_some() {
@@ -2932,7 +2908,6 @@ mod tests {
                                 "lifecycle": task["lifecycle"],
                                 "section": task["section"],
                                 "working_group": task["working_group"],
-                                "states": task["selection_states"],
                                 "runtime": task["runtime"]["status"],
                                 "owner": task["runtime"]["owner"],
                             })
@@ -3241,7 +3216,7 @@ mod tests {
             branch_name: None,
             revision: None,
             id: "removed".into(),
-            identifier: "FIX-1".into(),
+            identifier: Some("FIX-1".into()),
             url: None,
             name: "Untouched backlog".into(),
             description: String::new(),
@@ -3258,7 +3233,7 @@ mod tests {
         };
         let mut items = vec![item.clone()];
         item.id = "started".into();
-        item.identifier = "FIX-2".into();
+        item.identifier = Some("FIX-2".into());
         item.state = Some("started".into());
         items.push(item);
         let snapshot = crate::test_linear_input::InventoryFixture {
@@ -4142,9 +4117,6 @@ mod tests {
             .iter()
             .find(|item| item.task.identifier == task.identifier)
             .unwrap();
-        assert!(row
-            .selection_states
-            .contains(&loopflow_execution::work::selection::SelectionState::Breakpoint));
         assert_eq!(row.breakpoint_arrival.as_ref(), Some(&carrier));
         assert_eq!(row.next_move.owner, NextMoveOwner::User);
         assert_eq!(

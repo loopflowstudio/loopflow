@@ -531,7 +531,7 @@ struct TaskWorkspaceView: View {
                 showPanel(.chat)
             })
             .id(detailKey)
-        case .mode(.pages):
+        case .mode(.review):
             let current = row
             if let placement = current?.workspace {
                 let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
@@ -560,8 +560,12 @@ struct TaskWorkspaceView: View {
     private func openTerminalLink(_ link: TerminalHyperlink) {
         switch link {
         case .file(let file):
-            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace?.worktree,
-                                                  line: file.lines?.lowerBound) else {
+            guard let workspace else {
+                feed.notices.post(Notice("No Workspace yet.", key: "terminal-link"))
+                return
+            }
+            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace.worktree,
+                                                   line: file.line) else {
                 feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
                 return
             }
@@ -595,7 +599,7 @@ struct TaskWorkspaceView: View {
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
                     requestedPage = path
-                    deck.mode = .pages
+                    deck.mode = .review
                     showPanel(.companion)
                 }
             }, readPatch: { before, after in
@@ -605,14 +609,15 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
-        case .fileReference(let path):
-            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path)
+        case .fileReference(let path, let line):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path, line: line,
+                                     machine: workspace?.machineId)
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path):
             TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
-        case .diff(let path):
-            TaskDiffView(client: client, task: task, path: path, machine: workspace?.machineId)
+        case .diff(let path, let line):
+            TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
             TaskFilesTreeView(tree: files, path: path, open: sheet.push)
         case .headlessSessions:
@@ -762,12 +767,19 @@ struct TaskChangesView: View {
 /// Code that scrolls both ways and starts at the top left, as the states beside it do.
 /// A two-axis scroll view centres content shorter or narrower than itself.
 private struct CodeScroll<Content: View>: View {
+    let target: Int?
     @ViewBuilder let content: Content
 
     var body: some View {
-        GeometryReader { proxy in
-            ScrollView([.vertical, .horizontal]) {
-                content.frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+        ScrollViewReader { scroll in
+            GeometryReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    content
+                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+                        .task(id: target) {
+                            if let target { scroll.scrollTo(target, anchor: .topLeading) }
+                        }
+                }
             }
         }
     }
@@ -811,27 +823,24 @@ struct TaskFileView: View {
     }
 
     private func source(_ content: String) -> some View {
-        ScrollViewReader { proxy in
-            CodeScroll {
-                Group {
-                    if let line, let parts = Self.around(line, in: content) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if !parts.before.isEmpty { Text(verbatim: parts.before) }
-                            Text(verbatim: parts.line.isEmpty ? " " : parts.line)
-                                .background(theme.palette.surfaceMuted)
-                                .id(line)
-                            if !parts.after.isEmpty { Text(verbatim: parts.after) }
-                        }
-                        .task(id: line) { proxy.scrollTo(line, anchor: .topLeading) }
-                    } else {
-                        Text(verbatim: content)
+        CodeScroll(target: line) {
+            Group {
+                if let line, let parts = Self.around(line, in: content) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !parts.before.isEmpty { Text(verbatim: parts.before) }
+                        Text(verbatim: parts.line.isEmpty ? " " : parts.line)
+                            .background(theme.palette.surfaceMuted)
+                            .id(line)
+                        if !parts.after.isEmpty { Text(verbatim: parts.after) }
                     }
+                } else {
+                    Text(verbatim: content)
                 }
-                .font(Typography.mono)
-                .foregroundStyle(theme.palette.text)
-                .textSelection(.enabled)
-                .padding(Spacing.md)
             }
+            .font(Typography.mono)
+            .foregroundStyle(theme.palette.text)
+            .textSelection(.enabled)
+            .padding(Spacing.md)
         }
     }
 
@@ -853,9 +862,18 @@ struct TaskDiffView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let path: String
+    let line: Int?
+    let sheet: MobileSheetStack
+    let machine: String?
     @Environment(\.theme) private var theme
-    var machine: String?
-    @State private var diff = Loaded<TaskDiffSnapshot>.loading
+    @State private var diff = Loaded<Patch>.loading
+
+    private struct Patch {
+        let rows: [PatchLine]
+        let target: Int?
+        let binary: Bool
+        let truncated: Bool
+    }
 
     var body: some View {
         Group {
@@ -868,16 +886,16 @@ struct TaskDiffView: View {
             case .value(let diff) where diff.binary:
                 StateView("Binary file")
             case .value(let diff):
-                CodeScroll {
+                CodeScroll(target: diff.target) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        let lines = Self.lines(diff.patch)
-                        ForEach(lines.indices, id: \.self) { index in
-                            Text(lines[index].text.isEmpty ? " " : String(lines[index].text))
+                        ForEach(diff.rows.indices, id: \.self) { index in
+                            let row = diff.rows[index]
+                            Text(verbatim: row.text.isEmpty ? " " : String(row.text))
                                 .font(Typography.mono)
                                 .foregroundStyle(theme.palette.text)
                                 .padding(.horizontal, Spacing.md)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(tint(lines[index].kind))
+                                .background(tint(row.kind))
                         }
                         if diff.truncated {
                             Text("The rest of this diff is too long to show.")
@@ -895,22 +913,25 @@ struct TaskDiffView: View {
     }
 
     private func load() async {
-        do { diff = .value(try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)) } catch {
+        do {
+            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
+            guard !Task.isCancelled else { return }
+            let rows = snapshot.binary ? [] : PatchLine.parse(snapshot.patch)
+            let target = line.flatMap { number in rows.firstIndex { $0.newLine == number } }
+            if let line, target == nil {
+                sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))
+                return
+            }
+            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))
+        } catch {
             diff = .failed(machineConnectionMessage(error))
         }
     }
 
-    static func lines(_ patch: String) -> [(text: Substring, kind: PatchLineKind)] {
-        var inHunk = false
-        return patch.split(separator: "\n", omittingEmptySubsequences: false).map {
-            ($0, PatchLineKind.next($0, inHunk: &inHunk))
-        }
-    }
-
-    private func tint(_ kind: PatchLineKind) -> Color {
+    private func tint(_ kind: PatchLine.Kind) -> Color {
         switch kind {
-        case .added: theme.palette.successTone.fill
-        case .removed: theme.palette.failureTone.fill
+        case .added: theme.palette.diffAdded.line
+        case .removed: theme.palette.diffRemoved.line
         case .hunk: theme.palette.surface
         case .header, .context: .clear
         }

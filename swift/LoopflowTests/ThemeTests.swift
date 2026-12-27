@@ -2,6 +2,7 @@
 @testable import LoopflowDesign
 import AppKit
 import Foundation
+import LoopflowMobile
 import Testing
 import ViewInspector
 #if canImport(GhosttyKit)
@@ -79,25 +80,45 @@ extension AppearanceStore {
 @Suite("Whole-app themes", .serialized)
 @MainActor
 struct ThemeTests {
+    @Test func selectedFileNamesMatchTheMachine() throws {
+        struct Case: Decodable {
+            let text: String
+            let names: [String]
+        }
+        for item in try JSONDecoder().decode([Case].self, from: loadFixtureData("theme_choices.json")) {
+            let names: [String] = switch ThemeChoice.parse(item.text) {
+            case nil: []
+            case .single(let name): [name]
+            case .pair(let light, let dark): [light, dark == light ? nil : dark].compactMap { $0 }
+            }
+            #expect(names == item.names, "\(item.text)")
+        }
+    }
+
     private func imported(_ text: String = "background = #171924\nforeground = #CAD2EF") throws -> ThemeFile {
         try ThemeFile.parse(Data(text.utf8), name: "Personal")
     }
 
-    @Test func loopflowUsesNeutralWorkSelection() {
+    @Test func loopflowPresetsKeepTheirAuthoredColors() {
         let light = ThemeDefinition.light.palette.definition
+        let lightTerminal = ThemeDefinition.light.terminal
         #expect(ThemeDefinition.light.name == "Loopflow Light")
-        #expect(light.background.hex == 0xFAF8F5)
-        #expect(light.surface.hex == 0xFFFDF9)
-        #expect(light.surfaceMuted.hex == 0xF3EEE7)
-        #expect(light.surfaceElement.hex == 0xECE6DD)
-        #expect(light.text.hex == 0x2A2624)
-        #expect(light.textSecondary.hex == 0x5F5752)
-        #expect(light.accent.hex == 0x722F37)
-        #expect(light.accentHover.hex == 0x5E2630)
-        #expect(light.emphasisInk.hex == 0x722F37)
-        #expect(light.workSelectedFill.hex == 0xE1D9CE)
-        #expect(light.workSelectedText.hex == 0x2A2624)
+        #expect(light.surface.hex == 0xFFFFFF)
+        #expect(light.background == light.surface)
+        #expect(lightTerminal.background == light.stage)
+        #expect(light.desk.hex == 0xF6F6F4)
+        #expect(light.border.hex == 0xE8E8E5)
+        #expect(light.surfaceMuted.hex == 0xF3F3F1)
+        #expect(light.surfaceElement.hex == 0xE9E9E6)
+        #expect(light.text.hex == 0x171615)
+        #expect(light.textSecondary.hex == 0x565551)
+        #expect(light.accent.hex == 0x8B1E2D)
+        #expect(light.accentHover.hex == 0x781A27)
+        #expect(light.emphasisInk == light.accent)
+        #expect(light.workSelectedFill.hex == 0xE5E5E2)
+        #expect(light.workSelectedText == light.text)
         let dark = ThemeDefinition.dark.palette.definition
+        let darkTerminal = ThemeDefinition.dark.terminal
         #expect(ThemeDefinition.dark.name == "Loopflow Dark")
         #expect(dark.background.hex == 0x2B2D30)
         #expect(dark.surface.hex == 0x323437)
@@ -105,8 +126,6 @@ struct ThemeTests {
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
         #expect(dark.workSelectedFill.hex == 0x5A5C5F)
         // Loopflow's authored design is independent of the import conversion.
-        let lightTerminal = ThemeDefinition.light.terminal
-        let darkTerminal = ThemeDefinition.dark.terminal
         #expect(light != GhosttyThemeMapping.palette(background: lightTerminal.background, foreground: lightTerminal.foreground,
                                                      indexed: lightTerminal.indexed, dark: false))
         #expect(dark != GhosttyThemeMapping.palette(background: darkTerminal.background, foreground: darkTerminal.foreground,
@@ -118,9 +137,6 @@ struct ThemeTests {
         #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
         #expect(palette.accentInk.contrast(palette.workSelectedFill) >= 3, "\(theme.name)")
         #expect(palette.workSelectedFill.contrast(palette.surface) >= 1.25, "\(theme.name)")
-        for tone in [palette.successTone, palette.failureTone] {
-            #expect(palette.text.contrast(tone.fillRGB) >= 4.5, "\(theme.name)")
-        }
     }
 
     @Test func catalogueIsTwelveFamiliesWithALightAndADarkTheme() throws {
@@ -158,20 +174,57 @@ struct ThemeTests {
         }
     }
 
-    @Test func oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() throws {
-        let old = ThemeFile.text(.light).split(separator: "\n").filter {
-            !$0.hasPrefix("loopflow-desk") && !$0.hasPrefix("loopflow-link-ink")
-        }.joined(separator: "\n")
-        let revised = old.replacingOccurrences(of: "loopflow-surface = #FFFDF9", with: "loopflow-surface = #FFFFFF")
-            .replacingOccurrences(of: "loopflow-text = #2A2624", with: "loopflow-text = #242424")
-        let theme = try imported(revised).theme
+    @Test func missingDeskAndLinkInkFollowAppOverrides() throws {
+        let terminal = "background = #FFFFFF\nforeground = #000000"
+        let theme = try imported("""
+        \(terminal)
+        loopflow-surface = #FDFDFD
+        loopflow-text = #242424
+        loopflow-selection-fill = #171615
+        loopflow-selection-opacity = 0.11
+        """).theme
         let palette = theme.palette.definition
-        #expect(theme.terminal == ThemeDefinition.light.terminal)
-        #expect(palette.stage.hex == 0xFFFFFF)
-        #expect(palette.desk == GhosttyThemeMapping.desk(for: ThemeRGB(0xFFFFFF)))
+        #expect(try theme.terminal == imported(terminal).theme.terminal)
+        #expect(palette.stage.hex == 0xFDFDFD)
+        #expect(palette.desk == GhosttyThemeMapping.desk(for: palette.stage))
         #expect(palette.linkInk.hex == 0x242424)
-        #expect(palette.selectionFill == ThemeDefinition.light.palette.definition.selectionFill)
+        #expect(palette.selectionFill == ThemePaint(rgb: ThemeRGB(0x171615), opacity: 0.11))
         #expect(theme.readabilityErrors.isEmpty)
+    }
+
+    @Test func olderThemesFitDiffFillsToExplicitText() throws {
+        let original = try imported("background=ffffff\nforeground=000000\nloopflow-selection-opacity=0.03").theme
+        #expect(original.readabilityErrors.isEmpty)
+        let old = ThemeFile.text(original).split(separator: "\n").filter {
+            !$0.hasPrefix("loopflow-diff-") && !$0.hasPrefix("loopflow-text =")
+        }.joined(separator: "\n") + "\nloopflow-text = #606060"
+        #expect(throws: ThemeError.self) { try ThemeFile.parse(Data(old.utf8), name: "Legacy", complete: true) }
+        let file = try imported(old)
+        let palette = file.theme.palette.definition
+        #expect(file.diagnostics.contains("Derived: remaining app roles."))
+        #expect(palette.text.hex == 0x606060)
+        #expect(palette.textSecondary == original.palette.definition.textSecondary)
+        #expect(palette.diffAdded != original.palette.definition.diffAdded)
+        #expect(palette.diffRemoved != original.palette.definition.diffRemoved)
+        #expect(file.theme.readabilityErrors.isEmpty)
+    }
+
+    @Test func explicitDiffFillBlocksApplyUntilBothInksRead() throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=ffffff\nforeground=000000\nloopflow-diff-added=#808080")
+        let before = store.selectedTheme.palette.definition
+        #expect(before.diffAdded.hex == 0x808080)
+        #expect(!store.canApply)
+        #expect(store.draftErrors.count == 1)
+        #expect(store.draftErrors.first?.contains("App diff text requires 4.5:1 contrast on Added") == true)
+        store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
+        #expect(store.canApply)
+        #expect(store.effectiveTheme.palette.definition.successTone == before.successTone)
+        #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
+        store.editTheme { palette, _ in palette.diffRemoved = palette.text }
+        #expect(!store.canApply)
+        #expect(store.draftErrors.count == 1)
+        #expect(store.draftErrors.first?.contains("contrast on Removed") == true)
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
@@ -183,6 +236,10 @@ struct ThemeTests {
         #expect(first.accentInk != second.accentInk)
         #expect(first.workingTone != second.workingTone)
         #expect(first.failureTone != second.failureTone)
+        #expect(first.diffRemoved != second.diffRemoved)
+        #expect(first.diffAdded == second.diffAdded)
+        #expect(first.diffAdded.contrast(first.stage) >= 1.5)
+        #expect(first.diffRemoved.contrast(first.stage) >= 1.5)
         #expect(first.readabilityErrors.isEmpty)
         #expect(second.readabilityErrors.isEmpty)
     }
@@ -489,6 +546,9 @@ struct ThemeTests {
             #expect(store.diagnostics.isEmpty)
             #expect(store.entries(for: .light).yours.map(\.name) == [name])
             #expect(store.effectiveTheme == preview)
+            let answer = try await ServerClient.configuration(.configTheme(value: nil), location: location)
+                .decode(MachineThemeAnswer.self)
+            #expect(answer.resolved().light == preview)
             let saved = paths.themes.appending(path: name)
             #expect(try ThemeFile.read(saved, complete: true).theme == preview)
             #expect(try !ThemeFile.read(saved).diagnostics.contains { $0.hasPrefix("Repaired:") })

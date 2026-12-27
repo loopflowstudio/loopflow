@@ -89,39 +89,28 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Tasks in the fleet’s visible repositories, kept current.
     public func observeTasks() -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings) { read in
-            ServerLink.subscribe(read, retry: .persistent(), connect: { [self] in
-                try await connection()
-            }, map: { $0 })
-        }
+        RemoteTaskObservation(saved: savedReadings, observe: observe)
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones
     /// too, kept current.
     public func observeSessions(work: WorkId, machine: String?) -> ServerWatch<SubscriptionFrame<SessionPage>> {
         ServerLink.watchReadings(.sessionLs(work: work, headless: true, machine: machine, limit: 100),
-                                 as: SessionPage.self, retry: .persistent()) { [self] in try await connection() }
+                                 as: SessionPage.self) { [self] in try await connection() }
     }
 
     func observeMachines(status: [WorkExecutionStatus]?) -> ServerWatch<SubscriptionFrame<FleetState>> {
-        ServerLink.watchReadings(.machinesState(status: status), as: FleetState.self,
-                                 retry: .persistent()) { [self] in try await connection() }
+        ServerLink.watchReadings(.machinesState(status: status), as: FleetState.self) { [self] in try await connection() }
     }
 
     func observeWorkTree() -> ServerWatch<SubscriptionFrame<WorkList>> {
-        ServerLink.watchReadings(.workLs(), as: WorkList.self, retry: .persistent()) { [self] in
+        ServerLink.watchReadings(.workLs(), as: WorkList.self) { [self] in
             try await connection()
         }
     }
 
-    func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {
-        ServerLink.subscribe(read, connect: { [self] in
-            await connecting()
-            return try await connection()
-        }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return frame
-        })
+    func observe(_ read: ServedRead) -> ServerWatch<ServerSubscriptionUpdate> {
+        ServerLink.subscribe(read) { [self] in try await connection() }
     }
 
     func steerSession(_ steer: PendingSessionSteer) async throws -> ChatSteerReceipt {
@@ -137,9 +126,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    /// The Machine's `theme:` text; nil when it names none.
-    public func themeChoice() async throws -> String? {
-        try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
+    public func machineTheme() async throws -> RawJSON {
+        try await request(.config(.configTheme(value: nil)))
     }
 
     private struct Ticket: Decodable {
@@ -282,7 +270,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
         let id = submission.id.uuidString.lowercased()
         let change = ServedWrite.workCreate(creationID: id, parent: submission.repository, title: nil,
-                                            request: submission.request, flow: nil, session: nil, run: true)
+                                            request: submission.request, flow: nil, session: nil, run: true, follows: nil)
         return try await connection().write(change, requestID: id).result.decode(TaskCreated.self)
     }
 

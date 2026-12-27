@@ -1952,13 +1952,13 @@ pub fn task_create(
     report: Option<String>,
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
-    receipt: Option<loopflow_storage::sqlite::creation::CreationIdentity>,
+    receipt: Option<loopflow_storage::sqlite::creation::TaskFiling>,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
     block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
-        let receipt = receipt.map(|identity| Receipt {
-            identity,
+        let receipt = receipt.map(|filing| Receipt {
+            filing,
             admit: None,
         });
         let task = file_task_in(
@@ -1991,7 +1991,7 @@ pub fn admit_task(
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
     graph: Option<crate::task_graph::CapturedGraph>,
-    receipt: loopflow_storage::sqlite::creation::CreationIdentity,
+    receipt: loopflow_storage::sqlite::creation::TaskFiling,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
@@ -2003,7 +2003,7 @@ pub fn admit_task(
             request: request.clone(),
         };
         let receipt = Receipt {
-            identity: receipt,
+            filing: receipt,
             admit: Some(admit),
         };
         file_task_in(
@@ -2042,7 +2042,7 @@ pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId)
 
 /// A creation's receipt, and for a started one what its admission commits.
 struct Receipt {
-    identity: loopflow_storage::sqlite::creation::CreationIdentity,
+    filing: loopflow_storage::sqlite::creation::TaskFiling,
     admit: Option<Admit>,
 }
 
@@ -2066,13 +2066,13 @@ async fn creation_record(
     source: &adoption::Source,
     receipt: Option<Receipt>,
 ) -> OpsResult<Option<loopflow_storage::sqlite::creation::TaskCreationRecord>> {
-    let Some(Receipt { identity, admit }) = receipt else {
+    let Some(Receipt { filing, admit }) = receipt else {
         return Ok(None);
     };
     let Some(admit) = admit else {
         return Ok(Some(
             loopflow_storage::sqlite::creation::TaskCreationRecord {
-                identity,
+                filing,
                 admission: None,
             },
         ));
@@ -2122,7 +2122,7 @@ async fn creation_record(
     };
     Ok(Some(
         loopflow_storage::sqlite::creation::TaskCreationRecord {
-            identity,
+            filing,
             admission: Some(admission),
         },
     ))

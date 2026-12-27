@@ -4,20 +4,8 @@ import Loopflow
 extension MobileSheetStack.Page {
     /// Chat and terminal paths name files on the Task's Machine.
     public init?(fileReference path: String, checkout: String?, line: Int? = nil) {
-        let relative: Substring
-        if path.hasPrefix("/") {
-            guard let checkout, !checkout.isEmpty else { return nil }
-            let prefix = checkout.hasSuffix("/") ? checkout : checkout + "/"
-            guard path.hasPrefix(prefix) else { return nil }
-            relative = path.dropFirst(prefix.count)
-        } else {
-            guard !path.hasPrefix("~/") else { return nil }
-            relative = path[...]
-        }
-        let components = relative.split(separator: "/").filter { $0 != "." }
-        guard !components.isEmpty, !components.contains("..") else { return nil }
-        let file = components.joined(separator: "/")
-        self = line == nil ? .fileReference(path: file) : .file(path: file, line: line)
+        guard let file = checkoutRelativePath(path, in: checkout) else { return nil }
+        self = .fileReference(path: file, line: line)
     }
 }
 

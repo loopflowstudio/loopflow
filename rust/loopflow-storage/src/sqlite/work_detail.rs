@@ -131,7 +131,7 @@ pub(super) fn registry_exists(path: &Path) -> StoreResult<bool> {
 
 /// The stable planning fields in both the full tree and repository list.
 pub(super) const WORK_COLUMNS: &str =
-    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.issue_identifier,w.id)";
+    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.short_name,w.issue_identifier)";
 
 // A retirement from the tracker is an abandonment when no explicit end is stored.
 const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
@@ -145,7 +145,7 @@ const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
              w.updated_at,w.created_at),
     w.planning_rank";
 
-const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
+pub(super) const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
     AND w.planning_deleted_at IS NULL AND w.superseded_by_id IS NULL";
 
 impl super::SqliteStore {
@@ -171,13 +171,13 @@ impl super::SqliteStore {
              ORDER BY s.depth,w.planning_rank,w.id",
         ))?;
         let entities = query
-            .query_map(
+            .query_and_then(
                 params![
                     root.cloned().unwrap_or_else(WorkId::personal_root),
                     depth.unwrap_or(64).min(64),
                     include_ended
                 ],
-                WorkEntity::read,
+                |row| WorkEntity::read(&snapshot, row),
             )?
             .collect::<Result<_, _>>()?;
         let works = project_works(&snapshot, entities)?;
@@ -200,7 +200,8 @@ struct WorkEntity {
 }
 
 impl WorkEntity {
-    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+    fn read(conn: &Connection, row: &Row<'_>) -> StoreResult<Self> {
+        let id: WorkId = row.get(0)?;
         let is_repository: bool = row.get(4)?;
         let remote_url = row.get(5)?;
         let at = row.get(7)?;
@@ -213,10 +214,15 @@ impl WorkEntity {
             },
         });
         Ok(Self {
-            id: row.get(0)?,
+            title: match row.get(3)? {
+                Some(title) => title,
+                None => {
+                    super::children::shorten_task_label(conn, &TaskId::from_raw(id.as_str()), None)?
+                }
+            },
+            id,
             parent_id: row.get(1)?,
             short_name: row.get(2)?,
-            title: row.get(3)?,
             repository: is_repository.then_some(Repository { remote_url }),
             ended,
             rank: row.get(8)?,
@@ -337,7 +343,7 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
         full_lineage("?1"),
     ))?;
     let mut entities = query
-        .query_map([id], WorkEntity::read)?
+        .query_and_then([id], |row| WorkEntity::read(conn, row))?
         .collect::<Result<Vec<_>, _>>()?;
     let brief = entities
         .last_mut()
@@ -568,8 +574,8 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO tasks(id,parent_task_id,issue_identifier,issue_title,short_name,created_at)
-                 VALUES(?1,?2,'studio','Studio','studio',1)",
+                "INSERT INTO tasks(id,parent_task_id,issue_title,short_name,created_at)
+                 VALUES(?1,?2,'Studio','studio',1)",
                 params![org, personal],
             )
             .unwrap();
@@ -619,6 +625,25 @@ mod tests {
         let detail = work_detail(&path, REPO, None, "area/leaf")
             .unwrap()
             .unwrap();
+        for (id, label) in [
+            (&personal, "My Work"),
+            (&root, "repository"),
+            (&area, "area"),
+        ] {
+            assert_eq!(store.work_by_id(id).unwrap().unwrap().identifier, label);
+        }
+        assert_eq!(
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT count(issue_identifier) FROM tasks", [], |row| row
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+            0
+        );
         assert_eq!(
             store.work_by_id(&leaf).unwrap().unwrap().identifier,
             "area/leaf"

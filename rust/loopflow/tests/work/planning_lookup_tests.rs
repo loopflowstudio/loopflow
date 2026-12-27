@@ -37,14 +37,14 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
         .unwrap();
     let mut stale = record.clone();
     stale.item.id = "issue-2".into();
-    stale.item.identifier = "FIX-2".into();
+    stale.item.identifier = Some("FIX-2".into());
     stale.observed_at -= 7 * 86400 + 1;
     runtime
         .block_on(store.seed_issue(&scope.to_string_lossy(), "linear", stale.clone(), None))
         .unwrap();
     let mut invalid = record.clone();
     invalid.item.id = "issue-3".into();
-    invalid.item.identifier = "FIX-3".into();
+    invalid.item.identifier = Some("FIX-3".into());
     runtime
         .block_on(store.seed_issue(&scope.to_string_lossy(), "linear", invalid.clone(), None))
         .unwrap();
@@ -61,7 +61,7 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
         .unwrap();
     let mut removed = record.clone();
     removed.item.id = "issue-4".into();
-    removed.item.identifier = "FIX-4".into();
+    removed.item.identifier = Some("FIX-4".into());
     runtime
         .block_on(store.seed_issue(&scope.to_string_lossy(), "linear", removed.clone(), None))
         .unwrap();

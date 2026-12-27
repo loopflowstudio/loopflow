@@ -5,7 +5,9 @@
 //! through the server.
 pub mod promotion;
 mod scope;
+mod theme;
 pub use scope::{scope, Authored, Scope, ScopeFile, ScopeTarget, Slot};
+pub use theme::{ChosenThemeFile, ThemeFileSource};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -207,6 +209,7 @@ pub struct ThemeDeclaration {
     #[serde(flatten)]
     pub declaration: Declaration,
     pub entries: Vec<edit::Entry>,
+    pub themes: Vec<ChosenThemeFile>,
 }
 
 /// `config.theme`: read or set the personal global theme.
@@ -223,10 +226,12 @@ pub fn theme(value: Option<&str>) -> Result<ThemeDeclaration> {
     }
     let raw = address.read()?;
     let entries = edit::Setting::catalogued(&address, "theme").entries(&raw)?;
+    let value = raw.get("theme").cloned().unwrap_or(Value::Null);
     Ok(ThemeDeclaration {
+        themes: theme::chosen_files(value.as_str()),
         declaration: Declaration {
             key: "theme".into(),
-            value: raw.get("theme").cloned().unwrap_or(Value::Null),
+            value,
             path: address.file.path,
             lifecycle: crate::config::catalog::definition("theme")
                 .expect("theme is catalogued")

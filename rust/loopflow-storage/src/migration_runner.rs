@@ -2684,6 +2684,68 @@ mod tests {
     }
 
     #[test]
+    fn nullable_issue_identifier_preserves_tracker_keys_and_clears_placeholders() {
+        let conn = open();
+        let slug = "nullable_issue_identifier";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected)
+             VALUES('repo_11111111111111111111111111111111','/repo',1);
+             INSERT INTO tasks(id,repository_id,external_issue_id,issue_identifier,created_at)
+             SELECT column1,'repo_11111111111111111111111111111111',column2,column3,1 FROM (VALUES
+               ('area',NULL,'work:area'),
+               ('local',NULL,'lf-123456'),
+               ('linked','remote','LOO-1'),
+               ('asana','123','lf-abcdef'));
+             INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                    external_identifier,created_at,updated_at)
+             VALUES('link','repo_11111111111111111111111111111111','asana','tracker','asana',
+                    'task','123','lf-abcdef',1,1);
+             INSERT INTO tracker_items(repo,tracker,id,identifier,observed_at) VALUES
+               ('/repo','asana','123','lf-abcdef',1),('/repo','linear','remote','LOO-1',1);",
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let index = section(slug).index;
+        let error =
+            super::refuse_unmet_reader_floor(None, &conn, &MIGRATIONS[..index]).unwrap_err();
+        assert!(error.to_string().contains(MIGRATIONS[index].version));
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected)
+             VALUES('repo_22222222222222222222222222222222','/other',1);
+             INSERT INTO tracker_items(repo,tracker,id,observed_at) VALUES('/repo','asana','456',2);",
+        )
+        .unwrap();
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            count("SELECT count(*) FROM tasks WHERE issue_identifier IS NULL"),
+            6
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM tasks WHERE id='linked' AND issue_identifier='LOO-1'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM work_links WHERE external_identifier IS NULL"),
+            1
+        );
+        for table in ["tracker_items", "pm_items"] {
+            assert_eq!(
+                count(&format!(
+                    "SELECT count(*) FROM {table} WHERE identifier IS NULL"
+                )),
+                2
+            );
+            assert_eq!(
+                count(&format!(
+                    "SELECT count(*) FROM {table} WHERE identifier='loo-1'"
+                )),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn work_owned_project_actions_preserve_outstanding_moves_and_one_project_queue() {
         use crate::sqlite::{tracker_actions::ActionOwner, SqliteStore};
         let conn = upgrade_work_tree(
@@ -5104,7 +5166,7 @@ mod tests {
         .unwrap();
         apply_pending_migrations(&observers(), &build(), &conn);
         let stop: (i64, Option<String>, Option<String>) = conn.query_row(
-            "SELECT ship_stopped_at,ship_stopped_lf_process_id,ship_stopped_person FROM tasks WHERE issue_identifier='STOP-1'",
+            "SELECT ship_stopped_at,ship_stopped_lf_process_id,ship_stopped_person FROM tasks WHERE id='task_00000000000040008000000000000001'",
             [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
         ).unwrap();
         assert_eq!(stop, (25, None, None));

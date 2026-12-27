@@ -18,8 +18,8 @@ asking. `executable_sha256` names the server's own executable. A server
 `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 38 requires an exact match
-(`x-revision: 38`, `x-min-revision: 38`). Older clients receive `incompatible`.
+servers together. Protocol revision 39 requires an exact match
+(`x-revision: 39`, `x-min-revision: 39`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -56,13 +56,15 @@ disk or on GitHub.
 
 ## Keep working through a connection loss
 
-- **Lists and edits.** When Desktop or iPhone loses the server—or starts while
-  the server is unreachable or stalls before delivering a first reading—live
-  Work and Machine subscriptions keep retrying with bounded backoff, keep the
-  last cached view visible, and confirm unchanged baselines on reconnect without
-  dropping the watch (incompatible protocol revisions and typed refusals stop
-  and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry after link loss with the same envelope `idempotency_key` so the
+- **Live views.** Desktop and Mobile keep cached data visible while they
+  reconnect, even if the server was unreachable at launch. If a connection
+  delivers no first reading within 15 seconds, Loopflow tries again. The delay
+  between attempts grows to 4 seconds. On reconnect, the server confirms the
+  current reading even if nothing changed. Backgrounding Mobile pauses retries.
+  A server refusal, incompatible protocol, or unreadable response ends that
+  subscription with an error.
+- **Task edits.** Complete, Claim, and Move show immediately and retry after
+  link loss with the same envelope `idempotency_key` so the
   server can return a saved answer. The retry delay starts at 250 ms and doubles
   up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
   before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor
@@ -242,7 +244,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
+| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages and follow-ups and the synced merged PRs under this Work. |
+| `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work on this Machine. The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
@@ -257,7 +260,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
-| `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
+| `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. `config.theme` returns the global `theme` declaration and any matching regular UTF-8 theme files (≤ 256 KiB) from `$LF_HOME/themes` and `$XDG_CONFIG_HOME/ghostty/themes`. |
 | `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
 | `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
@@ -461,7 +464,8 @@ or end and replays with an existing receipt skip the check.
 
 The owning Machine needs a registered Git main checkout for `run.admit`,
 `run.continue`, `work.create`, turning Auto on, and answering a waiting
-checkpoint. If the checkout is missing or removed, the Machine refuses
+checkpoint. If the saved path no longer resolves to a main Git checkout
+or the registration was removed, the Machine refuses
 before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
 Admission never clones.
 
@@ -755,10 +759,18 @@ whose original Git directory still carries that ID or an earlier ID registered
 at the same path. Relocation also fails if the ID is unknown on the target
 Machine or the destination belongs to another repository.
 
+`machine.state` reports `checkout_missing` if the saved path is gone or Git
+cannot identify a main checkout there. This includes empty folders, files,
+subdirectories of another repository, bare repositories and linked worktrees.
+A symlink to a main checkout stays `current`. If the Machine cannot resolve
+the path or check for a `.git` entry due to an I/O error, the row stays
+`current` with `Checkout unreadable at <path>.` and `remove` returns the error.
+
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
-can still return it with `explicitly_added: false`. A missing checkout can be
-removed in either mode. Neither `relocate` nor missing-path `remove` creates a
-`portfolio:` section if absent.
+can still return it with `explicitly_added: false`. In either mode, removing a
+missing checkout leaves files at the saved path and any linked worktree's
+main repository untouched. Neither `relocate` nor missing-path `remove` creates
+a `portfolio:` section if absent.
 
 For `checkout_missing` registrations, `machine.state` checks unregistered main
 checkouts directly under `repo_root` (default `~/src`) in both portfolio modes.
@@ -939,7 +951,7 @@ lf server mobile --off      # close phone connections
 ```
 
 A phone signed into the same Tailscale account can open **Chat** and
-**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**, and
+**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Review**, and
 **Shell**) for each Work.
 The paired server routes them to the Machine running the Work. **Chat**
 streams a reflowed transcript for interactive and headless Sessions and saves

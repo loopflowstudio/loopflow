@@ -1022,7 +1022,10 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
         crate::lf::commands::work_route::require_peer_workspace(repository, workspace)
             .map_err(unavailable)?;
     }
-    if let Read::WorkShow { work_id } | Read::WorkLinkList { work_id } = &read {
+    if let Read::WorkShow { work_id }
+    | Read::WorkReview { work_id, .. }
+    | Read::WorkLinkList { work_id } = &read
+    {
         crate::lf::commands::work_route::require_peer_work(repository, work_id)
             .map_err(unavailable)?;
     }

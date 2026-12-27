@@ -17,7 +17,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
-    case workProof(work: String)
+    case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
+    case workProof(work: String, machine: String?)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
     case sessionLiveTail(session: String, task: String?, machine: String? = nil)
     case sessionShow(session: String, task: String?, machine: String? = nil)
@@ -76,7 +77,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
-        case .workProof(let work): TaggedFields("work.proof", ["work_id": work, "machine": nil as String?])
+        case .workReview(let work, let limit, let after, let machine):
+            TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
+        case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
         case .sessionContinuity(let session, let task, let machine):
             TaggedFields("session.continuity", ["session_id": session, "work_id": task, "machine": machine])
         case .sessionLiveTail(let session, let task, let machine):
@@ -169,7 +172,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryPromote(directory: String, id: String, target: MemoryTarget)
     case memoryRetire(directory: String, id: String)
     /// File Work under `parent`, a repository's Work for top-level; `run` also starts it.
-    case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool)
+    case workCreate(creationID: String, parent: WorkId, title: String?, request: String?, flow: String?, session: String?, run: Bool, follows: WorkFollows?)
     case workComplete(work: WorkId, children: TaskChildPolicy?)
     case workReopen(work: WorkId)
     case workAbandon(work: WorkId)
@@ -237,9 +240,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("memory.promote", ["directory": directory, "id": id, "target": target])
         case .memoryRetire(let directory, let id):
             TaggedFields("memory.retire", ["directory": directory, "id": id])
-        case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run):
+        case .workCreate(let creationID, let parent, let title, let request, let flow, let session, let run, let follows):
             TaggedFields("work.create", ["creation_id": creationID, "parent_id": parent, "title": title,
-                "request": request, "flow": flow, "session_id": session, "run": run])
+                "request": request, "flow": flow, "session_id": session, "run": run, "follows": follows])
         case .workComplete(let work, let children):
             TaggedFields("work.complete", ["work_id": work, "children": children?.rawValue])
         case .workReopen(let work):
@@ -315,14 +318,36 @@ struct TaggedFields {
     }
 }
 
+private extension DecodingError {
+    /// Where decoding stopped, for the log and the Notice: "(missing owned_by_you at body.tasks.0)".
+    var place: String {
+        // An array position names itself "Index 0"; the path says 0.
+        func path(_ context: Context) -> String {
+            if context.codingPath.isEmpty { return "root" }
+            return context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        }
+        return switch self {
+        case .keyNotFound(let key, let context): "(missing \(key.stringValue) at \(path(context)))"
+        case .valueNotFound(_, let context), .typeMismatch(_, let context), .dataCorrupted(let context):
+            "(unexpected value at \(path(context)))"
+        @unknown default: "(unreadable)"
+        }
+    }
+}
+
 /// The output of one read and, for a server response, the build that supplied it.
 public struct ReadOutput: Sendable {
     private let json: RawJSON
-    public var text: String { String(decoding: json.bytes, as: UTF8.self) }
     private let unreadable: String?
+    public var bytes: Data { json.bytes }
+    public var text: String { String(decoding: bytes, as: UTF8.self) }
 
     public init(_ text: String) {
-        self.init(RawJSON(Data(text.utf8)))
+        self.init(Data(text.utf8))
+    }
+
+    public init(_ bytes: Data) {
+        self.init(RawJSON(bytes))
     }
 
     init(_ json: RawJSON, unreadable: String? = nil) {
@@ -347,7 +372,7 @@ public struct RegistryQuery: Sendable {
     private let serve: @Sendable (ServedRead) async throws -> ReadOutput
     private let change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
     private let operate: @Sendable (ServerOperation) async throws -> RawJSON
-    private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
+    private let observeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)?
 
     public init(
         serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in
@@ -359,7 +384,7 @@ public struct RegistryQuery: Sendable {
         operate: @escaping @Sendable (ServerOperation) async throws -> RawJSON = { _ in
             throw RegistryQueryError("This operation requires a Machine server")
         },
-        subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+        subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil,
         run: @escaping RegistryRunner = { args, _ in
             throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
         }
@@ -449,24 +474,29 @@ public struct RegistryQuery: Sendable {
     }
 
     public func workProof(work: String) async throws -> WorkProof {
-        try await serve(.workProof(work: work)).decode(WorkProof.self)
+        try await serve(.workProof(work: work, machine: nil)).decode(WorkProof.self)
     }
 
-    /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
-    public func subscribeSessionTranscript(id: String, task: String?, machine: String? = nil) throws -> LineSubscription {
-        try subscribe(.sessionTranscript(id: id, task: task, before: nil, machine: machine))
+    public func subscribeSessionTranscript(
+        id: String, task: String?, machine: String? = nil
+    ) throws -> ServerWatch<SubscriptionFrame<SessionTranscriptPage>> {
+        try watch(.sessionTranscript(id: id, task: task, before: nil, machine: machine))
     }
 
     public func sessionContinuity(session: String, task: String?) async throws -> SessionContinuity {
         try await serve(.sessionContinuity(session: session, task: task)).decode(SessionContinuity.self)
     }
 
-    public func subscribeSessionContinuity(session: String, task: String?, machine: String? = nil) throws -> LineSubscription {
-        try subscribe(.sessionContinuity(session: session, task: task, machine: machine))
+    public func subscribeSessionContinuity(
+        session: String, task: String?, machine: String? = nil
+    ) throws -> ServerWatch<SubscriptionFrame<SessionContinuity>> {
+        try watch(.sessionContinuity(session: session, task: task, machine: machine))
     }
 
-    public func subscribeSessionLiveTail(session: String, task: String?, machine: String? = nil) throws -> LineSubscription {
-        try subscribe(.sessionLiveTail(session: session, task: task, machine: machine))
+    public func subscribeSessionLiveTail(
+        session: String, task: String?, machine: String? = nil
+    ) throws -> ServerWatch<SubscriptionFrame<SessionLiveTail>> {
+        try watch(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
     public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
@@ -486,13 +516,13 @@ public struct RegistryQuery: Sendable {
                                                  machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
-    public func watchMemory(directory: String, args: MemoryListArgs) throws -> LineSubscription {
-        try subscribe(.memoryLs(directory: directory, args: args))
+    public func watchMemory(directory: String, args: MemoryListArgs) throws -> ServerWatch<SubscriptionFrame<WorkMemoryReading>> {
+        try watch(.memoryLs(directory: directory, args: args))
     }
 
-    private func subscribe(_ read: ServedRead) throws -> LineSubscription {
+    private func watch<Value: Decodable & Sendable>(_ read: ServedRead) throws -> ServerWatch<SubscriptionFrame<Value>> {
         guard let observeRead else { throw RegistryQueryError("Live observation is unavailable on this transport") }
-        return observeRead(read)
+        return observeRead(read).frames(Value.self)
     }
 
     /// Every selectable Graph with the topology it would capture, via the shared loader.
@@ -525,9 +555,10 @@ public struct RegistryQuery: Sendable {
         try await serve(.steerGet(steer: steerID, task: task)).decode(Steer?.self)
     }
 
-    /// The saved steer as `SubscriptionFrame<Steer>` lines.
-    public func subscribeSteer(steerID: String, task: String?, machine: String? = nil) throws -> LineSubscription {
-        try subscribe(.steerGet(steer: steerID, task: task, machine: machine))
+    public func subscribeSteer(
+        steerID: String, task: String?, machine: String? = nil
+    ) throws -> ServerWatch<SubscriptionFrame<Steer>> {
+        try watch(.steerGet(steer: steerID, task: task, machine: machine))
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

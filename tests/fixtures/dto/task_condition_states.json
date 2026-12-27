@@ -78,10 +78,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   "completed": {
@@ -378,9 +374,6 @@
     "graph_source": null,
     "lifecycle": "done",
     "working_group": null,
-    "selection_states": [
-      "done"
-    ],
     "breakpoint_arrival": null
   },
   "stale": {
@@ -642,11 +635,6 @@
     "graph_source": null,
     "lifecycle": "moving",
     "working_group": "active",
-    "selection_states": [
-      "open",
-      "moving",
-      "working"
-    ],
     "breakpoint_arrival": null
   },
   "unavailable": {
@@ -752,11 +740,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "open",
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   "user_wait": {
@@ -1019,11 +1002,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "open",
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   "dirty": {
@@ -1129,11 +1107,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "open",
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   "authored_commits": {
@@ -1425,11 +1398,6 @@
     "graph_source": null,
     "lifecycle": "unstarted",
     "working_group": null,
-    "selection_states": [
-      "open",
-      "unstarted",
-      "backlog"
-    ],
     "breakpoint_arrival": null
   },
   "breakpoint": {
@@ -1534,12 +1502,6 @@
     "pr": null,
     "graph_source": null,
     "lifecycle": "active",
-    "selection_states": [
-      "open",
-      "active",
-      "working",
-      "breakpoint"
-    ],
     "working_group": null,
     "breakpoint_arrival": null
   }

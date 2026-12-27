@@ -6,6 +6,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -52,6 +53,32 @@ pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Re
     exclude(checkout)?;
     create_file(checkout, &path, bytes)?;
     Ok(path)
+}
+
+pub(crate) fn is_compiled_page(path: &Path) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            name.ends_with(".html") && !name.ends_with(".page.html")
+        })
+}
+
+pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
+    let (files, _) = relative_files(root)?;
+    let mut pages = Vec::new();
+    for file in files.into_iter().filter(|file| is_compiled_page(file)) {
+        let path = Path::new(DIRECTORY).join(file);
+        match fs::symlink_metadata(root.join(&path)) {
+            Ok(meta) if meta.is_file() => {
+                pages.push((path.to_string_lossy().into_owned(), meta.mtime()))
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(pages)
 }
 
 pub(crate) fn paths(checkout: &Path) -> io::Result<(Vec<String>, bool)> {

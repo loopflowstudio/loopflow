@@ -9,6 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use loopflow::server::wire::{
     ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
+use loopflow_definitions::builtins::PAGE_DEFAULT_THEME_CSS;
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -506,7 +507,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         assert_eq!(stamp["operations"].as_array().unwrap().len(), 1, "{stamp}");
         let declared = |title, parent_id: &str, run| serde_json::json!({
             "kind": "work.create", "creation_id": "create-1", "parent_id": parent_id, "title": title,
-            "request": null, "flow": null, "session_id": null, "run": run,
+            "request": null, "flow": null, "session_id": null, "run": run, "follows": null,
         });
         for denied in [
             request(serde_json::json!({"kind": "page.url", "path": page})),
@@ -636,6 +637,7 @@ fn page_build_compiles_map_with_live_file_panels() {
     );
     let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
     for expected in [
+        PAGE_DEFAULT_THEME_CSS,
         "data-show=\"node:work\"",
         "data-lf-edges=",
         "pub struct Work;",
@@ -981,11 +983,8 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Add a repository theme and a custom component override.
     fs::create_dir_all(repo.path().join(".lf/components/callout")).unwrap();
-    fs::write(
-        repo.path().join(".lf/theme.css"),
-        ":root { --lf-accent: #123456; }\n",
-    )
-    .unwrap();
+    let theme_override = ":root { --lf-accent: #123456; }\n";
+    fs::write(repo.path().join(".lf/theme.css"), theme_override).unwrap();
     fs::write(
         repo.path().join(".lf/components/callout/template.html"),
         "<aside class=\"custom-callout\"><strong>{{label}}</strong><slot></slot></aside>",
@@ -1119,8 +1118,8 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Theme, component override, and builtin decision component.
     assert!(
-        html.contains("--lf-accent: #123456;"),
-        "missing repo .lf/theme.css"
+        html.contains(&format!("{PAGE_DEFAULT_THEME_CSS}{theme_override}")),
+        "expected .lf/theme.css after the built-in theme"
     );
     assert!(
         html.contains("custom-callout"),

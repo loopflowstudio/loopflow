@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::OpenHost;
 use loopflow_execution::transport::local_directory_report;
 
-use loopflow_execution::terminal_host::{rex_command, rex_endpoint, RexLocation};
+use loopflow_execution::terminal_host::{rex_call, rex_endpoint, RexLocation};
 
 #[derive(Debug, Clone)]
 pub(super) struct Rex {
@@ -43,15 +43,15 @@ impl Rex {
     }
 
     fn call(&self, method: &str, args: Value) -> Result<Value> {
-        let mut command = rex_command(
+        rex_call(
             self.caller
                 .as_ref()
                 .and_then(|caller| caller.bin_dir.as_deref()),
-        );
-        command.args(["--autostart=false", "--timeout", "2s", "-S", &self.server]);
-        command.args(["api", "call", method, &serde_json::to_string(&args)?]);
-        let output = super::run_host(command, "Rex").with_context(|| format!("Rex {method}"))?;
-        serde_json::from_str(&output).context("Rex reply is unreadable; outcome is unknown")
+            &self.server,
+            "2s",
+            method,
+            args,
+        )
     }
 
     /// The current viewer's Rex, else the caller's terminal, else `--server`.

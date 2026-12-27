@@ -26,6 +26,10 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `work_pins` — **leaving → LOO-1274, single_writer_run_session_steer_move**: work_id, pinned_at
 - `work_settings`: work_id, key, value_json, updated_at, cleared_at
 
+## Review
+
+- `work_follow_ups`: work_id, follows_work_id, kind, created_at
+
 ## Tracker Project
 
 - `project_changes`: order_effects_json, seq, id, project_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged

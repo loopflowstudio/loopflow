@@ -8,6 +8,22 @@ import Testing
 @MainActor
 @Suite("Work window frame invariants")
 struct WindowFrameInvariantTests {
+    @Test(arguments: InterfaceDensity.allCases)
+    func crewUsesNoSpaceWhenEmptyAndScrollsAfterFiveRows(_ density: InterfaceDensity) {
+        func height(_ count: Int, expanded: Bool) -> CGFloat {
+            let drawer = CrewDrawer(Array(0..<count), id: \.self, facts: [.init("\(count) working")],
+                                    expanded: .constant(expanded)) { index in
+                CrewRow("Task \(index)", mark: .hollow, sentence: "Running tests.") {}
+            }
+            return NSHostingView(rootView: drawer.environment(\.interfaceDensity, density).frame(width: 400)).fittingSize.height
+        }
+        let header = density.rowHeight + Mark.hairline
+        #expect(height(0, expanded: true) == 0)
+        #expect(height(30, expanded: false) == header)
+        #expect(height(2, expanded: true) == header + 2 * density.rowHeight)
+        #expect(height(30, expanded: true) == header + 5 * density.rowHeight)
+    }
+
     @Test func repositoriesClearTheTitleBarWithOnlyOneStage() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -18,7 +34,7 @@ struct WindowFrameInvariantTests {
                              snapshot: try PortfolioFixture(largeCatalog: false).snapshot, localMachineId: "desk")
         let store = RepositoriesStore(work: work)
         await store.refresh()
-        let view = RepositoriesWindowView(store: store, showWorkWindow: {}, settings: .constant(.init()))
+        let view = RepositoriesWindowView(store: store, settings: .constant(.init()))
         for width in [1180, 820] {
             let size = CGSize(width: width, height: 720)
             let frame = try FrameCapture(view, size: size, theme: .dark, density: .compact)
@@ -54,10 +70,10 @@ struct WindowFrameInvariantTests {
         LoopflowDesign.bootstrapLoopflowApp()
         for failure in [nil, "Stream closed."] {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk, workListFailure: failure) { fixture in
-                let store = try #require(fixture.page)
-                let health = WorkHealthSummary(machines: store.machines)
+                let workWindow = try #require(fixture.page)
+                let health = WorkHealthSummary(machines: workWindow.store.machines)
                 #expect(health.machineCount == (lowDisk ? 2 : 0))
-                switch WorkTopBarView(store: store).location {
+                switch WorkTopBarView(window: workWindow).location {
                 case .runningHead(let crumbs, _):
                     #expect(failure == nil)
                     #expect(crumbs.first?.title == "Portfolio")
@@ -66,10 +82,10 @@ struct WindowFrameInvariantTests {
                 }
 
                 for collapsed in [false, true] {
-                    if collapsed { WorkAction.sidebar.perform(store) }
+                    if collapsed { WorkAction.sidebar.perform(workWindow) }
                     for density in InterfaceDensity.allCases {
                         for viewport in WorkWindowViewport.allCases {
-                            let view = WorkWindowView(store: store, deck: fixture.deck)
+                            let view = WorkWindowView(window: workWindow)
                             let name = "lowDisk=\(lowDisk), alert=\(failure != nil), collapsed=\(collapsed), \(density), \(viewport)"
                             let frame = try FrameCapture(view, size: viewport.size, theme: .dark, density: density)
                             let header = try frame.rect(.header)
@@ -80,6 +96,7 @@ struct WindowFrameInvariantTests {
                             let firstStageY = stage.minY
                             #expect(header.height == OffscreenSnapshot.windowMetrics.topInset, "\(name)")
                             #expect(firstStageY == header.maxY, "\(name)")
+                            #expect(stage.maxX == viewport.size.width - Spacing.gutter, "\(name)")
                             #expect(try frame.guttersMatch(stage: stage, checkLeading: collapsed), "\(name)")
                             if split {
                                 let brief = try #require(stages.max { $0.minX < $1.minX })
@@ -95,8 +112,8 @@ struct WindowFrameInvariantTests {
                                 #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm, "\(name)")
                                 #expect(header.contains(toggle), "\(name)")
                             } else {
-                                let search = try frame.rect(.sidebarFirstControl)
-                                #expect(search.minY == firstStageY, "\(name)")
+                                let control = try frame.rect(.sidebarFirstControl)
+                                #expect(control.minY == firstStageY, "\(name)")
                                 let sidebarGutter = CGRect(x: stage.minX - Spacing.gutter, y: firstStageY,
                                                            width: Spacing.gutter, height: stage.height)
                                 #expect(try frame.matchesDesk(in: sidebarGutter), "Sidebar: \(name)")
@@ -111,30 +128,53 @@ struct WindowFrameInvariantTests {
         }
     }
 
+    @Test func scopeHeaderMeetsTheStageAtBothDensities() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
+            let wave = try #require(workWindow.store.projection.scopeParent(of: task))
+            let repo = try #require(workWindow.store.projection.scopeParent(of: wave))
+            for scope in [repo, wave] {
+                workWindow.setScope(scope)
+                for density in InterfaceDensity.allCases {
+                    let view = WorkWindowView(window: workWindow)
+                    let frame = try FrameCapture(view, size: WorkWindowViewport.narrow.size, theme: .dark, density: density)
+                    let control = try frame.rect(.sidebarFirstControl)
+                    let stage = try #require(frame.anchors[.stage]?.first)
+                    #expect(control.minY == stage.minY)
+                    let toggle = try frame.rect(.sidebarToggle)
+                    #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm)
+                    #expect(toggle.maxY <= control.minY)
+                }
+            }
+        }
+    }
+
     @Test func shellSpansBothPanesAndParksWithoutLeavingAStage() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            store.companion(for: store.canvas).checkout = store.projection.checkouts(for: store.canvas).first
-            let window = WorkWindowView(store: store, deck: fixture.deck)
+            let workWindow = try #require(fixture.page)
+            workWindow.companion(for: workWindow.canvas).checkout = workWindow.store.projection.checkouts(for: workWindow.canvas).first
+            let window = WorkWindowView(window: workWindow)
             @MainActor func stages(_ viewport: WorkWindowViewport) throws -> [CGRect] {
                 let frame = try FrameCapture(window, size: viewport.size, theme: .dark, density: .compact)
                 let panes = try #require(frame.anchors[.stage])
-                let search = try frame.rect(.sidebarFirstControl)
-                #expect(search.minY == panes.map(\.minY).min())
+                let control = try frame.rect(.sidebarFirstControl)
+                #expect(control.minY == panes.map(\.minY).min())
                 return panes.sorted { $0.minY < $1.minY }
             }
-            WorkAction.shell.perform(store)
+            WorkAction.shell.perform(workWindow)
             let panes = try stages(.wide)
             try #require(panes.count == 3)
             let top = panes[0].union(panes[1])
             #expect(panes[2].minY - top.maxY == Spacing.gutter)
             #expect(panes[2].minX == top.minX && panes[2].width == top.width)
             #expect(try stages(.narrow).count == 1)
-            WorkAction.zoom.perform(store)
+            WorkAction.zoom.perform(workWindow)
             #expect(try stages(.wide).count == 1)
-            WorkAction.zoom.perform(store)
-            WorkAction.shell.perform(store)
+            WorkAction.zoom.perform(workWindow)
+            WorkAction.shell.perform(workWindow)
             #expect(try stages(.wide).count == 2)
         }
     }
@@ -142,12 +182,12 @@ struct WindowFrameInvariantTests {
     @Test func openBesideSharesTheSessionStageAndKeepsItsGutter() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let selection = try #require(store.canvas.selection)
-            let sessions = store.projection.chatSessions(for: selection)
+            let workWindow = try #require(fixture.page)
+            let selection = try #require(workWindow.canvas.selection)
+            let sessions = workWindow.store.projection.chatSessions(for: selection)
             let panes = try #require(fixture.deck.existingPanes(for: selection))
             let other = try #require(sessions.first { $0 != panes.focused })
-            let window = WorkWindowView(store: store, deck: fixture.deck)
+            let window = WorkWindowView(window: workWindow)
             @MainActor func capture() throws -> FrameCapture {
                 try FrameCapture(window, size: WorkWindowViewport.wide.size, theme: .dark, density: .compact)
             }
@@ -271,7 +311,8 @@ struct FrameCapture {
         let minX = Int(ceil(pixels.minX)), maxX = Int(floor(pixels.maxX))
         let minY = Int(ceil(pixels.minY)), maxY = Int(floor(pixels.maxY))
         try #require(minX >= 0 && minY >= 0 && minX < maxX && minY < maxY
-                     && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh)
+                     && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh,
+                     "Gutter \(gutter) outside \(bitmap.size)")
         for y in minY..<maxY {
             for x in minX..<maxX {
                 let actual = try pixel(x: x, y: y)

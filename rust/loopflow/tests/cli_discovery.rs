@@ -1634,8 +1634,8 @@ fn grouped_work_help_matches_both_entry_points() {
     assert_eq!(
         commands,
         [
-            "ls", "show", "diff", "wait", "create", "update", "link", "complete", "reopen",
-            "abandon", "attend", "unattend", "claim", "unassign", "move"
+            "ls", "show", "review", "diff", "wait", "create", "update", "link", "complete",
+            "reopen", "abandon", "attend", "unattend", "claim", "unassign", "move"
         ]
     );
     assert!(!work.contains("Task") && !work.contains("Wave"));

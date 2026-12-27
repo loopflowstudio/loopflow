@@ -15,7 +15,6 @@ extension WorkExecution {
 struct RepositoryWaiting: View {
     let store: RepositoriesStore
     let repository: WorkId
-    let showWorkWindow: () -> Void
     @State private var showAll = false
 
     private var work: WorkStore { store.work }
@@ -33,8 +32,7 @@ struct RepositoryWaiting: View {
                 let id = report.value.workId
                 HStack(spacing: Spacing.xs) {
                     title(id) {
-                        work.navigate(to: .init(place: .work(id)))
-                        showWorkWindow()
+                        work.route(.init(place: .work(id)))
                     }
                     if let action = report.value.resumeTitle {
                         Button(action) { Task { await store.resume(report) } }
@@ -57,9 +55,7 @@ struct RepositoryWaiting: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.xs) {
                 title(item.work) {
-                    if case .stop(let stop) = item { work.focusCheckpoint(stop) }
-                    else { work.openWaiting(item) }
-                    showWorkWindow()
+                    work.openWaiting(item)
                 }
                 if case .stop(let stop) = item {
                     Button(expanded ? "Close" : "Reply") {
@@ -69,9 +65,8 @@ struct RepositoryWaiting: View {
                 }
             }
             if expanded, case .stop(let stop) = item {
-                WorkCheckpointDock(store: work, stop: stop, focusRequest: nil) {
-                    work.focusCheckpoint(stop)
-                    showWorkWindow()
+                WorkCheckpointDock(store: work, notices: store.notices, stop: stop, focusRequest: nil) {
+                    work.openWaiting(.stop(stop))
                 }
             } else {
                 MetaText(item.sentence)

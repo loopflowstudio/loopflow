@@ -34,6 +34,55 @@ struct RepositoriesTests {
         #expect(TokenCount.usedSentence(usage.unattributed.days30.totals) == "No tokens used")
     }
 
+    @MainActor @Test func placeRowOnlyPlotsHoursWithMeasuredTokens() throws {
+        func charts(_ bars: [UsageButterfly.Bar?]) throws -> Int {
+            try PlaceRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count
+        }
+        #expect(try charts([]) == 0)
+        #expect(try charts([nil]) == 0)
+        #expect(try charts([nil, .init(above: 0, below: 0)]) == 0)
+        #expect(try charts([nil, .init(above: 0, below: 1)]) == 1)
+        #expect(try charts([.init(above: 1, below: 0), nil]) == 1)
+    }
+
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func sidebarAndRepositoriesShareOneReadButOnlyTheWindowKeepsStaleUsage() async throws {
+        let transport = try WorkFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: try PortfolioFixture(largeCatalog: false).snapshot)
+        let store = RepositoriesStore(work: work)
+        let series = try PortfolioFixture.usage()
+        let (starts, started) = AsyncStream<Void>.makeStream()
+        let (replies, reply) = AsyncStream<Void>.makeStream()
+        await transport.handleUsageReads {
+            started.yield(())
+            for await _ in replies {}
+            return series
+        }
+        #expect(work.usageByRepository.isEmpty)
+        let sidebar = Task { await work.observeRepositoryUsage() }
+        var iterator = starts.makeAsyncIterator()
+        await iterator.next()
+        sidebar.cancel()
+        Task { @MainActor in reply.finish() }
+        await store.refresh()
+        await sidebar.value
+        #expect(await transport.usageReadCount == 1)
+        #expect(work.repositoryUsage.current == series)
+        let hours = try #require(work.usageByRepository[WorkId("repo_one")]?.series.hours24)
+        #expect(hours.bars.count == 24)
+        #expect(hours.bars.compactMap { $0 } == [.init(above: 150, below: 3)])
+        #expect(work.usageByRepository[WorkId("missing")] == nil)
+        #expect(store.order.first == WorkId("repo_one"))
+
+        await transport.handleUsageReads { throw URLError(.notConnectedToInternet) }
+        await store.refresh()
+        #expect(work.repositoryUsage.failure != nil)
+        #expect(work.repositoryUsage.value == series)
+        #expect(work.usageByRepository.isEmpty)
+    }
+
     @MainActor @Test func magnificationFitsTheLargestLowerWingAcrossAllBuckets() {
         for (below, expected) in [(5.0, 10.0), (10, 5), (25, 2), (50, 1), (100, 0.5)] {
             let bars: [UsageButterfly.Bar?] = [
@@ -150,9 +199,10 @@ extension RepositoriesTests {
         let work = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot, localMachineId: "desk")
         var opened = false
         work.openRepositoriesWindow = { opened = true }
-        work.switcher.open(.search, in: work)
-        work.switcher.text = "Open Repositories"
-        work.switcher.commit(in: work)
+        let window = work.window()
+        window.switcher.open(.search, in: window)
+        window.switcher.text = "Open Repositories"
+        window.switcher.commit(in: window)
         #expect(opened)
         let store = RepositoriesStore(work: work)
         await store.refresh()
@@ -217,8 +267,10 @@ extension RepositoriesTests {
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: machine)
         let store = RepositoriesStore(work: work)
         let repository = try #require(snapshot.work?.works.first(where: \.isRepository)?.id)
-        var opened = false
-        let rows = RepositoryWaiting(store: store, repository: repository) { opened = true }
+        let all = work.window()
+        let window = work.window(for: WorkWindowID())
+        window.setScope(repository)
+        let rows = RepositoryWaiting(store: store, repository: repository)
         try rows.inspect().find(button: "Reply").tap()
         let dock = try rows.inspect().find(WorkCheckpointDock.self)
         let stop = try dock.actualView().stop
@@ -231,8 +283,8 @@ extension RepositoriesTests {
         }
         #expect(await transport.checkpointWrites == [stop.answerRequest("hold")])
         try dock.actualView().steer()
-        #expect(opened && work.canvas.selection == .work(stop.work))
-        #expect(work.checkpointTarget(for: stop.work)?.id == stop.id)
+        #expect(all.canvas == .portfolio && window.canvas.selection == .work(stop.work))
+        #expect(window.checkpointTarget(for: stop.work)?.id == stop.id)
 
         snapshot.machines[machine]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
         let offline = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)

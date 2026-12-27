@@ -4,7 +4,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -83,12 +83,14 @@ impl FactWatcher for tokio::sync::Notify {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Fact {
     FileAccess,
+    ScratchPages(PathBuf),
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
     GitTracked(PathBuf, PathBuf, PathBuf),
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
+    RegularText(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
     CanonicalPath(PathBuf),
@@ -128,6 +130,7 @@ struct FileMetadata {
 #[derive(Debug, Clone)]
 enum Answer {
     FileAccess(Option<FileAccess>),
+    ScratchPages(Result<Vec<(String, i64)>, Failure>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -155,6 +158,7 @@ impl PartialEq for Answer {
                 a.status == b.status && a.stdout == b.stdout && a.stderr == b.stderr
             }
             (Self::Output(Err(a)), Self::Output(Err(b))) => a == b,
+            (Self::ScratchPages(a), Self::ScratchPages(b)) => a == b,
             (Self::CheckoutFiles(a), Self::CheckoutFiles(b)) => a == b,
             (Self::FileAccess(a), Self::FileAccess(b)) => a == b,
             (Self::File(a), Self::File(b)) => a == b,
@@ -241,7 +245,9 @@ impl Fact {
             | Self::Directory(path)
             | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
+            Self::RegularText(path, _) | Self::Metadata(path) | Self::CanonicalPath(path) => {
+                Some(stat_stamp(path, true))
+            }
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
             Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
@@ -270,6 +276,9 @@ impl Fact {
 
     fn observe(&self) -> Answer {
         match self {
+            Self::ScratchPages(path) => {
+                Answer::ScratchPages(retained(crate::git::scratch::compiled_pages(path)))
+            }
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
             }
@@ -304,6 +313,22 @@ impl Fact {
                 let mut bytes = Vec::new();
                 file.take(*limit as u64).read_to_end(&mut bytes)?;
                 Ok((size, bytes))
+            })())),
+            Self::RegularText(path, limit) => Answer::File(retained((|| {
+                // Refuse symlinks at open time and never wait on a substituted FIFO.
+                let file = std::fs::File::options()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                let mut text = String::new();
+                file.take(*limit as u64 + 1).read_to_string(&mut text)?;
+                if text.len() > *limit {
+                    return Err(io::ErrorKind::FileTooLarge.into());
+                }
+                Ok(text)
             })())),
             Self::Metadata(path) => {
                 let link = std::fs::symlink_metadata(path);
@@ -1360,6 +1385,13 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
 }
 
+pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<(String, i64)>> {
+    let Answer::ScratchPages(answer) = read(Fact::ScratchPages(absolute(path))) else {
+        unreachable!("scratch pages returns compiled pages")
+    };
+    restored(answer)
+}
+
 pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<TaskFileInventory>> {
     let Answer::CheckoutFiles(answer) = read(Fact::CheckoutFiles(absolute(path))) else {
         unreachable!("checkout files returns an inventory")
@@ -1412,6 +1444,13 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<PathBuf>> {
 pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)> {
     let Answer::Bytes(answer) = read(Fact::Bytes(absolute(path), limit)) else {
         unreachable!("file returns bytes")
+    };
+    restored(answer)
+}
+
+pub(crate) fn regular_file_text(path: &Path, limit: usize) -> io::Result<String> {
+    let Answer::File(answer) = read(Fact::RegularText(absolute(path), limit)) else {
+        unreachable!("regular file returns text")
     };
     restored(answer)
 }
@@ -2048,14 +2087,7 @@ mod tests {
     ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch(include_str!("../tests/fixtures/task_activity.sql"))
-            .unwrap();
         store.test_session("session", &crate::session_record::new_artifact_key());
-        store.conn.lock().unwrap().execute("UPDATE agent_sessions SET repo='/repo',task_id='task_22222222222222222222222222222222',wave_id='11111111-1111-1111-1111-111111111111' WHERE id='session'", []).unwrap();
         let attachment = crate::process::attachment::claim_session_attachment(
             &store,
             "session",
@@ -2089,19 +2121,8 @@ mod tests {
         (home, store)
     }
 
-    fn task_available(store: &loopflow_storage::sqlite::SqliteStore) -> bool {
-        let task =
-            loopflow_model::durable::TaskId::from_raw("task_22222222222222222222222222222222");
-        crate::store::selections::task_activity(store, "/repo")
-            .unwrap()
-            .get(&task)
-            .is_some_and(|states| {
-                states.contains(&loopflow_storage::work::selection::SelectionState::Available)
-            })
-    }
-
     #[test]
-    fn quiet_deadline_repages_sessions_and_task_activity_without_a_write() {
+    fn quiet_deadline_repages_sessions_without_a_write() {
         use crate::session::SessionFilter;
         let (_home, store) = session_projection_fixture(std::process::id());
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
@@ -2112,15 +2133,10 @@ mod tests {
         };
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
-        let read = || {
-            (
-                crate::store::session_projection::session_summaries(&store, &filter, now).unwrap(),
-                task_available(&store),
-            )
-        };
+        let read =
+            || crate::store::session_projection::session_summaries(&store, &filter, now).unwrap();
         let (before, dependencies) = cache.capture(read);
-        assert!(before.0.is_empty());
-        assert!(!before.1);
+        assert!(before.is_empty());
         // Advance the observed deadline deterministically, without advancing SQL.
         let mut advanced = false;
         for (fact, slot) in cache.entries.lock().unwrap().iter() {
@@ -2134,13 +2150,12 @@ mod tests {
         assert!(advanced, "the read must register its quiet deadline");
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
-        assert_eq!(after.0[0].id.as_str(), "session");
-        assert!(after.1);
+        assert_eq!(after[0].id.as_str(), "session");
         assert_eq!(store.revisions().unwrap(), revision);
     }
 
     #[test]
-    fn process_death_invalidates_session_pages_and_task_activity_without_a_write() {
+    fn process_death_invalidates_session_pages_without_a_write() {
         use crate::session::SessionFilter;
         struct Child(std::process::Child);
         impl Drop for Child {
@@ -2169,22 +2184,16 @@ mod tests {
         };
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
-        let read = || {
-            (
-                crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap(),
-                task_available(&store),
-            )
-        };
+        let read =
+            || crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap();
         let (before, dependencies) = cache.capture(read);
-        assert_eq!(before.0.len(), 1);
-        assert!(before.1);
+        assert_eq!(before.len(), 1);
         child.0.kill().unwrap();
         child.0.wait().unwrap();
         cache.refresh_all();
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
-        assert!(after.0.is_empty());
-        assert!(!after.1);
+        assert!(after.is_empty());
         assert_eq!(store.revisions().unwrap(), revision);
     }
 

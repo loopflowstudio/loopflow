@@ -2321,6 +2321,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         let parent_id = repository_work(home.path(), repo.path());
         let request_id = format!("adoption-{served_first}");
         let create = |title: &str, request_id: &str| Write::WorkCreate {
+            follows: None,
             creation_id: request_id.into(),
             parent_id: parent_id.clone(),
             title: Some(title.into()),
@@ -2990,6 +2991,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
         | Read::WorkLinkResolve { .. }
+        | Read::WorkReview { .. }
         | Read::WorkChanges { .. }
         | Read::WorkDiff { .. }
         | Read::WorkLinkList { .. }
@@ -3009,6 +3011,12 @@ fn server_operations_match_their_lf_commands() {
                     work_id: served_task(home.path()),
                 },
 
+                Read::WorkReview {
+                    work_id: served_task(home.path()),
+                    machine: None,
+                    landed_limit: None,
+                    landed_after: None,
+                },
                 Read::WorkChanges {
                     head: None,
                     work_id: served_task(home.path()),
@@ -3954,6 +3962,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     support::seed_store(home.path());
     let server = Server::start(repo.path(), home.path());
     let change = Write::WorkCreate {
+        follows: None,
         creation_id: "lost-answer".into(),
         parent_id: repository_work(home.path(), repo.path()),
         title: Some("One Task".into()),
@@ -4065,6 +4074,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     );
     // An unrelated Task graph cannot confirm this creation's interrupted launch.
     let input = loopflow_execution::engine::creation::TaskCreation {
+        follows: None,
         directory: repo.path().canonicalize().unwrap(),
         title: Some("One Task".into()),
         request: None,
@@ -4560,4 +4570,157 @@ fn work_reads_with_absent_or_empty_history() {
         cli(&["session", "ls", "--json"]);
         check_work();
     }
+}
+
+#[test]
+fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_model::contract::{FollowUpKind, WorkFollows, WorkReview};
+    use loopflow_model::id::WorkId;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new();
+    let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let root = served_task(home.path());
+    let repository = WorkId::parse(fixture.task.repository_id.as_str()).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
+    let db = rusqlite::Connection::open(&fixture.database).unwrap();
+    let child = || {
+        store
+            .create_task(&loopflow_execution::work::task::NewTask {
+                parent_task_id: Some(fixture.task.id.clone()),
+                id: loopflow_execution::durable::TaskId::new(),
+                repository_id: fixture.task.repository_id.clone(),
+                project_id: None,
+                title: "Synced only".into(),
+                description: "Read the brief".into(),
+                due_date: None,
+            })
+            .unwrap()
+            .id
+    };
+    let completed = child();
+    let mut open = [child(), child()];
+    open.sort_by(|a, b| b.as_str().cmp(a.as_str()));
+    let abandoned = child();
+    for (id, number, state, completed_at) in [
+        (root.as_str(), 42, Some("completed"), Some("2026-01-01")),
+        (
+            completed.as_str(),
+            43,
+            Some("completed"),
+            Some("2026-01-02"),
+        ),
+        (open[0].as_str(), 44, Some("started"), None),
+        (open[1].as_str(), 45, Some("started"), None),
+        (child().as_str(), 46, Some("canceled"), None),
+        (child().as_str(), 47, None, None),
+        (abandoned.as_str(), 48, Some("started"), None),
+    ] {
+        let pr = serde_json::json!({
+            "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}")
+        });
+        db.execute(
+            "UPDATE tasks SET planning_pull_request=?2,planning_state=?3,planning_completed_at=?4 WHERE id=?1",
+            rusqlite::params![id, pr.to_string(), state, completed_at],
+        )
+        .unwrap();
+    }
+    db.execute(
+        "UPDATE tasks SET abandoned_at=1 WHERE id=?1",
+        [abandoned.as_str()],
+    )
+    .unwrap();
+    // A local Jan 3 merge must not outrank the synced Jan 2 completion.
+    db.execute(
+        "UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
+         github_url='https://example.com/pull/42',pr_title='Local detail',pr_body='Summary',
+         merged_at=1767398400,merge_commit='abc' WHERE task_id=?1",
+        [&root],
+    )
+    .unwrap();
+    repo.create_file(".lf/scratch/check/review.html", "<h1>Check</h1>");
+    repo.create_file(".lf/scratch/review.page.html", "Source");
+    repo.create_file(".lf/scratch/notes.md", "Notes");
+    let _server = Server::start(repo.path(), home.path());
+    let review = |after| -> WorkReview {
+        serde_json::from_value(server_read(Read::WorkReview {
+            work_id: root.clone(),
+            machine: None,
+            landed_limit: Some(1),
+            landed_after: after,
+        }))
+        .unwrap()
+    };
+    let first = review(None);
+    assert_eq!(first.pages.len(), 1);
+    assert_eq!(first.pages[0].path, ".lf/scratch/check/review.html");
+    let second = review(first.landed_next);
+    assert_eq!(first.landed[0].work_id.as_str(), open[0].as_str());
+    assert_eq!(second.landed[0].work_id.as_str(), open[1].as_str());
+
+    let latest = review(second.landed_next.clone());
+    assert_eq!(latest.landed.len(), 1);
+    assert_eq!(latest.landed[0].number, 43);
+    assert_eq!(latest.landed[0].brief.as_deref(), Some("Read the brief"));
+    assert!(latest.landed[0].body.is_none());
+    let cursor = latest.landed_next.unwrap();
+    assert_eq!(cursor.as_str(), completed.as_str());
+    let older = review(Some(cursor.clone()));
+    assert_eq!(older.landed.len(), 1);
+    assert_eq!(older.landed[0].work_id, root);
+    assert_eq!(older.landed[0].body.as_deref(), Some("Summary"));
+    assert_eq!(older.landed[0].title, "Local detail");
+    assert_eq!(older.landed[0].landed_at.0, 1767398400);
+    assert_eq!(older.landed[0].merge_commit.as_deref(), Some("abc"));
+    let mut after = older.landed_next.clone();
+    let mut undated = [0; 3];
+    for number in &mut undated {
+        let page = review(after);
+        *number = page.landed[0].number;
+        after = page.landed_next;
+    }
+    assert!(after.is_none());
+    undated.sort();
+    assert_eq!(undated, [46, 47, 48]);
+    let cli: WorkReview = serde_json::from_str(&read(
+        repo.path(),
+        home.path(),
+        &[
+            "work",
+            "review",
+            root.as_str(),
+            "--after",
+            cursor.as_str(),
+            "--limit",
+            "1",
+            "--json",
+        ],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(cli, older);
+
+    let follow = Write::WorkCreate {
+        follows: Some(WorkFollows {
+            work_id: cursor.clone(),
+            kind: FollowUpKind::FollowUp,
+        }),
+        creation_id: "review-follow".into(),
+        parent_id: repository,
+        title: Some("Clarify the brief".into()),
+        request: None,
+        flow: None,
+        session_id: None,
+        run: false,
+    };
+    server_write(follow.clone());
+    server_write(follow);
+    let links = review(second.landed_next).follow_ups;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].follows, cursor);
+    assert_eq!(links[0].title, "Clarify the brief");
+    assert!(review(Some(cursor)).follow_ups.is_empty());
 }

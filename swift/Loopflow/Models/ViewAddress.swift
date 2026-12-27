@@ -63,10 +63,44 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         case brief
         case workflow(machineId: String? = nil)
         case changes(machineId: String? = nil, turn: Turn? = nil)
-        case pages
+        case review
+        case landed(work: WorkId)
         case page(machineId: String, workspace: WorkspaceId?, path: String)
         case files
         case file(machineId: String, workspace: WorkspaceId, path: String, line: Int?, revision: String?)
+
+        private enum Key: String, CodingKey {
+            case brief, workflow, changes, pages, review, landed, page, files, file
+        }
+        private enum Field: String, CodingKey { case work, machineId, workspace, path, turn, line, revision }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            guard fields.allKeys.count == 1, let kind = fields.allKeys.first else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown target"))
+            }
+            let payload = try fields.nestedContainer(keyedBy: Field.self, forKey: kind)
+            switch kind {
+            case .brief: self = .brief
+            case .files: self = .files
+            case .pages, .review: self = .review
+            case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
+            case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
+            case .changes:
+                self = try .changes(machineId: payload.decodeIfPresent(String.self, forKey: .machineId),
+                                    turn: payload.decodeIfPresent(Turn.self, forKey: .turn))
+            case .page:
+                self = try .page(machineId: payload.decode(String.self, forKey: .machineId),
+                                 workspace: payload.decodeIfPresent(WorkspaceId.self, forKey: .workspace),
+                                 path: payload.decode(String.self, forKey: .path))
+            case .file:
+                self = try .file(machineId: payload.decode(String.self, forKey: .machineId),
+                                 workspace: payload.decode(WorkspaceId.self, forKey: .workspace),
+                                 path: payload.decode(String.self, forKey: .path),
+                                 line: payload.decodeIfPresent(Int.self, forKey: .line),
+                                 revision: payload.decodeIfPresent(String.self, forKey: .revision))
+            }
+        }
     }
 }
 

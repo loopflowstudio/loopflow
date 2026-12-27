@@ -98,6 +98,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     task.repo.push();
     let id = uuid::Uuid::new_v4().to_string();
     let change = Change::WorkCreate {
+        follows: None,
         creation_id: id.clone(),
         parent_id: task.repository_work(),
         title: None,
@@ -229,6 +230,7 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     let answer = service
         .connect()
         .request(Operation::Write(Change::WorkCreate {
+            follows: None,
             creation_id: id.clone(),
             parent_id: task.repository_work(),
             title: None,
@@ -1477,14 +1479,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         platform["task"]["id"].as_str().unwrap(),
         "--json",
     ]);
-    let platform_row = legacy["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["task"]["id"] == platform["task"]["id"])
-        .unwrap_or_else(|| panic!("closed Work missing from {legacy}"));
-    assert!(platform_row.get("selection_states").is_some());
-    assert!(closed["tasks"][0].get("selection_states").is_none());
+    assert!(
+        legacy["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["task"]["id"] == platform["task"]["id"]),
+        "closed Work missing from {legacy}"
+    );
 
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[

@@ -420,13 +420,18 @@ struct SettingsWorkflowTests {
             await checks.refresh(declaration, location: location)
             _ = try pane.inspect().find(text: "builder")
             _ = try pane.inspect().find(text: "Connection error")
+
+            // Seed the ended rental while the fixture server has no SQLite connection.
+            await server.stop()
             _ = try await lf.run([root.appending(path: "loopflow.db").path, """
                 INSERT INTO rentals(id,ondemand,provider,provider_name,by_hand,hardware,usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
                 VALUES('rent_test','code','daytona','fixture',0,'{"vcpus":4,"memory_gb":8,"disk_gb":10,"gpu":null,"spot":false}',
                     '0.24','1.00',4000000000,'ended',1,'\(id)')
                 """], executable: "/usr/bin/sqlite3")
-            await checks.refresh(declaration, location: location)
-            _ = try pane.inspect().find(text: "Ended rental")
+            let restartedLocation = server.location()
+            await checks.refresh(declaration, location: restartedLocation)
+            let restartedPane = MachineConnections(location: restartedLocation, declaration: declaration, connections: checks)
+            _ = try restartedPane.inspect().find(text: "Ended rental")
         } catch { await server.stop(); throw error }
         await server.stop()
     }

@@ -56,14 +56,16 @@ struct LiveWorkTransportTests {
                 try await awaitWorkChange {
                     store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
                 }
-                store.reveal(work)
-                store.selectSidebarWork(work, ordered: store.sidebarEntries.map(\.id), extending: false, toggling: true)
-                await store.triage(.complete)
-                try #require(store.canUndoTriage, "\(store.notices.current?.text ?? "Complete has no receipt")")
+                let window = store.window()
+                window.setScope(store.projection.scopeParent(of: work))
+                window.reveal(work)
+                window.selectSidebarWork(work, ordered: window.sidebarEntries.map(\.id), extending: false, toggling: true)
+                await window.triage(.complete)
+                try #require(window.canUndoTriage, "\(window.notices.current?.text ?? "Complete has no receipt")")
                 #expect(try await store.detail(for: work).work.ended?.reason == .completed)
-                await store.undoTriage()
+                await window.undoTriage()
                 #expect(try await store.detail(for: work).work.ended == nil)
-                #expect(!store.canUndoTriage)
+                #expect(!window.canUndoTriage)
             }
         } catch {
             await server.stop()
@@ -108,11 +110,11 @@ struct LiveWorkTransportTests {
                 let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
                 try await awaitWorkChange { store.projection.work(created)?.title == "Created while observing" }
 
-                let opening = try #require(store.setAttended(true, for: work))
+                let opening = try #require(store.setAttended(true, for: work, notices: NoticeCenter()))
                 #expect(store.attendedWork.contains(work))
                 #expect(await opening.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } == true }
-                let closing = try #require(store.setAttended(false, for: work))
+                let closing = try #require(store.setAttended(false, for: work, notices: NoticeCenter()))
                 #expect(!store.attendedWork.contains(work))
                 #expect(await closing.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }

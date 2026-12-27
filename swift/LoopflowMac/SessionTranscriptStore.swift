@@ -94,7 +94,6 @@ final class SessionTranscriptStore {
 
     private struct Tail {
         let page: SessionTranscriptPage
-        let anchor: String?
         let readAt: Revisions?
         let receivedAt = Date()
         var failure: String?
@@ -217,43 +216,34 @@ final class SessionTranscriptStore {
             guard let stream = try? query.subscribeSessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId) else {
                 do {
                     let page = try await query.sessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId)
-                    if !Task.isCancelled { self?.acceptTail(page, anchor: page.liveTailAnchor, readAt: nil) }
+                    if !Task.isCancelled { self?.acceptTail(page, readAt: nil) }
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
                 }
                 return
             }
             do {
-                for try await bytes in stream.lines {
-                    let (frame, anchor) = try await Self.decodeFrame(bytes)
+                for try await frame in stream.updates {
                     guard let self, !Task.isCancelled else { break }
                     if let reason = frame.unavailable { failed(reason) }
-                    else if let page = frame.body { acceptTail(page, anchor: anchor, readAt: frame.readAt) }
+                    else if let page = frame.body { acceptTail(page, readAt: frame.readAt) }
                     else { failed("The Machine did not return a transcript") }
                 }
                 if !Task.isCancelled { self?.failed("Transcript stream closed") }
             } catch {
-                if !Task.isCancelled {
-                    self?.failed(stream.unreadable() ?? error.localizedDescription)
-                }
+                if !Task.isCancelled { self?.failed(error.localizedDescription) }
             }
-            await stream.cancel()
+            stream.cancel()
         }
     }
 
-    @concurrent
-    private static func decodeFrame(_ bytes: Data) async throws -> sending (SubscriptionFrame<SessionTranscriptPage>, String?) {
-        let frame = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: bytes)
-        return (frame, frame.body?.liveTailAnchor)
-    }
-
-    private func acceptTail(_ page: SessionTranscriptPage, anchor: String?, readAt: Revisions?) {
+    private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
         guard page.sessionId == key.sessionId else {
             failed("The Machine did not return this Session's transcript")
             return
         }
         tailRevision += 1
-        let tail = Tail(page: page, anchor: anchor, readAt: readAt)
+        let tail = Tail(page: page, readAt: readAt)
         cache?.save(.init(receivedAt: tail.receivedAt, page: page))
         if drawable {
             project(tail)
@@ -274,7 +264,7 @@ final class SessionTranscriptStore {
         } else {
             window.replaceTail(page)
             publish(readAt: tail.readAt, receivedAt: tail.receivedAt, failure: tail.failure)
-            liveTail.setTranscriptAnchor(tail.anchor)
+            liveTail.setTranscriptAnchor(page.liveTailAnchor)
         }
     }
 
@@ -344,7 +334,7 @@ final class SessionTranscriptStore {
         do {
             let page = try await query.sessionTranscript(id: key.sessionId, task: key.task, machine: key.machineId)
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
-            acceptTail(page, anchor: page.liveTailAnchor, readAt: nil)
+            acceptTail(page, readAt: nil)
         } catch {
             guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
             failed(error.localizedDescription)

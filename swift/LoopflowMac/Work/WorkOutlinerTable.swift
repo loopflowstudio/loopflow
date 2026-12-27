@@ -67,7 +67,7 @@ extension WorkTreeProjection.PortfolioRow {
 }
 
 struct WorkOutlinerTable: NSViewRepresentable {
-    let store: WorkStore
+    let window: WorkWindow
     let rows: [WorkTreeProjection.PortfolioRow]
     let unbound: [UnboundRow]
     let layout: OutlinerColumnLayout
@@ -99,7 +99,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
         private static let rowId = NSUserInterfaceItemIdentifier("PortfolioRow")
         private static let cellId = NSUserInterfaceItemIdentifier("Portfolio")
         private var content: WorkOutlinerTable
-        private var store: WorkStore { content.store }
+        private var window: WorkWindow { content.window }
         private weak var table: OutlinerTableView?
         private var restoringOffset: Double?
         private var recycled: [OutlinerCell] = []
@@ -107,7 +107,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         init(_ content: WorkOutlinerTable) {
             self.content = content
-            let offset = content.store.restoringVisit.scrollOffsetY
+            let offset = content.window.restoringVisit.scrollOffsetY
             restoringOffset = offset > 0 ? offset : nil
         }
 
@@ -173,7 +173,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 }
             }
             if changed || table.selectedRow == -1 {
-                let cursor = store.portfolioCursor
+                let cursor = window.portfolioCursor
                 let index = cursor.flatMap { place in (0..<next.count).first { next.place(at: $0) == place } }
                 if let index { select(index, scroll: false) }
                 else { table.deselectAll(nil) }
@@ -185,7 +185,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         @objc private func scrolled() {
             guard restoringOffset == nil, let scroll = table?.enclosingScrollView else { return }
-            store.noteScroll(max(0, scroll.contentView.bounds.minY + scroll.contentInsets.top), on: .portfolio)
+            window.noteScroll(max(0, scroll.contentView.bounds.minY + scroll.contentInsets.top), on: .portfolio)
         }
 
         private func restoreScroll() {
@@ -233,20 +233,20 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 return
             }
             let row = content.rows[index]
-            cell.configure(title: row.work.displayName, detail: row.state(in: store.projection, narrow: content.layout.narrow),
-                           layout: content.layout, palette: content.palette, row: row, attended: store.isAttended(row.id))
+            cell.configure(title: row.work.displayName, detail: row.state(in: window.store.projection, narrow: content.layout.narrow),
+                           layout: content.layout, palette: content.palette, row: row, attended: window.store.isAttended(row.id))
             cell.activate = { [weak self, id = row.id] filter in
                 guard let self else { return }
                 table?.window?.makeFirstResponder(table)
                 select(index)
-                if let filter { store.drillDown(id, filter) }
-                else { store.toggleBranch(id) }
+                if let filter { window.drillDown(id, filter) }
+                else { window.toggleBranch(id) }
             }
         }
 
         private func select(_ index: Int, scroll: Bool = true) {
             guard let table, (0..<content.count).contains(index) else { return }
-            store.portfolioCursor = content.place(at: index)
+            window.portfolioCursor = content.place(at: index)
             table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             if scroll {
                 restoringOffset = nil
@@ -257,7 +257,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
         private func open(_ index: Int) {
             guard (0..<content.count).contains(index) else { return }
             select(index, scroll: false)
-            store.navigate(to: .init(place: content.place(at: index)))
+            window.navigate(to: .init(place: content.place(at: index)))
         }
 
         private func handle(_ key: UInt16) -> Bool {
@@ -269,7 +269,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             case 36, 76: open(index)
             case 123, 124:
                 guard content.rows.indices.contains(index) else { return false }
-                if let next = store.moveHorizontally(in: content.rows, from: index, right: key == 124) {
+                if let next = window.moveHorizontally(in: content.rows, from: index, right: key == 124) {
                     select(next)
                 }
             default: return false
@@ -278,25 +278,37 @@ struct WorkOutlinerTable: NSViewRepresentable {
         }
 
         private func menu(at index: Int) -> NSMenu? {
-            guard content.rows.indices.contains(index) else { return nil }
-            let id = content.rows[index].id
-            let attended = store.isAttended(id)
+            guard (0..<content.count).contains(index) else { return nil }
+            let place = content.place(at: index)
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
-                                    action: #selector(changeAttendance(_:)), keyEquivalent: "")
-            item.target = self
-            item.toolTip = store.attendanceHelp(id)
-            item.representedObject = (id, !attended)
-            item.isEnabled = !store.triaging && store.canSetAttended(id)
+            if case .work(let id) = place {
+                let attended = window.store.isAttended(id)
+                let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
+                                        action: #selector(changeAttendance(_:)), keyEquivalent: "")
+                item.target = self
+                item.toolTip = window.store.attendanceHelp(id)
+                item.representedObject = (id, !attended)
+                item.isEnabled = !window.triaging && window.store.canSetAttended(id)
+                menu.addItem(.separator())
+            }
+            for action in window.windowActions(for: place) {
+                let item = menu.addItem(withTitle: action.title, action: #selector(windowAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = action.perform
+            }
             return menu
+        }
+
+        @objc private func windowAction(_ sender: NSMenuItem) {
+            (sender.representedObject as? @MainActor () -> Void)?()
         }
 
         @objc private func changeAttendance(_ sender: NSMenuItem) {
             // The fleet can refresh while the menu is open. Honor the action shown.
             guard let (id, attend) = sender.representedObject as? (WorkId, Bool),
-                  !store.triaging, store.canSetAttended(id) else { return }
-            store.setAttended(attend, for: id)
+                  !window.triaging, window.store.canSetAttended(id) else { return }
+            window.store.setAttended(attend, for: id, notices: window.notices)
         }
     }
 }

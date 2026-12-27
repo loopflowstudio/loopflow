@@ -24,7 +24,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::OnceCell;
 
-use crate::linear::local_identifier;
 use crate::ops::tracker::{TrackerError, TrackerResult};
 use loopflow_storage::planning::{TrackerComment, TrackerEvent, TrackerItem, TrackerProject};
 
@@ -500,7 +499,7 @@ impl AsanaClient {
         Ok(TrackerItem {
             revision: Some(task.modified_at),
             id: id.to_string(),
-            identifier: local_identifier(id),
+            identifier: None,
             branch_name: None,
             url: task.permalink_url,
             name: task.name,

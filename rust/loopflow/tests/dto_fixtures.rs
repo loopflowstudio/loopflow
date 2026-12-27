@@ -194,14 +194,14 @@ fn steer_receipt_requires_its_delivery_and_nullable_machine() {
 }
 
 #[test]
-fn roadmap_requires_shared_lifecycle_and_selection_states() {
+fn roadmap_requires_lifecycle_and_working_group() {
     use loopflow::lf::commands::waves::RoadmapTask;
     let wire: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/task_concepts.json"
     ))
     .unwrap();
     let row = &wire[0]["tasks"][0];
-    for field in ["lifecycle", "selection_states", "working_group"] {
+    for field in ["lifecycle", "working_group"] {
         let mut missing = row.clone();
         missing.as_object_mut().unwrap().remove(field);
         assert!(serde_json::from_value::<RoadmapTask>(missing).is_err());
@@ -770,40 +770,6 @@ fn graph_detail_keeps_its_launched_graph_and_every_step() {
         serde_json::to_value(detail).unwrap(),
         serde_json::from_str::<serde_json::Value>(input).unwrap()
     );
-}
-
-/// Every state Rust can send, so Swift's decoder is tested against all of them.
-#[test]
-fn selection_states_fixture_lists_every_state() {
-    use loopflow_execution::work::selection::SelectionState;
-    fn collect(schema: &serde_json::Value, names: &mut Vec<String>) {
-        match schema {
-            serde_json::Value::Object(fields) => {
-                for (key, value) in fields {
-                    match (key.as_str(), value) {
-                        ("const", serde_json::Value::String(name)) => names.push(name.clone()),
-                        ("enum", serde_json::Value::Array(values)) => names
-                            .extend(values.iter().filter_map(|v| v.as_str().map(str::to_owned))),
-                        _ => collect(value, names),
-                    }
-                }
-            }
-            serde_json::Value::Array(values) => values.iter().for_each(|v| collect(v, names)),
-            _ => {}
-        }
-    }
-    let mut sent = Vec::new();
-    collect(
-        &serde_json::to_value(schemars::schema_for!(SelectionState)).unwrap(),
-        &mut sent,
-    );
-    sent.sort();
-    let mut fixture: Vec<String> = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/dto/selection_states.json"
-    ))
-    .unwrap();
-    fixture.sort();
-    assert_eq!(fixture, sent);
 }
 
 #[test]

@@ -235,6 +235,7 @@ custom branch stays on `origin`.
 lf work ls                                     # open Work in this repository
 lf work ls --all                               # saved My Work tree across repositories (also works outside Git)
 lf work show LOO-12                            # saved brief and live execution here (with active run_id and session_id)
+lf work review flow                            # compiled review pages and landed PRs across the flow subtree
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf usage LOO-12                                # rollup tokens and cost across LOO-12 and its descendants
 lf attend LOO-12                               # attend LOO-12 on its Machine (`lf work attend`; routes checkpoints to you; --json returns WorkExecution)
@@ -319,6 +320,31 @@ Inspect a stopped Run with `lf work show LOO-12` and `lf run show <run-id>`.
 Fix the cause, then run `lf run LOO-12` or `lf run <run-id>` to resume the
 frozen Flow at the stopped step. The Task keeps its
 Workspace, branch, and PR throughout.
+
+### Review pages and landed work
+
+```bash
+lf work review flow --limit 20 --json | jq '{landed: [.landed[].title], landed_next}'
+lf --machine mini work review flow
+```
+
+`lf work review <WORK>` covers the selected Task, Wave or repository and its
+descendants. The [JSON response](../tests/fixtures/dto/contract_work_review.json)
+combines synced landings with details from the answering Machine.
+
+- `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
+  newest first. Source files ending in `.page.html` stay out of the list.
+- `landed` lists Work whose synced PR merged. Open Work comes first, followed
+  by completed Work (newest completion first), then other undated Work.
+  Work ID breaks ties in descending order. Local PR data can refine `landed_at`
+  without changing the order. Without it, `body` and `merge_commit` are null.
+- `landed_next` gives the Work ID to pass to `--after`, or null at the end.
+  `--limit` applies to landings only and defaults to 50, clamped to 1–200.
+- `follow_ups` lists follow-ups and reverts filed on this Machine for the
+  returned landings.
+
+[Loopflow Desktop](surfaces.md#loopflow-desktop) combines these responses
+across live Machines in **Companion → Review** (**⌥⌘5**).
 
 ## Adopt work already in progress
 

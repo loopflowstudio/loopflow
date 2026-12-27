@@ -367,50 +367,57 @@ fn project(
     })
 }
 
-/// The state and sentence of the Work’s primary Run.
+/// The state, sentence and current step of the Work’s primary Run.
 pub(in crate::ops) fn primary_state(
     primary: &loopflow_storage::sqlite::runs::PrimaryPosition,
-) -> Result<(RunState, String)> {
+) -> Result<(RunState, String, Option<String>)> {
     let graph = decode_row(primary.saved.clone())?;
     let latest_attempt = primary.latest_attempt.as_ref();
-    Ok(if let Some((cursor, carrier)) = &graph.run {
+    if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
         use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
-        match crate::process::os_process::run_evidence(latest_attempt, &primary.steps) {
-            Dead if !carrier_may_run(carrier) => {
-                super::read::stopped(&graph.graph.name, Some(&at), latest_attempt)
-            }
-            Unknown if !carrier_may_run(carrier) => (
-                RunState::Running,
-                format!(
-                    "Cannot confirm whether {at} on {} is still running.",
-                    graph.graph.name
+        let (state, sentence) =
+            match crate::process::os_process::run_evidence(latest_attempt, &primary.steps) {
+                Dead if !carrier_may_run(carrier) => {
+                    super::read::stopped(&graph.graph.name, Some(&at), latest_attempt)
+                }
+                Unknown if !carrier_may_run(carrier) => (
+                    RunState::Running,
+                    format!(
+                        "Cannot confirm whether {at} on {} is still running.",
+                        graph.graph.name
+                    ),
                 ),
-            ),
-            Live | Dead | Unknown => (
-                RunState::Running,
-                format!("Running {at} on {}.", graph.graph.name),
-            ),
-        }
-    } else if graph.step == crate::task_graph::END {
-        (
+                Live | Dead | Unknown => (
+                    RunState::Running,
+                    format!("Running {at} on {}.", graph.graph.name),
+                ),
+            };
+        return Ok((state, sentence, Some(at)));
+    }
+    if graph.step == crate::task_graph::END {
+        return Ok((
             RunState::Ended,
             format!("Reached the end of {}.", graph.graph.name),
-        )
-    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() || primary.external_wait {
-        (
-            RunState::Waiting,
-            format!("Waiting at {} on {}.", graph.step, graph.graph.name),
-        )
-    } else {
-        (
-            RunState::Interrupted,
-            format!("{} stopped at {}.", graph.graph.name, graph.step),
-        )
-    })
+            None,
+        ));
+    }
+    let (state, sentence) =
+        if graph.breakpoint.is_some() || graph.released_wait.is_some() || primary.external_wait {
+            (
+                RunState::Waiting,
+                format!("Waiting at {} on {}.", graph.step, graph.graph.name),
+            )
+        } else {
+            (
+                RunState::Interrupted,
+                format!("{} stopped at {}.", graph.graph.name, graph.step),
+            )
+        };
+    Ok((state, sentence, Some(graph.step)))
 }
 
 pub(super) fn validate_agents(

@@ -153,16 +153,10 @@ impl TaskFileInventory {
 }
 
 pub(super) fn is_scratch_page(path: &Path) -> bool {
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".page.html"))
-    {
-        return false;
-    }
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("html"))
+    scratch::is_compiled_page(path)
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
 }
 
 fn match_span(path: &str, query: &str) -> Option<usize> {

@@ -86,7 +86,7 @@ final class WorkFilesTreeStore {
 }
 
 struct WorkFilesView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let companion: WorkCompanionStore
     let files: WorkspaceAddress
     let query: RegistryQuery
@@ -98,9 +98,9 @@ struct WorkFilesView: View {
     @State private var watchAttempt = 0
     @FocusState private var searching: Bool
 
-    init(store: WorkStore, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
+    init(window: WorkWindow, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
         self.bound = bound
-        self.store = store
+        self.window = window
         self.companion = companion
         self.files = files
         self.query = query
@@ -114,8 +114,8 @@ struct WorkFilesView: View {
             } else if let failure = tree.failure {
                 InlineCallout("Live updates unavailable", machine: failure) {
                     Button("Retry") {
-                        if store.isLive(files.machine) { watchAttempt += 1 }
-                        else { store.retryFleet() }
+                        if window.store.isLive(files.machine) { watchAttempt += 1 }
+                        else { window.store.retryFleet() }
                     }
                 }
             }
@@ -123,7 +123,7 @@ struct WorkFilesView: View {
                 HStack {
                     RexIconButton("chevron.left", "Browse files") {
                         companion.checkout = files
-                        store.navigate(to: .init(place: store.canvas, target: .files))
+                        window.navigate(to: .init(place: window.canvas, target: .files))
                     }
                     Text(verbatim: path).lineLimit(1).truncationMode(.middle).font(Typography.meta)
                 }
@@ -158,10 +158,10 @@ struct WorkFilesView: View {
             }
         }
         .padding(Spacing.sm)
-        .task(id: bound && store.isLive(files.machine) ? watchAttempt : nil) {
+        .task(id: bound && window.store.isLive(files.machine) ? watchAttempt : nil) {
             guard bound else { return }
-            if store.isLive(files.machine) { await tree.follow(store.transport) }
-            else { await tree.receive(.unavailable(lastGood: nil, reason: store.machineFreshness(files.machine))) }
+            if window.store.isLive(files.machine) { await tree.follow(window.store.transport) }
+            else { await tree.receive(.unavailable(lastGood: nil, reason: window.store.machineFreshness(files.machine))) }
         }
     }
 
@@ -212,7 +212,7 @@ struct WorkFilesView: View {
     }
 
     private func open(_ path: String) {
-        store.navigate(to: .init(place: store.canvas, target: .file(machineId: files.machine,
+        window.navigate(to: .init(place: window.canvas, target: .file(machineId: files.machine,
             workspace: files.workspace, path: path, line: nil, revision: nil)))
     }
 }

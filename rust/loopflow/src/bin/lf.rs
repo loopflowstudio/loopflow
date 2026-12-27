@@ -1118,6 +1118,11 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Pane {
             issue, subscribe, ..
         } => loopflow::lf::commands::waves::show_task_pane(issue, *subscribe),
+        TaskCommand::Review {
+            issue,
+            limit,
+            after,
+        } => loopflow::lf::commands::work::show_review(repo, issue, *limit, after.as_ref(), json),
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),
@@ -1707,7 +1712,9 @@ fn run() -> anyhow::Result<()> {
                         ..
                     }
                     | Commands::Task {
-                        cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
+                        cmd: TaskCommand::Review { .. }
+                            | TaskCommand::Show { .. }
+                            | TaskCommand::List(_)
                     }
                     | Commands::Worktree {
                         cmd: loopflow::lf::WorktreeCommand::Path { .. }
@@ -2931,6 +2938,7 @@ fn execute_command(
                 cmd @ (TaskCommand::List(_)
                 | TaskCommand::SyncStatus { .. }
                 | TaskCommand::Diff { .. }
+                | TaskCommand::Review { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }),

@@ -1,22 +1,23 @@
-"""Write the generated built-in themes, the prototype's theme table and the website's colors.
+"""Generate the built-in themes, prototype theme table, website and review page CSS.
 
-Each family below is a light and a dark theme; Loopflow Light and Loopflow Dark are
-written by hand and only read here. loopflow.studio is drawn in Loopflow Light. Change a theme by editing its spec and rerunning; never
-edit a generated file.
+Loopflow Light and Loopflow Dark are handwritten. Review pages use both, and
+loopflow.studio uses Loopflow Light. Edit other themes in the specs below.
 
-    uv run python scripts/theme_catalogue.py           # rewrite Catalogue/, desktop-themes.js and theme.css
-    uv run python scripts/theme_catalogue.py --check   # fail if a committed file differs from a fresh run
+    uv run python scripts/theme_catalogue.py           # regenerate all outputs
+    uv run python scripts/theme_catalogue.py --check   # fail on stale outputs
 """
 from __future__ import annotations
 
 import math
 import sys
 from pathlib import Path
+from textwrap import indent
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGUE = ROOT / "swift/LoopflowDesign/Themes/Catalogue"
 PROTOTYPE = ROOT / "design/prototypes/desktop-themes.js"
 WEBSITE = ROOT / "website/static/theme.css"
+PAGE_THEME = ROOT / "rust/loopflow-definitions/src/builtins/page/theme.css"
 HANDWRITTEN = ("Loopflow Light", "Loopflow Dark")
 
 TERMINAL_KEYS = ["background", "foreground", "cursor-color", "cursor-text", "selection-background", "selection-foreground"]
@@ -28,6 +29,7 @@ ROLES = [
     "work-selected-text", "work-selected-secondary-text", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
+    "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
@@ -48,6 +50,14 @@ WEBSITE_ROLES = [
     "border-strong", "border-active", "shadow", "text", "text-secondary", "text-tertiary",
     "link-ink", "accent", "accent-hover", "accent-pressed",
     "accent-text", "accent-ink", "working-ink", "working-fill", "warning-ink", "warning-fill",
+    "failure-ink", "failure-fill", "success-ink", "success-fill",
+]
+
+PAGE_ROLES = [
+    "surface", "surface-muted", "surface-element", "border", "border-strong",
+    "text", "text-secondary", "text-tertiary",
+    "accent", "accent-hover", "accent-text", "accent-ink",
+    "working-ink", "working-fill", "warning-ink", "warning-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill",
 ]
 
@@ -76,10 +86,6 @@ def cr(a, b):
 def mix(a, b, amount):
     """`ThemeRGB.mixed(with:amount:)`: amount of b over a."""
     return hexs(tuple(x * (1 - amount) + y * amount for x, y in zip(rgb(a), rgb(b))))
-
-
-def over(fg, alpha, bg):
-    return mix(bg, fg, alpha)
 
 
 def ok(L, C, h):
@@ -254,8 +260,8 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selection = [over(text, opacity, base) for base in (desk, stage)]
-    insets = [over(text, amount, stage) for amount in (0.05, 0.085)]
+    selection = [mix(base, text, opacity) for base in (desk, stage)]
+    insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
@@ -306,6 +312,18 @@ def generate(spec, dark):
         "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
         "selection-fill": text,
     }
+
+    def diff_fill(seed):
+        highlight = stage
+        for percent in range(1, 101):
+            candidate = mix(stage, seed, percent / 100)
+            if min(cr(text, candidate), cr(secondary, candidate)) < ratio + 0.02:
+                break
+            highlight = candidate
+            if cr(stage, highlight) >= 1.8:
+                break
+        return highlight
+
     for status, hue_name in STATUS_HUE.items():
         c = spec["status_c"] * (2.4 if spec.get("loud") == status else 1)
         if status == "working":
@@ -315,9 +333,13 @@ def generate(spec, dark):
         seed = ok(0.50 if dark else 0.72, fill_chroma, hues[hue_name])
         for step_ in range(45, 0, -1):
             tint = mix(bg, seed, step_ / 100)
-            if cr(tone, tint) >= ratio + 0.02 and cr(text, over(tone, 0.26, tint)) >= ratio + 0.02:
+            if cr(tone, tint) >= ratio + 0.02:
                 break
         roles[status + "-ink"], roles[status + "-fill"] = tone, tint
+        if status == "success":
+            roles["diff-added"] = diff_fill(seed)
+        elif status == "failure":
+            roles["diff-removed"] = diff_fill(seed)
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
 
@@ -387,11 +409,10 @@ def read_theme(path):
     return t
 
 
-def prototype(themes):
+def prototype(themes: list[dict]) -> str:
     """`desktop-themes.js`: the roles the prototypes paint, in the app's order: Loopflow, then by name."""
-    entries = [read_theme(CATALOGUE / name) for name in HANDWRITTEN] + sorted(themes, key=lambda t: t["name"])
     blocks = []
-    for t in entries:
+    for t in themes:
         rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
         rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
         blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
@@ -402,21 +423,68 @@ def prototype(themes):
     return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
 
 
-def website():
+def website(light: dict) -> str:
     """`theme.css`: Loopflow Light's roles and light terminal, the only colors the site has."""
-    t = read_theme(CATALOGUE / "Loopflow Light")
-    rows = [f"    --{role}: {t['roles'][role]};" for role in WEBSITE_ROLES]
-    rows += [f"    --terminal-{key}: {t['term'][key]};" for key in ("background", "foreground")]
-    rows += [f"    --terminal-{i}: {c};" for i, c in enumerate(t["ansi"])]
+    rows = [f"    --{role}: {light['roles'][role]};" for role in WEBSITE_ROLES]
+    rows += [f"    --terminal-{key}: {light['term'][key]};" for key in ("background", "foreground")]
+    rows += [f"    --terminal-{i}: {c};" for i, c in enumerate(light["ansi"])]
     header = "/* Written by scripts/theme_catalogue.py from Loopflow Light; do not edit. */\n"
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
+def _page_root(theme: dict) -> str:
+    roles = theme["roles"]
+    dark = theme["dark"]
+
+    def channels(role: str) -> str:
+        return ", ".join(str(v) for v in bytes.fromhex(roles[role].removeprefix("#")))
+
+    ink = channels("accent-ink")
+    shadow = channels("shadow")
+    tokens = {
+        "bg": roles["background"],
+        **{role: roles[role] for role in PAGE_ROLES},
+        "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
+        "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",
+        "highlight-line": f"rgba({ink}, {0.65 if dark else 0.45})",
+    }
+    if dark:
+        tokens["shadow"] = f"0 10px 30px rgba({shadow}, 0.44)"
+        tokens["shadow-sm"] = f"0 4px 14px rgba({shadow}, 0.30)"
+    else:
+        tokens["shadow"] = f"0 8px 26px rgba({shadow}, 0.14)"
+        tokens["shadow-sm"] = f"0 3px 12px rgba({shadow}, 0.08)"
+        tokens["font-serif"] = '"Old Standard TT", Georgia, "Times New Roman", serif'
+        tokens["font-sans"] = (
+            '"Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, '
+            '"Segoe UI", sans-serif'
+        )
+        tokens["font-mono"] = (
+            '"Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace'
+        )
+    rows = [f"  --lf-{key}: {value};" for key, value in tokens.items()]
+    return ":root {\n" + "\n".join(rows) + "\n}"
+
+
+def page_theme(light: dict, dark: dict) -> str:
+    names = " and ".join(HANDWRITTEN)
+    return f"""/* Written by scripts/theme_catalogue.py from {names}. Do not edit.
+ * Override individual properties in .lf/theme.css. */
+{_page_root(light)}
+
+@media (prefers-color-scheme: dark) {{
+{indent(_page_root(dark), '  ')}
+}}
+"""
+
+
 def outputs():
+    light, dark = (read_theme(CATALOGUE / name) for name in HANDWRITTEN)
     themes = catalogue()
     files = {CATALOGUE / t["name"]: theme_file(t) for t in themes}
-    files[PROTOTYPE] = prototype(themes)
-    files[WEBSITE] = website()
+    files[PROTOTYPE] = prototype([light, dark, *sorted(themes, key=lambda t: t["name"])])
+    files[WEBSITE] = website(light)
+    files[PAGE_THEME] = page_theme(light, dark)
     return files
 
 

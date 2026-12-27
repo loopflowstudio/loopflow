@@ -87,6 +87,19 @@ final class SessionTerminalTests: XCTestCase {
         controller.tapped(tap)
     }
 
+    func testSameNameThemeEditRepaintsOpenTerminal() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        defer { controller.terminal.close(); controller.link.close() }
+        controller.loadViewIfNeeded()
+        for hex in ["eff1f5", "f9eeea"] {
+            let text = "background=\(hex)\nforeground=4c4f69"
+            let theme = try ThemeFile.parse(Data(text.utf8), name: "Catppuccin Latte").theme
+            controller.apply(theme)
+            XCTAssertEqual(controller.view.backgroundColor, UIColor(theme.terminal.background.color))
+        }
+    }
+
     func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
         let (_, client, task) = try await remoteTask()
         let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
@@ -121,7 +134,7 @@ final class SessionTerminalTests: XCTestCase {
     private func terminalDeck(_ carrier: HeldTerminal, panel: MobilePanelDeck.Panel = .chat) async throws
         -> (HeldServer, MobileDeckView, TaskWorkspaceView) {
         let (server, feed, task) = try await startTask(terminal: carrier)
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         root.deck.select(task)
         root.deck.rest(on: panel)
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
@@ -147,9 +160,11 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testTerminalLinkNoticeAndFileSheet() async throws {
+        enum Scene: String { case notice, file, diff }
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
-            for panel in [MobilePanelDeck.Panel.chat, .companion] {
+            for scene in [Scene.notice, .file, .diff] {
+                let panel: MobilePanelDeck.Panel = scene == .notice ? .chat : .companion
                 let carrier = HeldTerminal()
                 let (server, root, workspace) = try await terminalDeck(carrier, panel: panel)
                 defer { workspace.terminal.close(); root.feed.stop() }
@@ -157,8 +172,7 @@ final class SessionTerminalTests: XCTestCase {
                 let view = root.environment(\.scenePhase, .active).environment(\.theme, theme)
                     .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
                     .environment(\.openURL, OpenURLAction { opened = $0; return .handled })
-                let scene = panel == .chat ? "notice" : "file"
-                try await capture(view, name: "terminal-\(scene)-\(theme.name)", width: 375) { window in
+                try await capture(view, name: "terminal-\(scene.rawValue)-\(theme.name)", width: 375) { window in
                     try await self.until { carrier.waiting }
                     try carrier.attach()
                     try await self.until { workspace.terminal.link?.state == .live }
@@ -169,9 +183,11 @@ final class SessionTerminalTests: XCTestCase {
                     let file = "file://machine/checkout/loo-1/AGENTS.md#L12-L15"
                     let output = "\u{1b}[5;1HPull request published\r\n\(url)"
                         + "\u{1b}[9;1H\u{1b}]8;;\(file)\u{7}guide\u{1b}]8;;\u{7}"
+                        + "\u{1b}[11;1Hsrc/changed.swift:42"
                     surface.feed(Data(output.utf8))
                     surface.prepareFrame()
-                    if panel == .chat {
+                    switch scene {
+                    case .notice:
                         self.tap(controller, row: 5)
                         let notice = try XCTUnwrap(root.feed.notices.current)
                         XCTAssertEqual(notice.text, pr)
@@ -179,14 +195,18 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertNil(opened)
                         notice.action?.perform()
                         XCTAssertEqual(opened?.absoluteString, url)
-                    } else {
+                    case .file:
                         self.tap(controller, row: 8)
-                        XCTAssertEqual(workspace.sheet.top, .file(path: "AGENTS.md", line: 12))
+                        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "AGENTS.md", line: 12))
+                        try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
                         try await self.until { workspace.terminal.link == nil }
+                    case .diff:
+                        self.tap(controller, row: 10)
+                        try await self.until { workspace.sheet.top == .diff(path: "src/changed.swift", line: 42) }
                     }
                     try await Task.sleep(for: .milliseconds(500))
                 }
-                if panel == .companion {
+                if scene == .file {
                     let reads = await server.fileReads
                     XCTAssertTrue(reads.contains("AGENTS.md"))
                 }

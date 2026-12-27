@@ -383,7 +383,7 @@ fn fresh_home_sync_reports_unsaved_asana_task() {
 
 #[test]
 fn asana_task_create_mirrors_task_under_its_loopflow_identity() {
-    with_asana(|runtime, _fixture, repo, state| {
+    with_asana(|runtime, fixture, repo, state| {
         let saved = crate::ops::task::task_create(
             repo,
             None,
@@ -400,7 +400,14 @@ fn asana_task_create_mirrors_task_under_its_loopflow_identity() {
             .expect("Task reached Asana")
             .as_str();
         // Asana has no ticket numbers; the Task keeps Loopflow's own identifier.
-        assert!(id.replace('-', "").starts_with(&saved.identifier));
+        assert_eq!(saved.identifier, &id.replace('-', "")[..6]);
+        let detail = fixture
+            .store
+            .sqlite
+            .work_detail(repo.to_str(), None, &saved.identifier)
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.work.tracker.unwrap().identifier, None);
         let task = mirrored(runtime, &state, id);
         assert_eq!(task["name"], "Ship the Asana provider");
         // The Task lives in the team project Loopflow made for the repository.

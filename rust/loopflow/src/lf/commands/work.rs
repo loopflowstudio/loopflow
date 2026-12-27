@@ -69,6 +69,57 @@ pub(super) fn name(directory: &Path, address: &str) -> Result<String> {
     Ok(work_label(&detail(Some(directory), address)?.work))
 }
 
+pub(super) fn review(
+    directory: Option<&Path>,
+    address: &str,
+    limit: Option<u32>,
+    after: Option<&WorkId>,
+) -> Result<loopflow_model::contract::WorkReview> {
+    read_saved(directory, address, |repo, checkout, address| {
+        work::review(repo, checkout, address, limit, after)
+    })
+}
+
+pub fn show_review(
+    directory: &Path,
+    address: &str,
+    limit: Option<u32>,
+    after: Option<&WorkId>,
+    json: bool,
+) -> Result<()> {
+    let review = review(Some(directory), address, limit, after)?;
+    if json {
+        println!("{}", serde_json::to_string(&review)?);
+        return Ok(());
+    }
+    println!("Review pages ({})", review.pages.len());
+    for page in &review.pages {
+        println!(
+            "  {} · {} · {}",
+            page.path, page.work_title, page.workspace_branch
+        );
+    }
+    println!("Landed ({})", review.landed.len());
+    for row in &review.landed {
+        println!("  #{} {} · {}", row.number, row.title, row.url);
+        for link in review
+            .follow_ups
+            .iter()
+            .filter(|link| link.follows == row.work_id)
+        {
+            let kind = match link.kind {
+                loopflow_model::contract::FollowUpKind::Revert => "Revert",
+                _ => "Follow-up",
+            };
+            println!("    {kind} · {} · {}", link.title, link.work_id);
+        }
+    }
+    if let Some(next) = review.landed_next {
+        println!("Show earlier with --after {next}");
+    }
+    Ok(())
+}
+
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(

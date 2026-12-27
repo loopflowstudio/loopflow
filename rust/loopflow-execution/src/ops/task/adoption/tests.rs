@@ -97,6 +97,7 @@ impl Table {
         creation::create(
             &uuid::Uuid::new_v4().to_string(),
             TaskCreation {
+                follows: None,
                 directory: self.repo.path().into(),
                 title: Some(title.into()),
                 request: None,
@@ -119,6 +120,7 @@ impl Table {
         creation::create(
             &uuid::Uuid::new_v4().to_string(),
             TaskCreation {
+                follows: None,
                 directory: self.repo.path().into(),
                 title: Some(title.into()),
                 request: None,
@@ -288,7 +290,11 @@ fn adopting_a_checkout_skips_a_conversation_bound_to_another_task() {
         },
         None,
         None,
-        creation::identity(WORK_CREATE_KIND, "adopt-research", &research, true).unwrap(),
+        loopflow_storage::sqlite::creation::TaskFiling {
+            identity: creation::identity(WORK_CREATE_KIND, "adopt-research", &research, true)
+                .unwrap(),
+            follows: None,
+        },
         crate::task_graph::tests::test_merges,
     )
     .unwrap();

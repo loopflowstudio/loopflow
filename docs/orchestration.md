@@ -639,13 +639,36 @@ stay at 860 px:
 
 Customize review pages for your repository without forking builtins:
 
-- **Theme:** add `.lf/theme.css` setting CSS custom properties for light and
-  dark modes; `lf page build` uses it in place of the built-in theme.
+- **Theme overrides** in `.lf/theme.css` follow the built-in Loopflow Light
+  and Dark themes in `lf page build`. Set only the properties you need.
+  A bare `:root` rule applies in both modes, so give background and text
+  colors dark values too.
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
 - **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
   repository-specific checks to a built-in review skill.
+
+To switch to blue, set both `--lf-accent` for button and badge fills and
+`--lf-accent-ink` for links, borders, and focus rings. Note highlights use
+their own `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line`.
+
+```css
+/* .lf/theme.css */
+:root {
+  --lf-accent: #1d4ed8;
+  --lf-accent-hover: #1e40af;
+  --lf-accent-ink: #1d4ed8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-accent: #2563eb;
+    --lf-accent-hover: #1d4ed8;
+    --lf-accent-ink: #93c5fd;
+  }
+}
+```
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,

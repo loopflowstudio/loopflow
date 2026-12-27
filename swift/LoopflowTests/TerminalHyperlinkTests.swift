@@ -7,18 +7,23 @@ import Testing
 
 @Suite("Terminal links")
 struct TerminalHyperlinkTests {
-    @Test(arguments: ["https://example.com/pr#discussion", "http://localhost:8080/", "mailto:team@example.com?subject=Review"])
+    @Test(arguments: ["https://example.com/pr#discussion", "https://example.com:8080",
+                      "http://localhost:8080/", "mailto:team@example.com?subject=Review"])
     func webAndMailLinksOpenInTheDefaultApp(_ target: String) throws {
         #expect(TerminalHyperlink(target: target) == .defaultApp(try #require(URL(string: target))))
     }
 
-    @Test func externalSchemesRequireConfirmation() throws {
-        let url = try #require(URL(string: "slack://channel?id=C123"))
+    @Test(arguments: ["slack://channel?id=C123", "tel:911", "localhost:8080"])
+    func externalSchemesCannotLaunchApps(_ target: String) throws {
+        let url = try #require(URL(string: target))
         #expect(TerminalHyperlink(target: url.absoluteString) == .externalScheme(url))
     }
 
     @Test(arguments: [
-        "", "https:relative", "//tmp/file", "/tmp/../file", "/tmp/file#other", "scripts/test.py#L12",
+        "", "https:relative", "//tmp/file", "/tmp/../file", "/tmp/file#other", ".", "./", "../x.py:3",
+        "~/x.md:1", "src/../test.py:1", "a.rs:0", "a.rs:42:0", "a.rs:1#L2", "/tmp/a.rs:1:9#L2",
+        "a.rs:\(Int.max)", "a.rs:42:\(Int.max)0", "file://host", "file://host//etc/passwd",
+        "src/\u{202e}file:2", "src/fi\0le",
         "https://example.com/\u{202e}test", "https://example.com/%E2%80%AEtest",
         "https://example.com/%00", "https://example.com/%zz", "https://user@example.com",
         "file:relative", "file:///tmp/%2e%2e/note", "file:///tmp/note#other", "file:///tmp/note#L0", "file:///tmp/note#L+1",
@@ -49,19 +54,41 @@ struct TerminalHyperlinkTests {
             return
         }
         #expect(file.path == "/tmp/check out/scripts/test.py")
-        #expect(file.lines == 12...12)
+        #expect(file.line == 12)
         #expect(file.isLocal(hostName: "workstation.local"))
         #expect(!file.isLocal(hostName: "another.local"))
-        #expect(TerminalHyperlink(target: "/tmp/file#L12") ==
-                .file(.init(path: "/tmp/file", host: nil, lines: 12...12)))
-        #expect(TerminalHyperlink(target: "file:///tmp/file#L12-L20") ==
-                .file(.init(path: "/tmp/file", host: nil, lines: 12...20)))
-        #expect(TerminalHyperlink(target: "/tmp/file#L12-20") ==
-                .file(.init(path: "/tmp/file", host: nil, lines: 12...20)))
+    }
+
+    @Test(arguments: [
+        ("swift/Foo.swift:42", "swift/Foo.swift", 42),
+        ("./AGENTS.md:12", "./AGENTS.md", 12),
+        ("AGENTS.md:12", "AGENTS.md", 12),
+        ("rust/x/src/lib.rs:42:10", "rust/x/src/lib.rs", 42),
+        ("scripts/test.py#L12", "scripts/test.py", 12),
+        ("doc set/my file.md:12", "doc set/my file.md", 12),
+        ("/tmp/file:42", "/tmp/file", 42),
+        ("/tmp/file#L12", "/tmp/file", 12),
+        ("file:///tmp/file#L12-L20", "/tmp/file", 12),
+        ("/tmp/file#L12-20", "/tmp/file", 12),
+        ("example.com:8080", "example.com", 8080),
+        ("127.0.0.1:8080", "127.0.0.1", 8080),
+    ])
+    func fileLinksKeepTheStartingLine(_ target: String, _ path: String, _ line: Int) {
+        #expect(TerminalHyperlink(target: target) == .file(.init(path: path, host: nil, line: line)))
+    }
+
+    @Test func relativeLinksNeverResolveAgainstTheAppsWorkingDirectory() throws {
+        let link = TerminalHyperlink(target: "./Package.swift")
+        guard case .file(let file) = link else {
+            Issue.record("Expected a relative file link")
+            return
+        }
+        #expect(file.line == nil)
+        #expect(throws: TerminalHyperlink.File.OpenError.missing) { try file.openableURL() }
     }
 
     private func localLink(to url: URL, host: String? = nil) throws -> URL {
-        try TerminalHyperlink.File(path: url.path, host: host, lines: nil).openableURL()
+        try TerminalHyperlink.File(path: url.path, host: host, line: nil).openableURL()
     }
 
     @Test func localDocumentsOpenAfterResolvingSymlinks() throws {

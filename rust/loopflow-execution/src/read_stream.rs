@@ -1825,6 +1825,7 @@ mod tests {
             planning: 1,
             sessions: 1,
             graphs: 1,
+            runs: 1,
             processes: 1,
             history: 1,
         };

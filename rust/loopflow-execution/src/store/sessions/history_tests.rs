@@ -655,17 +655,8 @@ fn task_history_reads_every_row_naming_the_task() {
             )
             .unwrap();
     }
-    let issue = store
-        .conn
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT issue_identifier FROM tasks WHERE id=?1",
-            [task.as_str()],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap();
-    for selector in [task.as_str(), issue.as_str()] {
+    let label = store.work_label(&task).unwrap();
+    for selector in [task.as_str(), &label, &format!("lf-{label}")] {
         for since in [0, 5, 20] {
             let mut sessions = crate::store::sessions::conversation_history(
                 &store,

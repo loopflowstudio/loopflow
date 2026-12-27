@@ -174,7 +174,7 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
     }
 
     func apply(_ theme: ThemeDefinition) {
-        guard self.theme?.id != theme.id else { return }
+        guard self.theme != theme else { return }
         self.theme = theme
         applyAppearance()
     }

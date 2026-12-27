@@ -32,7 +32,7 @@ public final class SessionContinuityController {
     @ObservationIgnored private var confirmedDraftRevision: String?
     @ObservationIgnored private var dirty: Bool
     @ObservationIgnored private var heldDraft = false
-    @ObservationIgnored private var recoveryAttempted = false
+    @ObservationIgnored private var handledDraftRevision: String?
 
     public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String, machine: String? = nil) {
         self.init(model: model, query: query, session: session, task: task, seat: .installation(device: device), machine: machine)
@@ -61,9 +61,8 @@ public final class SessionContinuityController {
         transcriptBeforeWatch = model?.receivedAt
         reader = Task { [weak self] in
             do {
-                for try await bytes in stream.lines {
+                for try await frame in stream.updates {
                     guard !Task.isCancelled else { break }
-                    let frame = try JSONDecoder().decode(SubscriptionFrame<SessionContinuity>.self, from: bytes)
                     self?.receive(frame.unavailable == nil ? frame.body : nil)
                 }
             } catch {
@@ -74,7 +73,7 @@ public final class SessionContinuityController {
                 self?.receive(nil)
                 self?.reader = nil
             }
-            await stream.cancel()
+            stream.cancel()
         }
     }
 
@@ -145,6 +144,7 @@ public final class SessionContinuityController {
     }
 
     private func applySavedDraft(_ reply: SessionContinuity, edit: Int, reading: Int) {
+        if let revision = reply.draft?.revision { handledDraftRevision = revision }
         if editRevision == edit {
             confirmedDraftRevision = reply.draft?.revision
             dirty = false
@@ -180,7 +180,6 @@ public final class SessionContinuityController {
             let ownsDraft = next.draft?.holder.id == seat.id
             clearClaimedDraft()
             heldDraft = ownsDraft
-            if !ownsDraft { recoveryAttempted = false }
         }
         // A handoff or a same-seat metadata echo must not restart a debounce.
         if previous?.draft?.holder.id != next?.draft?.holder.id || (previous == nil) != (next == nil) {
@@ -215,7 +214,7 @@ public final class SessionContinuityController {
         if canRecoverClaim {
             Task { [weak self] in
                 guard let self, canRecoverClaim else { return }
-                recoveryAttempted = true
+                handledDraftRevision = continuity?.draft?.revision
                 try? await claim()
             }
         } else {
@@ -224,7 +223,9 @@ public final class SessionContinuityController {
     }
 
     private var canRecoverClaim: Bool {
-        isAvailable && heldDraft && model?.draft.isEmpty == true && !dirty && !recoveryAttempted && !isTransferring
+        // A watch can still show a draft we already had after the send's clear reply.
+        isAvailable && heldDraft && model?.draft.isEmpty == true && !dirty && !isTransferring
+            && continuity?.draft?.revision != handledDraftRevision
     }
 
     private func claim() async throws {
@@ -238,6 +239,7 @@ public final class SessionContinuityController {
         let edit = editRevision
         let reading = readingRevision
         let reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: continuity?.machineId ?? machine)
+        handledDraftRevision = reply.continuity.draft?.revision
         if readingRevision == reading { receive(reply.continuity) }
         // Don't clobber typing that happened after Continue here, or install
         // the reply after a newer observation shows another seat took it.

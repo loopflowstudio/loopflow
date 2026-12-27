@@ -1741,7 +1741,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         id: uuid::Uuid::parse_str(task.as_str().trim_start_matches("task_"))
             .unwrap()
             .to_string(),
-        identifier: "LOO-42".into(),
+        identifier: Some("LOO-42".into()),
         branch_name: None,
         url: None,
         name: "A new Task".into(),
@@ -8171,12 +8171,12 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("Locate…"), "{stderr}");
+    fs::create_dir(&path).unwrap();
     for removed in [false, true] {
         if removed {
             client
                 .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
                 .unwrap();
-            fs::create_dir(&path).unwrap();
         }
         for write in [
             admit("missing"),
@@ -8194,6 +8194,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
                 machine: None,
             },
             Write::WorkCreate {
+                follows: None,
                 creation_id: "missing-child".into(),
                 parent_id: work_id.clone(),
                 title: Some("Child".into()),
@@ -8460,6 +8461,7 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
     let parent_id = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
     let create = |id: &str, flow: Option<&str>| {
         Operation::Write(Write::WorkCreate {
+            follows: None,
             creation_id: id.into(),
             parent_id: parent_id.clone(),
             title: None,
@@ -9145,6 +9147,7 @@ fn protocol_v2_gateway_runs_work_by_id() {
         ("phone-child", &work),
     ] {
         let created = phone.request(Operation::Write(Write::WorkCreate {
+            follows: None,
             creation_id: creation.into(),
             parent_id: parent.clone(),
             title: Some(creation.into()),

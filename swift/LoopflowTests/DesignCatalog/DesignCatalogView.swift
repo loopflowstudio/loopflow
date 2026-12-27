@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 700)
+            case .controls: CGSize(width: 720, height: 928)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -77,13 +77,16 @@ struct DesignCatalogView: View {
         let bars: [UsageButterfly.Bar?]
     }
 
-    private var repositories: some View {
-        let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
-                                 30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
-        let month: [UsageButterfly.Bar?] = samples.map { value in
+    private let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
+                                     30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
+    private var month: [UsageButterfly.Bar?] {
+        samples.map { value in
             value == 0 ? nil
                 : UsageButterfly.Bar(above: value, below: value * 0.05)
         }
+    }
+
+    private var repositories: some View {
         let others = [
             SampleRepository(id: "manabot", status: [.init("1 waiting", tone: .warning), .init("2 working")],
                              total: "178M tokens", bars: month),
@@ -183,6 +186,11 @@ struct DesignCatalogView: View {
                 Button("Complete") {}.buttonStyle(LoopflowButtonStyle(.success))
                 Button("Remove") {}.buttonStyle(LoopflowButtonStyle(.destructive))
             }
+            HStack(spacing: Spacing.md) {
+                ScopeHeader("All repositories") { Text("All repositories") }
+                ScopeHeader("loopflow", isRepository: true) { Text("loopflow") }
+                ScopeHeader("platform", selected: true) { StatusDot(.hollow) } menu: { Text("platform") }
+            }
             HStack(spacing: Spacing.sm) {
                 FilterChip("Waiting", count: 3, selected: true) {}
                 FilterChip("Working", count: 2, selected: false) {}
@@ -196,6 +204,17 @@ struct DesignCatalogView: View {
                     .toggleStyle(LoopflowToggleStyle())
                     .labelsHidden()
                     .fixedSize()
+            }
+            HStack(spacing: Spacing.md) {
+                RowChrome(raised: true, select: {}) {
+                    PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")],
+                             bars: Array(month.prefix(24)))
+                }
+                RowChrome(select: {}) {
+                    InitiativeRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {
+                        StatusDot(.filled(.failure))
+                    }
+                }
             }
             TreeRow("Release notes", depth: 1, expanded: nil, selected: true, select: {}, disclose: {}) {
                 StatusDot(.hollow)
@@ -216,6 +235,14 @@ struct DesignCatalogView: View {
                     RexIconButton("arrow.up", "Send") {}
                 }
                 .padding(Spacing.sm)
+            }
+            CrewDrawer(["Release notes", "Build Desktop"], id: \.self,
+                       facts: [.init("1 waiting", tone: .warning), .init("1 working")], expanded: .constant(true)) { title in
+                if title == "Release notes" {
+                    CrewRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
+                } else {
+                    CrewRow(title, mark: .hollow, sentence: "Running tests.", machine: "Studio Mac") {}
+                }
             }
             CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}
             InlineCallout("Connection unavailable", machine: "Stream closed.") {

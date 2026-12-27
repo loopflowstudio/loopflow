@@ -1,8 +1,10 @@
 # Bundled themes
 
 `Catalogue/` holds 24 fixed built-ins: 12 families, each a light and a dark
-theme. **Loopflow Light** is the original cream/burgundy; **Loopflow Dark**
-pairs blue-grey surfaces with burgundy accents and rose headings and links. The
+theme. **Loopflow Light** pairs pure white panes (`#ffffff`) and deep charcoal
+ink (`#171615`) on an alabaster desk (`#f6f6f4`) with burgundy accents
+(`#8b1e2d`); **Loopflow Dark** pairs blue-grey surfaces with burgundy accents
+and rose headings and links. The
 other eleven families (Arcade, Contrast, Fig, Fjord, Folio, Graphite, Moss,
 Signal, Sorbet, Tannin, Terracotta) are Loopflow's own, written by
 `scripts/theme_catalogue.py` from a short spec each:
@@ -63,6 +65,10 @@ the editor explains why and disables **Apply**.
 3 for Waiting, 1 for failure, 2 for success, and 5 for Available. Available
 status text uses secondary text with no dot. The ready bell uses
 `loopflow-available-ink`.
+
+Missing `loopflow-desk` steps the stage toward black to 1.17:1 contrast
+(flooring at `#000000`); set `loopflow-desk` explicitly to use a lighter desk
+like Loopflow Light's `#f6f6f4` (1.08:1).
 
 Selected Work rows mix the stage toward white or black, targeting 3:1 contrast
 with the focus ring and 1.25:1 with the surrounding surface. Body text also

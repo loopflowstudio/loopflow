@@ -80,13 +80,60 @@ pub(super) fn review(
     })
 }
 
+pub(super) fn review_page(
+    directory: Option<&Path>,
+    address: &str,
+    path: &str,
+) -> Result<loopflow_model::contract::RetainedReviewPage> {
+    work::review_page(read_saved(directory, address, work::select)?, path)
+}
+
+pub(super) fn review_pr(
+    directory: Option<&Path>,
+    address: &str,
+) -> Result<loopflow_model::contract::LandedPr> {
+    read_saved(directory, address, work::review_pr)
+}
+
 pub fn show_review(
     directory: &Path,
     address: &str,
+    page: Option<&str>,
+    pr: bool,
     limit: Option<u32>,
     after: Option<&WorkId>,
     json: bool,
 ) -> Result<()> {
+    if let Some(path) = page {
+        let page = review_page(Some(directory), address, path)?;
+        if json {
+            println!("{}", serde_json::to_string(&page)?);
+        } else {
+            print!("{}", page.html);
+        }
+        return Ok(());
+    }
+    if pr {
+        use loopflow_model::contract::PrBody;
+        let pr = review_pr(Some(directory), address)?;
+        if json {
+            println!("{}", serde_json::to_string(&pr)?);
+            return Ok(());
+        }
+        println!("{}", pr.title);
+        if let Some(commit) = pr.merge_commit {
+            println!("Merge commit · {commit}");
+        }
+        if let Some(at) = pr.merged_at {
+            println!("Merged at · {}", at.0);
+        }
+        match pr.body {
+            PrBody::Available { text } => println!("{text}"),
+            PrBody::Empty => println!("No PR body"),
+            PrBody::Unavailable { reason } => println!("PR body unavailable · {reason}"),
+        }
+        return Ok(());
+    }
     let review = review(Some(directory), address, limit, after)?;
     if json {
         println!("{}", serde_json::to_string(&review)?);
@@ -102,6 +149,9 @@ pub fn show_review(
     println!("Landed ({})", review.landed.len());
     for row in &review.landed {
         println!("  #{} {} · {}", row.number, row.title, row.url);
+        for page in &row.pages {
+            println!("    Page · {}", page.path);
+        }
         for link in review
             .follow_ups
             .iter()

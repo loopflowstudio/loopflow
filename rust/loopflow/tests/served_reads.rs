@@ -3091,6 +3091,7 @@ fn server_operations_match_their_lf_commands() {
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
         }
+        Read::WorkReviewPage { .. } | Read::WorkReviewPr { .. } => unreachable!("compared after pruning a landed checkout"),
         Read::WorkProof { .. } => unreachable!("proof receipts are read from the checkout over the wire"),
         Read::HarnessCatalog { .. } => unreachable!("the Machine fixture reads the catalog over the wire"),
         Read::SkillList { .. } => {
@@ -4328,4 +4329,190 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     assert_eq!(links[0].follows, cursor);
     assert_eq!(links[0].title, "Clarify the brief");
     assert!(review(Some(cursor)).follow_ups.is_empty());
+}
+
+#[test]
+fn work_review_retains_compiled_pages_and_fetches_remote_pr_body() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::ops::{task, workspace};
+    use loopflow_model::id::WorkId;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let gh = r#"#!/bin/sh
+echo "$*" >> "$LF_HOME/calls"
+case "$*" in
+  --version) exit 0 ;;
+  */pulls/42) n=42 ;;
+  */pulls/43) n=43 ;;
+  */pulls/44) n=44 ;;
+  *) echo 'rate limit exceeded' >&2; exit 1 ;;
+esac
+body='"Remote summary"'
+if [ "$n" = 44 ]; then body=null; fi
+echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/pull/$n\",\"title\":\"From GitHub\",\"body\":$body,\"state\":\"closed\",\"merged\":true,\"merged_at\":\"2026-01-01T00:00:00Z\",\"merge_commit_sha\":\"abc\",\"head\":{\"sha\":\"def\"}}"
+"#;
+    let _env = EnvGuard::with_home(&[("gh", gh)], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    let repo = TestRepo::new_in(home.path());
+    let checkout = repo
+        .create_named_worktree("evidence")
+        .canonicalize()
+        .unwrap();
+    let mut fixture = support::register_task_with_pr_in_repo(
+        home.path(),
+        repo.path(),
+        &checkout,
+        "evidence",
+        &repo.head_sha(),
+    );
+    let root = served_task(home.path());
+    let db = rusqlite::Connection::open(&fixture.database).unwrap();
+    db.execute("UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
+        github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
+    let path = ".lf/scratch/qa.html";
+    let html = r#"<img src="data:image/png;base64,aGVsbG8=">"#;
+    fs::create_dir_all(checkout.join(".lf/scratch")).unwrap();
+    fs::write(checkout.join(path), html).unwrap();
+    let origin = |url: &str| {
+        assert!(std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["remote", "set-url", "origin", url])
+            .status()
+            .unwrap()
+            .success())
+    };
+    origin("https://github.com/loopflowstudio/loopflow.git");
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(task::reconcile_task_pr(
+            &std::sync::Arc::new(fixture.store),
+            &mut fixture.task,
+        ))
+        .unwrap();
+    origin(repo.bare_path().to_str().unwrap());
+    let retained = home.path().join("review").join(root.as_str()).join(path);
+    assert_eq!(fs::read_to_string(&retained).unwrap(), html);
+
+    let calls = home.path().join("calls");
+    let stub = home.path().join("bin/gh");
+    fs::create_dir(stub.parent().unwrap()).unwrap();
+    fs::remove_file(&calls).unwrap();
+    fs::write(&stub, gh).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    let _server = Server::start(repo.path(), home.path());
+    let list = |work_id: &WorkId| Read::WorkReview {
+        work_id: work_id.clone(),
+        machine: None,
+        landed_limit: None,
+        landed_after: None,
+    };
+    let pr = |work_id: &WorkId| Read::WorkReviewPr {
+        work_id: work_id.clone(),
+        machine: None,
+    };
+    let compare = |query: Read| {
+        let argv = query.argv().unwrap();
+        let args = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        let printed = read(repo.path(), home.path(), &args, None);
+        let served = server_read(query);
+        assert_eq!(
+            serde_json::from_str::<Value>(&printed).unwrap(),
+            served,
+            "{args:?}"
+        );
+        served
+    };
+    let live = server_read(list(&root));
+    assert_eq!(live["pages"][0]["path"], path);
+    assert_eq!(live["landed"][0]["pages"], serde_json::json!([]), "{live}");
+    assert_eq!(compare(pr(&root))["body"]["text"], "Local summary");
+    fs::write(checkout.join(".lf/scratch/late.html"), "late").unwrap();
+    // A merge alone leaves Work open. Pruning ends only completed placements.
+    let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
+    store.complete_task_now(&fixture.task, None, None).unwrap();
+    let mut ownership = loopflow_execution::git::worktrees::WorktreeOwnership::default();
+    ownership
+        .finished_checkouts
+        .insert(checkout.clone(), root.to_string());
+    let report = workspace::prune(repo.path(), repo.path(), &ownership, false, false).unwrap();
+    assert!(!checkout.exists(), "{report:?}");
+    let ended: Option<i64> = db
+        .query_row(
+            "SELECT ended_at FROM workspaces WHERE work_id=?1",
+            [&root],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(ended.is_some(), "{report:?}");
+    assert_eq!(fs::read_to_string(&retained).unwrap(), html);
+    assert_eq!(
+        fs::read_to_string(retained.with_file_name("late.html")).unwrap(),
+        "late"
+    );
+    let landed = compare(list(&root));
+    assert_eq!(landed["pages"], serde_json::json!([]));
+    let pages = landed["landed"][0]["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 2, "{landed}");
+    assert!(pages.iter().any(|page| page["path"] == path));
+    let page = compare(Read::WorkReviewPage {
+        work_id: root.clone(),
+        path: path.into(),
+        machine: None,
+    });
+    assert_eq!(page["html"], html);
+    let args = ["work", "review", root.as_str(), "--page", path];
+    assert_eq!(read(repo.path(), home.path(), &args, None), html);
+
+    let remote = store
+        .create_task(&loopflow_execution::work::task::NewTask {
+            parent_task_id: None,
+            id: loopflow_execution::durable::TaskId::new(),
+            repository_id: fixture.task.repository_id.clone(),
+            project_id: None,
+            title: "Synced only".into(),
+            description: "Brief".into(),
+            due_date: None,
+        })
+        .unwrap()
+        .id;
+    let remote = WorkId::parse(remote.as_str()).unwrap();
+    let sync = |number: u32, url: &str| {
+        let pull = serde_json::json!({"number":number,"url":url,"phase":"merged"});
+        db.execute(
+            "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
+            rusqlite::params![&remote, pull.to_string()],
+        )
+        .unwrap();
+    };
+    sync(43, "https://github.com/loopflowstudio/loopflow/pull/43");
+    assert_eq!(server_read(list(&remote))["landed"][0]["body"], Value::Null);
+    assert!(!calls.exists());
+    let detail = server_read(pr(&remote));
+    assert_eq!(
+        detail["body"],
+        serde_json::json!({"state":"available","text":"Remote summary"})
+    );
+    assert_eq!(detail["merge_commit"], "abc");
+    assert_eq!(detail["merged_at"], 1767225600);
+    assert_eq!(server_read(pr(&remote)), detail);
+    for url in [
+        "https://github.com/../repo/pull/43",
+        "https://github.com/org/repo/pull/42",
+        "https://example.com/org/repo/pull/43",
+        "https://github.com/-org/repo/pull/43",
+    ] {
+        sync(43, url);
+        assert_eq!(server_read(pr(&remote))["body"]["state"], "unavailable");
+    }
+    assert_eq!(fs::read_to_string(&calls).unwrap(),"api --cache 300s -H Accept: application/vnd.github+json repos/loopflowstudio/loopflow/pulls/43\n");
+    sync(44, "https://github.com/loopflowstudio/loopflow/pull/44");
+    assert_eq!(server_read(pr(&remote))["body"]["state"], "empty");
+    sync(45, "https://github.com/loopflowstudio/loopflow/pull/45");
+    let failure = server_read(pr(&remote));
+    assert_eq!(failure["body"]["state"], "unavailable");
+    assert!(failure["body"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("rate limit"));
 }

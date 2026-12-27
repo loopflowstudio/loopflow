@@ -28,6 +28,14 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.workShow(work: work.rawValue))
     }
 
+    func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage {
+        try await read(.workReviewPage(work: work, path: path, machine: machine))
+    }
+
+    func workReviewPr(_ work: WorkId, on machine: String?) async throws -> LandedPr {
+        try await read(.workReviewPr(work: work, machine: machine))
+    }
+
     func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {
         try await read(.workReview(work: work, limit: nil, after: after, machine: machine))
     }

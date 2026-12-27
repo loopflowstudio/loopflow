@@ -510,10 +510,10 @@ impl SqliteStore {
 }
 
 /// Inspection must not initialize or migrate a registry.
-pub fn read_workspace_ids(
+pub fn read_workspaces_at(
     database: &Path,
     paths: &[PathBuf],
-) -> StoreResult<std::collections::HashMap<PathBuf, WorkspaceId>> {
+) -> StoreResult<std::collections::HashMap<PathBuf, WorkspaceRecord>> {
     if !database
         .try_exists()
         .map_err(|err| StoreError::InvalidData(format!("{}: {err}", database.display())))?
@@ -525,18 +525,16 @@ pub fn read_workspace_ids(
     if !super::has_workspaces(&snapshot)? {
         return Ok(Default::default());
     }
-    let mut query =
-        snapshot.prepare_cached("SELECT id FROM workspaces WHERE path=?1 AND ended_at IS NULL")?;
-    let mut ids = std::collections::HashMap::new();
+    let mut query = snapshot.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM workspaces WHERE path=?1 AND ended_at IS NULL"
+    ))?;
+    let mut workspaces = std::collections::HashMap::new();
     for path in paths {
-        if let Some(id) = query
-            .query_row([path.to_string_lossy()], |r| r.get::<_, String>(0))
-            .optional()?
-        {
-            ids.insert(path.clone(), WorkspaceId::from_raw(id));
+        if let Some(workspace) = query.query_row([path.to_string_lossy()], row).optional()? {
+            workspaces.insert(path.clone(), workspace);
         }
     }
-    Ok(ids)
+    Ok(workspaces)
 }
 
 /// Read only enough registration to preview placement without preparing the store.

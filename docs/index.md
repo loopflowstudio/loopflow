@@ -186,6 +186,7 @@ Each page picks up where the previous one leaves off:
 .lf/scratch/              # Git-ignored working notes with optional per-branch backup
 ~/.lf/                    # Global config, skills, managed Workspaces, and local SQLite stores
   workspaces/             # Managed Git worktrees (<repo>/<slot>; override with workspaces_dir)
+  review/                 # Retained compiled review pages per Work (default 90 days; history.retention_days)
   loopflow.db             # Active state: Work, Runs, Workspaces, work memory, Sessions, rollups
   history.db              # Turns (kept) and Session history (default 90 days; history.retention_days)
 ```

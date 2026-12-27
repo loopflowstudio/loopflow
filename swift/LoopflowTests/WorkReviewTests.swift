@@ -14,6 +14,7 @@ struct WorkReviewTests {
         #expect(try decoder.decode(Target.self, from: Data(#"{"pages":{}}"#.utf8)) == .review)
         let files = WorkspaceId(rawValue: "ws_review")
         let targets: [Target] = [
+            .retainedPage(machineId: "mini", work: WorkId("merged"), path: ".lf/scratch/qa.html"),
             .review, .landed(work: WorkId("merged")), .page(machineId: "mini", workspace: files, path: "a.html"),
             .page(machineId: "mini", workspace: nil, path: "b.html"), .brief, .workflow(), .files,
             .changes(machineId: "mini", turn: .init(before: "a", after: "b")),
@@ -76,6 +77,10 @@ struct WorkReviewTests {
             #expect(item.row.body == "Merged on the other Mac")
             #expect(item.proofMachine == peer)
             #expect(item.mergeCommit == "abc")
+            #expect(item.retainedPages == [local, peer].map {
+                Target.retainedPage(machineId: $0, work: cursor, path: ".lf/scratch/qa.html")
+            })
+            #expect(await transport.reviewReads.isEmpty)
             #expect(item.followUps == first.followUps)
             #expect(review.next == cursor)
             review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), after: cursor)
@@ -175,7 +180,7 @@ struct WorkReviewTests {
             fields["landed"] = [row]
         }
         let row = try #require(sample.landed.first)
-        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, followUps: sample.followUps)
+        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: sample.followUps)
         #expect(item.followUps.map(\.label) == ["Follow-up filed", "Reverted by #43"])
         #expect(FollowUpSubmission(item: item, kind: .followUp, note: " \n", id: "a") == nil)
         let submission = try #require(FollowUpSubmission(item: item, kind: .followUp, note: " Keep logs ", id: "a"))
@@ -230,6 +235,7 @@ struct WorkReviewTests {
             try await host.pressAX("Show earlier")
             try await host.pressAX("Older landing")
             try await host.waitForAX("Details from the other Mac.")
+            #expect(await transport.reviewReads.isEmpty)
             try await host.pressAX("File follow-up")
             try await host.waitForAX("File Work")
             try await host.pressAX("Cancel")
@@ -266,6 +272,55 @@ struct WorkReviewTests {
             #expect(brief.contains("https://example.com/studio/pull/42"))
             try await host.pressAX("All 4")
             try await host.waitForAX("Older landing")
+        }
+    }
+
+    @Test func retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let sample = try WorkFixtureTransport.reviewWindow()
+            let row = try #require(sample.landed.first)
+            var onlyLandings = await store.review(row.repositoryId, after: nil, checkpoints: [])
+            onlyLandings.pages = []
+            #expect(onlyLandings.landed.first?.id == row.workId)
+            #expect(onlyLandings.selection(.review, wide: true) == nil)
+            #expect(row.summary(using: .empty) == row.brief)
+            #expect(row.summary(using: .unavailable(reason: "Offline")) == row.brief)
+            let wave = try #require(row.parentId)
+            let data = try loadFixtureData("contract_work_review_pr.json")
+            let prs = try JSONDecoder().decode([LandedPr].self, from: data)
+            await transport.setReviewPr(prs[2])
+            workWindow.navigate(to: .init(place: .work(wave), target: .review))
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+            try await host.pressAX(row.title)
+            try await host.waitForAX("Offline")
+            try await host.waitForAX("Preserve earlier runs.")
+            let read = ServedRead.workReviewPr(work: row.workId, machine: local)
+            #expect(await transport.reviewReads == [read])
+            let path = ".lf/scratch/qa.html"
+            try await host.pressAX("\(path) · \(store.machineName(peer))")
+            try await host.waitForAX("Back to landed Work")
+            #expect(workWindow.restoringVisit.target == .retainedPage(machineId: peer, work: row.workId, path: path))
+            try await host.pressAX("Back to landed Work")
+            try await host.waitForAX("Offline")
+            #expect(await transport.reviewReads == [read, .workReviewPage(work: row.workId, path: path, machine: peer), read])
+            await transport.setReviewPr(prs[0])
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Summary")
+            try await host.pressAX("Revert…")
+            try await host.pressAX("Open revert PR")
+            try await host.waitForAX("Could not confirm creation")
+            let sent = try #require(await transport.submissions.first)
+            guard case .workCreate(_, _, _, let brief?, _, _, true, _) = sent.write else {
+                Issue.record("Missing revert request")
+                return
+            }
+            #expect(brief.contains("Merge commit abc."))
         }
     }
 

@@ -36,6 +36,14 @@ use loopflow_model::contract::{
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
 
+fn review_argv(work: &WorkId, machine: Option<&MachineId>, detail: &[&str]) -> Vec<String> {
+    let mut argv = optional("--machine", machine);
+    argv.extend(words(&["work", "review", work.as_str()]));
+    argv.extend(words(detail));
+    argv.push("--json".into());
+    argv
+}
+
 fn diff_argv(
     work: &str,
     path: &Option<String>,
@@ -157,6 +165,23 @@ pub enum Read {
         landed_limit: Option<u32>,
         #[serde(deserialize_with = "Option::deserialize")]
         landed_after: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Read a compiled Review page retained on this Machine.
+    #[serde(rename = "work.review.page")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RetainedReviewPage>()))]
+    WorkReviewPage {
+        work_id: WorkId,
+        path: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
+    /// Read a landed PR summary, consulting GitHub only for a missing body.
+    #[serde(rename = "work.review.pr")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::LandedPr>()))]
+    WorkReviewPr {
+        work_id: WorkId,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
@@ -595,6 +620,8 @@ macro_rules! address_of {
                 work_id, machine, ..
             } => (Some(work_id.as_str()), Some(machine)),
             Read::WorkReview { machine, .. }
+            | Read::WorkReviewPage { machine, .. }
+            | Read::WorkReviewPr { machine, .. }
             | Read::CheckpointGet { machine, .. }
             | Read::WorkspaceFile { machine, .. }
             | Read::WorkspaceFiles { machine, .. }
@@ -673,14 +700,21 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
+            Self::WorkReviewPage {
+                work_id,
+                machine,
+                path,
+            } => review_argv(work_id, machine.as_ref(), &["--page", path]),
+            Self::WorkReviewPr { work_id, machine } => {
+                review_argv(work_id, machine.as_ref(), &["--pr"])
+            }
             Self::WorkReview {
                 work_id,
                 landed_limit,
                 landed_after,
                 machine,
             } => {
-                let mut argv = optional("--machine", machine.as_ref());
-                argv.extend(words(&["work", "review", work_id.as_str(), "--json"]));
+                let mut argv = review_argv(work_id, machine.as_ref(), &[]);
                 argv.extend(optional("--limit", landed_limit.as_ref()));
                 argv.extend(optional("--after", landed_after.as_ref()));
                 argv
@@ -1024,6 +1058,12 @@ impl Read {
                 *landed_limit,
                 landed_after.as_ref(),
             )?),
+            Self::WorkReviewPage { work_id, path, .. } => {
+                value(&super::work::review_page(None, work_id.as_str(), path)?)
+            }
+            Self::WorkReviewPr { work_id, .. } => {
+                value(&super::work::review_pr(None, work_id.as_str())?)
+            }
             Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {
@@ -1382,6 +1422,8 @@ impl Read {
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
             | Self::WorkReview { .. }
+            | Self::WorkReviewPage { .. }
+            | Self::WorkReviewPr { .. }
             | Self::WorkProof { .. }
             | Self::WorkDiff { .. }
             | Self::WorkChanges { .. }

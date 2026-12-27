@@ -1,0 +1,11 @@
+{
+  "type": "request",
+  "id": "review-page",
+  "operation": {
+    "kind": "work.review.page",
+    "work_id": "00000000-0000-4000-8000-000000000005",
+    "machine": null,
+    "path": ".lf/scratch/qa.html"
+  },
+  "idempotency_key": null
+}

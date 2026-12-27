@@ -107,7 +107,11 @@ On the page:
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
   `tech-map.html#node:cli`) open in the browser. Open each
   page with `lf page show` because a loopback token only serves its own HTML
-  file and stamped `.lf/scratch/` images.
+  file and stamped `.lf/scratch/` images. In Desktop and Mobile, in-page
+  `#section` anchors scroll the page, relative links resolve against the page’s
+  directory to open the target file (dropping any view-state hash), and all
+  other links follow the same [link rules](#links-in-chat-and-terminal-panes)
+  as Chat and terminal panes.
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).
   Clicking a note in the **Comments** sidebar or a chip in the dock switches
@@ -1019,31 +1023,40 @@ ends.
 
 ### Links in Chat and terminal panes
 
-Click a link in **Chat**. In a Session **TUI** or **Shell** pane, hold **⌘**
-to see the link cursor and **⌘-click** to open the link. This works even
-when a full-screen TUI captures the mouse, the pane strip is hidden, or a
-disconnected terminal shows its last screen. Errors appear in Desktop’s
-bottom Notice bar.
+Click a link in **Chat**, **Brief**, or **Companion → Review** (live Review
+pages, retained Review pages, and landed PR summaries). In a Session **TUI** or
+**Shell** pane, hold **⌘** to see the link cursor and **⌘-click** to open the
+link. This works even when a full-screen TUI captures the mouse, the pane strip
+is hidden, or a disconnected terminal shows its last screen. Errors appear in
+Desktop’s bottom Notice bar.
 
 | Link | What happens |
 |---|---|
-| `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app |
+| `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app, or posts `No app could open the link.` if none handles it |
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
-| A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
+| An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
+| A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines (even when browsing a live Review page from a repository or parent Work) |
+| A file link inside a retained Review page or landed PR summary | Posts `This Work has landed. View its files in the pull request.` instead of revealing local paths in Finder |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
-| Another app scheme, such as `slack://channel` | A notice shows the URL without starting the app |
+| Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
-Relative paths start at the checkout root. Include a slash in plain terminal
-output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept `AGENTS.md:12`.
-In Markdown, wrap paths with spaces in angle brackets, as in
+Relative paths start at the checkout root, except inside a Review page where
+they resolve against the page’s own directory—for example,
+`tech-topics.html#topic:7` inside `.lf/scratch/tech-map.html` opens
+`.lf/scratch/tech-topics.html` in the owning Work’s **Companion → Files**
+(non-`#L` fragments on links to other files are dropped). Include a slash in
+plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept
+`AGENTS.md:12`. In Markdown, wrap paths with spaces in angle brackets, as in
 `[notes](<doc set/my file.md>)`. Loopflow uses the starting line and ignores
 the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
 
 Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
 suffixes, `file://other-host/…` links in a local Session, web URLs with
-embedded credentials (`https://user@example.com`), and links containing
-control or bidirectional formatting characters.
+embedded credentials (`https://user@example.com`, posting `Invalid web link.`),
+and links containing control or bidirectional formatting characters. A landed
+Work’s header PR link is checked by the same rule and appears as plain text if
+its URL is invalid.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1549,21 +1562,33 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
-- **Tap links in Chat, Brief, and terminals.** These rules also apply in
-  **Waiting** session previews. Check the destination before tapping
-  **Open link**. International domains appear in ASCII, so a link to
-  `https://bücher.example/a` shows `xn--bcher-kva.example/a`.
+- **Tap links in Chat, Brief, Review, and terminals.** These rules apply to
+  authored content everywhere—**Chat**, **Brief**, **Companion → Review** (live
+  and retained Review pages, Review page sheets, and landed PR summaries),
+  terminals, and **Waiting** session previews. For example, tapping
+  `https://github.com/team/repo/pull/42` inside a Review page or PR summary
+  posts a Notice showing `github.com/team/repo/pull/42` with **Open link**, so
+  nothing leaves the app on the first tap. International domains appear in
+  ASCII, so `https://bücher.example/a` shows `xn--bcher-kva.example/a`. Product
+  controls whose URL comes from the Work’s own PR record—such as the landed
+  Work header’s PR link and **Open PR #42** in the Work menu—open directly when
+  valid (or render as plain text if invalid).
 
   | Link | What happens |
   |---|---|
   | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
-  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
-  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`) | A Notice explains why the link can’t open and offers no action. |
+  | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
+  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line (in a **Waiting** preview, choose **Open Work** first). In a live Review page owned by another Work, posts `Open the Work that owns this page to view files.` In a retained Review page or landed PR summary, posts `This Work has landed. View its files in the pull request.` |
+  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open (such as `Invalid web link.` or `App link blocked · <url>`) and offers no action. |
 
-  Relative paths start at the checkout root. Include a slash in plain terminal
-  output (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`.
-  Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
+  Relative paths start at the checkout root, except inside a Review page where
+  they resolve against the page’s own directory—for example,
+  `tech-topics.html#topic:7` in `.lf/scratch/tech-map.html` opens
+  `.lf/scratch/tech-topics.html` in the file sheet (non-`#L` fragments on links
+  to other files are dropped). Include a slash in plain terminal output
+  (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`. Both
+  `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
 
   In a raw Session or **Companion → Shell**, tapping a link sends nothing to
   the running program. Links work when a program captures clicks. They pause

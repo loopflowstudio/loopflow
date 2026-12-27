@@ -32,9 +32,8 @@ No new tables, columns, migrations, commands, flags, or modes.
 |---|---|---|
 | `WorkAgent` (`rust/loopflow-model`, Swift mirror) | **survives** | Canonical wire fact on `WorkExecution`: `{ session_id, harness, model, label }`. The live agent of the primary Run's running step. Keeps structured `harness`/`model` for JSON callers, `session_id` as the fact's key (the step's Session, which `RunStatus` does not carry), and Rust-formatted `label` so CLI/Desktop/Mobile share one display string. |
 | `WorkExecution.agent: Option<WorkAgent>` | **survives** | Required-nullable wire key (`Option::deserialize` / `decode(WorkAgent?.self, forKey:)`). One Machine's answer to "what agent is running this Work's current step." Doc-comment it as such on the field. |
-| `CurrentStepFacts` (`loopflow-storage`) | **collapsed** (reshapes `WorkFacts.current_step` tuple `(RunStepId, bool)`) | Replaces positional 2-tuple with `{ id: RunStepId, stop: bool, session: Option<LfSessionId> }` reading `run_steps.session_id` already joined in `work_facts_in`. |
-| `MachineSession.provider`, `MachineSession.model` | **collapsed** (columns on existing `MachineSession` query) | Selects `s.provider, s.model` in the live arm of `machine_sessions` (`NULL, NULL` in the dormant arm). |
-| `ObservedSession` (private in `ops/machine_state.rs`) | **deleted** (concept review) | With one candidate Session, `sessions()` hands `project_execution()` the live `WorkAgent`s matched by Session ID beside the `SessionStatus` lists; no per-Session wrapper type. |
+| `CurrentStepFacts` | **survives** | The current step carries its id, stop flag, Session id, provider and model. A primary-key join reads just this step's agent. |
+| `WorkSessions` and `MachineSession.provider/model` | **deleted** | Reuse the Work's Session statuses for liveness. No list of formatted agents. |
 | Primary-conversation fallback (old pick rule 2) | **deleted** (concept review) | 0 of 13,006 step Sessions in the last 30 days ran in a primary Session; the fallback could only name a harness that did not do the Run's work. The conversation's harness stays on `TranscriptSession` and the composer switcher. |
 | `AgentRow(harness:)` (`LoopflowDesign`) | **collapsed** (optional parameter on existing `AgentRow`) | Named `harness`, not `agent`: an `AgentRow` is a Work, and the composer already calls this fact **Harness & Model**. Folds trailing `machine` and optional `harness` label into one trailing fact cluster (`harness · machine`) behind `sentence`. |
 | Per-Session `harness`/`model` on `SessionStatus` | **deleted** (rejected) | Would duplicate `WorkExecution.agent` and force Swift to re-implement the pick rule. |
@@ -56,19 +55,7 @@ All five harnesses in `HarnessKind::ALL` (`claude`, `codex`, `opencode`, `pi`, `
 
 ### The pick rule (`ops/machine_state.rs::project_execution`)
 
-Over the `MachineSession` rows already read for the Work, construct an internal `Option<WorkAgent>` only when:
-- `!session.dormant`,
-- `evidence == ProcessIdentityEvidence::Live`, and
-- `session.provider` is non-empty.
-
-`WorkAgent.label` is formatted once in Rust: `HarnessKind::parse(&harness).map(HarnessKind::display_name).unwrap_or(&harness)`, followed by `" · "` and `model` when `model` is non-empty.
-
-One candidate, no ordering. `agent` is the `WorkAgent` of `facts.current_step.session` when:
-- the step is not a stop (`!step.stop`),
-- `primary_run` state is `RunState::Running` and the Work is Working (a local hold or blocked landing takes precedence), and
-- that Session has a Live `WorkAgent`.
-
-Otherwise `None` (`null` on wire). The Work's primary conversation is never consulted: step Sessions and primary Sessions are disjoint in the real store, so a fallback would put a conversation's harness beside a Run's sentence.
+Only a Working Work with a Running primary Run and a non-stop current step can show an agent. Match the step's Session id against this Work's statuses with `session::is_running` (Active or Detached, both require Live evidence). Format the recorded harness and optional model once for that step.
 
 ### Absent & error states
 
@@ -84,8 +71,8 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 ### Every consumer & affected file
 
 - **Rust model & schema:** `rust/loopflow-model/src/contract/machine_state.rs` (`WorkAgent`, `WorkExecution.agent`), `rust/loopflow-model/src/contract/mod.rs` (export `WorkAgent`), `rust/loopflow-model/README.md`.
-- **Rust storage:** `rust/loopflow-storage/src/sqlite/sessions.rs` (`MachineSession` + `machine_sessions` UNION), `rust/loopflow-storage/src/sqlite/machine_state.rs` (`CurrentStepFacts` + `work_facts_in` selecting `s.session_id`).
-- **Rust projection & tests:** `rust/loopflow-execution/src/ops/machine_state.rs` (`sessions`, `project_execution`, `title_standing`, live step test).
+- **Rust storage:** `sqlite/machine_state.rs` reads the current step and its Session's provider and model.
+- **Rust projection:** `ops/machine_state.rs` reuses `ops/session.rs::is_running`.
 - **Wire fixtures & schema (all 6 files):**
   - `tests/fixtures/dto/contract_machine_state.json` (`agent: null`)
   - `tests/fixtures/dto/contract_work_attendance.json` (populated `WorkAgent`)
@@ -108,7 +95,7 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 
 ## Boundaries & security
 
-- **Latency & query plans:** Zero extra queries, zero process spawns, zero catalog probes on state reads. Only two existing columns (`s.provider`, `s.model`) added to `machine_sessions` and one (`s.session_id`) to `work_facts_in`; `query_plans::machine_sessions_plan_over_candidates_and_seek_by_work` must remain green with zero growing scans.
+- **Latency & query plans:** No extra statements, process spawns or catalog probes. The Machine facts query plan test found no growing scans after the indexed Session join.
 - **Recovery & staleness:** Live process evidence comes from the existing OS PID + birth-time check (`ProcessIdentityEvidence::Live`), so crashed processes clear `agent` immediately on the next read without waiting for cleanup.
 - **Security and privacy:** `lf security-review` is **not** required. This change reads already-persisted local `provider`/`model`/`session_id` fields on an existing authenticated Machine-state wire payload; no auth, secrets, credentials, Modal/Daytona forwarding, outbound telemetry, or untrusted input paths change.
 
@@ -130,6 +117,8 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 Passes 1–2 built in `23ee3e2848`. Rust and Swift contracts, storage, projection and schema passed 8 focused Rust and 5 Swift tests. The live Work and an isolated store copy both showed Codex · gpt-6.3-astra for this step. The installed server lacks `agent` so use fixtures for Desktop. The Studio Mac row in `WorkFixtureTransport.swift` already has a populated label.
 
 Pass 3 built in `7b232c0b7a`. Desktop AgentRow, catalog, accessibility and docs complete. Drawer navigation and both density frame checks passed. Inspected `.lf/scratch/screenshots/desktop-work-agents-expanded-wide-*.png` and `catalog/controls-*.png` across all three themes. At 400 pt the harness drops whole and Studio Mac stays visible.
+
+Compression removed the per-Work agent list. The focused storage query plan test and three execution tests passed. Wire and Swift unchanged.
 
 ## Deferred findings
 

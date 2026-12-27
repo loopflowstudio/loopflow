@@ -17,3 +17,5 @@
 6. **Pass 1 fixtures.** The shared Machine fixture is a waiting checkpoint consumed by Desktop tests. Keep its agent null and use the attendance fixture for the populated running case. The three matches in step4_single_writer_e2e.rs are closure return types, so no literal needs updating.
 
 7. **Desktop layout.** Use ViewThatFits around the entire row label so SwiftUI measures the title and sentence before deciding whether the harness fits. The 400 pt catalog specimen retained the full Machine and dropped the long harness in both densities and all three themes. The installed server still lacks the new key, so the mounted navigation check and captures use WorkFixtureTransport.
+
+8. **Compression.** Read provider and model by Session ID on the existing current-step query. One indexed join replaces collecting and formatting every live agent. Keep the same Work-scoped Session liveness check and verify the Machine query plan.

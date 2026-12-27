@@ -1,0 +1,5 @@
+# Assumptions & Open Choices
+
+- **Symlink saved path pointing to a live main checkout:** Align `location::live_checkout` (`require_checkout`), `ops/machine_state.rs::checkout_standing`, and `portfolio.rs::Remove` by comparing `main_repo_root(canonical) == canonical` rather than `== Path::new(path)`. A symlink to a live main checkout stays `Current` and launchable; a dangling symlink or symlink to a non-checkout/subdir/linked worktree is `CheckoutMissing` and removable.
+  - *Passed over:* Rejecting symlinks in `checkout_standing` too (breaks `checkout_standing_needs_positive_evidence_to_hide_an_existing_path`, breaks users who replaced a moved checkout with a symlink, and would suppress `found_at` for the symlink target because `registered` records canonical paths).
+- **Linked worktree at a saved path during `Remove`:** `Remove` resolves the given path directly instead of calling `main_repository` via `membership_path`, so removing a saved path now occupied by a linked worktree of another repository forgets the saved registration rather than targeting the other repository.

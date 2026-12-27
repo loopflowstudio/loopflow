@@ -265,17 +265,25 @@ lf work ls --subscribe --json                  # stream a JSON line on every cha
 $ lf work ls --work platform --state stopped
 loopflow · open Work
 LOO-12 · Stopped · Held · Retry budget
+LOO-14 · Failed · code failed at gate. · Sync backoff
 ```
 
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
 closed page). `--state` filters by the canonical state words shared with
 Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
-local Work, plus `done` and `abandoned` with `--closed`. Each row prints its
-state word and reports the same word in `--json` `lifecycle` (`null` for open
-Work owned by another Machine, whose local execution is unobserved here and
-does not match local open `--state` filters). With `--all`, or from any
-directory outside Git, `lf work ls` prints a plain indented
+local Work, plus `done` and `abandoned` with `--closed`. `--json` reports that
+filter word in `lifecycle` (`null` for open Work owned by another Machine,
+whose local execution is unobserved here and does not match local open
+`--state` filters) and carries the display word in `execution.status_word`.
+Plain text rows show the same status word as Desktop, Mobile, and terminal
+tabs: `Failed` for a failed Run or active CI incident (still matched by
+`--state stopped`), `Stopped` for a hold or interrupted Run, `Waiting` or
+`Working` while active, no status word while `idle` (keeping its detail
+sentence such as `Checked out at …`), and `Unstarted`, `Done`, or `Abandoned`
+for planning states. Script against `--state` or `--json` (`lifecycle` and
+`execution.status_word`) rather than grepping plain text labels. With `--all`,
+or from any directory outside Git, `lf work ls` prints a plain indented
 `My Work · saved plan` tree (`--json` returns `WorkList`). Repo-only filters
 (`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
 a repository checkout.

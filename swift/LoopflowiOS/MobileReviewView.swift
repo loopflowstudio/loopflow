@@ -116,14 +116,14 @@ struct MobileReviewView: View {
                 try await query.workReviewPage(owner, path: path, on: machine).html
             }) { _, html in
                 MobileReviewPage(html: html, path: path, client: feed.client, interaction: nil,
-                                 openLink: links.withFiles(.unavailable(ReviewLanding.filesUnavailable)).open)
+                                 openLink: landedLinks.open)
             }
             .id(selected)
         } else if case .page(let machine, let workspace, let path) = selected {
             if let workspace, let owner = pageOwner(selected) {
                 let address = WorkspaceAddress(workspace: workspace, machine: machine)
                 let pageLinks = address == currentWorkspace ? links
-                    : links.withFiles(.unavailable("Open the Work that owns this page to view files."))
+                    : links.withFiles(.unavailable("Open this page’s Work to view files."))
                 PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
                            message: machineConnectionMessage) { _, html in
                     MobileReviewPage(html: html, path: path, client: feed.client,
@@ -136,16 +136,9 @@ struct MobileReviewView: View {
                 StateView("This page is no longer available")
             }
         } else if let item = review.landed.first(where: { $0.target == selected }) {
-            LandedDetail(item: item, machineName: feed.machineName, select: { target = $0 }, readPr: {
-                try await query.workReviewPr(item.id, on: item.proofMachine)
-            }, proof: {
-                try await query.workProof(work: item.id.rawValue, machine: item.proofMachine)
-            }, open: openFollowUp, file: { submission in
-                let receipt = try await query.fileFollowUp(submission)
-                review.record(submission, receipt: receipt)
-            })
-            .id(item.id)
-            .id(item.row.number)
+            landedDetail(item)
+                .id(item.id)
+                .id(item.row.number)
         } else if let showEarlier {
             StateView("This Work may be on an earlier page") {
                 Button("Show earlier", action: showEarlier).disabled(loading)
@@ -153,6 +146,21 @@ struct MobileReviewView: View {
         } else {
             StateView("This Work is no longer available")
         }
+    }
+
+    func landedDetail(_ item: ReviewLanding) -> LandedDetail {
+        LandedDetail(item: item, machineName: feed.machineName, select: { target = $0 }, readPr: {
+            try await query.workReviewPr(item.id, on: item.proofMachine)
+        }, proof: {
+            try await query.workProof(work: item.id.rawValue, machine: item.proofMachine)
+        }, openLink: landedLinks.open, open: openFollowUp, file: { submission in
+            let receipt = try await query.fileFollowUp(submission)
+            review.record(submission, receipt: receipt)
+        })
+    }
+
+    private var landedLinks: MobileLinks {
+        links.withFiles(.unavailable(ReviewLanding.filesUnavailable))
     }
 
     private var currentWorkspace: WorkspaceAddress? {

@@ -1036,7 +1036,7 @@ Desktop’s bottom Notice bar.
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
 | A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines (even when browsing a live Review page from a repository or parent Work) |
-| A file link inside a retained Review page or landed PR summary | Posts `This Work has landed. View its files in the pull request.` instead of revealing local paths in Finder |
+| A file link inside a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` instead of revealing local paths in Finder |
 | A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
@@ -1569,17 +1569,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   `https://github.com/team/repo/pull/42` inside a Review page or PR summary
   posts a Notice showing `github.com/team/repo/pull/42` with **Open link**, so
   nothing leaves the app on the first tap. International domains appear in
-  ASCII, so `https://bücher.example/a` shows `xn--bcher-kva.example/a`. Product
-  controls whose URL comes from the Work’s own PR record—such as the landed
-  Work header’s PR link and **Open PR #42** in the Work menu—open directly when
-  valid (or render as plain text if invalid).
+  ASCII, so `https://bücher.example/a` shows `xn--bcher-kva.example/a`. The PR
+  link in a landed Work’s header opens directly, like **Open PR #42** in the
+  Work menu. If the PR URL fails the web link checks, the header shows the
+  PR number as plain text.
 
   | Link | What happens |
   |---|---|
   | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line (in a **Waiting** preview, choose **Open Work** first). In a live Review page owned by another Work, posts `Open the Work that owns this page to view files.` In a retained Review page or landed PR summary, posts `This Work has landed. View its files in the pull request.` |
+  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line (in a **Waiting** preview, choose **Open Work** first). In a live Review page owned by another Work, posts `Open this page’s Work to view files.` In a retained Review page or landed PR summary, posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open (such as `Invalid web link.` or `App link blocked · <url>`) and offers no action. |
 
   Relative paths start at the checkout root, except inside a Review page where

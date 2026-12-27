@@ -35,7 +35,7 @@ extension LandedRow {
 }
 
 public struct ReviewLanding: Identifiable, Sendable {
-    public static let filesUnavailable = "This Work has landed. View its files in the pull request."
+    public static let filesUnavailable = "This Work landed. View files in the PR."
 
     public struct RetainedPage: Identifiable, Sendable {
         public let machine: String

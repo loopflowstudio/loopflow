@@ -34,9 +34,7 @@ extension XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
         try await interact?(window)
         // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
-        let browser = window.firstView(WKWebView.self)
-        var page: UIImage?
-        if let browser {
+        if let browser = window.firstView(WKWebView.self) {
             // A finished load can precede the first composited frame.
             _ = try await browser.callAsyncJavaScript("""
                 await document.fonts.ready
@@ -44,8 +42,8 @@ extension XCTestCase {
                 """, arguments: [:], in: nil, contentWorld: .page)
             let config = WKSnapshotConfiguration()
             config.afterScreenUpdates = true
-            page = try await browser.takeSnapshot(configuration: config)
-            let pixels = try XCTUnwrap(page?.cgImage)
+            let page = try await browser.takeSnapshot(configuration: config)
+            let pixels = try XCTUnwrap(page.cgImage)
             var gray = [UInt8](repeating: 0, count: 128 * 128)
             try gray.withUnsafeMutableBytes { bytes in
                 let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 128, height: 128,
@@ -53,12 +51,13 @@ extension XCTestCase {
                 context.draw(pixels, in: CGRect(x: 0, y: 0, width: 128, height: 128))
             }
             XCTAssertNotEqual(gray.min(), gray.max(), "The review page is blank")
+            // Keep the page behind SwiftUI overlays such as the link confirmation.
+            let snapshot = UIImageView(image: page)
+            snapshot.frame = browser.bounds
+            browser.addSubview(snapshot)
         }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
-            if let browser, let page {
-                page.draw(in: browser.convert(browser.bounds, to: window))
-            }
         }
         let attachment = XCTAttachment(image: image)
         attachment.name = name

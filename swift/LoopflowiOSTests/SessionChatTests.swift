@@ -265,16 +265,42 @@ final class SessionChatTests: XCTestCase {
         let root = WorkId(HeldServer.repository)
         let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
         let live = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
+        let query = fixture.client.query
+        let contents = await ReviewContents.load(machines: [placement.machine], isLive: { _ in true },
+                                                 local: placement.machine, checkpoints: [], parentName: { _ in "fixture" }) {
+            try await query.workReview(root, after: nil, on: $0)
+        }
+        let landing = try XCTUnwrap(contents.landed.first { !$0.row.open })
         let retained = ViewAddress.Target.retainedPage(machineId: placement.machine, work: WorkId("merged"), path: "qa.html")
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
-            for (scene, target) in [("list", ViewAddress.Target.review), ("landing", .landed(work: WorkId("merged"))),
+            for (scene, target) in [("list", ViewAddress.Target.review), ("landing", landing.target),
                                     ("page", live), ("retained", retained)] {
                 let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
                                               connectionRetry: 0, openWork: { _ in }, links: links)
+                feed.notices.clear(key: "link")
                 let view = review.background(theme.palette.stage)
+                    .overlay(alignment: .top) {
+                        NoticeView(center: feed.notices)
+                            .padding(.horizontal, Spacing.md)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, HitTarget.touch)
+                    }
+                    .transaction { $0.disablesAnimations = true }
                     .environment(\.theme, theme).environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
                 try await capture(view, name: "mobile-review-\(scene)-\(theme.name)", width: 375) { window in
+                    if target == landing.target {
+                        let summary = try review.landedDetail(landing).inspect().find(MarkdownBlocks.self)
+                        let text = try summary.find(text: "Retry tests · Delivery notes").attributedString()
+                        let urls = text.runs.compactMap(\.link)
+                        let tap = try summary.environment(\.openURL)
+                        tap(try XCTUnwrap(urls.first))
+                        XCTAssertEqual(feed.notices.current?.text, ReviewLanding.filesUnavailable)
+                        tap(try XCTUnwrap(urls.last))
+                        XCTAssertEqual(feed.notices.current?.text, "github.com/team/repo/pull/42")
+                        XCTAssertEqual(feed.notices.current?.action?.title, "Open link")
+                        return
+                    }
                     guard target == live || target == retained else { return }
                     try await Self.until {
                         guard let page = window.firstView(WKWebView.self) else { return false }
@@ -286,14 +312,13 @@ final class SessionChatTests: XCTestCase {
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
                     let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
                     XCTAssertEqual(registered as? Bool, target == live)
-                    feed.notices.clear(key: "link")
                     _ = try await page.evaluateJavaScript("""
                         const file = document.createElement('a')
                         file.href = 'notes.txt'
                         document.body.append(file)
                         file.click()
                         """)
-                    let refusal = target == live ? "Open the Work that owns this page to view files."
+                    let refusal = target == live ? "Open this page’s Work to view files."
                         : ReviewLanding.filesUnavailable
                     try await Self.until { feed.notices.current?.text == refusal }
                     if target == live {
@@ -302,6 +327,9 @@ final class SessionChatTests: XCTestCase {
                             """, arguments: [:], in: nil, contentWorld: .page)
                         XCTAssertEqual(feed.reviewComments(for: WorkId(fixture.task.id)).items.count, 1)
                         XCTAssertTrue(feed.reviewComments(for: root).items.isEmpty)
+                        _ = try await page.evaluateJavaScript("document.links[0].click()")
+                        try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }
+                        XCTAssertEqual(feed.notices.current?.action?.title, "Open link")
                     }
                 }
             }

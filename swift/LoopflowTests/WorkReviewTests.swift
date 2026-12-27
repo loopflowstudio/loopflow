@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import ViewInspector
 import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
@@ -427,8 +428,50 @@ struct WorkReviewTests {
         #expect(brief.contains("Lost logs"))
         #expect(brief.contains(row.url))
         #expect(brief.contains("Look up the merge commit"))
-        #expect(LandedDetail.isWebURL(try #require(URL(string: row.url))))
-        #expect(!LandedDetail.isWebURL(try #require(URL(string: "file:///tmp/test"))))
+    }
+
+    @Test(arguments: [
+        ("https://github.com/team/repo/pull/42", true),
+        ("https://user@github.com/team/repo/pull/42", false),
+        ("mailto:team@example.com", false),
+        ("file:///tmp/test", false),
+    ])
+    func landedLinksKeepTheHeaderSeparateFromTheSummary(pr: String, valid: Bool) async throws {
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["url"] = pr
+            row["body"] = "[Guide](https://example.org/guide) [Invalid](https://user@example.org)"
+            fields["landed"] = [row]
+        }
+        let row = try #require(sample.landed.first)
+        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: [])
+        var opened: [TerminalHyperlink] = []
+        var direct: [URL] = []
+        let view = LandedDetail(item: item, machineName: { $0 }, select: { _ in },
+                                readPr: { throw CancellationError() }, proof: { throw CancellationError() },
+                                openLink: { opened.append($0) }, open: { _ in }, file: { _ in })
+            .environment(\.openURL, OpenURLAction { direct.append($0); return .handled })
+        let (window, host) = CompanionFixture.mount(view)
+        defer { window.contentView = nil }
+        try await host.waitForAX(row.title)
+        let header = try view.inspect().findAll(ViewType.Link.self)
+        if valid {
+            let link = try #require(header.first)
+            let tap = try link.environment(\.openURL)
+            tap(try link.url())
+            #expect(direct.map(\.absoluteString) == [pr])
+        } else {
+            #expect(header.isEmpty)
+            #expect(host.axElement(item.metadata.joined(separator: ", ")) != nil)
+        }
+        try await host.waitForAX("Guide Invalid")
+        let summary = try view.inspect().find(MarkdownBlocks.self)
+        let text = try summary.find(text: "Guide Invalid").attributedString()
+        let tap = try summary.environment(\.openURL)
+        for url in text.runs.compactMap(\.link) { tap(url) }
+        let guide = try #require(URL(string: "https://example.org/guide"))
+        #expect(opened == [.defaultApp(guide), .refused("Invalid web link.")])
+        #expect(direct.map(\.absoluteString) == (valid ? [pr] : []))
     }
 
     @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {

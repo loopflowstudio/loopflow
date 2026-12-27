@@ -20,7 +20,7 @@ public struct CodeSurface: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { index in
                         HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-                            metrics.number(index + 1, ink: palette.textSecondary)
+                            metrics.number(index + 1).foregroundStyle(palette.textSecondary)
                             syntax.text(lines[index], palette: palette).textSelection(.enabled)
                         }
                         .fixedSize()

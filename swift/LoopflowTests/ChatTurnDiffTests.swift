@@ -54,12 +54,7 @@ struct ChatTurnDiffTests {
 
         """).files.first)
         let rows = file.rows
-        #expect(rows.count == 4)
-        guard case .line(let line, _) = rows[2].content else {
-            Issue.record("Missing added line")
-            return
-        }
-        #expect(line.new == 7)
+        #expect(rows.map(\.new) == [nil, nil, 7, 8])
 
         let comments = ReviewComments()
         let source = ReviewSelection.Source.diff(side: .new, revision: "head")
@@ -92,6 +87,9 @@ struct ChatTurnDiffTests {
         let pending = try #require(chat.submissions.last)
         chat.apply(.init(steerID: "stored", sentence: "Saved"), forRequest: pending.id)
         #expect(chat.sentLineNotes.first?.0.original == selection)
+        let sent = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments,
+                                    sent: chat.sentLineNotes, canNote: false)
+        _ = try sent.inspect().find(text: "Use one scope")
     }
 
     @Test func recordedRetryHidesOnlyThePromptUntilOpened() throws {

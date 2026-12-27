@@ -284,9 +284,9 @@ struct DesignCatalogView: View {
                                 .init(old: 98, new: 98, text: "func resume() async throws {"),
                                 .init(old: 99, new: nil, text: "    try await connect()"),
                                 .init(old: nil, new: 99, spans: [
-                                    .init("    ", changed: false),
-                                    .init("let socket = ", changed: true),
-                                    .init("try await connect()", changed: false)
+                                    ("    ", false),
+                                    ("let socket = ", true),
+                                    ("try await connect()", false)
                                 ]),
                                 .init(old: nil, new: 100, text: "    try await socket.handshake()"),
                                 .init(old: 100, new: 101, text: "}")

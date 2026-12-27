@@ -6,10 +6,10 @@ struct CodeMetrics {
 
     init(maximum: Int) { digits = String(maximum).count }
 
-    func number(_ value: Int?, ink: Color) -> some View {
+    func number(_ value: Int?) -> some View {
         Text(verbatim: String(repeating: "0", count: digits)).hidden()
             .overlay(alignment: .trailing) {
-                Text(verbatim: value.map(String.init) ?? "").foregroundStyle(ink)
+                Text(verbatim: value.map(String.init) ?? "")
             }
     }
 }

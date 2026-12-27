@@ -31,49 +31,31 @@ struct CompanionPatch: Sendable {
         self.snapshot = snapshot
         let file = ReviewDiff.parse(snapshot.patch).files.first
         self.file = file
-        let rows = (file?.rows ?? []).map { row -> DiffSurface.Row in
-            switch row.content {
-            case .hunk(let header): .init(old: nil, new: nil, text: header)
-            case .line(let line, let segments): .init(line, segments: segments)
-            }
-        }
+        let rows = file?.rows ?? []
         self.rows = rows
         hunks = rows.indices.filter { rows[$0].isHunk }
         maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
     }
 
+    private var path: String { snapshot.path ?? file?.path ?? "" }
     var after: String { snapshot.headCommit ?? "working tree" }
 
     func source(at index: Int?) -> (path: String, line: Int?, revision: String?) {
         let row = index.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
         let old = file?.status == .deleted || (row?.old != nil && row?.new == nil)
-        let path = snapshot.path ?? file?.path ?? ""
         let span = row.flatMap { $0.isHunk ? ReviewDiff.hunkSpan($0.text) : nil }
         if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit) }
         return (path, row?.new ?? span?.new, snapshot.headCommit)
     }
 
-    private func anchor(at index: Int, path: String) -> (path: String, source: ReviewSelection.Source, line: Int)? {
-        let row = rows[index]
-        if let line = row.new { return (path, .diff(side: .new, revision: after), line) }
-        guard let line = row.old else { return nil }
-        return (file?.oldPath ?? path, .diff(side: .old, revision: snapshot.baseCommit), line)
+    func anchor(at index: Int) -> DiffLineAnchor? {
+        DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
     }
 
-    @MainActor func select(_ index: Int, path: String, comments: ReviewComments, extend: Bool) {
-        guard let anchor = anchor(at: index, path: path) else { return }
-        comments.select(path: anchor.path, source: anchor.source, line: anchor.line, extend: extend)
-    }
-
-    @MainActor func selected(by comments: ReviewComments, path: String) -> Set<Int> {
-        let ranges = [comments.selection].compactMap { $0 } + comments.items.compactMap(\.original)
+    @MainActor func selected(by comments: ReviewComments) -> Set<Int> {
+        let ranges = comments.noteRanges
         guard !ranges.isEmpty else { return [] }
-        return Set(rows.indices.filter { index in
-            guard let anchor = anchor(at: index, path: path) else { return false }
-            return ranges.contains {
-                $0.path == anchor.path && $0.source == anchor.source && ($0.first...$0.last).contains(anchor.line)
-            }
-        })
+        return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })
     }
 }
 
@@ -185,10 +167,10 @@ struct WorkChangesView: View {
                 else if value.rows.isEmpty { StateView("No text changes") }
                 else {
                     DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
-                                selected: value.selected(by: comments, path: path)) { index in
+                                selected: value.selected(by: comments)) { index in
                         navigating = true
                         companion.diff.row = index
-                        value.select(index, path: path, comments: comments, extend: NSEvent.modifierFlags.contains(.shift))
+                        value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))
                     }
                     .focusable()
                     .focusEffectDisabled()

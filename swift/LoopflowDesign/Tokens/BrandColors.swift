@@ -56,11 +56,6 @@ public struct DiffHighlight: Sendable {
     public var line: Color { word.opacity(0.45) }
 }
 
-public struct DiffLinePaint: Sendable {
-    public let fill: Color
-    public let gutter: Color
-}
-
 /// SwiftUI projection of a complete theme. Aliases deliberately share one role.
 public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
@@ -102,13 +97,6 @@ public struct LoopflowPalette: Sendable {
     public var stoppedTone: ThemeTone { definition.stoppedTone }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
-    public func diffLine(_ highlight: DiffHighlight?, selected: Bool) -> DiffLinePaint {
-        DiffLinePaint(
-            fill: selected ? keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear,
-            gutter: selected ? text : textSecondary
-        )
-    }
-
     public var working: Color { workingTone.ink }
     public var warning: Color { warningTone.ink }
     /// A conversation available for you to work in; never a warning.

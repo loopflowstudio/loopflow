@@ -327,13 +327,13 @@ struct WorkCompanionTests {
         let comments = ReviewComments()
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
         let added = removed + 1
-        patch.select(0, path: Fixture.path, comments: comments, extend: false)
-        #expect(comments.selection == nil)
-        patch.select(removed - 1, path: Fixture.path, comments: comments, extend: false)
-        patch.select(added + 1, path: Fixture.path, comments: comments, extend: true)
-        let selected = patch.selected(by: comments, path: Fixture.path)
+        #expect(patch.anchor(at: 0) == nil)
+        comments.select(path: "other.swift", source: .diff(side: .new, revision: "def"), line: 4, extend: false)
+        #expect(patch.selected(by: comments).isEmpty)
+        patch.anchor(at: removed - 1)?.select(in: comments, extend: false)
+        patch.anchor(at: added + 1)?.select(in: comments, extend: true)
+        let selected = patch.selected(by: comments)
         #expect(selected == [removed - 1, added, added + 1])
-        #expect(patch.selected(by: comments, path: "other.swift").isEmpty)
 
         let palette = LoopflowPalette.dark
         for noted in [true, false] {
@@ -354,11 +354,11 @@ struct WorkCompanionTests {
         comments.draft = "Check both awaits."
         comments.add(anchor: selection.excerpt(in: try #require(patch.file)))
         #expect(comments.selection == nil)
-        #expect(patch.selected(by: comments, path: Fixture.path) == selected)
-        patch.select(removed, path: Fixture.path, comments: comments, extend: false)
-        #expect(patch.selected(by: comments, path: Fixture.path) == selected.union([removed]))
+        #expect(patch.selected(by: comments) == selected)
+        patch.anchor(at: removed)?.select(in: comments, extend: false)
+        #expect(patch.selected(by: comments) == selected.union([removed]))
         comments.selection = nil
-        #expect(patch.selected(by: comments, path: Fixture.path) == selected)
+        #expect(patch.selected(by: comments) == selected)
     }
 
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {
@@ -381,8 +381,8 @@ struct WorkCompanionTests {
         position.whole = false
         #expect(position.row == added)
         let comments = ReviewComments()
-        patch.select(added, path: Fixture.path, comments: comments, extend: false)
-        patch.select(added + 1, path: Fixture.path, comments: comments, extend: true)
+        patch.anchor(at: added)?.select(in: comments, extend: false)
+        patch.anchor(at: added + 1)?.select(in: comments, extend: true)
         let selection = try #require(comments.selection)
         #expect(selection.last == selection.first + 1)
         comments.draft = "Check both awaits."

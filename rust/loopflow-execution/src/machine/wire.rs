@@ -19,10 +19,10 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 44 requires `open` on each landed Work in Review.
+/// Revision 45 requires a nullable title on live and retained Review pages.
 /// Revision 43 added draft identity across saves, handoffs and claims.
-pub const REVISION: u32 = 44;
-pub const MIN_REVISION: u32 = 44;
+pub const REVISION: u32 = 45;
+pub const MIN_REVISION: u32 = 45;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

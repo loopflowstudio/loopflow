@@ -41,8 +41,12 @@ struct WorkReviewTests {
             let remote = try WorkFixtureTransport.reviewWindow { fields in
                 var page = try #require((fields["pages"] as? [Fields])?.first)
                 page["modified_at"] = 1800000000
+                page["title"] = NSNull()
                 fields["pages"] = [page]
                 var row = try #require((fields["landed"] as? [Fields])?.first)
+                var retained = try #require((row["pages"] as? [Fields])?.first)
+                retained["title"] = "Reconnect checks"
+                row["pages"] = [retained]
                 row["body"] = "Merged on the other Mac"
                 row["merge_commit"] = "abc"
                 row["open"] = true
@@ -69,6 +73,8 @@ struct WorkReviewTests {
             var review = await store.review(wave, after: nil, checkpoints: checkpoints)
             #expect(review.pages.map(\.address.machine) == [peer, local])
             #expect(review.pages.map(\.waiting) == [false, true])
+            #expect(review.pages.map(\.title) == [nil, "Review everywhere"])
+            #expect(review.pages.last?.workTitle == "Record the run")
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
             #expect(review.selection(.page(machineId: local, workspace: nil, path: ".lf/scratch/review.html"),
@@ -80,7 +86,8 @@ struct WorkReviewTests {
             #expect(item.row.landedAt == first.landed.first?.landedAt)
             #expect(item.proofMachine == peer)
             #expect(item.mergeCommit == "abc")
-            #expect(item.retainedPages == [local, peer].map {
+            #expect(item.retainedPages.map(\.title) == [nil, "Reconnect checks"])
+            #expect(item.retainedPages.map(\.id) == [local, peer].map {
                 Target.retainedPage(machineId: $0, work: cursor, path: ".lf/scratch/qa.html")
             })
             #expect(await transport.reviewReads.isEmpty)
@@ -163,6 +170,7 @@ struct WorkReviewTests {
             defer { window.contentView = nil }
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
+            try await host.waitForAX("Review everywhere")
             try await host.pressAX("Keep run history")
             try await host.waitForAX("Preserve earlier runs.")
             try await host.pressAX("All 2")

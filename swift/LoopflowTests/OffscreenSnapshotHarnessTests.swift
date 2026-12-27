@@ -1138,6 +1138,7 @@ final class WorkWindowSnapshotFixture {
             row["body"] = NSNull()
             row["brief"] = "Keep unsent drafts across reconnects."
             var page = try #require((fields["pages"] as? [Fields])?.first)
+            page["title"] = "Reconnect review"
             page["work_title"] = "Resume after sleep"
             page["workspace_branch"] = "resume-after-sleep"
             var link = try #require((fields["follow_ups"] as? [Fields])?.first)

@@ -386,13 +386,14 @@ actor HeldServer: ServerCarrier {
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             let page: [String: Any] = ["work_id": Self.task(1), "work_title": "Session input study",
                                        "workspace_id": "ws_00000000000000000000000000000001",
-                                       "workspace_branch": "task-1", "path": "study.html", "modified_at": 1796507100]
+                                       "workspace_branch": "task-1", "path": "study.html",
+                                       "title": "Draft recovery", "modified_at": 1796507100]
             let landed: [String: Any] = [
                 "work_id": "merged", "repository_id": Self.repository, "parent_id": Self.repository,
                 "number": 42, "url": "https://example.org/pull/42", "title": "Restore replies after reconnect",
                 "brief": NSNull(), "body": "Keep drafts until the Machine confirms delivery.", "merge_commit": "abc",
                 "open": false, "landed_at": 1796506900,
-                "pages": [["path": "qa.html", "modified_at": 1796506800] as [String: Any]]
+                "pages": [["path": "qa.html", "title": "Retained QA", "modified_at": 1796506800] as [String: Any]]
             ]
             var open = landed
             open["work_id"] = Self.task(2)

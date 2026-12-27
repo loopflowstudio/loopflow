@@ -352,9 +352,10 @@ landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list. Each
-  row includes `title` from the page’s `<title>` tag (written from its first
-  `<h1>` by `lf page build`), or `null` when absent, empty, or equal to the
-  file stem. Plain output leads with the title when present and falls back to
+  row includes `title` from the page’s `<title>` tag, which `lf page build`
+  writes from the first `<h1>`. Review reads only the first 4 KiB. If the title
+  is missing, incomplete, empty, or equal to the file stem, the value is
+  `null`. Plain output leads with the title when present and falls back to
   the path alone when untitled.
 - `landed` lists Work with merged PRs, open rows first. Completed, canceled
   and abandoned Work and rows without a planning state have `open: false`.

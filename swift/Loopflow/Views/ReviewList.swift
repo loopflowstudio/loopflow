@@ -5,7 +5,8 @@ public struct ReviewPageItem: Identifiable, Sendable {
     public let address: WorkspaceAddress
     public let path: String
     public let work: WorkId
-    public let title: String
+    public let workTitle: String
+    public let title: String?
     public let branch: String
     public let modified: UnixSeconds?
     public var waiting: Bool
@@ -14,11 +15,12 @@ public struct ReviewPageItem: Identifiable, Sendable {
         .page(machineId: address.machine, workspace: address.workspace, path: path)
     }
 
-    public init(address: WorkspaceAddress, path: String, work: WorkId, title: String,
+    public init(address: WorkspaceAddress, path: String, work: WorkId, workTitle: String, title: String?,
                 branch: String, modified: UnixSeconds?, waiting: Bool) {
         self.address = address
         self.path = path
         self.work = work
+        self.workTitle = workTitle
         self.title = title
         self.branch = branch
         self.modified = modified
@@ -40,10 +42,19 @@ extension LandedRow {
 }
 
 public struct ReviewLanding: Identifiable, Sendable {
+    public struct RetainedPage: Identifiable, Sendable {
+        public let machine: String
+        public let work: WorkId
+        public let path: String
+        public let title: String?
+
+        public var id: ViewAddress.Target { .retainedPage(machineId: machine, work: work, path: path) }
+    }
+
     public let row: LandedRow
     public let parent: String?
     public let proofMachine: String?
-    public let retainedPages: [ViewAddress.Target]
+    public let retainedPages: [RetainedPage]
     public internal(set) var mergeCommit: String?
     public var followUps: [FollowUp]
 
@@ -62,7 +73,7 @@ public struct ReviewLanding: Identifiable, Sendable {
     }
 
     public init(row: LandedRow, parent: String?, proofMachine: String?, mergeCommit: String?,
-                retainedPages: [ViewAddress.Target], followUps: [FollowUp]) {
+                retainedPages: [RetainedPage], followUps: [FollowUp]) {
         self.row = row
         self.parent = parent
         self.proofMachine = proofMachine
@@ -135,13 +146,14 @@ public struct ReviewList: View {
                     ForEach(pages) { page in
                         let machine = machineName(page.address.machine)
                         let filename = (page.path as NSString).lastPathComponent
-                        SidebarRow(title: filename,
-                                   subtitle: MetaLine.plainText([page.title, machine, page.branch]),
+                        let title = page.title ?? filename
+                        let metadata = [page.title == nil ? nil : filename, page.workTitle, machine, page.branch]
+                        SidebarRow(title: title, subtitle: MetaLine.plainText(metadata),
                                    selected: page.id == selected, action: { select(page.id) }, trailing: {
                             if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
                         })
-                        .accessibilityLabel(filename)
-                        .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil, page.title, machine, page.branch]))
+                        .accessibilityLabel(title)
+                        .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil] + metadata))
                         .help(MetaLine.plainText([machine, page.branch, page.path]))
                     }
                 }
@@ -176,7 +188,7 @@ public struct ReviewList: View {
 
     private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
         SidebarRow(title: item.row.title, subtitle: MetaLine.plainText(item.metadata),
-                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
+                   selected: item.target == selected || item.retainedPages.contains { $0.id == selected },
                    action: { select(item.target) }, actions: actions)
     }
 }

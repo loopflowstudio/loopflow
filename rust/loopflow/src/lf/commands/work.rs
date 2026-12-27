@@ -143,7 +143,9 @@ pub fn show_review(
     for page in &review.pages {
         println!(
             "  {} · {} · {}",
-            page.path, page.work_title, page.workspace_branch
+            page_label(page.title.as_deref(), &page.path),
+            page.work_title,
+            page.workspace_branch
         );
     }
     let (open, landed) = review
@@ -161,6 +163,13 @@ pub fn show_review(
     Ok(())
 }
 
+fn page_label(title: Option<&str>, path: &str) -> String {
+    match title {
+        Some(title) => format!("{title} · {path}"),
+        None => path.to_owned(),
+    }
+}
+
 fn print_landings(rows: &[LandedRow], follow_ups: &[FollowUp]) {
     for row in rows {
         if row.open {
@@ -172,7 +181,10 @@ fn print_landings(rows: &[LandedRow], follow_ups: &[FollowUp]) {
             println!("  #{} {} · {}", row.number, row.title, row.url);
         }
         for page in &row.pages {
-            println!("    Page · {}", page.path);
+            println!(
+                "    Page · {}",
+                page_label(page.title.as_deref(), &page.path)
+            );
         }
         for link in follow_ups.iter().filter(|link| link.follows == row.work_id) {
             let kind = match link.kind {

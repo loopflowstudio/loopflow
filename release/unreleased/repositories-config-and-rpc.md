@@ -3,8 +3,8 @@
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and connected Machine
 servers together. Rebuild existing review pages with `lf page build`.
 
-Server clients must send protocol revision 44 (`x-revision: 44`,
-`x-min-revision: 44`). Older clients receive `incompatible`. Rename
+Server clients must send protocol revision 45 (`x-revision: 45`,
+`x-min-revision: 45`). Older clients receive `incompatible`. Rename
 `portfolio.get` and `portfolio.set` to `repositories.get` and `repositories.set`.
 The payloads are unchanged.
 

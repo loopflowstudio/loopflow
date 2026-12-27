@@ -807,7 +807,7 @@ Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
 retry. Keep the local repositories cache intact after a peer write and read the
 peer's registrations from `machines.state` as its `planning` revision advances.
 
-After a revision-44 handshake, callers can still use `portfolio.get` and
+After the handshake, callers can still use `portfolio.get` and
 `portfolio.set` for this release. Both spellings share idempotency keys.
 
 | `change.action` | Other fields in `change` | Effect on the target Machine |

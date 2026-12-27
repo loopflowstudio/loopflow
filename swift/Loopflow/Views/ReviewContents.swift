@@ -84,7 +84,7 @@ public struct ReviewContents: Sendable {
             let matches = details[synced.workId, default: []].filter { $0.row.number == synced.number }
             let body = matches.first { $0.row.summary != nil }
             let retained = matches.flatMap { machine, row in
-                row.pages.map { ViewAddress.Target.retainedPage(machineId: machine, work: row.workId, path: $0.path) }
+                row.pages.map { ReviewLanding.RetainedPage(machine: machine, work: row.workId, path: $0.path, title: $0.title) }
             }
             var seen = Set<WorkId>()
             return ReviewLanding(row: LandedRow(synced: synced, detail: body?.row),
@@ -102,7 +102,7 @@ public struct ReviewContents: Sendable {
         for (machine, report) in replies {
             for row in report.pages {
                 let item = ReviewPageItem(address: .init(workspace: row.workspaceId, machine: machine),
-                                          path: row.path, work: row.workId, title: row.workTitle,
+                                          path: row.path, work: row.workId, workTitle: row.workTitle, title: row.title,
                                           branch: row.workspaceBranch, modified: row.modifiedAt, waiting: false)
                 pages[item.id] = item
             }
@@ -130,7 +130,7 @@ extension WorkExecution {
                 guard workspace.endedAt == nil else { return nil }
                 return ReviewPageItem(
                     address: .init(workspace: workspace.id, machine: machine), path: path, work: workId,
-                    title: title ?? workspace.branch, branch: workspace.branch, modified: nil, waiting: true)
+                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil, waiting: true)
             }
         }
     }

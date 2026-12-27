@@ -65,12 +65,13 @@ public struct ViewAddress: Codable, Hashable, Sendable {
         case changes(machineId: String? = nil, turn: Turn? = nil)
         case review
         case landed(work: WorkId)
+        case retainedPage(machineId: String, work: WorkId, path: String)
         case page(machineId: String, workspace: WorkspaceId?, path: String)
         case files
         case file(machineId: String, workspace: WorkspaceId, path: String, line: Int?, revision: String?)
 
         private enum Key: String, CodingKey {
-            case brief, workflow, changes, pages, review, landed, page, files, file
+            case brief, workflow, changes, pages, review, landed, retainedPage, page, files, file
         }
         private enum Field: String, CodingKey { case work, machineId, workspace, path, turn, line, revision }
 
@@ -84,6 +85,10 @@ public struct ViewAddress: Codable, Hashable, Sendable {
             case .brief: self = .brief
             case .files: self = .files
             case .pages, .review: self = .review
+            case .retainedPage:
+                self = try .retainedPage(machineId: payload.decode(String.self, forKey: .machineId),
+                                         work: payload.decode(WorkId.self, forKey: .work),
+                                         path: payload.decode(String.self, forKey: .path))
             case .landed: self = .landed(work: try payload.decode(WorkId.self, forKey: .work))
             case .workflow: self = .workflow(machineId: try payload.decodeIfPresent(String.self, forKey: .machineId))
             case .changes:

@@ -209,6 +209,13 @@ struct ServerProtocolTests {
                                          limit: 50, after: nil, machine: nil)
         #expect(try encoded(.request(id: "review-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_review"))
+        let work = WorkId("00000000-0000-4000-8000-000000000005")
+        let page = ServedRead.workReviewPage(work: work, path: ".lf/scratch/qa.html", machine: nil)
+        let pr = ServedRead.workReviewPr(work: work, machine: nil)
+        #expect(try encoded(.request(id: "review-page", operation: .read(page), idempotencyKey: nil))
+                == value("work_review_page"))
+        #expect(try encoded(.request(id: "review-pr", operation: .read(pr), idempotencyKey: nil))
+                == value("work_review_pr"))
     }
 
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {

@@ -74,7 +74,7 @@ struct WorkDetailView: View {
                     if let id = window.store.projection.workID(for: selection) {
                         changes(id, machine: machine, turn: turn)
                     } else { StateView("Changes requires a bound Work") }
-                case .review, .page, .landed:
+                case .review, .page, .retainedPage, .landed:
                     if let id = window.store.projection.workID(for: selection) {
                         WorkReviewView(window: window, work: id, target: companion.target)
                             .id(id)

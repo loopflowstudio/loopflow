@@ -1,0 +1,19 @@
+<h1>QA: running harness and model on Agents rows</h1>
+<h2>Walked</h2>
+<ul>
+<li>Rendered Desktop Work window (wide) in Dark, Light and Terracotta: the running row reads <code>Implement is running. Codex · gpt-6.2-sol · Studio Mac</code>; the waiting row ends at <code>Waiting for review.</code> with no agent fact.</li>
+<li>Rust: <code>cargo test -p loopflow-execution --lib ops::machine_state::</code> passes 11/11, including <code>only_the_live_agent_of_the_running_step_appears_on_work</code>.</li>
+<li>Visual checklist: no leaked IDs or paths, no stock controls, no accent bars or capsules, text hierarchy matches neighbouring rows.</li>
+</ul>
+<h2>Fixes made</h2>
+<p>None. Nothing broke.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live Dev app against a real running Run: the installed server predates the new <code>agent</code> key, so the check uses fixture transport. Not done without installing <code>lf</code> on the live Machine.</li>
+<li>400 pt tight-row captures were taken by the earlier pass (catalog); not re-inspected here.</li>
+</ul>
+<h2>Still broken</h2>
+<p>Nothing found.</p>
+<img src="screenshots/desktop-work-agents-expanded-wide-loopflow-dark.png" width="900">
+<img src="screenshots/desktop-work-agents-expanded-wide-loopflow-light.png" width="900">
+<img src="screenshots/desktop-work-agents-expanded-wide-terracotta.png" width="900">

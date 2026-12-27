@@ -120,9 +120,13 @@ Pass 3 built in `7b232c0b7a`. Desktop AgentRow, catalog, accessibility and docs 
 
 Compression removed the per-Work agent list. The focused storage query plan test and three execution tests passed. Wire and Swift unchanged.
 
+Built concept review at `d72a646e25`: advance. The branch build on the live store reported `Claude · fable` for this Work's running step and did not name its `codex` primary conversation. In 30 days of the live store, 0 of 13,013 step Sessions sat on another Work or lacked a provider.
+
 ## Deferred findings
 
 For `ship-review`. None block this PR.
+
+- **Status gate is narrower than the field's doc.** `project_execution` also requires `WorkExecutionStatus::Working`, so a Work made `waiting` by a blocked landing or a person's checkpoint reports `agent: null` while its step's agent is live. The drawer reads right and `docs/server.md` says waiting rows are `null`; the `WorkExecution.agent` doc comment says only "running the current step". Either drop the status arm or reword the comment.
 
 - **Two formatters for "Harness · model".** Swift `TranscriptSession.agentTitle(in:)` uses per-Machine catalog labels for interactive Sessions; Rust `WorkAgent.label` uses the harness display name and recorded model ID for step Sessions. They never describe the same Session, so no one sees both strings for one agent. Unify behind the Rust label when Mobile or `lf machine state` text adopts the fact (small, separate outcome).
 - **`RunStatus` as owner.** The agent is a fact of the Run's current step, so `RunStatus.agent` is the tighter home. Not taken: `RunStatus` is also built in `ops/run/read.rs` without Sessions, and the Task names `WorkExecution`.

@@ -1393,19 +1393,21 @@ steering and switching Work preserve the terminal grid on your Machine.
   or choose **File follow-up** or **Revert…**. **Show earlier** loads older
   merges. Use **‹ All N** or **Back to landed Work** to return. If a Machine
   can’t answer, tap **Retry** above the list. Other results stay visible.
-- **Agents.** Tap the summary row at any level to show or hide the grid.
-  Changing levels or opening Work folds it again. The grid shows **Waiting**,
-  **Working** and **Stopped** Work below you, most pressing first. The root
-  also includes live repositories. When no Work qualifies, the row disappears.
+- **Agents.** Tap the summary row at any level to show or hide the grid in
+  place. Changing levels or opening Work folds it again. The grid shows
+  **Waiting**, **Working** and **Stopped** Work below you, most pressing first.
+  The root also includes live repositories. When no Work qualifies, the row
+  disappears.
 
   Each tile shows status, title and, for remote Work, the Machine. Conversations
   show a live snippet or a saved one with its time today or date on earlier
   days. Tap a tile to open **Chat**. Work without a conversation shows its
   status sentence and opens **Companion**.
 
-  To open the grid at **All repositories**, tap the grid button or the open
-  Work’s title, pinch inward in **Chat**, or press **⌘O**. The open Work’s
-  tile is highlighted if it has one. **Idle** Work has no tile. Tap **Chat**
+  To jump to the grid at **All repositories**, tap the grid button or the open
+  Work’s title, pinch inward in **Chat**, or press **⌘O**. The grid opens
+  with the highlighted tile in view. If the open Work is **Idle** or in a
+  set-aside repository, you land on the **Agents** row instead. Tap **Chat**
   or press **⌘O** again to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
   scope. Inside a repository or nested scope, a fresh draft pre-selects that

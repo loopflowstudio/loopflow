@@ -83,10 +83,10 @@ struct WorkMemoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var reading: Reading<WorkMemoryReading> = .loading
-    @State private var subscription: LineSubscription?
+    @State private var subscription: ServerWatch<SubscriptionFrame<WorkMemoryReading>>?
     @State private var observation = UUID()
     @State private var readingID = UUID().uuidString
-    @State private var checkpoint = 0
+    @State private var checkpoint: UInt64 = 0
     @State private var filter = ""
     @State private var draft: Draft?
     @State private var saving = false
@@ -149,15 +149,13 @@ struct WorkMemoryView: View {
         let key = UUID().uuidString
         readingID = key
         pending.report(to: notices)
-        var opened: LineSubscription?
         do {
             let args = MemoryListArgs(target: target, local: false, retired: false)
             let stream = try query.watchMemory(directory: directory, args: args)
-            opened = stream
+            defer { stream.cancel() }
             subscription = stream
-            for try await line in stream.lines {
+            for try await frame in stream.updates {
                 guard !Task.isCancelled, observation == id else { break }
-                let frame = try JSONDecoder().decode(SubscriptionFrame<WorkMemoryReading>.self, from: line)
                 if let value = frame.body {
                     reading = .available(value, readAt: frame.readAt)
                     pending.read(key, reading)
@@ -174,7 +172,6 @@ struct WorkMemoryView: View {
         }
         if readingID == key { subscription = nil }
         pending.ended(key)
-        await opened?.cancel()
     }
 
     private func deliveryStatus(_ value: WorkMemoryReading) -> some View {

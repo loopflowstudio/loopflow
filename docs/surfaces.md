@@ -1262,10 +1262,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   the Work moves can save a second steer on the new Machine. **Dismiss**
   clears the local copy.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
-  and shows when the visible data was last read, if known. A longer outage
-  shows **Retry**. Chat and Files keep their cached contents. The live tail clears,
-  and Chat disables **Send**, **Steer**, and **Resend** until the link returns.
-  If the last reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
+  and shows when the visible data was last read, if known. Longer outages
+  also show **Retry**. Chat and Files keep cached contents and reconnect
+  automatically, even if the app opens offline. Backgrounding the app pauses
+  retries. Chat clears the live tail and disables **Send**, **Steer**, and
+  **Resend** until it gets a live reading. If the connected server reports
+  the Work’s Machine offline, Chat shows the reason with **Retry**. A refusal
+  such as **Session not found** stops automatic retries. If the last
+  reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
   **Nothing here says it stopped**.
 - **Read a Session with missing history.** An empty interactive Session opens
   directly above the composer. A running headless Session awaiting its provider
@@ -1311,17 +1315,19 @@ steering and switching Work preserve the terminal grid on your Machine.
   Machine and Mobile checks their status.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
-  Work moves, the live
-  transcript and live tail follow it. While waiting for the first live reading
-  over a connected link, Chat shows its cached tail under **Waking Machine…**.
+  Work moves, the transcript and live tail follow it. While the link is up
+  and Chat awaits its first live reading, **Waking Machine…** appears above
+  the cached tail.
   **Hold** queues one message to send when the live reading arrives. **Cancel**
-  returns it to the composer. After 30 seconds, **Machine is still waking** offers
-  **Try again** and keeps the message held. If the read fails, Chat keeps its
-  cached rows, returns the message to the composer, and offers **Retry**.
+  returns it to the composer. Reconnecting keeps the message held and the
+  timer running. After 30 seconds, **Machine is still waking** offers
+  **Try again** and keeps the message held. If the server reports a read
+  failure, Chat keeps cached rows, returns the message to the composer,
+  and offers **Retry**.
   Relaunching the app before the Machine answers restores the text as a draft.
-  If the Machine
-  answers that the conversation is missing, Chat shows **Session not found** with **Retry**
-  (and **Use terminal here** in the Chat `···` menu on interactive Sessions).
+  If the conversation is missing, Chat shows **Session not found** with
+  **Retry**. Interactive Sessions also offer **Use terminal here** in the
+  Chat `···` menu.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the
   device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a

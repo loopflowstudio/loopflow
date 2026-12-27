@@ -37,13 +37,10 @@ public final class SessionTranscriptStream {
     private var draft: SessionTranscriptCache.Draft?
 
     @ObservationIgnored private var window = SessionTranscriptWindow(earlierLimit: 8, expansionBytes: 2 * 1024 * 1024)
-    @ObservationIgnored private var watch: ServerWatch<RawJSON>?
+    @ObservationIgnored private var watch: ServerWatch<ServerSubscriptionUpdate>?
     @ObservationIgnored private var reader: Task<Void, Never>?
-    @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
-    @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
-    @ObservationIgnored private var requiredCheckpoint: Int?
     @ObservationIgnored private var invalidated = false
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
         model: model, query: client.query, session: sessionID, task: route.task, device: "iPhone"
@@ -53,7 +50,7 @@ public final class SessionTranscriptStream {
     )
     fileprivate var liveTailVisible = true {
         didSet {
-            if active != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
+            if reader != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
         }
     }
 
@@ -82,12 +79,11 @@ public final class SessionTranscriptStream {
 
     deinit {
         reader?.cancel()
-        deadline?.cancel()
         watch?.cancel()
     }
 
     public func resume() {
-        guard active == nil, !invalidated else { return }
+        guard reader == nil, !invalidated else { return }
         model.beginWaking()
         if showsComposer {
             if draftWarning != nil { retryStorage() }
@@ -95,24 +91,14 @@ public final class SessionTranscriptStream {
             liveTail.setVisible(liveTailVisible)
             delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         }
-        let run = UUID()
-        active = run
         sessionMissing = false
-        requiredCheckpoint = nil
-        let watch = client.observe(.sessionTranscript(id: sessionID, task: route.task, before: nil, machine: route.machine)) { [weak self] in
-            self?.connecting(run)
-        }
+        let watch = client.observe(.sessionTranscript(id: sessionID, task: route.task, before: nil, machine: route.machine))
         self.watch = watch
         let (updates, continuation) = AsyncThrowingStream<TailUpdate, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let decoder = Task.detached {
             do {
-                var confirmed = 0
-                for try await raw in watch.updates {
-                    var update = try TailUpdate(raw)
-                    // An acknowledgement survives replacement by a newer frame.
-                    confirmed = max(confirmed, update.confirmed)
-                    update.confirmed = confirmed
-                    continuation.yield(update)
+                for try await update in watch.updates {
+                    continuation.yield(try TailUpdate(update))
                 }
                 continuation.finish()
             } catch {
@@ -123,12 +109,12 @@ public final class SessionTranscriptStream {
             defer { decoder.cancel() }
             do {
                 for try await update in updates {
-                    guard let self, active == run else { return }
+                    guard let self, !Task.isCancelled else { return }
                     receive(update)
                 }
                 throw RegistryQueryError("Transcript updates ended. Retry to reconnect.")
             } catch {
-                guard let self, active == run else { return }
+                guard let self, !Task.isCancelled else { return }
                 ended(error)
             }
         }
@@ -160,12 +146,9 @@ public final class SessionTranscriptStream {
     }
 
     private func stop() {
-        active = nil
         isLive = false
         reader?.cancel()
         reader = nil
-        deadline?.cancel()
-        deadline = nil
         watch?.cancel()
         watch = nil
         delivery = nil
@@ -173,29 +156,6 @@ public final class SessionTranscriptStream {
         if showsComposer {
             continuity.stop()
             liveTail.setVisible(false)
-        }
-    }
-
-    private func connecting(_ run: UUID) {
-        guard active == run else { return }
-        if let previous = requiredCheckpoint {
-            unavailable("Reconnecting for a live transcript.")
-            if showsComposer {
-                continuity.stop()
-                continuity.start()
-            }
-            // An unchanged subscription can resume silently. Require a fresh acknowledgement.
-            let next = previous + 1
-            requiredCheckpoint = next
-            watch?.checkpoint(UInt64(next))
-        } else {
-            requiredCheckpoint = 0
-        }
-        deadline?.cancel()
-        deadline = Task { [weak self] in
-            do { try await Task.sleep(for: ServerLink.readDeadline) } catch { return }
-            guard let self, active == run else { return }
-            ended(RegistryQueryError("The Machine did not answer the transcript subscription in time."))
         }
     }
 
@@ -208,16 +168,22 @@ public final class SessionTranscriptStream {
     }
 
     private func receive(_ update: TailUpdate) {
-        guard let requiredCheckpoint, update.confirmed >= requiredCheckpoint else { return }
-        deadline?.cancel()
-        deadline = nil
-        if let reason = update.unavailable {
+        switch update {
+        case .reconnecting:
+            // A link retry isn't an answer from the Machine. Keep the original
+            // waking time and any held message until the first answer.
+            unavailable("Reconnecting for a live transcript.")
+        case .unavailable(let reason):
             model.stopWaitingForMachine()
             persistDraft()
             unavailable(reason)
-            return
+        case .page(let page, let receivedAt, let anchor):
+            receive(page, receivedAt: receivedAt, anchor: anchor)
         }
-        guard let page = update.page, page.sessionId == sessionID else {
+    }
+
+    private func receive(_ page: SessionTranscriptPage, receivedAt: Date, anchor: String?) {
+        guard page.sessionId == sessionID else {
             ended(RegistryQueryError("The Machine did not return this Session's transcript."))
             return
         }
@@ -233,27 +199,32 @@ public final class SessionTranscriptStream {
                 notice = "The live transcript moved past the loaded history. Load earlier to read it again."
             }
             if sourceChanged { pageRead = nil }
-            cache.tails.save(.init(receivedAt: update.receivedAt, page: page))
-            applyWindow(receivedAt: update.receivedAt)
-            if showsComposer { liveTail.setTranscriptAnchor(update.anchor) }
+            cache.tails.save(.init(receivedAt: receivedAt, page: page))
+            applyWindow(receivedAt: receivedAt)
+            if showsComposer { liveTail.setTranscriptAnchor(anchor) }
         }
         model.machineAnswered(page)
     }
 
-    private struct TailUpdate: Sendable {
-        var confirmed: Int
-        let receivedAt: Date
-        let unavailable: String?
-        let page: SessionTranscriptPage?
-        let anchor: String?
+    private enum TailUpdate: Sendable {
+        case reconnecting
+        case unavailable(String)
+        case page(SessionTranscriptPage, receivedAt: Date, anchor: String?)
 
-        init(_ raw: RawJSON) throws {
-            receivedAt = .now
-            let frame = try raw.decode(SubscriptionFrame<SessionTranscriptPage>.self)
-            confirmed = frame.answers ?? 0
-            unavailable = frame.unavailable
-            page = frame.body
-            anchor = page?.liveTailAnchor
+        init(_ update: ServerSubscriptionUpdate) throws {
+            if case .unavailable = update {
+                self = .reconnecting
+                return
+            }
+            let receivedAt = Date.now
+            let frame = try SubscriptionFrame<SessionTranscriptPage>(update)
+            if let reason = frame.unavailable {
+                self = .unavailable(reason)
+            } else if let page = frame.body {
+                self = .page(page, receivedAt: receivedAt, anchor: page.liveTailAnchor)
+            } else {
+                throw RegistryQueryError("The Machine did not return this Session's transcript.")
+            }
         }
     }
 

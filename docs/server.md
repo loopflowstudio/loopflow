@@ -53,13 +53,15 @@ disk or on GitHub.
 
 ## Keep working through a connection loss
 
-- **Lists and edits.** When Desktop or iPhone loses the server—or starts while
-  the server is unreachable or stalls before delivering a first reading—live
-  Work and Machine subscriptions keep retrying with bounded backoff, keep the
-  last cached view visible, and confirm unchanged baselines on reconnect without
-  dropping the watch (incompatible protocol revisions and typed refusals stop
-  and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry after link loss with the same envelope `idempotency_key` so the
+- **Live views.** Desktop and Mobile keep cached data visible while they
+  reconnect, even if the server was unreachable at launch. If a connection
+  delivers no first reading within 15 seconds, Loopflow tries again. The delay
+  between attempts grows to 4 seconds. On reconnect, the server confirms the
+  current reading even if nothing changed. Backgrounding Mobile pauses retries.
+  A server refusal, incompatible protocol, or unreadable response ends that
+  subscription with an error.
+- **Task edits.** Complete, Claim, and Move show immediately and retry after
+  link loss with the same envelope `idempotency_key` so the
   server can return a saved answer. The retry delay starts at 250 ms and doubles
   up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
   before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor

@@ -68,12 +68,8 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
     public let text: String
     /// Original line text for `.lines` comments, used to re-anchor across edits; empty for `.page`.
     public let anchor: [String]
-    private var start: Int?
-
-    public var detached: Bool {
-        guard case .lines = target else { return false }
-        return start == nil
-    }
+    /// The current range, nil for detached lines and page comments.
+    fileprivate var selection: ReviewSelection?
 
     public var path: String {
         switch target {
@@ -92,40 +88,33 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
         return selection
     }
 
-    /// The current (possibly re-anchored) line selection for a `.lines` comment; nil for `.page`.
-    public var selection: ReviewSelection? {
-        guard case .lines(let original) = target else { return nil }
-        guard let start else { return original }
-        return ReviewSelection(path: original.path, source: original.source,
-                               first: start, last: start + original.last - original.first)
-    }
-
     public init(selection: ReviewSelection, text: String, anchor: [String]) {
         target = .lines(selection)
         self.text = text
         self.anchor = anchor
-        start = selection.first
+        self.selection = selection
     }
 
     public init(pagePath: String, reference: String) {
         target = .page(path: pagePath, reference: reference)
         text = ""
         anchor = []
-        start = nil
     }
 
-    public func anchored(in lines: [Int: String]) -> Self {
-        guard case .lines(let original) = target else { return self }
-        var next = self
-        next.start = nil
-        guard let first = anchor.first, anchor.count == original.last - original.first + 1 else { return next }
-        for (number, text) in lines where text == first {
-            if anchor.enumerated().allSatisfy({ lines[number + $0.offset] == $0.element }) {
-                guard next.start == nil else { next.start = nil; return next }
-                next.start = number
-            }
+    public func anchored(in lines: [Int: String]) -> ReviewSelection? {
+        guard let original, let first = anchor.first, anchor.count == original.last - original.first + 1 else { return nil }
+        func matches(at number: Int) -> Bool {
+            anchor.enumerated().allSatisfy { lines[number + $0.offset] == $0.element }
         }
-        return next
+        if matches(at: original.first) { return original }
+
+        var start: Int?
+        for (number, text) in lines where text == first && matches(at: number) {
+            guard start == nil else { return nil }
+            start = number
+        }
+        guard let start else { return nil }
+        return ReviewSelection(path: original.path, source: original.source, first: start, last: start + anchor.count - 1)
     }
 
     public static func oneLine(_ text: String) -> String {
@@ -140,11 +129,9 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
         let body = comments.enumerated().map { index, comment in
             let prefix = comments.count > 1 ? "(\(index + 1)) " : ""
             switch comment.target {
-            case .lines:
-                let changed = comment.detached ? "· lines since changed " : ""
-                let words = oneLine(comment.text)
-                let reference = comment.selection?.reference ?? ""
-                return prefix + reference + changed + words
+            case .lines(let original):
+                let reference = comment.selection?.reference ?? original.reference + "· lines since changed "
+                return prefix + reference + oneLine(comment.text)
             case .page(_, let reference):
                 return prefix + oneLine(reference)
             }
@@ -167,7 +154,7 @@ public final class ReviewComments {
     public var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
     public var draft = ""
 
-    public var noteRanges: [ReviewSelection] {
+    var noteRanges: [ReviewSelection] {
         var ranges = items.compactMap(\.original)
         if let selection { ranges.append(selection) }
         return ranges
@@ -195,9 +182,9 @@ public final class ReviewComments {
         }
     }
 
-    public func add(anchor: [String]) {
+    public func pin(in file: ReviewFile) {
         guard let selection, !draft.allSatisfy(\.isWhitespace) else { return }
-        items.append(ReviewComment(selection: selection, text: draft, anchor: anchor))
+        items.append(ReviewComment(selection: selection, text: draft, anchor: selection.excerpt(in: file)))
         self.selection = nil
     }
 
@@ -235,14 +222,14 @@ public final class ReviewComments {
             ($0.offset + 1, String(decoding: $0.element.dropLast($0.element.last == 13 ? 1 : 0), as: UTF8.self))
         }
         let numbered = Dictionary(uniqueKeysWithValues: lines)
-        for index in indices { items[index] = items[index].anchored(in: numbered) }
+        for index in indices { items[index].selection = items[index].anchored(in: numbered) }
     }
 
     public func reconcile(path: String, revision: String, file: ReviewFile?) {
         for index in items.indices {
             guard let selection = items[index].original,
                   selection.path == path, selection.source.revision == revision else { continue }
-            items[index] = items[index].anchored(in: file.map { selection.numbered(in: $0) } ?? [:])
+            items[index].selection = items[index].anchored(in: file.map { selection.numbered(in: $0) } ?? [:])
         }
     }
 

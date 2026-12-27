@@ -1,0 +1,21 @@
+Another instance of SwiftPM (PID: 94854) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkWindowBehaviorTests started.
+◇ Test crossScopeNavigationBringsTheContainingWindowForward() started.
+✘ Test crossScopeNavigationBringsTheContainingWindowForward() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test crossScopeNavigationBringsTheContainingWindowForward() recorded an issue at WorkWindowBehaviorTests.swift:34:6: Caught error: CancellationError()
+✘ Test crossScopeNavigationBringsTheContainingWindowForward() failed after 3.137 seconds with 2 issues.
+◇ Test dockReopenRestoresMinimizedWork(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → false to dockReopenRestoresMinimizedWork(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → true to dockReopenRestoresMinimizedWork(secondaryVisible:) started.
+✔ Test dockReopenRestoresMinimizedWork(secondaryVisible:) with 2 test cases passed after 4.283 seconds.
+◇ Test dockReopenPreservesWindowOrderUnlessWorkIsClosed() started.
+✔ Test dockReopenPreservesWindowOrderUnlessWorkIsClosed() passed after 0.043 seconds.
+◇ Test windowAndDividerDragsKeepTerminalPixelsAligned() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test windowAndDividerDragsKeepTerminalPixelsAligned() passed after 0.240 seconds.
+✘ Suite WorkWindowBehaviorTests failed after 7.704 seconds with 2 issues.
+✘ Test run with 4 tests in 1 suite failed after 7.704 seconds with 2 issues.

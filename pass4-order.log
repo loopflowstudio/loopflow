@@ -1,0 +1,9 @@
+Another instance of SwiftPM (PID: 4854) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkWindowBehaviorTests started.
+◇ Test crossScopeNavigationBringsTheContainingWindowForward() started.
+✔ Test crossScopeNavigationBringsTheContainingWindowForward() passed after 0.112 seconds.
+✔ Suite WorkWindowBehaviorTests passed after 0.112 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.112 seconds.

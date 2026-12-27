@@ -161,12 +161,7 @@ Pass 2 built in `7dce8aa6f` — WorkWindow owns local UI, visits and deck, WorkS
 
 Pass 3 built in `ba2f53a89` — typed WindowGroup, key order and restoration, cross-scope routing, close, Dock reopen, quit and ⌘N (moved forward to override WindowGroup’s automatic command). Two focused runs passed (50 and 22 tests, overlapping, three optional display diagnostics skipped). Offscreen ⌘N/key/close passed. Verify actual frontmost order and Dock behavior during visual review.
 
-### Pass 4 — Spawning menus, docs, and visual verification
-- Add `Scope Window to “<name>”` and `Open in New Window` to sidebar row and Portfolio outliner context menus in `swift/LoopflowMac/Work/WorkSidebarView.swift`, `WorkOutlinerView.swift` and `WorkOutlinerTable.swift`. Use `store.newWindow(scope: projection.enclosingScope(of: id), selecting: .work(id))`. Add `Open in New Window` via `WorkAction.newWindow` to the scope picker. `Open “<scope>”` already exists.
-- Verify docs (`docs/surfaces.md`, `docs/view-ontology.md`, `DESIGN.md`) match shipped details (e.g., monogram tile decision, final `WorkWindow`/`LaunchArguments` file paths in the `docs/view-ontology.md` ledger).
-- Render and inspect screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`), verifying `ScopeHeader`, monogram neutrality, back link truncation at Compact 244 pt, and crumb folding.
-- **Verify:** `scripts/test_desktop.sh < /dev/null` and `uv run python scripts/check_swift_multiplatform_boundaries.py`.
-
+Pass 4 built in `20d49c389` — scope picker, shared sidebar and Portfolio row menus, docs and native ordering. WorkOutlinerTable already receives unbound Places from WorkOutlinerView. Headless runs passed (37 and 4 tests, two overlapping), Swift boundaries passed, and all four display diagnostics passed across two runs after explicitly laying out the native hosts and checking relative window order. Inspected the catalog, folded and restored crumbs in all three themes at both densities, and a 244 pt long-name preview. Combined captures exceeded 60 s, so use the per-theme manifests under `.lf/scratch/screenshots/{compact,comfortable}/<theme>/`. Review a full app quit/relaunch and cross-Space routing interactively. Full Desktop suite belongs to gate/CI.
 
 ---
 

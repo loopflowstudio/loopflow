@@ -1,0 +1,21 @@
+Another instance of SwiftPM (PID: 4854) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 18:41:36.209.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 18:41:36.210.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 18:41:36.210.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 18:41:36.210.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() started.
+✔ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() passed after 0.796 seconds.
+◇ Test unboundSessionOpensInANewAllRepositoriesWindow() started.
+✔ Test unboundSessionOpensInANewAllRepositoriesWindow() passed after 0.099 seconds.
+◇ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() started.
+✔ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() passed after 0.360 seconds.
+◇ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() started.
+✔ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() passed after 0.251 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 1.508 seconds.
+✔ Test run with 4 tests in 1 suite passed after 1.508 seconds.

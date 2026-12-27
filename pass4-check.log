@@ -1,0 +1,274 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.63s
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[1/7] Write swift-version--58304C5D6DBC2206.txt
+[3/8] Emitting module LoopflowMac
+[3/7] Linking LoopflowMac
+[4/7] Applying LoopflowMac
+[6/16] Compiling LoopflowTests WorkWindowBehaviorTests.swift
+[7/16] Compiling LoopflowTests ScopeLongPreview.swift
+[8/16] Compiling LoopflowTests WorkPaletteShellTests.swift
+[9/16] Compiling LoopflowTests WorkPortfolioTests.swift
+[10/16] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:625:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+623 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+624 |         _ = NSApplication.shared
+625 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+626 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+627 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[11/16] Compiling LoopflowTests WorkPanesTests.swift
+[12/16] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[13/16] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:928:24: warning: no calls to throwing functions occur within 'try' expression
+ 926 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+ 927 |             }
+ 928 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+ 929 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+ 930 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[14/16] Compiling LoopflowTests WorkScopeTests.swift
+[14/16] Write Objects.LinkFileList
+[15/16] Linking LoopflowSwiftPackageTests
+Build complete! (9.17s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 18:37:01.631.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 18:37:01.632.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 18:37:01.632.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 18:37:01.632.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChromaBudgetTests started.
+◇ Test repositoryHeaderStaysNeutralInEveryTheme() started.
+✔ Test repositoryHeaderStaysNeutralInEveryTheme() passed after 0.261 seconds.
+◇ Test workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+✔ Test workChromeKeepsColorInsideSemanticMarks(theme:) with 3 test cases passed after 1.950 seconds.
+✔ Suite ChromaBudgetTests passed after 2.212 seconds.
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.037 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.559 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.483 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.051 seconds.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 0.504 seconds.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.116 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.079 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.024 seconds.
+◇ Test "Workspace views use Atkinson and Spline" started.
+✔ Test "Workspace views use Atkinson and Spline" passed after 0.108 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.024 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.040 seconds.
+✔ Suite "Design discipline" passed after 3.031 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.042 seconds.
+✔ Suite DesignRatchetTests passed after 0.042 seconds.
+◇ Suite DesktopAppDelegateReopenTests started.
+◇ Test beforeFirstAppearanceAppKitHandlesReopen() started.
+✔ Test beforeFirstAppearanceAppKitHandlesReopen() passed after 0.019 seconds.
+◇ Test newWindowShortcutAndNativeKeyAndCloseEventsUseTheSameRegistry() started.
+✔ Test newWindowShortcutAndNativeKeyAndCloseEventsUseTheSameRegistry() passed after 0.042 seconds.
+◇ Test detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → false to detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → true to detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+✔ Test detachedWorkReopensOnTheSameSelection(secondaryVisible:) with 2 test cases passed after 0.072 seconds.
+✔ Suite DesktopAppDelegateReopenTests passed after 0.134 seconds.
+◇ Suite "Work window frame invariants" started.
+◇ Test repositoriesClearTheTitleBarWithOnlyOneStage() started.
+✔ Test repositoriesClearTheTitleBarWithOnlyOneStage() passed after 0.180 seconds.
+◇ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() started.
+✔ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() passed after 0.006 seconds.
+◇ Test workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → false to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → true to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+✔ Test workWindowKeepsItsFrameInEveryState(lowDisk:) with 2 test cases passed after 12.214 seconds.
+◇ Test scopeHeaderMeetsTheStageAtBothDensities() started.
+✔ Test scopeHeaderMeetsTheStageAtBothDensities() passed after 0.764 seconds.
+◇ Test shellSpansBothPanesAndParksWithoutLeavingAStage() started.
+✔ Test shellSpansBothPanesAndParksWithoutLeavingAStage() passed after 1.004 seconds.
+◇ Test openBesideSharesTheSessionStageAndKeepsItsGutter() started.
+✔ Test openBesideSharesTheSessionStageAndKeepsItsGutter() passed after 0.869 seconds.
+◇ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+✔ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) with 3 test cases passed after 0.278 seconds.
+✔ Suite "Work window frame invariants" passed after 15.319 seconds.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test scopePickerOpensPortfolioWithoutMovingTheOriginalWindow() started.
+✔ Test scopePickerOpensPortfolioWithoutMovingTheOriginalWindow() passed after 0.063 seconds.
+◇ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() started.
+✔ Test rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() passed after 0.584 seconds.
+◇ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() started.
+✔ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() passed after 0.430 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 1.078 seconds.
+◇ Suite WorkScopeTests started.
+◇ Test twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates() started.
+✔ Test twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates() passed after 0.028 seconds.
+◇ Test originWinsThenNarrowestScopeThenMostRecentlyKey() started.
+✔ Test originWinsThenNarrowestScopeThenMostRecentlyKey() passed after 0.022 seconds.
+◇ Test restoreBackToFrontAndCloseWithoutLosingTheLastWindow() started.
+✔ Test restoreBackToFrontAndCloseWithoutLosingTheLastWindow() passed after 0.022 seconds.
+◇ Test pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() started.
+✔ Test pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() passed after 0.001 seconds.
+◇ Test scopeFollowsWorkspaceAndSessionBindings() started.
+✔ Test scopeFollowsWorkspaceAndSessionBindings() passed after 0.001 seconds.
+◇ Test scopedRowsShortcutsAndCrumbsStartBelowTheRoot() started.
+✔ Test scopedRowsShortcutsAndCrumbsStartBelowTheRoot() passed after 0.056 seconds.
+◇ Test scopeAndPlaceTravelTogetherThroughHistoryAndRecentVisits() started.
+✔ Test scopeAndPlaceTravelTogetherThroughHistoryAndRecentVisits() passed after 0.021 seconds.
+◇ Test crossingBetweenWavesWidensToTheirRepository() started.
+✔ Test crossingBetweenWavesWidensToTheirRepository() passed after 0.004 seconds.
+◇ Test missingAndEndedScopesResolveWithoutRewritingVisits() started.
+✔ Test missingAndEndedScopesResolveWithoutRewritingVisits() passed after 0.001 seconds.
+◇ Test chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops() started.
+✔ Test chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops() passed after 0.001 seconds.
+✔ Suite WorkScopeTests passed after 0.161 seconds.
+✔ Test run with 37 tests in 7 suites passed after 21.982 seconds.

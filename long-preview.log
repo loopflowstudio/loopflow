@@ -1,0 +1,13 @@
+Another instance of SwiftPM (PID: 94018) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 18:37:41.579.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 18:37:41.580.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 18:37:41.580.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 18:37:41.580.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test longBackLinkPreview() started.
+✔ Test longBackLinkPreview() passed after 0.111 seconds.
+✔ Test run with 1 test in 0 suites passed after 0.111 seconds.

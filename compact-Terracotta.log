@@ -1,0 +1,70 @@
+Another instance of SwiftPM (PID: 4587) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 19.697 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 19.698 seconds.
+✔ Test run with 1 test in 1 suite passed after 19.698 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-brief-children-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-brief-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-chat-terminal-prompt-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-ended-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-file-access-binary-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-file-access-granted-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-file-access-per-folder-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-all-records-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-all-records-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-unread-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-unread-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-portfolio-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-candidates-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-empty-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-last-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-locate-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-missing-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-reconnect-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-shared-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-repositories-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-scope-collapsed-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-scope-repository-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-scope-wave-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-settings-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-1-fresh-repo-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-2-live-workspace-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-3-empty-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-3-task-kickoff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stage-5-ready-to-land-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stale-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stale-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-stale-tui-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-pages-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-palette-disambiguated-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-palette-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/desktop-work-workflow-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Terracotta/manifest.json

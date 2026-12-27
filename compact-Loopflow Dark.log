@@ -1,0 +1,70 @@
+Another instance of SwiftPM (PID: 98316) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 19.846 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 19.846 seconds.
+✔ Test run with 1 test in 1 suite passed after 19.846 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-chat-terminal-prompt-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-ended-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-file-access-binary-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-file-access-granted-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-file-access-per-folder-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-unread-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-unread-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-candidates-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-empty-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-last-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-locate-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-missing-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-reconnect-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-shared-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-repositories-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-scope-collapsed-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-scope-repository-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-scope-wave-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stale-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stale-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-stale-tui-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-pages-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-palette-disambiguated-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/.lf/scratch/screenshots/compact/Loopflow Dark/manifest.json

@@ -12,3 +12,5 @@
    - Unbound chat: `<title>` unchanged.
 7. **`--workspace` and `--scope` are one overview** (concept review). `lf open --workspace` now opens one level down like `--scope <this repo>` instead of every started leaf Task in the repository; `remote_open` and the hidden `--local-workspace` flag go. Passed over: (a) the earlier plan, which left `--workspace` unchanged beside a second expansion; (b) no `--scope` flag, with repository names accepted as TARGETs; (c) retiring `--workspace` now. To undo: restore the plan's "`lf open --workspace` survives (unchanged)" row and the `remote_open` exclusion.
 8. **`HostNames::Rex` keeps no `(session, window)` cache**; each rename resolves the block's window (3 IPCs, only when the title text changes). Passed over: caching with one retry after `session.transfer_window`.
+
+9. Share Machine state’s primary step name internally and omit the conversation inventory when projecting tab status. RunStatus.current_step_id carries an opaque ID. The feature fixture starts at explore and its person checkpoint displays Waiting.

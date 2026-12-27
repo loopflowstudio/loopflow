@@ -54,7 +54,7 @@
       - `Working` → `"Working · <Step>"`
       - `Waiting` → `"Waiting · <Step>"`
       - `Stopped` → `"Stopped · <Step>"` (held, failed, interrupted, and CI-failed all read `Stopped`, as they do in the Work list)
-      - `Idle` → no word; a breakpoint name alone still shows as `"<Step>"`, which keeps today's `"Available · After-explore"` title.
+      - `Idle` → no word; a breakpoint name alone still shows as `"<Step>"`, while a person checkpoint shows `Available · Waiting · After-explore`.
       - No step known → the word alone; nothing known → none.
   - **Wave primary session** (`PrimaryScope::Named(work_id)` or `session.wave_id` with no Task): `<repo>/<wave>[ <purpose>][ · Available]` (omitting `<repo>/` if repo path is unavailable, omitting `<purpose>` when `session.title` equals `<wave>`). Leaves `Names.workspace = None`.
   - **Repository primary session** (`PrimaryScope::Repository(repo)`): `<repo>[ <purpose>][ · Available]` (omitting `<purpose>` when `session.title` equals `<repo>`). Leaves `Names.workspace = None`.
@@ -133,15 +133,7 @@
 
 ## Passes
 
-### Pass 1: `HostNames::Rex` and live Repository / Wave / Run tab naming
-Files:
-- `rust/loopflow-model/src/revisions.rs`: add `pub runs: i64` to `StoreRevisions`, populated from `domain("runs")`; update the 4 test struct literals.
-- `rust/loopflow-execution/src/terminal_title.rs`:
-  - Add `runs: i64` to `TitleRevisions`.
-  - Extend `session_title()` and `standing()` for Repository, Wave, and Task/Run titles, taking the state word from `machine_state::execution(..).status` (`Working`, `Waiting`, `Stopped`; `Idle` silent) plus existing `Available` and breakpoint names, while preserving unbound chat titles.
-  - Implement `HostNames::Rex` (`current()`, `env_present()`, `rename(&self, ...)` resolving the block's window on each rename, with 128-char cap, empty-label guard, detached-block skip, and clean failure detach).
-- `rust/loopflow-execution/src/terminal_host.rs`: one `rex api call` helper used by `HostNames::Rex` and `open/rex.rs::Rex::call`.
-- Tests: unit tests in `terminal_title.rs` covering Repo/Wave/Run/chat title formatting, a table test that the title's word equals `execution().status` for held, person-checkpoint, running, failed, interrupted, and idle Work, Run state transitions waking `TitleReader` / `TerminalTitle`, and mock `rex` CLI scripts covering initial rename, Run step update, a window moved by `session.transfer_window`, detached block no-op, 128-char truncation, and error detach.
+Pass 1 complete in c5414020e. All 17 terminal_title tests passed. Machine state exposes the cursor name internally because RunStatus only has an ID. Person checkpoints read Waiting · After-explore. An isolated Rex API probe confirmed the label change preserved the session name. The combined CLI demo remains in Pass 2.
 
 ### Pass 2: One scope-aware overview behind `--scope` and `--workspace`
 Files:

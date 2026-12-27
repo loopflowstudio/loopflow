@@ -1,0 +1,25 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/dce167-add-hostnames-rex/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.92s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-5afd9929298f359a)
+
+running 17 tests
+test terminal_title::tests::reading_a_parked_title_avoids_history_scans ... ok
+test terminal_title::tests::primary_conversations_name_their_scope_without_renaming_the_workspace ... ok
+test terminal_title::tests::task_first_and_short_purpose_without_duplicate_identifier ... ok
+test terminal_title::tests::task_workspace_follows_only_the_task_title ... ok
+test terminal_title::tests::taskless_name_is_preserved_without_terminal_controls ... ok
+test terminal_title::tests::reader_retries_after_failed_sweep_and_lands_rename ... ok
+test terminal_title::tests::replaced_attachment_stops_observing_session_names ... ok
+test terminal_title::tests::live_and_stopped_titles_follow_the_primary_cursor ... ok
+test terminal_title::tests::workspace_name_is_title_then_identifier_without_controls ... ok
+test terminal_title::tests::workspace_rename_replaces_only_names_lf_wrote ... ok
+test terminal_title::tests::reader_stays_quiet_when_idle_and_follows_rename_step_and_yield ... ok
+test terminal_title::tests::viewer_and_reader_follow_primary_run_removal_and_hold ... ok
+test terminal_title::tests::unviewed_terminal_does_no_reads_until_viewer_attaches ... ok
+test terminal_title::tests::rex_follows_the_block_and_stops_on_failure ... ok
+test terminal_title::tests::reader_marks_available_when_quiet_deadline_passes_with_no_write ... ok
+test terminal_title::tests::viewer_gate_skips_full_reads_until_revision_or_deadline ... ok
+test terminal_title::tests::reader_rearms_deadline_when_observed_at_bumps_without_revision_move ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 1985 filtered out; finished in 4.40s
+

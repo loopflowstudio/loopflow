@@ -622,8 +622,8 @@ public struct RegistryQuery: Sendable {
         try await serve(.repoPath(id: id)).decode(String.self)
     }
 
-    public func works() async throws -> [Work] {
-        try await serve(.workLs(includeEnded: true)).decode(WorkList.self).works
+    public func works(root: WorkId? = nil, depth: UInt32? = nil) async throws -> [Work] {
+        try await serve(.workLs(root: root, depth: depth, includeEnded: true)).decode(WorkList.self).works
     }
 
     /// Decode retained wire text through the decoder live reads use.

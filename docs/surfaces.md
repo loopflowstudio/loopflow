@@ -1305,24 +1305,32 @@ question as stale or missing, the card says it’s no longer waiting.
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status.
+**Stopped** and **Idle** use live Run status. Cached and unreachable Work
+stays under **All** and never appears under **Idle** or in **Agents**.
 
-In **Work**, tap **All repositories** to select a repository. If it has
-tracker projects or untracked parents, open the filter menu and pick one
-from **Under**. Choose **Under → All Work** to clear that selection and keep
-the repository and status filter. Switching repositories also clears
-**Under**. Mobile's repository and **Under** lists omit
-repositories that the fleet has set aside. You can still open a Work in one of
-those repositories through a direct link.
+At **All repositories**, live **Agents** appear above the repository list.
+Direct links still open Work in repositories you’ve set aside. Tap a repository
+to see its open children. A semibold row with a chevron shows the number of
+open descendants and the most urgent live status in that branch. Tap the row
+to go deeper. For example, tap `loopflow`, then `flow`, then `LOO-1270`. Tap
+the title in the navigation bar to open `LOO-1270` itself. Tap Back or swipe
+from the left edge to go up one level. Hold Back to jump to any ancestor.
+
+Search or choose a filter other than **All** to see matches at every depth
+below you. Each result opens directly, including parents. Filters keep
+**Agents** visible. Search hides the tiles until you clear the query, open Work
+or jump to **Agents**. Expand **N without a conversation** to see quiet leaves.
+Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,
 steering and switching Work preserve the terminal grid on your Machine.
 
 - **Move between panels.** Tap **Work**, **Chat** or **Companion** at the
-  bottom, or swipe between panels. From the Work list, swipe left from the
-  trailing edge to return to the selected Work. Swiping a row keeps its
-  usual actions. Panels keep their scroll positions through rotation.
+  bottom, or swipe between panels. **Work** shows the open Work’s siblings
+  or, for a parent, its children. Swipe left from the list’s trailing edge
+  to return to the open Work. Swiping a row keeps its usual actions. Panels
+  keep their scroll positions through rotation.
 - **Switch Companion modes.** Swipe the strip above the tabs to reach
   **Brief**, **Changes**, **Files**, **Workflow**, **Review** and **Shell**.
   **Brief** and **Workflow** can open before a Workspace exists. The other
@@ -1330,20 +1338,24 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Review** displays compiled review pages for the Work’s Workspace.
   Returning to a Work restores its last reading mode. Open **Shell**
   explicitly to connect.
-- **Agents.** Inside a Work, tap the top-leading grid button or the active Work
-  title in the header, pinch inward on the transcript, or press **⌘O** to open
-  **Agents**. The grid shows one tile per Work with a conversation that
-  matches the repository, status and **Under** filters. It can include
-  **Idle** conversations. Each tile shows a status bar, the Work title and
-  a Machine badge for remote Work. The active tile is highlighted. An open
-  stream supplies a live snippet. A saved snippet shows its time today or its
-  date on earlier days. Cards without either show the Run step when available.
-  Tap a tile to open its Chat.
+- **Agents.** The grid shows **Waiting**, **Working** and **Stopped** Work
+  below you, most pressing first. At the root it also includes live repositories.
+  When no Work qualifies, the grid and heading disappear. Each tile shows
+  status, title and, for remote Work, the Machine. A conversation shows a live
+  snippet or a saved one with its time today or date on earlier days. Tap it
+  to open **Chat**. Work without a conversation shows its status sentence
+  and opens **Companion**.
+
+  To jump to **All repositories**, tap the grid button or the Work title,
+  pinch inward in **Chat**, or press **⌘O**. The open Work’s tile is highlighted
+  if it has one. **Idle** Work has no tile. Tap **Chat** or press **⌘O** again
+  to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
-  list. Write or dictate a request, choose a repository and tap
-  **Create & start**. The Task opens when the Machine answers. If the reply
-  is lost or you close the sheet first, look for your words at the top of
-  the list.
+  scope. Inside a repository or nested scope, a fresh draft pre-selects that
+  repository. Write or dictate a request, choose a repository if needed, and
+  tap **Create & start**. The Task opens when the Machine answers. If the
+  reply is lost or you close the sheet first, look for your words at the top
+  of the list.
 
   ```text
   Add retry metrics for webhook delivery
@@ -1352,8 +1364,9 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   **Starting…** and **Waiting for Laptop** need no action. Mobile checks
   automatically on launch, on reconnect and when you pull to refresh. The
-  Task replaces the request when it appears. Search and repository filters
-  apply. **Done** and individual **Under** filters hide pending requests.
+  Task replaces the request when it appears. You can find pending requests
+  at **All repositories** or in their repository, including through search.
+  **Done** and nested scopes hide them.
 - **Choose a default agent.** If several harnesses are installed and the
   Machine has no default, **New Work** keeps your draft. Tap a harness to
   save it as the default for that Machine and start this Work. If saving
@@ -1376,11 +1389,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
-  **Attend** routes checkpoints to you. The menu names the nearest tracker
-  project or untracked parent, if any. For example, **Open “flow”** takes you
-  from a conversation back to **Work** with **loopflow · flow** in the title.
-  Even if you started at **All repositories**, Mobile selects the `loopflow`
-  repository, sets **Under** to `flow` and keeps your status filter.
+  **Attend** routes checkpoints to you. Repository Work omits **Complete Work**
+  and **Abandon Work** (and has no **Complete** swipe in the list).
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
   The row returns immediately. If the connection drops, Mobile waits for the
@@ -1480,7 +1490,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening a file sheet, opening **Agents**, switching Work, or
+  panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
 - **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
   tap a printed URL, checkout path, or OSC 8 hyperlink. The tap sends nothing
@@ -1543,7 +1553,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   |---|---|
   | `1`–`9` | Answer an open Flow Checkpoint option in served order |
   | **⌘[** / **⌘]** | Move left or right across the three panels (Work · Chat · Companion) |
-  | **⌘O** | Toggle the **Agents** grid with a Work selected |
+  | **⌘O** | Toggle between **All repositories** (with live **Agents**) and **Chat** when a Work is open |
   | **⌘F** | Find in the loaded transcript |
   | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
   | **⌘S** | Stash or restore the current draft |

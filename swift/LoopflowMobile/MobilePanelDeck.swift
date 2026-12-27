@@ -17,7 +17,6 @@ public final class MobilePanelDeck {
     public private(set) var position: CGFloat = -1
     public private(set) var isDragging = false
     public private(set) var task: MobileTask?
-    public var showingOverview = false
 
     private var modes: [String: CompanionMode] = [:]
 
@@ -31,7 +30,6 @@ public final class MobilePanelDeck {
     public func select(_ task: MobileTask) {
         homePage = .work
         self.task = task
-        showingOverview = false
         rest(on: task.primarySession == nil ? .companion : .chat)
     }
 

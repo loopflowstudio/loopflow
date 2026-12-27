@@ -22,7 +22,7 @@ Every term the docs use, in one plain sentence.
 | **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and daily usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
 | **Project** | A Linear or Asana container attached by a link. Descendants inherit the closest Project linked for that tracker. |
 | **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
-| **Agents** | The Desktop drawer of active descendants or the Mobile grid of Work with conversations. In Settings, **Agents** are the harness and model choices for Skills. |
+| **Agents** | Live **Waiting**, **Working**, or **Stopped** descendants shown in Desktop's drawer or Mobile's embedded tile grid. In Settings, **Agents** are the harness and model choices for Skills. |
 | **Review** | The Companion mode for pages compiled with `lf page` on both platforms and for landed Work on Desktop. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Work conversation in a held terminal that survives window close and `lf install` and wakes on steers. |

@@ -14,8 +14,7 @@ struct TaskWorkspaceView: View {
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
-    let openList: (String, String?) -> Void
-    let openOverview: () -> Void
+    let showAgents: () -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
@@ -36,7 +35,7 @@ struct TaskWorkspaceView: View {
 
     init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         openList: @escaping (String, String?) -> Void, openOverview: @escaping () -> Void, connectionRetry: Int,
+         showAgents: @escaping () -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
         self.task = task
@@ -45,8 +44,7 @@ struct TaskWorkspaceView: View {
         self.sheet = sheet
         self.terminal = terminal
         self.showPanel = showPanel
-        self.openList = openList
-        self.openOverview = openOverview
+        self.showAgents = showAgents
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
@@ -85,7 +83,7 @@ struct TaskWorkspaceView: View {
     private var previewSession: String? {
         guard link == .connected else { return nil }
         if inSheet { return sheet.shownSession?.id }
-        guard deck.resting == .chat, !deck.showingOverview, rawChatTerminal == nil else { return nil }
+        guard deck.resting == .chat, rawChatTerminal == nil else { return nil }
         return session
     }
 
@@ -191,12 +189,12 @@ struct TaskWorkspaceView: View {
         let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title : task.title
         return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
-                Button(action: openOverview) {
+                Button(action: showAgents) {
                     Image(systemName: "square.grid.2x2").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
                 .accessibilityLabel("Agents")
-                .accessibilityIdentifier("task-overview")
-                Button(action: openOverview) {
+                .accessibilityIdentifier("task-agents")
+                Button(action: showAgents) {
                     title(name)
                         .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
                         .contentShape(Rectangle())
@@ -277,7 +275,7 @@ struct TaskWorkspaceView: View {
             guard !Task.isCancelled else { return }
             brief = .failed(machineConnectionMessage(error))
         }
-        if let repository = row?.lineage.last, let path = try? await query.repositoryPath(repository.rawValue) {
+        if let repository = row?.repository, let path = try? await query.repositoryPath(repository.rawValue) {
             next.repositoryPath = path
         }
         if let primary {
@@ -368,12 +366,11 @@ struct TaskWorkspaceView: View {
                         feed.change(.workClaim(work: work), issue: issue, verb: "claimed")
                     }
                 }
-                Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+                if !row.isRepository {
+                    Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+                }
             }
             Divider()
-        }
-        if let wave = feed.wave(of: row) {
-            Button("Open “\(wave.name)”") { openList(wave.repository, wave.id) }
         }
         Button("Copy Work ID") { UIPasteboard.general.string = row.identifier ?? row.id.rawValue }
         if let link = details.link {
@@ -417,8 +414,10 @@ struct TaskWorkspaceView: View {
                         issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
-        Button("Complete Work") { feed.complete(row) }
-            .accessibilityIdentifier("task-complete")
+        if !row.isRepository {
+            Button("Complete Work") { feed.complete(row) }
+                .accessibilityIdentifier("task-complete")
+        }
         Divider()
     }
 
@@ -449,7 +448,7 @@ struct TaskWorkspaceView: View {
 
     private var chatPanel: some View {
         let raw = rawChatTerminal
-        let visible = raw == nil && !inSheet && !deck.showingOverview && deck.allowsHitTesting(.chat)
+        let visible = raw == nil && !inSheet && deck.allowsHitTesting(.chat)
         return ZStack {
             VStack(spacing: 0) {
                 TerminalRecoveryView(replies: client.terminalReplies(for: task.id), title: replyTitle)

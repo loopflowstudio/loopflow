@@ -25,10 +25,10 @@
   },
   "LoopflowiOS": {
     "plainButtonStyle": 3,
-    "literalFrameDimension": 3,
+    "literalFrameDimension": 1,
     "middleDotJoin": 0,
     "progressView": 13,
-    "shapeConstructor": 15,
-    "paletteReference": 102
+    "shapeConstructor": 13,
+    "paletteReference": 99
   }
 }

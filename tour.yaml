@@ -1,15 +1,25 @@
-at: b705e6c47a593c52ad38bc7f80296f510813af9b
+at: 570741b3b37e3777d92de37d99e2eab2406455f1
 first:
   - path: docs/work.md
     why: Behavior and outcome in prose
   - path: rust/loopflow-model/src/plan.rs
     why: Wire shape for follows and merged_at
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Hub send and apply paths
-  - path: rust/loopflow-storage/src/sqlite/work_review.rs
-    why: Review ordering by merge time
+  - path: rust/loopflow-storage/src/migrations/work_follows_and_pr_merged_at.sql
+    why: Backfill merged_at and queue existing links
   - path: rust/loopflow-storage/src/migration_runner.rs
     why: Frozen v5 upload conversion
+  - path: rust/loopflow-storage/src/sqlite/work_records.rs
+    why: Apply follows and preserve known merged_at
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Hub bootstrap, exchange, and lost-reply sync
+  - path: rust/loopflow-storage/src/sqlite/workspaces.rs
+    why: Publish accepted PR merge times
+  - path: rust/loopflow-storage/src/sqlite/work_review.rs
+    why: Review paging by synced merge time
+  - path: swift/Loopflow/Models/Contract/WorkReviewContract.swift
+    why: Swift published PR merge time mirror
 hide:
   - path: tests/fixtures/dto/
     why: Regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: Regenerated server revision fixtures

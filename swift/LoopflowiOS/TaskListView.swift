@@ -311,6 +311,7 @@ struct TaskListView: View {
         let showsTiles = agentsExpanded && !shown.agents.isEmpty
         let jump = agentsExpanded ? agentsJump : 0
         let target = shown.agents.isEmpty ? nil : shown.agents.agentJumpTarget(active: active, columns: columns)
+        let readyJump = laidOutAgents || target == nil ? jump : 0
         return ScrollViewReader { scroll in
             List {
                 if !shown.agents.isEmpty {
@@ -349,16 +350,12 @@ struct TaskListView: View {
             .onChange(of: showsTiles) {
                 if !showsTiles { laidOutAgents = false }
             }
-            .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, _ in
-                guard showsTiles, !laidOutAgents else { return }
-                // Scroll once the expanded list has a layout for its Agents rows.
-                laidOutAgents = true
-                scrollToAgents(jump, target: target, in: scroll)
+            // A newly mounted List reports empty geometry before its rows lay out.
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, height in
+                if showsTiles, !laidOutAgents, height > 0 { laidOutAgents = true }
             }
-            .task(id: jump) { @MainActor in
-                if !Task.isCancelled, laidOutAgents || target == nil {
-                    scrollToAgents(jump, target: target, in: scroll)
-                }
+            .onChange(of: readyJump, initial: true) {
+                scrollToAgents(readyJump, target: target, in: scroll)
             }
         }
         .navigationTitle(title)

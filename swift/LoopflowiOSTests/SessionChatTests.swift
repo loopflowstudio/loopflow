@@ -538,12 +538,15 @@ final class SessionChatTests: XCTestCase {
                 let workspace = try root.inspect().find(TaskWorkspaceView.self)
                 try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
                 try await Self.until { window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil }
+                let rootBar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
+                XCTAssertFalse(rootBar === bar, "The scoped jump must mount a fresh root")
+                let rootNavigation = try XCTUnwrap(rootBar.delegate as? UINavigationController)
                 XCTAssertTrue(root.deck.agentsExpanded, name)
                 let columns = size.isAccessibilitySize ? 1 : 2
                 let rows = 1 + (agents.count + columns - 1) / columns
                 let target = IndexPath(item: 1 + index / columns, section: 0)
-                func expandedList() -> UICollectionView? {
-                    window.firstView(UICollectionView.self) {
+                @MainActor func expandedList() -> UICollectionView? {
+                    rootNavigation.view.firstView(UICollectionView.self) {
                         $0.numberOfSections > 0 && $0.numberOfItems(inSection: 0) == rows
                     }
                 }
@@ -554,7 +557,8 @@ final class SessionChatTests: XCTestCase {
                 }
                 let list = try XCTUnwrap(expandedList(), name)
                 XCTAssertGreaterThan(list.contentOffset.y, 0, name)
-                let row = try XCTUnwrap(list.cellForItem(at: target))
+                let row = try XCTUnwrap(list.cellForItem(at: target),
+                                       "\(name): expected \(target), visible \(list.indexPathsForVisibleItems), offset \(list.contentOffset)")
                 let viewport = list.bounds.inset(by: list.adjustedContentInset)
                 XCTAssertTrue(viewport.contains(row.center))
                 if index < agents.count - 1 {

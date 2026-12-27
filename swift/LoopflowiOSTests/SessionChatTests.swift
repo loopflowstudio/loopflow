@@ -580,6 +580,11 @@ final class SessionChatTests: XCTestCase {
             root.deck.jumpToAgents()
             try await Self.until { list.indexPathsForVisibleItems.contains(target) }
             XCTAssertGreaterThan(list.contentOffset.y, start)
+
+            list.setContentOffset(CGPoint(x: 0, y: start), animated: false)
+            try await Self.until { !list.indexPathsForVisibleItems.contains(target) }
+            root.deck.jumpToAgents()
+            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
         }
     }
 

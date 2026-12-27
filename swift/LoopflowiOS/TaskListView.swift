@@ -268,6 +268,7 @@ struct TaskListView: View {
     let stepIn: (WorkId) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var handledAgentsJump = 0
+    @State private var laidOutAgents = false
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -307,6 +308,9 @@ struct TaskListView: View {
         let current = self.current
         let title = current?.displayName ?? "All repositories"
         let columns = typeSize.isAccessibilitySize ? 1 : 2
+        let showsTiles = agentsExpanded && !shown.agents.isEmpty
+        let jump = agentsExpanded ? agentsJump : 0
+        let target = shown.agents.isEmpty ? nil : shown.agents.agentJumpTarget(active: active, columns: columns)
         return ScrollViewReader { scroll in
             List {
                 if !shown.agents.isEmpty {
@@ -342,15 +346,19 @@ struct TaskListView: View {
                 if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
             }
             .refreshable { await feed.refresh() }
-            // A jump can be requested while the root list is covered by a
-            // navigation destination. Run it when this list is mounted again.
-            .task(id: agentsJump) { @MainActor in
-                guard agentsJump > handledAgentsJump, !Task.isCancelled else { return }
-                handledAgentsJump = agentsJump
-                let target = shown.agents.agentJumpTarget(active: active, columns: columns)
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
+            .onChange(of: showsTiles) {
+                if !showsTiles { laidOutAgents = false }
+            }
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentSize.height) { _, _ in
+                guard showsTiles, !laidOutAgents else { return }
+                // A navigation pop can mount the List before its Agents rows are laid out.
+                laidOutAgents = true
+                scrollToAgents(jump, target: target, in: scroll)
+            }
+            .task(id: jump) { @MainActor in
+                if !Task.isCancelled, laidOutAgents || target == nil {
+                    scrollToAgents(jump, target: target, in: scroll)
+                }
             }
         }
         .navigationTitle(title)
@@ -436,6 +444,15 @@ struct TaskListView: View {
             Button("OK") { captureError = nil }
         } message: { Text(captureError ?? "") }
         .tint(theme.palette.text)
+    }
+
+    private func scrollToAgents(_ jump: Int, target: AgentGridRow?, in scroll: ScrollViewProxy) {
+        guard jump > handledAgentsJump else { return }
+        handledAgentsJump = jump
+        guard let target else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
     }
 
     private func newTask() {

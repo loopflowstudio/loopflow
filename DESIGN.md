@@ -147,7 +147,19 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Data (`swift/LoopflowDesign/Data/`)
 
 - **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
-- **`RowChrome`** shares hover, selection fill, corner clipping and keyboard focus across a row’s primary button and independent controls. Selection never adds a stripe or changes weight.
+- **`RowChrome`** shares hover fade (`HoverFlag`), rounded `selectionFill`, corner clipping, `Spacing.xs` outer horizontal padding, and keyboard focus across a row’s primary button and independent sibling controls (`leading` outside the button for disclosure chevrons or status marks; `actions` inside the same fill for trailing buttons or toggles). Selection never adds a stripe or changes weight. Attach `.accessibilityLabel`, `.accessibilityValue`, `.accessibilityHint`, and `.help` for the primary button to the view passed to `label:`, never to `RowChrome` itself — modifiers on `RowChrome` also reach its `actions` controls.
+- **`RowLabel`** fills `RowChrome`’s `label:` slot for standard list rows (Desktop sidebars, Settings search, and shared Desktop/Mobile Review): a `Typography.text` title, an optional `Typography.meta` subtitle (empty strings normalize to `nil`), and optional `leading`/`trailing` slots inside the primary click target (`24 pt` Compact / `32 pt` Comfortable single-line height; `40 pt` two-line in Comfortable). When `subtitle` is present, `RowLabel` exposes `title` as the button’s accessibility label and `subtitle` as its value (ignoring child elements, so include any semantic `trailing` state such as a `StatusDot` in `.accessibilityValue` on `RowLabel`):
+
+  ```swift
+  RowChrome(selected: isSelected, select: { select(item.target) }) {
+      RowLabel(item.row.title, subtitle: MetaLine.plainText(item.metadata))
+          .accessibilityHint(summary)
+  } actions: { _ in
+      RexIconButton("checkmark", "Complete") { complete(item.id)?() }
+  }
+  ```
+
+  One rounded row whose hover and selection fill span both the label and the trailing **Complete** button: clicking the label opens the row, clicking **Complete** runs independently, and VoiceOver keeps the row’s label, value, and hint separate from **Complete**.
 - **`PlaceTitle`** keeps Repository names in the same typeface across `RepositoryRow`, `RepositoryCard` and the featured seat.
 - **`RepositoryRow`** pairs a `MonogramTile` and `PlaceTitle` with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
 - **`RepositoryCard`** aligns the 30-day total with the title baseline. Keep tabular digits on the total and `MetaLine` so digits in Repository names retain their natural widths.
@@ -164,7 +176,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
 - **`MonogramTile`:** `18×18 pt` neutral one-letter tile (`surfaceElement`, `CornerRadius.control`, `Typography.meta.bold()`) shared by `ScopeHeader` and `RepositoryRow`.
-- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a `MonogramTile` for repositories. The whole row opens the picker. At the root, the header itself takes `selectionFill` when the **All repositories** table is open. Inside a scope, show the scope Work’s `StatusDot` and select the header when that Work is open. The **All Work** table has its own `SidebarRow` below Search.
+- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, standard row height (`24 pt` Compact / `32 pt` Comfortable), a trailing chevron and a `MonogramTile` for repositories. The whole row opens the picker. At the root, the header itself takes `selectionFill` when the **All repositories** table is open. Inside a scope, show the scope Work’s `StatusDot` and select the header when that Work is open. The **All Work** table has its own row below Search.
 - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Overview · Review` on repositories, `Brief · Files` on unbound Desktop Workspaces/Sessions, and `Brief · Changes · Files · Workflow · Review` on bound Work — plus `Shell` on Mobile bound Work): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
@@ -172,7 +184,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
 - **Switches, menus, inputs & settings (`SegmentedSwitch`, `DropdownMenu`, `InputField`, `InputField.trigger`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells and matching button-backed search triggers with `1 pt` border and focus ring (never `.roundedBorder`); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
-- **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
+- **Rows & headings (`RowChrome`, `RowLabel`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
 
 The chroma check samples rendered Work header and sidebar pixels at both **All
 repositories** (`RepositoryRow` + `WorkSummaryRow`) and a scoped **Work** outline (`WorkRow`)

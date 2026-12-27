@@ -40,7 +40,6 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var watch: ServerWatch<ServerSubscriptionUpdate>?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
-    @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var invalidated = false
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
@@ -51,7 +50,7 @@ public final class SessionTranscriptStream {
     )
     fileprivate var liveTailVisible = true {
         didSet {
-            if active != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
+            if reader != nil, liveTailVisible != oldValue { liveTail.setVisible(liveTailVisible) }
         }
     }
 
@@ -84,7 +83,7 @@ public final class SessionTranscriptStream {
     }
 
     public func resume() {
-        guard active == nil, !invalidated else { return }
+        guard reader == nil, !invalidated else { return }
         model.beginWaking()
         if showsComposer {
             if draftWarning != nil { retryStorage() }
@@ -92,8 +91,6 @@ public final class SessionTranscriptStream {
             liveTail.setVisible(liveTailVisible)
             delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         }
-        let run = UUID()
-        active = run
         sessionMissing = false
         let watch = client.observe(.sessionTranscript(id: sessionID, task: route.task, before: nil, machine: route.machine))
         self.watch = watch
@@ -112,12 +109,12 @@ public final class SessionTranscriptStream {
             defer { decoder.cancel() }
             do {
                 for try await update in updates {
-                    guard let self, active == run else { return }
+                    guard let self, !Task.isCancelled else { return }
                     receive(update)
                 }
                 throw RegistryQueryError("Transcript updates ended. Retry to reconnect.")
             } catch {
-                guard let self, active == run else { return }
+                guard let self, !Task.isCancelled else { return }
                 ended(error)
             }
         }
@@ -149,7 +146,6 @@ public final class SessionTranscriptStream {
     }
 
     private func stop() {
-        active = nil
         isLive = false
         reader?.cancel()
         reader = nil

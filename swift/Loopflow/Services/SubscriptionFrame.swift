@@ -1,23 +1,6 @@
 import Foundation
 import Synchronization
 
-extension DecodingError {
-    /// Where decoding stopped, for the log and the Notice: "(missing owned_by_you at body.tasks.0)".
-    var place: String {
-        // An array position names itself "Index 0"; the path says 0.
-        func path(_ context: Context) -> String {
-            if context.codingPath.isEmpty { return "root" }
-            return context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
-        }
-        return switch self {
-        case .keyNotFound(let key, let context): "(missing \(key.stringValue) at \(path(context)))"
-        case .valueNotFound(_, let context), .typeMismatch(_, let context), .dataCorrupted(let context):
-            "(unexpected value at \(path(context)))"
-        @unknown default: "(unreadable)"
-        }
-    }
-}
-
 /// Every field is required; an absent one is a parse error, not a nil.
 public struct SubscriptionFrame<Body: Decodable>: Decodable {
     public let answers: UInt64?
@@ -29,19 +12,18 @@ public struct SubscriptionFrame<Body: Decodable>: Decodable {
 
     public init(_ update: ServerSubscriptionUpdate) throws {
         switch update {
-        case .reading(let raw, let ifUnreadable):
-            do { self = try raw.decode(Self.self) }
-            catch is DecodingError { throw RegistryQueryError(ifUnreadable) }
+        case .reading(let output):
+            do { self = try output.json.decode(Self.self) }
+            catch let error as DecodingError {
+                guard let reason = output.unreadable else { throw error }
+                throw RegistryQueryError(reason)
+            }
         case .unavailable(let reason):
-            self.init(unavailable: reason)
+            answers = nil
+            unavailable = reason
+            body = nil
+            readAt = nil
         }
-    }
-
-    private init(unavailable reason: String) {
-        answers = nil
-        unavailable = reason
-        body = nil
-        readAt = nil
     }
 
     public init(from decoder: any Decoder) throws {

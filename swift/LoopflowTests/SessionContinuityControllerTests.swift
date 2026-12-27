@@ -354,9 +354,9 @@ final class ContinuityMachine {
     }
 
     private func frame() throws -> ServerSubscriptionUpdate {
-        .fixture(try JSONSerialization.data(withJSONObject: [
+        .reading(ReadOutput(try JSONSerialization.data(withJSONObject: [
             "answers": NSNull(), "unavailable": NSNull(), "body": body(), "read_at": NSNull(),
-        ]))
+        ])))
     }
 
     private func publish() throws {

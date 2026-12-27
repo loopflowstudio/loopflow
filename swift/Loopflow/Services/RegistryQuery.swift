@@ -315,14 +315,36 @@ struct TaggedFields {
     }
 }
 
+private extension DecodingError {
+    /// Where decoding stopped, for the log and the Notice: "(missing owned_by_you at body.tasks.0)".
+    var place: String {
+        // An array position names itself "Index 0"; the path says 0.
+        func path(_ context: Context) -> String {
+            if context.codingPath.isEmpty { return "root" }
+            return context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        }
+        return switch self {
+        case .keyNotFound(let key, let context): "(missing \(key.stringValue) at \(path(context)))"
+        case .valueNotFound(_, let context), .typeMismatch(_, let context), .dataCorrupted(let context):
+            "(unexpected value at \(path(context)))"
+        @unknown default: "(unreadable)"
+        }
+    }
+}
+
 /// The output of one read and, for a server response, the build that supplied it.
 public struct ReadOutput: Sendable {
-    private let json: RawJSON
-    public var text: String { String(decoding: json.bytes, as: UTF8.self) }
-    private let unreadable: String?
+    let json: RawJSON
+    let unreadable: String?
+    public var bytes: Data { json.bytes }
+    public var text: String { String(decoding: bytes, as: UTF8.self) }
 
     public init(_ text: String) {
-        self.init(RawJSON(Data(text.utf8)))
+        self.init(Data(text.utf8))
+    }
+
+    public init(_ bytes: Data) {
+        self.init(RawJSON(bytes))
     }
 
     init(_ json: RawJSON, unreadable: String? = nil) {

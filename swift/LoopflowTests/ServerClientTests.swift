@@ -698,13 +698,13 @@ struct ServerClientTests {
         #expect(try await ServerClient.read(.machineLs, location: peer.location).decode(String.self) == "independent")
         release.signal()
         var frames = subscription.updates.makeAsyncIterator()
-        guard case .reading(let first, _) = try await frames.next(),
-              case .reading(let second, _) = try await frames.next() else {
+        guard case .reading(let first) = try await frames.next(),
+              case .reading(let second) = try await frames.next() else {
             Issue.record("Expected two ordered bulk readings")
             return
         }
-        #expect(first.string == "first")
-        #expect(second.string == "second")
+        #expect(try first.decode(String.self) == "first")
+        #expect(try second.decode(String.self) == "second")
         #expect(try await frames.next() == nil)
     }
 

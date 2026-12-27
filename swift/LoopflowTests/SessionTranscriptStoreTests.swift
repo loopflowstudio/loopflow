@@ -520,9 +520,9 @@ struct SessionTranscriptStoreTests {
         var stale = try reading.decode([String: JSONValue].self)
         stale["sentence"] = .string(receipt.delivery.sentence)
         let staleBytes = try JSONEncoder().encode(stale)
-        deliveryFrames.yield(.fixture(Data("""
+        deliveryFrames.yield(.reading(ReadOutput("""
             {"answers":null,"unavailable":"Machine unreachable","body":\(String(decoding: staleBytes, as: UTF8.self)),"read_at":null}
-            """.utf8)))
+            """)))
         deliveryFrames.yield(frame(Data("null".utf8)))
         deliveryFrames.yield(frame(Data("{}".utf8)))
         deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
@@ -668,7 +668,7 @@ struct SessionTranscriptStoreTests {
     private var outage: ServerSubscriptionUpdate { .unavailable("Machine unreachable") }
 
     private func frame(_ body: Data) -> ServerSubscriptionUpdate {
-        .fixture(Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8))
+        .reading(ReadOutput("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}"))
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

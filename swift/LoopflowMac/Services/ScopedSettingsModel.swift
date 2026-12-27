@@ -125,11 +125,9 @@ final class ScopedSettingsModel {
             } catch {
                 if !Task.isCancelled, observation == id { reading = reading.failed(error.localizedDescription) }
             }
-            if observation == id {
-                stream = nil
-                finishConfirmations(through: .max)
-            }
             guard observation == id else { return }
+            stream = nil
+            finishConfirmations(through: .max)
             do { try await Task.sleep(for: delay) } catch { return }
             delay = min(delay * 2, .seconds(30))
         }

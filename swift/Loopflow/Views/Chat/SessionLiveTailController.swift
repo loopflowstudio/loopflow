@@ -22,7 +22,6 @@ public final class SessionLiveTailController {
     private var anchor: String?
     private var latest: SessionLiveTail?
     private var reader: Task<Void, Never>?
-    private var watchID: UUID?
     private var retryDelay = Duration.milliseconds(250)
 
     public init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, machine: String? = nil) {
@@ -61,19 +60,16 @@ public final class SessionLiveTailController {
               model.session?.isEnded == false, model.reading.current != nil else {
             reader?.cancel()
             reader = nil
-            watchID = nil
             retryDelay = .milliseconds(250)
             clear()
             return
         }
         guard reader == nil, let stream = try? query.subscribeSessionLiveTail(session: session, task: task, machine: machine) else { return }
-        let id = UUID()
-        watchID = id
         reader = Task { [weak self] in
             var retry = true
             do {
                 for try await frame in stream.updates {
-                    guard let self, watchID == id, !Task.isCancelled else { break }
+                    guard let self, !Task.isCancelled else { break }
                     if frame.unavailable == nil { retryDelay = .milliseconds(250) }
                     receive(frame.unavailable == nil ? frame.body : nil)
                 }
@@ -81,30 +77,16 @@ public final class SessionLiveTailController {
                 retry = (error as? ServerError)?.code == .unavailable
             }
             stream.cancel()
-            guard let delay = self?.end(id: id, retry: retry) else { return }
-            do { try await Task.sleep(for: delay) } catch { return }
-            self?.reopen(id: id)
+            guard !Task.isCancelled else { return }
+            self?.clear()
+            if retry, let delay = self?.retryDelay {
+                self?.retryDelay = min(delay * 2, .seconds(8))
+                do { try await Task.sleep(for: delay) } catch { return }
+                guard !Task.isCancelled else { return }
+            }
+            self?.reader = nil
+            if retry { self?.refresh() }
         }
-    }
-
-    private func end(id: UUID, retry: Bool) -> Duration? {
-        guard watchID == id else { return nil }
-        clear()
-        if retry {
-            let delay = retryDelay
-            retryDelay = min(delay * 2, .seconds(8))
-            return delay
-        }
-        reader = nil
-        watchID = nil
-        return nil
-    }
-
-    private func reopen(id: UUID) {
-        guard watchID == id else { return }
-        reader = nil
-        watchID = nil
-        refresh()
     }
 
     private func receive(_ frame: SessionLiveTail?) {

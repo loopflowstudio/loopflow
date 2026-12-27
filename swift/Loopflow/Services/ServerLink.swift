@@ -548,7 +548,7 @@ extension RegistryQuery {
 
 public enum ServerSubscriptionUpdate: Sendable {
     /// A queued reading can outlive the link whose build sent it.
-    case reading(RawJSON, ifUnreadable: String)
+    case reading(ReadOutput)
     case unavailable(String)
 }
 
@@ -736,7 +736,7 @@ final class ServerSubscription: @unchecked Sendable {
                     } else { work.sqlUnavailable() }
                     if initialReceipt { work.requestFinished(); initialReceipt = false }
                 }
-                guard try deliver(.reading(frame, ifUnreadable: link.unreadable)) else { return false }
+                guard try deliver(.reading(ReadOutput(frame, unreadable: link.unreadable))) else { return false }
                 resumeToken = resume
                 baselineTimer?.cancel()
                 baselineTimer = nil

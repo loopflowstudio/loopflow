@@ -45,6 +45,7 @@ struct WorkReviewTests {
                 var row = try #require((fields["landed"] as? [Fields])?.first)
                 row["body"] = "Merged on the other Mac"
                 row["merge_commit"] = "abc"
+                row["open"] = true
                 row["landed_at"] = 1700000000
                 var extra = row
                 extra["work_id"] = "another"
@@ -75,6 +76,8 @@ struct WorkReviewTests {
             #expect(review.landed.map(\.id) == [cursor])
             let item = try #require(review.landed.first)
             #expect(item.row.body == "Merged on the other Mac")
+            #expect(!item.row.open)
+            #expect(item.row.landedAt == first.landed.first?.landedAt)
             #expect(item.proofMachine == peer)
             #expect(item.mergeCommit == "abc")
             #expect(item.retainedPages == [local, peer].map {

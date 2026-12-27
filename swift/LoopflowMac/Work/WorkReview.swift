@@ -86,7 +86,7 @@ extension WorkStore {
                 row.pages.map { ViewAddress.Target.retainedPage(machineId: machine, work: row.workId, path: $0.path) }
             }
             var seen = Set<WorkId>()
-            return ReviewLanding(row: body?.row ?? synced,
+            return ReviewLanding(row: body.map { LandedRow(synced: synced, detail: $0.row) } ?? synced,
                                  parent: synced.parentId.flatMap(projection.work)?.displayName,
                                  proofMachine: body?.machine ?? reports.first?.machine,
                                  mergeCommit: matches.lazy.compactMap(\.row.mergeCommit).first,

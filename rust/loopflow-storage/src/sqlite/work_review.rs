@@ -51,7 +51,7 @@ SELECT t.id,t.sync_channel,t.parent_task_id,json_extract(t.planning_pull_request
        json_extract(t.planning_pull_request,'$.url'),
        COALESCE(NULLIF(trim(p.pr_title),''),t.issue_title,t.id),
        t.issue_description,p.pr_body,p.merge_commit,
-       COALESCE({MERGED_AT},unixepoch(t.planning_completed_at),t.updated_at)
+       COALESCE({MERGED_AT},unixepoch(t.planning_completed_at),t.updated_at),page.is_open
 FROM page CROSS JOIN tasks t ON t.id=page.id
 {LOCAL_PR}
 ORDER BY page.is_open DESC,page.rank DESC,page.id DESC"
@@ -149,6 +149,7 @@ impl SqliteStore {
                     pages: Vec::new(),
                     merge_commit: row.get(8)?,
                     landed_at: UnixSeconds(row.get(9)?),
+                    open: row.get(10)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

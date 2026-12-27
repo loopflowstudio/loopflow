@@ -351,11 +351,11 @@ landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
-- `landed` lists Work whose synced PR merged. Each row carries `open` (`true`
-  while the Work is still open, `false` once completed or canceled). Open rows
-  appear first, followed by completed rows. Within each group, newest merge
-  first (`merged_at` travels on the synced PR); for completed Work without a
-  synced merge time, completion time stands in, and undated Work comes last.
+- `landed` lists Work whose synced PR merged. Rows with `open: true` appear
+  first. Completed, canceled and abandoned Work and rows with no planning
+  state have `open: false`. Each group sorts by newest merge first
+  (`merged_at` travels on the synced PR). When the synced merge time is
+  missing, completion time stands in, and undated Work comes last.
   Work ID breaks ties in descending order. `landed_at` reports the synced merge
   time when known (falling back to completion time, then last update) without
   needing local PR data. Without local PR data, `body` and `merge_commit` are

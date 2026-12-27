@@ -20,6 +20,7 @@
       "brief": "Preserve earlier runs.",
       "body": null,
       "merge_commit": null,
+      "open": false,
       "landed_at": 1796507000,
       "pages": [
         {

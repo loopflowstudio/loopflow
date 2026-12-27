@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 41 requires merged_at on published PR summaries.
-    public static let revision = 41
-    public static let minRevision = 41
+    /// Revision 42 requires open on each landed Work in Review.
+    public static let revision = 42
+    public static let minRevision = 42
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {

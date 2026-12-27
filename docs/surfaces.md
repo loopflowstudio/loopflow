@@ -550,11 +550,11 @@ workflow alongside it.
       **Show earlier** is still offered, the row leaves **Open merged** and
       appears in **Landed** once that page loads, keeping its detail open.
       Press **⌘Z** to reopen the Work and return the row to **Open merged**. If
-      the Work has open children, the server refuses without changing state and
-      Desktop shows a notice naming the open children (use **Complete Work…** on
-      the Work itself to rehome or abandon them). Completions made outside this
-      window appear on the next Review reload.
-    - **Landed** lists completed Work with merged PRs, newest merge first
+      the Work has open children, Desktop explains why completion failed and
+      the Work stays open. Use [`lf work complete`](work.md#finish) to choose
+      what happens to the children. Completions made outside this window
+      appear on the next Review reload.
+    - **Landed** lists the remaining merged PRs, newest merge first
       (falling back to completion time for completed Work without a synced merge
       time, then undated Work). **Show earlier** loads more. Select a row in
       **Open merged** or **Landed** to read its summary, retained review pages,

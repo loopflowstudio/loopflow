@@ -75,8 +75,24 @@ public struct LandedRow: Codable, Equatable, Sendable {
     public let brief: String?
     public let body: String?
     public let mergeCommit: String?
+    public let open: Bool
     public let landedAt: UnixSeconds
     public let pages: [RetainedPageRow]
+
+    public init(synced: LandedRow, detail: LandedRow) {
+        workId = synced.workId
+        repositoryId = synced.repositoryId
+        parentId = synced.parentId
+        number = synced.number
+        url = synced.url
+        title = detail.title
+        brief = synced.brief
+        body = detail.body
+        mergeCommit = detail.mergeCommit
+        open = synced.open
+        landedAt = synced.landedAt
+        pages = detail.pages
+    }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workId = "work_id"
@@ -88,6 +104,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         case brief
         case body
         case mergeCommit = "merge_commit"
+        case open
         case landedAt = "landed_at"
         case pages
     }
@@ -103,6 +120,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         brief = try fields.decode(String?.self, forKey: .brief)
         body = try fields.decode(String?.self, forKey: .body)
         mergeCommit = try fields.decode(String?.self, forKey: .mergeCommit)
+        open = try fields.decode(Bool.self, forKey: .open)
         landedAt = try fields.decode(UnixSeconds.self, forKey: .landedAt)
         pages = try fields.decode([RetainedPageRow].self, forKey: .pages)
     }
@@ -118,6 +136,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         try fields.encode(brief, forKey: .brief)
         try fields.encode(body, forKey: .body)
         try fields.encode(mergeCommit, forKey: .mergeCommit)
+        try fields.encode(open, forKey: .open)
         try fields.encode(landedAt, forKey: .landedAt)
         try fields.encode(pages, forKey: .pages)
     }

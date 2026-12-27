@@ -3583,6 +3583,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "open": {
+          "type": "boolean"
+        },
         "pages": {
           "items": {
             "$ref": "#/$defs/RetainedPageRow"
@@ -3622,6 +3625,7 @@
         "brief",
         "body",
         "merge_commit",
+        "open",
         "landed_at",
         "pages"
       ],
@@ -22025,8 +22029,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 41,
-  "x-revision": 41,
+  "x-min-revision": 42,
+  "x-revision": 42,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -42,6 +42,7 @@ pub struct LandedRow {
     pub body: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub merge_commit: Option<String>,
+    pub open: bool,
     pub landed_at: UnixSeconds,
     pub pages: Vec<RetainedPageRow>,
 }

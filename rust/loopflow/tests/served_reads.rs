@@ -4401,33 +4401,32 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     fs::write(&stub, gh).unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
     let _server = Server::start(repo.path(), home.path());
-    let list = |work_id: &WorkId| {
-        server_read(Read::WorkReview {
-            work_id: work_id.clone(),
-            machine: None,
-            landed_limit: None,
-            landed_after: None,
-        })
+    let list = |work_id: &WorkId| Read::WorkReview {
+        work_id: work_id.clone(),
+        machine: None,
+        landed_limit: None,
+        landed_after: None,
     };
-    let pr = |work_id: &WorkId| {
-        server_read(Read::WorkReviewPr {
-            work_id: work_id.clone(),
-            machine: None,
-        })
+    let pr = |work_id: &WorkId| Read::WorkReviewPr {
+        work_id: work_id.clone(),
+        machine: None,
     };
-    let cli = |extra: &[&str]| {
-        let mut args = vec!["work", "review", root.as_str()];
-        args.extend(extra);
-        read(repo.path(), home.path(), &args, None)
+    let compare = |query: Read| {
+        let argv = query.argv().unwrap();
+        let args = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        let printed = read(repo.path(), home.path(), &args, None);
+        let served = server_read(query);
+        assert_eq!(
+            serde_json::from_str::<Value>(&printed).unwrap(),
+            served,
+            "{args:?}"
+        );
+        served
     };
-    let live = list(&root);
+    let live = server_read(list(&root));
     assert_eq!(live["pages"][0]["path"], path);
     assert_eq!(live["landed"][0]["pages"], serde_json::json!([]), "{live}");
-    assert_eq!(pr(&root)["body"]["text"], "Local summary");
-    assert_eq!(
-        serde_json::from_str::<Value>(&cli(&["--pr", "--json"])).unwrap(),
-        pr(&root)
-    );
+    assert_eq!(compare(pr(&root))["body"]["text"], "Local summary");
     fs::write(checkout.join(".lf/scratch/late.html"), "late").unwrap();
     // A merge alone leaves Work open. Pruning ends only completed placements.
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
@@ -4451,26 +4450,19 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         fs::read_to_string(retained.with_file_name("late.html")).unwrap(),
         "late"
     );
-    let landed = list(&root);
+    let landed = compare(list(&root));
     assert_eq!(landed["pages"], serde_json::json!([]));
     let pages = landed["landed"][0]["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 2, "{landed}");
     assert!(pages.iter().any(|page| page["path"] == path));
-    assert_eq!(
-        serde_json::from_str::<Value>(&cli(&["--json"])).unwrap(),
-        landed
-    );
-    let page = server_read(Read::WorkReviewPage {
+    let page = compare(Read::WorkReviewPage {
         work_id: root.clone(),
         path: path.into(),
         machine: None,
     });
     assert_eq!(page["html"], html);
-    assert_eq!(
-        serde_json::from_str::<Value>(&cli(&["--page", path, "--json"])).unwrap(),
-        page
-    );
-    assert_eq!(cli(&["--page", path]), html);
+    let args = ["work", "review", root.as_str(), "--page", path];
+    assert_eq!(read(repo.path(), home.path(), &args, None), html);
 
     let remote = store
         .create_task(&loopflow_execution::work::task::NewTask {
@@ -4494,16 +4486,16 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .unwrap();
     };
     sync(43, "https://github.com/loopflowstudio/loopflow/pull/43");
-    assert_eq!(list(&remote)["landed"][0]["body"], Value::Null);
+    assert_eq!(server_read(list(&remote))["landed"][0]["body"], Value::Null);
     assert!(!calls.exists());
-    let detail = pr(&remote);
+    let detail = server_read(pr(&remote));
     assert_eq!(
         detail["body"],
         serde_json::json!({"state":"available","text":"Remote summary"})
     );
     assert_eq!(detail["merge_commit"], "abc");
     assert_eq!(detail["merged_at"], 1767225600);
-    assert_eq!(pr(&remote), detail);
+    assert_eq!(server_read(pr(&remote)), detail);
     for url in [
         "https://github.com/../repo/pull/43",
         "https://github.com/org/repo/pull/42",
@@ -4511,13 +4503,13 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         "https://github.com/-org/repo/pull/43",
     ] {
         sync(43, url);
-        assert_eq!(pr(&remote)["body"]["state"], "unavailable");
+        assert_eq!(server_read(pr(&remote))["body"]["state"], "unavailable");
     }
     assert_eq!(fs::read_to_string(&calls).unwrap(),"api --cache 300s -H Accept: application/vnd.github+json repos/loopflowstudio/loopflow/pulls/43\n");
     sync(44, "https://github.com/loopflowstudio/loopflow/pull/44");
-    assert_eq!(pr(&remote)["body"]["state"], "empty");
+    assert_eq!(server_read(pr(&remote))["body"]["state"], "empty");
     sync(45, "https://github.com/loopflowstudio/loopflow/pull/45");
-    let failure = pr(&remote);
+    let failure = server_read(pr(&remote));
     assert_eq!(failure["body"]["state"], "unavailable");
     assert!(failure["body"]["reason"]
         .as_str()

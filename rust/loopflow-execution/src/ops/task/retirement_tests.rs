@@ -719,13 +719,15 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
 
 #[test]
 fn retirement_sweep_resumes_an_interrupted_close() {
-    let _ledger = crate::journal::TestLedgerGuard::new();
+    let ledger = crate::journal::TestLedgerGuard::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fixture = Workspace::new().await;
         assert_eq!(
             fixture.store.sqlite.pending_retirements().unwrap(),
             vec![fixture.task.id.clone()]
         );
+        let scratch = crate::git::scratch::ensure(&fixture.checkout).unwrap();
+        std::fs::write(scratch.join("late.html"), "after merge").unwrap();
         fixture.due();
         fixture
             .store
@@ -735,6 +737,12 @@ fn retirement_sweep_resumes_an_interrupted_close() {
         let pending = fixture.store.sqlite.pending_retirements().unwrap();
         sweep(&fixture.store, &pending).await.unwrap();
         assert!(!fixture.checkout.exists());
+        let page = ledger
+            .home()
+            .join("review")
+            .join(fixture.task.id.as_str())
+            .join(".lf/scratch/late.html");
+        assert_eq!(std::fs::read_to_string(page).unwrap(), "after merge");
         assert!(fixture
             .store
             .sqlite

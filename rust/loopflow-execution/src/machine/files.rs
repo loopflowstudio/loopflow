@@ -108,18 +108,23 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Create directories and publish a new file without following symlinks or
-/// replacing an existing file. Keep each directory pinned through the write.
-pub(crate) fn create_file(root: &Path, relative: &Path, bytes: &[u8]) -> io::Result<()> {
-    publish_file(&File::open(root)?, relative, bytes, None)
+pub(crate) fn open_directory(path: &Path) -> io::Result<File> {
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(rustix::fs::open(path, flags, Mode::empty())?.into())
 }
 
-/// Atomically refresh a snapshot while preserving the source timestamp.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Publish {
+    Create,
+    Replace(std::time::SystemTime),
+}
+
+/// Pin each parent through publication so a symlink swap cannot redirect the write.
 pub(crate) fn publish_file(
     root: &File,
     relative: &Path,
     bytes: &[u8],
-    replace_at: Option<std::time::SystemTime>,
+    mode: Publish,
 ) -> io::Result<()> {
     let (parent, name) = walk_parent(root.try_clone()?, relative, true)?;
     let temporary = format!(".{}", uuid::Uuid::new_v4().simple());
@@ -127,7 +132,7 @@ pub(crate) fn publish_file(
     let private = Mode::from_raw_mode(0o600);
     let mut file = File::from(openat(&parent, &temporary, flags, private)?);
     let result = file.write_all(bytes).and_then(|()| {
-        if let Some(timestamp) = replace_at {
+        if let Publish::Replace(timestamp) = mode {
             file.set_modified(timestamp)?;
             rustix::fs::renameat(&parent, &temporary, &parent, &name)?;
         } else {
@@ -135,7 +140,7 @@ pub(crate) fn publish_file(
         }
         Ok(())
     });
-    if result.is_ok() && replace_at.is_some() {
+    if result.is_ok() && matches!(mode, Publish::Replace(_)) {
         return result;
     }
     if let Err(error) = unlinkat(&parent, &temporary, AtFlags::empty()) {

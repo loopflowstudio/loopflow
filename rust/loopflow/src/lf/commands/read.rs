@@ -36,6 +36,14 @@ use loopflow_model::contract::{
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::id::{LfSessionId, RunStepId, SteerId, WorkId, WorkspaceId};
 
+fn review_argv(work: &WorkId, machine: Option<&MachineId>, detail: &[&str]) -> Vec<String> {
+    let mut argv = optional("--machine", machine);
+    argv.extend(words(&["work", "review", work.as_str()]));
+    argv.extend(words(detail));
+    argv.push("--json".into());
+    argv
+}
+
 fn diff_argv(
     work: &str,
     path: &Option<String>,
@@ -696,28 +704,9 @@ impl Read {
                 work_id,
                 machine,
                 path,
-            } => {
-                let mut argv = optional("--machine", machine.as_ref());
-                argv.extend(words(&[
-                    "work",
-                    "review",
-                    work_id.as_str(),
-                    "--page",
-                    path,
-                    "--json",
-                ]));
-                argv
-            }
+            } => review_argv(work_id, machine.as_ref(), &["--page", path]),
             Self::WorkReviewPr { work_id, machine } => {
-                let mut argv = optional("--machine", machine.as_ref());
-                argv.extend(words(&[
-                    "work",
-                    "review",
-                    work_id.as_str(),
-                    "--pr",
-                    "--json",
-                ]));
-                argv
+                review_argv(work_id, machine.as_ref(), &["--pr"])
             }
             Self::WorkReview {
                 work_id,
@@ -725,8 +714,7 @@ impl Read {
                 landed_after,
                 machine,
             } => {
-                let mut argv = optional("--machine", machine.as_ref());
-                argv.extend(words(&["work", "review", work_id.as_str(), "--json"]));
+                let mut argv = review_argv(work_id, machine.as_ref(), &[]);
                 argv.extend(optional("--limit", landed_limit.as_ref()));
                 argv.extend(optional("--after", landed_after.as_ref()));
                 argv

@@ -14,7 +14,9 @@ use anyhow::{ensure, Context};
 
 use crate::error::GitError;
 use crate::git::{run_git, successful_output};
-use crate::machine::files::{create_file, regular_files, relative_path, write_file, MovedFile};
+use crate::machine::files::{
+    publish_file, regular_files, relative_path, write_file, MovedFile, Publish,
+};
 
 pub(crate) use backup::{
     back_up, push_snapshot, reference, restore_if_empty, save_pruned, OriginBackup, Retirement,
@@ -51,7 +53,7 @@ pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Re
     let path = Path::new(DIRECTORY).join(relative_path(path)?);
     checked_path(checkout)?;
     exclude(checkout)?;
-    create_file(checkout, &path, bytes)?;
+    publish_file(&fs::File::open(checkout)?, &path, bytes, Publish::Create)?;
     Ok(path)
 }
 
@@ -62,6 +64,37 @@ pub(crate) fn is_compiled_page(path: &Path) -> bool {
             let name = name.to_ascii_lowercase();
             name.ends_with(".html") && !name.ends_with(".page.html")
         })
+}
+
+pub(crate) const PAGE_BYTES: u64 = 8 << 20;
+
+pub(crate) fn read_compiled_page(
+    root: &fs::File,
+    path: &Path,
+    remaining: u64,
+) -> anyhow::Result<(String, SystemTime)> {
+    use crate::machine::files;
+    use std::io::Read;
+
+    relative_path(path)?;
+    ensure!(
+        path.starts_with(DIRECTORY) && is_compiled_page(path),
+        "expected a compiled scratch page"
+    );
+    let (parent, name) = files::parent_directory(root, path)?;
+    let file = files::open_file(&parent, &name)?;
+    let meta = file.metadata()?;
+    ensure!(meta.is_file(), "expected a regular file");
+    let limit = PAGE_BYTES.min(remaining);
+    ensure!(
+        meta.len() <= limit,
+        "page exceeds {limit} byte budget ({} bytes)",
+        meta.len()
+    );
+    let mut html = String::new();
+    file.take(limit + 1).read_to_string(&mut html)?;
+    ensure!(html.len() as u64 <= limit, "page grew beyond limit");
+    Ok((html, meta.modified()?))
 }
 
 pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {

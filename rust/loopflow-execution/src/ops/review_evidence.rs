@@ -1,17 +1,13 @@
 //! A compiled page contains its images. Keep its original bytes and compilation time.
-use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use anyhow::{ensure, Result};
 use loopflow_model::durable::TaskId;
-use rustix::fs::{open, Mode, OFlags};
 
 use crate::git::scratch;
 use crate::machine::files;
 
-pub(crate) const PAGE_BYTES: u64 = 8 << 20;
 const WORK_BYTES: u64 = 64 << 20;
 
 pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
@@ -27,32 +23,6 @@ pub(super) fn work_dir(home: &Path, id: &str) -> Result<PathBuf> {
     Ok(home.join(relative))
 }
 
-pub(crate) fn read_page(root: &File, path: &Path, remaining: u64) -> Result<(String, SystemTime)> {
-    files::relative_path(path)?;
-    ensure!(
-        path.starts_with(scratch::DIRECTORY) && scratch::is_compiled_page(path),
-        "expected a compiled scratch page"
-    );
-    let (parent, name) = files::parent_directory(root, path)?;
-    let file = files::open_file(&parent, &name)?;
-    let meta = file.metadata()?;
-    ensure!(meta.is_file(), "expected a regular file");
-    ensure!(
-        meta.len() <= PAGE_BYTES,
-        "page exceeds limit ({} bytes)",
-        meta.len()
-    );
-    ensure!(meta.len() <= remaining, "Work exceeds retained page limit");
-    let mut html = String::new();
-    file.take(PAGE_BYTES.min(remaining) + 1)
-        .read_to_string(&mut html)?;
-    ensure!(
-        html.len() as u64 <= PAGE_BYTES.min(remaining),
-        "page grew beyond limit"
-    );
-    Ok((html, meta.modified()?))
-}
-
 pub(super) fn retain_from_checkout(id: &TaskId, checkout: &Path) {
     if let Err(error) = retain(&crate::store::lf_home_dir(), id.as_str(), checkout) {
         tracing::warn!(%id, %error, "could not retain Review pages");
@@ -64,12 +34,11 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
     if pages.is_empty() {
         return Ok(());
     }
-    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let source = File::from(open(checkout, flags, Mode::empty())?);
+    let source = files::open_directory(checkout)?;
     let root = work_dir(home, id)?;
     std::fs::create_dir_all(&root)?;
     // Merge and pruning can overlap. Include earlier pages absent from this checkout.
-    let destination = File::from(open(&root, flags, Mode::empty())?);
+    let destination = files::open_directory(&root)?;
     destination.lock()?;
     let (existing, truncated) = scratch::paths(&root)?;
     ensure!(!truncated, "retained page index exceeds scratch scan limit");
@@ -86,13 +55,16 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             let other = total.saturating_sub(previous);
-            let (html, modified) =
-                read_page(&source, Path::new(&path), WORK_BYTES.saturating_sub(other))?;
+            let (html, modified) = scratch::read_compiled_page(
+                &source,
+                Path::new(&path),
+                WORK_BYTES.saturating_sub(other),
+            )?;
             files::publish_file(
                 &destination,
                 Path::new(&path),
                 html.as_bytes(),
-                Some(modified),
+                files::Publish::Replace(modified),
             )?;
             Ok(other + html.len() as u64)
         };
@@ -108,7 +80,7 @@ fn retain(home: &Path, id: &str, checkout: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::fs::{self, File};
     use std::os::unix::fs::symlink;
 
     #[test]
@@ -123,7 +95,7 @@ mod tests {
         symlink(&page, page.with_file_name("alias.html")).unwrap();
         File::create(page.with_file_name("large.html"))
             .unwrap()
-            .set_len(PAGE_BYTES + 1)
+            .set_len(scratch::PAGE_BYTES + 1)
             .unwrap();
         let refresh = || retain(home.path(), "work-1", checkout.path()).unwrap();
         refresh();
@@ -141,7 +113,12 @@ mod tests {
             (vec![path.to_owned()], false)
         );
         assert_eq!(
-            read_page(&File::open(root).unwrap(), Path::new(path), PAGE_BYTES).unwrap(),
+            scratch::read_compiled_page(
+                &File::open(root).unwrap(),
+                Path::new(path),
+                scratch::PAGE_BYTES
+            )
+            .unwrap(),
             (html.to_owned(), modified)
         );
     }
@@ -158,7 +135,7 @@ mod tests {
         for index in 0..8 {
             File::create(retained.join(format!("{index}.html")))
                 .unwrap()
-                .set_len(PAGE_BYTES)
+                .set_len(scratch::PAGE_BYTES)
                 .unwrap();
         }
         fs::write(source.join("new.html"), "over budget").unwrap();
@@ -192,7 +169,12 @@ mod tests {
             ".lf/scratch/link/outside.html",
             ".lf/scratch/alias.html",
         ] {
-            assert!(read_page(&File::open(root).unwrap(), Path::new(path), PAGE_BYTES).is_err());
+            assert!(scratch::read_compiled_page(
+                &File::open(root).unwrap(),
+                Path::new(path),
+                scratch::PAGE_BYTES
+            )
+            .is_err());
         }
     }
 }

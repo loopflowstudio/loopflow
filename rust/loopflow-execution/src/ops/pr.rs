@@ -1138,40 +1138,40 @@ pub(crate) fn observe_pr_by_number(
         };
     };
     let endpoint = format!("repos/{owner}/{name}/pulls/{number}");
-    // `Fresh` drops `--cache` so the read hits GitHub live; `Cached` coalesces a
-    // control-command burst into one read for 60s.
-    let mut args = vec!["api"];
-    if matches!(freshness, PrReadFreshness::Cached) {
-        args.extend(["--cache", "60s"]);
-    }
-    args.extend([
-        "-H",
-        "Accept: application/vnd.github+json",
-        endpoint.as_str(),
-    ]);
-    let output = match crate::observe::github(repo, &args) {
-        Ok(output) => output,
-        Err(error) => {
-            return PrObservation::Degraded {
-                reason: format!("failed to invoke gh while reading PR #{number}: {error}"),
-            }
-        }
+    let cache = match freshness {
+        PrReadFreshness::Cached => Some("60s"),
+        PrReadFreshness::Fresh => None,
     };
+    match read_rest_pr(repo, &endpoint, number, cache) {
+        Ok(Some(pr)) => PrObservation::Fresh(pr.into_info(branch)),
+        Ok(None) => PrObservation::NotFound,
+        Err(reason) => PrObservation::Degraded { reason },
+    }
+}
+
+fn read_rest_pr(
+    directory: &Path,
+    endpoint: &str,
+    number: u32,
+    cache: Option<&str>,
+) -> Result<Option<GhRestPr>, String> {
+    let mut args = vec!["api"];
+    if let Some(duration) = cache {
+        args.extend(["--cache", duration]);
+    }
+    args.extend(["-H", "Accept: application/vnd.github+json", endpoint]);
+    let output = crate::observe::github(directory, &args)
+        .map_err(|error| format!("failed to invoke gh while reading PR #{number}: {error}"))?;
     if !output.status.success() {
         let stderr = stderr_from_output(&output);
         if is_missing_pr(&stderr) {
-            return PrObservation::NotFound;
+            return Ok(None);
         }
-        return PrObservation::Degraded {
-            reason: classify_pr_read_failure(number, &stderr),
-        };
+        return Err(classify_pr_read_failure(number, &stderr));
     }
-    match serde_json::from_slice::<GhRestPr>(&output.stdout) {
-        Ok(pr) => PrObservation::Fresh(pr.into_info(branch)),
-        Err(error) => PrObservation::Degraded {
-            reason: format!("failed to parse gh api response for PR #{number}: {error}"),
-        },
-    }
+    serde_json::from_slice(&output.stdout)
+        .map(Some)
+        .map_err(|error| format!("failed to parse gh api response for PR #{number}: {error}"))
 }
 
 pub(crate) fn observe_pr_by_branch(repo: &Path, branch: &str) -> PrObservation {
@@ -1252,26 +1252,13 @@ pub(super) fn observe_landed_pr_by_url(
     use loopflow_model::contract::{PrBody, UnixSeconds};
     let endpoint = landed_endpoint(url, number)
         .ok_or_else(|| format!("No matching GitHub URL for PR #{number}"))?;
-    let output = crate::observe::github(
+    let pr = read_rest_pr(
         &crate::store::lf_home_dir(),
-        &[
-            "api",
-            "--cache",
-            "300s",
-            "-H",
-            "Accept: application/vnd.github+json",
-            &endpoint,
-        ],
-    )
-    .map_err(|error| format!("Failed to invoke gh while reading PR #{number}: {error}"))?;
-    if !output.status.success() {
-        return Err(classify_pr_read_failure(
-            number,
-            &stderr_from_output(&output),
-        ));
-    }
-    let pr: GhRestPr = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("Invalid GitHub response for PR #{number}: {error}"))?;
+        &endpoint,
+        number,
+        Some("300s"),
+    )?
+    .ok_or_else(|| format!("GitHub PR #{number} was not found"))?;
     if pr.number != u64::from(number) || !pr.merged {
         return Err(format!("GitHub did not confirm PR #{number} merged"));
     }

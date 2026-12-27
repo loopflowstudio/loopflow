@@ -233,7 +233,7 @@ impl<'a> Cleanup<'a> {
                 continue;
             }
             // Keep the age check and unlink together across a concurrent refresh.
-            let _lock = match fs::File::open(&root).and_then(|dir| {
+            let _lock = match crate::machine::files::open_directory(&root).and_then(|dir| {
                 dir.lock()?;
                 Ok(dir)
             }) {

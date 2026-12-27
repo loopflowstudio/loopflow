@@ -69,10 +69,6 @@ final class WorkWindow {
         store.projection.portfolioRows(sidebarQuery, active: store.projection.workID(for: canvas))
     }
 
-    var navigationTargets: [ViewAddress.Place] {
-        sidebarEntries.map { .work($0.id) }
-    }
-
     func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {
         if triaging {
             if !extending && !toggling { navigate(to: .init(place: .work(id))) }
@@ -206,8 +202,11 @@ final class WorkWindow {
     }
 
     func setScope(_ id: WorkId?) {
-        let place = store.projection.scope(id, contains: canvas) ? canvas : .portfolio
-        visit(.init(place: place), in: id)
+        if let id, !store.projection.scopePath(for: canvas).contains(id) {
+            visit(.init(place: .portfolio), in: id)
+        } else {
+            visit(.init(place: canvas), in: id)
+        }
     }
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {

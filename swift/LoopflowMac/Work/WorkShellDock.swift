@@ -15,7 +15,10 @@ final class WorkShellDockStore {
 
     let checkout: WorkspaceAddress
     private let store: WorkStore
-    var tabs: [String] { store.shellTabs[checkout] ?? [] }
+    private(set) var tabs: [String] {
+        get { store.preferences.shellTabs[checkout] ?? [] }
+        set { store.preferences.shellTabs[checkout] = newValue.isEmpty ? nil : newValue }
+    }
     private(set) var selected: String
     private(set) var viewers: [String: Viewer] = [:]
     var mountedTabs: [String] { tabs.filter { viewers[$0] != nil } }
@@ -24,20 +27,19 @@ final class WorkShellDockStore {
 
     init(checkout: WorkspaceAddress, store: WorkStore) {
         self.store = store
-        let saved = store.shellTabs[checkout] ?? []
         self.checkout = checkout
-        let first = saved.first ?? UUID().uuidString
-        if saved.isEmpty { store.shellTabs[checkout] = [first] }
-        selected = first
-        viewers[first] = Viewer(create: saved.isEmpty)
+        let first = store.preferences.shellTabs[checkout]?.first
+        selected = first ?? UUID().uuidString
+        if first == nil { tabs = [selected] }
+        viewers[selected] = Viewer(create: first == nil)
     }
 
     func terminal(_ id: String) -> TerminalIdentity {
         .shell(id, workspaceId: checkout.workspace, machineId: checkout.machine)
     }
 
-    func attachment(_ id: String, using transport: any WorkTransport) async throws -> WorkTerminalAttachment {
-        try await transport.shellAttachment(id, in: checkout.workspace, on: checkout.machine, create: viewers[id]?.create == true)
+    func attachment(_ id: String) async throws -> WorkTerminalAttachment {
+        try await store.transport.shellAttachment(id, in: checkout.workspace, on: checkout.machine, create: viewers[id]?.create == true)
     }
 
     func launched(_ id: String) { viewers[id]?.create = false }
@@ -56,10 +58,10 @@ final class WorkShellDockStore {
         let id = UUID().uuidString
         if let ended {
             guard let index = tabs.firstIndex(of: ended), viewers[ended]?.close != .pending else { return }
-            store.shellTabs[checkout]?[index] = id
+            tabs[index] = id
             removeViewer(ended)
         } else {
-            store.shellTabs[checkout, default: []].append(id)
+            tabs.append(id)
         }
         viewers[id] = Viewer(create: true)
         select(id, in: window)
@@ -76,18 +78,19 @@ final class WorkShellDockStore {
             viewers[id]?.close = .failed(error.localizedDescription)
             return
         }
-        store.shellTabs[checkout]?.removeAll { $0 == id }
-        if tabs.isEmpty { store.shellTabs[checkout] = nil }
+        tabs.removeAll { $0 == id }
         removeViewer(id)
     }
 
     private func removeViewer(_ id: String) {
+        let next = tabs.first
         for window in store.openWindows {
             guard let dock = window.shellDock, dock.checkout == checkout else { continue }
             dock.viewers[id] = nil
-            if dock.selected == id, let next = tabs.first {
+            guard dock.selected == id else { continue }
+            if let next {
                 dock.mount(next)
-            } else if tabs.isEmpty {
+            } else {
                 if window.visitFocus == .shell { window.noteFocus(dock.previousFocus, on: window.canvas) }
                 window.shellDock = nil
             }
@@ -258,7 +261,7 @@ struct WorkShellDockView: View {
         await deck.surfaces.retirement(of: terminal)?.value
         guard !Task.isCancelled else { return }
         do {
-            let launch = try await dock.attachment(id, using: window.store.transport)
+            let launch = try await dock.attachment(id)
             guard !Task.isCancelled else { return }
             attachment = launch
         } catch { if !Task.isCancelled { failure = error.localizedDescription } }

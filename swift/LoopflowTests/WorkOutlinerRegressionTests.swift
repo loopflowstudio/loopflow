@@ -591,7 +591,7 @@ struct WorkOutlinerRegressionTests {
         let jump = window.measureFrame { workWindow.navigate(to: .init(place: .work(last.id))) }
         #expect(scroll.contentView.bounds.minY > page)
         #expect(workWindow.store.attendedWork.isEmpty)
-        await workWindow.store.flushPreferences()
+        await workWindow.store.preferences.flush()
         print(String(format: "BENCH sidebar=%d expand=%.2f scroll=%.2f jump=%.2f", rows.count, expand, scrollMs, jump))
     }
 

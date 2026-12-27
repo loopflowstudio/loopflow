@@ -579,12 +579,12 @@ struct WorkTreeProjection: Sendable {
     }
 
     func stoppedExecution(for id: WorkId) -> Report<WorkExecution>? {
-        guard let report = execution(for: id, machine: nil), report.value.status == .stopped else { return nil }
+        guard let report = execution(for: id), report.value.status == .stopped else { return nil }
         return report
     }
 
     func status(for id: WorkId) -> WorkExecution? {
-        execution(for: id, machine: nil)?.value
+        execution(for: id)?.value
     }
 
     func execution(for id: WorkId, machine: String? = nil) -> Report<WorkExecution>? {
@@ -648,44 +648,35 @@ struct WorkTreeProjection: Sendable {
         return ancestors(of: id).prefix { $0.id != root && $0.id != personalRoot }.map(\.id)
     }
 
-    func isWave(_ work: Work) -> Bool {
-        guard work.ended == nil, work.id != personalRoot, !work.isRepository else { return false }
-        // Tracker issues can also have short names.
-        return work.tracker?.kind == "project" || (work.shortName != nil && work.tracker?.kind != "issue")
-    }
-
     func isScope(_ work: Work) -> Bool {
-        work.ended == nil && (work.isRepository || isWave(work))
+        guard work.ended == nil, work.id != personalRoot else { return false }
+        if work.isRepository { return true }
+        // A Wave can be a tracker project or a local name. Issues can also have short names.
+        return work.tracker?.kind == "project" || (work.shortName != nil && work.tracker?.kind != "issue")
     }
 
     func scopeParent(of id: WorkId) -> WorkId? {
         ancestors(of: id).first(where: isScope)?.id
     }
 
-    func enclosingScope(of id: WorkId) -> WorkId? {
-        if let work = works[id], isScope(work) { return id }
-        return scopeParent(of: id)
+    /// Live scopes containing a Place, nearest first. All repositories is implicit.
+    func scopePath(for place: ViewAddress.Place) -> [WorkId] {
+        guard let id = workID(for: place), let work = works[id] else { return [] }
+        return ([work] + ancestors(of: id)).filter(isScope).map(\.id)
     }
 
     func resolvedScope(_ recorded: WorkId?, at place: ViewAddress.Place) -> WorkId? {
         guard let recorded else { return nil }
         if let work = works[recorded], isScope(work) { return recorded }
-        return workID(for: place).flatMap(enclosingScope)
-    }
-
-    func scope(_ scope: WorkId?, contains place: ViewAddress.Place) -> Bool {
-        guard let scope, place != .portfolio else { return true }
-        guard let id = workID(for: place) else { return false }
-        return id == scope || ancestors(of: id).contains { $0.id == scope }
+        return scopePath(for: place).first
     }
 
     func windowTitle(for scope: WorkId?) -> String {
-        guard let scope, let work = works[scope] else { return "Loopflow" }
-        let parents = ancestors(of: scope).reversed().filter(isScope)
-        return (parents + [work]).map(\.displayName).joined(separator: " › ")
+        guard let scope, works[scope] != nil else { return "Loopflow" }
+        return scopePath(for: .work(scope)).reversed().map { title(for: .work($0)) }.joined(separator: " › ")
     }
 
-    func scopeChoices(attended: Set<WorkId>, including current: WorkId?) -> [(work: Work, depth: Int, label: String)] {
+    func scopeChoices(attended: Set<WorkId>, including current: WorkId?) -> [(id: WorkId, depth: Int, label: String)] {
         var hidden = setAsideIDs(attended: attended)
         if let current {
             hidden.remove(current)
@@ -693,10 +684,9 @@ struct WorkTreeProjection: Sendable {
         }
         let visible = scopeEntries.filter { !hidden.contains($0.root) }
         let labels = disambiguators(for: visible.map(\.id))
-        return visible.compactMap { entry in
-            guard let work = works[entry.id] else { return nil }
-            let label = work.displayName + (labels[entry.id].map { " (\($0))" } ?? "")
-            return (work, entry.depth, label)
+        return visible.map { entry in
+            let label = title(for: .work(entry.id)) + (labels[entry.id].map { " (\($0))" } ?? "")
+            return (entry.id, entry.depth, label)
         }
     }
 

@@ -63,11 +63,11 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
         workObservation?.cancel()
         let pools = workStore.openWindows.map { $0.deck.surfaces }
         for pool in pools { pool.detachForQuit() }
-        guard workStore.savingPreferences || pools.contains(where: \.hasRunningRelays) else { return .terminateNow }
+        guard workStore.preferences.isSaving || pools.contains(where: \.hasRunningRelays) else { return .terminateNow }
         let deadline = Date().addingTimeInterval(2)
         let timer = Timer(timeInterval: 0.05, repeats: true) { [self] timer in
             let done = MainActor.assumeIsolated {
-                Date() >= deadline || (!workStore.savingPreferences && !pools.contains(where: \.hasRunningRelays))
+                Date() >= deadline || (!workStore.preferences.isSaving && !pools.contains(where: \.hasRunningRelays))
             }
             guard done else { return }
             timer.invalidate()
@@ -134,8 +134,15 @@ struct LoopflowApp: App {
         }
     }
 
+    private var launchRepoURL: URL? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--repo"), let path = arguments.dropFirst(index + 1).first else {
+            return nil
+        }
+        return URL(fileURLWithPath: path)
+    }
+
     var body: some Scene {
-        let launchRepoURL = LaunchArguments.repoURL()
         WindowGroup(id: "workspace", for: WorkWindowID.self) { $id in
             WorkScene(id: id, store: delegate.workStore)
                 .persistedInterfaceDensity()

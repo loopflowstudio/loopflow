@@ -29,7 +29,7 @@ struct WorkScopeTests {
         #expect(all.deck.surfaces !== scoped.deck.surfaces)
         #expect(all.composer(for: task) !== scoped.composer(for: task))
         #expect(store.window(for: scoped.state.id) === scoped)
-        await store.flushPreferences()
+        await store.preferences.flush()
         let restored = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
         #expect(restored.window(for: all.state.id).state == all.state)
         #expect(restored.window(for: scoped.state.id).state == scoped.state)
@@ -102,7 +102,7 @@ struct WorkScopeTests {
         store.close(selected)
         store.close(other)
         store.close(all)
-        await store.flushPreferences()
+        await store.preferences.flush()
 
         let restored = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
         var requests: [WorkWindowID] = []
@@ -120,9 +120,9 @@ struct WorkScopeTests {
         restored.openWaiting(item)
         #expect(requests.last == selected.state.id && requests.count == 4)
         let reopened = restored.sceneAppeared(selected.state.id) { _ in }
-        #expect(reopened.selectedWaitingItem == item.id)
+        #expect(reopened.scope == wave && reopened.selectedWaitingItem == item.id)
         front.state.sidebarCollapsed = true
-        await restored.flushPreferences()
+        await restored.preferences.flush()
         #expect(DesktopPreferencesStore.load(from: directory).windows == [reopened.state])
     }
 
@@ -133,16 +133,16 @@ struct WorkScopeTests {
         let choices = tree.scopeChoices(attended: [], including: nil)
         #expect(choices.prefix(2).map(\.label) == ["studio", "delivery"])
         #expect(choices.prefix(2).map(\.depth) == [0, 1])
-        #expect(!choices.contains { $0.work.id == works[0].id || $0.work.id == works[3].id })
+        #expect(!choices.contains { $0.id == works[0].id || $0.id == works[3].id })
         #expect(choices.contains { $0.label == "api (north/api)" })
         let hidden = WorkId("repo_old1")
-        #expect(!choices.contains { $0.work.id == hidden })
+        #expect(!choices.contains { $0.id == hidden })
         let recovered = tree.scopeChoices(attended: [], including: hidden)
-        #expect(recovered.contains { $0.work.id == hidden })
+        #expect(recovered.contains { $0.id == hidden })
         #expect(tree.windowTitle(for: works[2].id) == "studio › delivery")
         #expect(tree.scopeParent(of: works[2].id) == works[1].id)
         #expect(tree.scopeParent(of: works[1].id) == nil)
-        #expect(tree.enclosingScope(of: works[3].id) == works[2].id)
+        #expect(tree.scopePath(for: .work(works[3].id)).first == works[2].id)
     }
 
     @Test func scopeFollowsWorkspaceAndSessionBindings() throws {
@@ -152,11 +152,11 @@ struct WorkScopeTests {
         let report = try #require(sample.machines["desk"]?.state?.works.first)
         let workspace = try #require(report.workspaces.first)
         let session = try #require(report.sessions.first)
-        #expect(tree.scope(wave, contains: .workspace(machineId: "desk", id: workspace.id)))
-        #expect(tree.scope(wave, contains: .session(machineId: "desk", id: session.id)))
-        #expect(!tree.scope(wave, contains: .session(machineId: "travel", id: session.id)))
-        #expect(!tree.scope(wave, contains: .workspace(machineId: "travel", id: workspace.id)))
-        #expect(tree.scope(nil, contains: .session(machineId: "travel", id: session.id)))
+        let path = [wave, sample.list.works[1].id]
+        #expect(tree.scopePath(for: .workspace(machineId: "desk", id: workspace.id)) == path)
+        #expect(tree.scopePath(for: .session(machineId: "desk", id: session.id)) == path)
+        #expect(tree.scopePath(for: .session(machineId: "travel", id: session.id)).isEmpty)
+        #expect(tree.scopePath(for: .workspace(machineId: "travel", id: workspace.id)).isEmpty)
     }
 
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
@@ -171,7 +171,7 @@ struct WorkScopeTests {
             let rows = workWindow.store.projection.portfolioRows(workWindow.portfolioQuery)
             #expect(rows.map(\.work.title) == ["Sprint", "Stream build logs", "Verify release notes"])
             #expect(rows.allSatisfy { $0.depth == 0 })
-            #expect(workWindow.navigationTargets == rows.map { .work($0.id) })
+            #expect(workWindow.sidebarEntries.map(\.id) == rows.map(\.id))
             WorkAction.numbered[1].perform(workWindow)
             #expect(workWindow.canvas == .work(WorkId("working")))
             workWindow.navigate(to: .init(place: .work(task)))
@@ -239,7 +239,7 @@ struct WorkScopeTests {
             let task = try #require(tree.workID(for: workWindow.canvas))
             let wave = try #require(tree.scopeParent(of: task))
             let repo = try #require(tree.scopeParent(of: wave))
-            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isWave($0) })
+            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isScope($0) })
             let target = try #require(tree.children(of: sibling.id).first)
             workWindow.setScope(wave)
             workWindow.navigate(to: .init(place: .work(target.id)))

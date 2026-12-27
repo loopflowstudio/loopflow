@@ -13,7 +13,7 @@ struct WorkShellDockTests {
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
             let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
             workWindow.companion(for: workWindow.canvas).checkout = checkout
-            #expect(workWindow.shellDock == nil && workWindow.store.shellTabs.isEmpty)
+            #expect(workWindow.shellDock == nil && workWindow.store.preferences.shellTabs.isEmpty)
             #expect(WorkAction.shell.perform(workWindow))
             let dock = try #require(workWindow.shellDock)
             let first = dock.selected
@@ -23,16 +23,16 @@ struct WorkShellDockTests {
             WorkAction.shell.perform(workWindow)
             #expect(workWindow.shellDock === dock && dock.selected == first)
             #expect(await transport.closedShells.isEmpty)
-            _ = try await dock.attachment(first, using: transport)
+            _ = try await dock.attachment(first)
             dock.launched(first)
             dock.add(in: workWindow)
             let second = dock.selected
             #expect(second != first && dock.mountedTabs == [first, second])
-            await workWindow.store.flushPreferences()
+            await workWindow.store.preferences.flush()
             let relaunched = WorkStore(transport: transport, directory: fixture.directory)
             let restored = WorkShellDockStore(checkout: checkout, store: relaunched)
             #expect(restored.tabs == [first, second] && restored.mountedTabs == [first])
-            _ = try await restored.attachment(first, using: transport)
+            _ = try await restored.attachment(first)
             #expect(await transport.shellStarts == [first])
             await dock.close(second)
             #expect(dock.selected == first && dock.tabs == [first])
@@ -42,7 +42,7 @@ struct WorkShellDockTests {
             await transport.failShellClose(nil)
             await dock.close(first)
             #expect(await transport.closedShells == [second, first])
-            #expect(workWindow.shellDock == nil && workWindow.store.shellTabs.isEmpty)
+            #expect(workWindow.shellDock == nil && workWindow.store.preferences.shellTabs.isEmpty)
             #expect(workWindow.visitFocus != .shell)
         }
     }
@@ -111,9 +111,10 @@ struct WorkShellDockTests {
             let dock = try #require(workWindow.shellDock)
             #expect(dock.checkout.machine == remote.machine)
             #expect(workWindow.store.checkoutLabel(dock.checkout) == "Studio Mac · " + remote.value.branch)
+            let remoteTab = dock.selected
             workWindow.openShell(in: original)
             #expect(workWindow.shellDock?.checkout == original)
-            #expect(workWindow.store.shellTabs[dock.checkout] == dock.tabs)
+            #expect(workWindow.store.preferences.shellTabs[dock.checkout] == [remoteTab])
             #expect(workWindow.companion(for: workWindow.canvas).target == .workflow())
         }
     }
@@ -132,9 +133,11 @@ struct WorkShellDockTests {
             #expect(dock.selected != ended)
             #expect(dock.tabs == [dock.selected, other])
             #expect(dock.mountedTabs == [dock.selected, other])
-            #expect(workWindow.store.shellTabs[dock.checkout] == dock.tabs)
+            await workWindow.store.preferences.flush()
+            let saved = DesktopPreferencesStore.load(from: fixture.directory)
+            #expect(saved.shellTabs[dock.checkout] == [dock.selected, other])
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
-            _ = try await dock.attachment(dock.selected, using: transport)
+            _ = try await dock.attachment(dock.selected)
             #expect(await transport.shellStarts == [dock.selected])
             #expect(await transport.closedShells.isEmpty)
         }

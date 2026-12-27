@@ -168,69 +168,45 @@ Machine is live and healthy.
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Desktop starts on **Portfolio** (`M`) at **All repositories** unless it has saved
-windows to restore. Open one unified window across every repository, scope a
-window to a single Repository or Wave, or keep several independent Work windows
-open side by side. Opening Work shows its existing conversation without
-changing attendance or starting a Session or Run. Use **Companion** to review
-changes, read files and follow the workflow beside your conversation.
+Desktop restores your open windows on launch. The first time, it opens
+**Portfolio** (`M`) at **All repositories**. Opening Work shows its conversation
+without changing attendance or starting a Session or Run. Use **Companion**
+to review changes, read files and follow the workflow alongside it.
 
-- **Scopes and independent windows.** Every Work window scopes its left pane to
-  **All repositories**, a single **Repository**, or a single **Wave**. For
-  example, with `loopflow`, `api`, and `docs` open, click **All repositories ⌄**
-  at the top of the sidebar and pick `loopflow`: the header switches to
-  `[L] loopflow ⌄` (a neutral one-letter monogram tile for Repositories), the
-  tree narrows to `loopflow`'s children, a quiet `‹ All repositories` link
-  appears beside the sidebar toggle to step back up one level, the canvas header
-  drops `loopflow` from its breadcrumbs, and the macOS window title becomes
-  `loopflow`. Right-click a Wave such as `platform` and choose **Open in New
-  Window**: a second independent window titled `loopflow › platform` opens with
-  `platform` selected, keeping its own scope, location, Back/Forward history,
-  sidebar state, split dividers, and terminal viewers.
-
-  - **Scope picker.** The tree starts at the scope's children. The header
-    carries the Repository or Wave's status dot and selection fill. When
-    you're viewing another Place, choose **Open “\<scope\>”** for the scope's
-    own Brief and Sessions. The picker lists **All repositories**, each
-    Repository and its open Waves. It hides set-aside repositories unless
-    you're inside one, in which case it keeps that one in the list.
-  - **Opening windows.** Press **⌘N** (**File → New Window**) or choose
-    **Open in New Window** in the scope picker to open **Portfolio** at
-    the current scope. With all Work windows closed, **⌘N** brings back
-    the last one at its saved Place.
-    - Right-click a sidebar or Portfolio row and choose **Open in New Window**
-      to open that row directly. A Repository or Wave becomes the new scope.
-      A Task opens inside its nearest enclosing scope. Unbound Workspaces
-      and Sessions open at **All repositories**.
-    - On a Repository or Wave, choose **Scope Window to “\<name\>”** to
-      narrow the current window. Press **⌘[** to undo the scope change.
-    - Two windows can view the same Session or Shell simultaneously. Focusing
-      or typing in a terminal claims terminal size ownership.
-  - **Cross-scope navigation.** A window's location pairs its scope with its
-    open Place, and Back/Forward history records both. Picking a new scope
-    keeps the current Work open when the new scope contains it, or switches to
-    **Portfolio** otherwise. When you navigate outside the current window's
-    scope—via **⌘K**, a breadcrumb, the header `● N` waiting popover, **⌘⇧U**,
-    the **Repositories** window, a `loopflow://` link, or a macOS
-    notification—Desktop stays in the current window if its scope contains the
-    target, otherwise focuses and navigates the open window with the narrowest
-    containing scope (most recently key on a tie), and otherwise widens the
-    current window up its own scope chain to the smallest scope containing both
-    places (for example, `loopflow › platform` widens to `loopflow` for
-    `loopflow › billing`, or to **All repositories** for `api`, without jumping
-    sideways to another repository). Press **⌘[** (Back) to restore the narrower
-    scope in the same window.
-  - **Closing and relaunch.** Quitting saves every open Work window and restores
-    all of them at their scopes and places on relaunch. Closing a window removes
-    it from the saved set unless it is the last Work window, whose scope and
-    place are retained so clicking the Dock icon or relaunching brings it back.
-    If a saved scope is missing or ended, the window resolves to the nearest
-    live enclosing scope without rewriting its history.
-- **Portfolio (`M`).** Lists the current scope's subtree. At **All
-  repositories**, switch between **Repositories** and **All records**,
-  filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search. (In scoped windows, the **Repositories │ All records** switch,
-  unbound Workspaces/Sessions, and **N set aside** footer stay hidden.)
+- **Scope a window.** Click **All repositories ⌄** above Search and pick a
+  Repository or Wave. Choose `loopflow`, for example, and the sidebar lists its
+  children under `[L] loopflow ⌄`. Use `‹ All repositories` beside the sidebar
+  toggle to go up one level. The current Work stays open if it belongs to the
+  new scope. Otherwise the window shows **Portfolio**.
+  - The header shows the scope's status and selection. Choose **Open “loopflow”**
+    from its menu to see the repository's own Brief and Sessions. The picker
+    hides set-aside repositories unless you're inside one.
+  - Right-click a Repository or Wave and choose **Scope Window to “\<name\>”**
+    to change scope directly. **⌘[** undoes the change.
+- **Open another window.** Press **⌘N** or choose **Open in New Window** in
+  the scope picker for a fresh Portfolio at the same scope. Each window keeps
+  its own history, sidebar, split dividers and terminal viewers. Two windows can
+  show the same Session or Shell. Focusing or typing in a terminal sets its size.
+  - Right-click a sidebar or Portfolio row and choose **Open in New Window**
+    to open that row directly. A Wave like `platform` opens in its own window
+    titled `loopflow › platform`. Repositories open at their own scope. Tasks
+    open in their nearest Wave or Repository. Unbound Workspaces and Sessions
+    open at **All repositories**.
+  - Closing a window removes it from the saved set. Desktop keeps the last
+    window so **⌘N**, the Dock icon or a relaunch can bring it back. If its
+    scope has ended or disappeared, Desktop uses the nearest live enclosing scope.
+- **Navigate across scopes.** **⌘K**, breadcrumbs and Waiting entries stay
+  in the current window when it contains the destination. Otherwise Desktop
+  brings forward the narrowest window that contains it, preferring the most
+  recently active one on ties. Links, notifications and the Repositories window
+  use the same selection rule.
+  - If no window contains the destination, Desktop widens the current or
+    last active window just enough to include it. Going from `loopflow › platform`
+    to `loopflow › billing` widens to `loopflow`. Going to another repository
+    widens to **All repositories**. **⌘[** restores the previous scope and Place.
+- **Portfolio (`M`).** Search the current subtree or filter by status
+  (**All**, **Waiting**, **Working**, **Stopped**, **Idle**). At **All
+  repositories** you can also switch between **Repositories** and **All records**.
   **Portfolio**, **⌘K**, and Work pickers match any part of a
   title, short name, or tracker identifier and only the start of a Work ID,
   just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**

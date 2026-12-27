@@ -43,8 +43,9 @@ struct WorkAction: Identifiable {
     }
     static let numbered = (1...9).map { number in
         Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKey: .init(.character(Character(String(number))), .command),
-             enabled: { $0.navigationTargets.count >= number }) {
-            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.navigate(to: .init(place: target)) }
+             enabled: { $0.sidebarEntries.count >= number }) { window in
+            let row = window.sidebarEntries[number - 1]
+            window.navigate(to: .init(place: .work(row.id)))
         }
     }
 
@@ -88,7 +89,7 @@ extension WorkWindow {
     func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
         var actions: [(String, @MainActor () -> Void)] = [
             ("Open in New Window", { [store] in
-                let scope = store.projection.workID(for: place).flatMap(store.projection.enclosingScope)
+                let scope = store.projection.scopePath(for: place).first
                 store.newWindow(scope: scope, selecting: place)
             })
         ]

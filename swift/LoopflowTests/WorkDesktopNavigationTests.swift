@@ -195,10 +195,10 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 }
             let checkpoint = try #require(workWindow.store.projection.waiting.first)
             #expect(checkpoint.sentence == "Land the checked head?")
-            #expect(workWindow.navigationTargets == workWindow.store.projection.topLevelIds.map(ViewAddress.Place.work))
+            #expect(workWindow.sidebarEntries.map(\.id) == workWindow.store.projection.topLevelIds)
             workWindow.state.sidebarFilter.run = .waiting
-            #expect(workWindow.navigationTargets.last == .work(checkpoint.work))
-            let index = try #require(workWindow.navigationTargets.firstIndex(of: .work(checkpoint.work)))
+            #expect(workWindow.sidebarEntries.last?.id == checkpoint.work)
+            let index = try #require(workWindow.sidebarEntries.firstIndex { $0.id == checkpoint.work })
             #expect(WorkAction.sidebar.perform(workWindow))
             #expect(WorkAction.numbered[index].perform(workWindow))
             #expect(workWindow.canvas == .work(checkpoint.work))
@@ -212,18 +212,18 @@ struct WorkDesktopNavigationTests {
             let other = workWindow.store.window(for: WorkWindowID())
             other.reveal(ended.id)
             #expect(other.state.expandedWork?.contains(parent) == true)
-            #expect(!other.navigationTargets.contains(.work(ended.id)))
+            #expect(!other.sidebarEntries.contains { $0.id == ended.id })
             #expect(!other.store.projection.portfolioRows(other.portfolioQuery).contains { $0.id == ended.id })
             #expect(workWindow.state.expandedWork?.contains(parent) == true)
             workWindow.toggleBranch(parent)
-            #expect(workWindow.navigationTargets.last == .work(ended.id))
-            await workWindow.store.flushPreferences()
+            #expect(workWindow.sidebarEntries.last?.id == ended.id)
+            await workWindow.store.preferences.flush()
             let relaunched = WorkStore(transport: fixture, directory: directory).window()
             #expect(relaunched.state == workWindow.state)
 
             workWindow.state.sidebarFilter.run = .all
             try await awaitWorkChange { workWindow.store.projection.work(ended.id) == nil }
-            #expect(workWindow.navigationTargets.last == .work(parent))
+            #expect(workWindow.sidebarEntries.last?.id == parent)
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
     }
@@ -236,7 +236,7 @@ struct WorkDesktopNavigationTests {
         let old = #"{"page":{"_0":{"workspace":{"machineId":"studio","id":"ws_review"}}}}"#
         let place = try decoder.decode(ViewAddress.Place.self, from: Data(old.utf8))
         #expect(place == .workspace(machineId: "studio", id: WorkspaceId(rawValue: "ws_review")))
-        var preferences = WorkWindowState(selection: place)
+        var preferences = WorkWindowState(canvas: place)
         preferences.primarySplitRatio = 0.55
         preferences.shellHeightRatio = 0.32
         preferences.zoomed = true
@@ -452,7 +452,7 @@ struct WorkDesktopNavigationTests {
         workWindow.navigate(to: .init(place: checkout))
         #expect(!workWindow.canStep(.forward))
         #expect(workWindow.recent == [checkout, local, remote])
-        await workWindow.store.flushPreferences()
+        await workWindow.store.preferences.flush()
         let relaunched = WorkStore(transport: fixture, directory: directory).window()
         #expect(relaunched.canvas == checkout)
         #expect(relaunched.recent == workWindow.recent)

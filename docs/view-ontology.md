@@ -94,8 +94,11 @@ Canvas := single(Pane)                                     // Portfolio, narrow 
 - **Measure-driven split:** Default Session width targets `min(62%, 720 + 2 * columnInset)` while `Companion` absorbs the remaining canvas width. Snap points sit at the measure cap and `50%`. Seam ratios persist per window so navigating between Work never jumps the divider.
 - **Full-width `Shell` dock (`⌘J`):** Spawns a server shell only on first explicit open (using measured rows/columns), docks beneath the canvas so Ghostty gets usable column width, and keeps shell tabs in the Shell pane header. Hiding or zooming changes presentation; only closing a tab sends `workspace.shell.close` (and closing the last tab removes the dock).
 - **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Conversation | Companion` switcher (plus `Shell` when a Shell dock is open) in the visible pane's header, matching Mobile's single-stage flow while preserving the last wide ratio.
-- **Independent Work windows & per-window scope:** Desktop uses `WindowGroup(id: "workspace", for: WorkWindowID.self)` so arbitrary Work windows can stay open at once—scoped to **All repositories**, a **Repository**, or a **Wave** (`WorkVisit.scope: WorkId?`, eligible when `projection.isScope(work)`). One app-wide `WorkStore` owns Work and Fleet truth, observation, attendance, checkpoint replies, run reads, shared shell tabs, and the open-window registry; each open window owns a `WorkWindow` with its own location (scope + Place), Back/Forward history, sidebar state, split ratios, composers, notices, and `WorkSessionDeckStore` (`GhosttySurfacePool`) attaching independent server terminal viewers. Cross-checks inside one window still support in-place round-trips (`Whole file` ↔ `Back to diff` preserving hunk and line, Session switching, `"Open beside"`, and narrow Shell access).
-  - **Cross-scope routing (`WorkStore.route(_:from:)`):** (1) Stay in the origin window if its scope contains the target; (2) otherwise focus and navigate the open window with the narrowest containing scope (breaking ties by most recently key); (3) otherwise widen the origin (or most-recently-key) window up its own `scopeParent` chain to the nearest ancestor containing the target (`nil` at the top), never jumping sideways to another Repository. Back/Forward and `⌃Tab` restore each visit's scope with its Place and never leave the window.
+- **Independent Work windows** use `WindowGroup(id: "workspace", for: WorkWindowID.self)`.
+  One `WorkStore` observes Work and Fleet and owns attendance, checkpoint replies,
+  Run reads, Shell tab IDs and window routing. Each `WorkWindow` owns its visits,
+  sidebar, split ratios, composers and notices. Its `WorkSessionDeckStore` and
+  `GhosttySurfacePool` give it independent terminal viewers.
 
 ### Identity-preserving canvas & terminal ownership
 
@@ -138,26 +141,24 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 `ViewAddress` pairs a Desktop Place (Portfolio, Work, Workspace or Session) with
 an optional Companion target. A file target identifies its Machine and
 Workspace. A turn comparison keeps the original before and after revisions.
-Each `WorkVisit` carries `scope: WorkId?` (`nil` = All repositories) beside its
-Place; a window's active scope is `visits.current.scope` resolved against the
-live projection (missing or ended scopes resolve to the nearest live enclosing
-scope without rewriting history).
+Each `WorkVisit` pairs that Place with a scope. A missing or ended scope
+resolves to the nearest live scope enclosing the Place, leaving history intact.
 
-- Picking a new scope records a visit (keeping the active Place if contained,
-  else switching to Portfolio). Back, Forward, and **⌃Tab** restore the visit’s
-  scope together with its Place, focus, scroll position, and (on Portfolio)
-  keyboard cursor inside the same window. Selecting the current Place again
-  keeps focus. Changing pane modes or switching Portfolio's **Repositories │
-  All records** view (at All repositories) updates in place and never appends to
-  Back/Forward history.
-- Each window remembers each Place’s last selection per mode. Preferences save
-  the ordered `windows: [WorkWindowState]` list (most-recently-key first,
-  holding visits, expanded tree branches, `Repositories | All records` choice,
-  split ratios, sidebar visibility and filters, and zoom) plus shared Shell tab
-  IDs on `WorkStore`. Closing a non-last window removes it from `windows`;
-  closing the last window retains its state for Dock reopen and relaunch.
-  Quitting freezes `windows` before AppKit closes windows. Restoring a visit
-  never starts a shell. Legacy `allWork`, `ready`, and `page` entries still
+- `WorkStore.route` keeps the origin window when it contains the destination.
+  Otherwise it checks `scopePath(for:)` from the nearest eligible Wave or
+  Repository out to All repositories (`nil`), breaking ties in key order.
+  With no match, the origin or last active window widens to the nearest
+  common scope.
+- A scope change records a visit, keeping the Place if it fits or opening
+  Portfolio. Back, Forward and **⌃Tab** restore scope, Place, focus, scroll
+  position and Portfolio cursor within the window. Reselecting a Place keeps
+  focus. Pane modes and Portfolio's **Repositories │ All records** choice
+  update in place.
+- Preferences store `[WorkWindowState]` in key order and shared Shell tab IDs.
+  Each window saves visits, expanded branches, filters, sidebar visibility,
+  Portfolio view, split ratios and zoom. Closing a window removes its state
+  unless it was the last window. Quit freezes the list before AppKit closes
+  windows. Restoration never starts a shell. Legacy `allWork`, `ready`, and `page` entries still
   decode, and flat single-window preferences upgrade into a one-window list.
 - `lf open`, `loopflow://<repo>/task/<ID>?path=<path>&line=<n>`, `--repo`,
   macOS notification clicks, and Repositories window actions route through
@@ -223,7 +224,6 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `AppUpdater.swift` | Auxiliary OS panel (Sparkle updater) | `non-view` |
 | `ChatShellRunner.swift` | Local shell command service for Chat | `non-view` |
 | `DesktopShortcutStore.swift` | Remappable shortcut store | `non-view` |
-| `LaunchArguments.swift` | Reads the checkout path supplied with `--repo` | `non-view` |
 | `LoopflowApp.swift` | App scenes (`WindowGroup` for independent Work windows, Repositories, Settings, About, Licenses, Shortcuts, error) & menus | `not yet` |
 | `MacLocalWaveAgentLauncher.swift` | Local agent launch service | `non-view` |
 | `OpenSourceLicenses.swift` | Auxiliary scene (licenses text reader) | `not yet` |

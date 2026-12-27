@@ -15,7 +15,7 @@ func withPalette(
     defer { try? FileManager.default.removeItem(at: directory) }
     let workWindow = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot).window()
     try await test(workWindow, workWindow.switcher)
-    await workWindow.store.flushPreferences()
+    await workWindow.store.preferences.flush()
 }
 
 @MainActor
@@ -272,7 +272,7 @@ struct WorkPortfolioTests {
         #expect(workWindow.restoringVisit.scrollOffsetY == 123)
         #expect(workWindow.state.portfolioRecords == .allRecords)
         #expect(workWindow.store.attendedWork.isEmpty)
-        await workWindow.store.flushPreferences()
+        await workWindow.store.preferences.flush()
         #expect(DesktopPreferencesStore.load(from: directory).windows.first == workWindow.state)
         #expect(await transport.callCount == 0)
     }
@@ -327,7 +327,7 @@ struct WorkPortfolioTests {
         #expect(workWindow.portfolioQuery.records == .allRecords)
         #expect(workWindow.sidebarQuery.records == .repositories)
         #expect(workWindow.store.attendedWork == [leaf.id])
-        await workWindow.store.flushPreferences()
+        await workWindow.store.preferences.flush()
         #expect(DesktopPreferencesStore.load(from: directory).windows.first?.sidebarFilter.attendedOnly == true)
         #expect(await transport.callCount == 0)
     }

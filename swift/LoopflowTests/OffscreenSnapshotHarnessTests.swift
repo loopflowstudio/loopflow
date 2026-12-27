@@ -1027,7 +1027,7 @@ final class WorkWindowSnapshotFixture {
     private func close() async {
         for reader in readers { reader.cancel() }
         for reader in readers { await reader.value }
-        await page?.store.flushPreferences()
+        await page?.store.preferences.flush()
         try? FileManager.default.removeItem(at: directory)
     }
 }

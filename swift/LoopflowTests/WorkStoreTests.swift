@@ -104,7 +104,7 @@ struct WorkStoreTests {
         window.step(.back)
         #expect(window.canvas == .portfolio)
         #expect(window.sidebarEntries.last?.hidesActive == false)
-        await store.flushPreferences()
+        await store.preferences.flush()
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -333,18 +333,18 @@ struct WorkStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { window.navigationTargets.contains(page) && store.canSetAttended(work) }
+            try await awaitWorkChange { window.sidebarEntries.contains { $0.id == work } && store.canSetAttended(work) }
             window.navigate(to: .init(place: page))
             let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
             #expect(!store.attendedWork.contains(work))
-            #expect(window.navigationTargets.contains(page))
+            #expect(window.sidebarEntries.contains { $0.id == work })
             #expect(window.canvas == page)
 
             if navigateToPortfolio { window.navigate(to: .init(place: .portfolio)) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
-            #expect(window.navigationTargets.contains(page))
+            #expect(window.sidebarEntries.contains { $0.id == work })
             #expect(window.canvas == (navigateToPortfolio ? .portfolio : page))
             #expect(store.canSetAttended(work))
             #expect(window.notices.current?.text == "Unattend · Owner refused the change")
@@ -601,7 +601,7 @@ struct WorkStoreTests {
             refuse.yield(())
             #expect(!(await closing.value))
             #expect(store.isAttended(work) == !coveredDuringWrite)
-            #expect(window.navigationTargets.contains(.work(work)))
+            #expect(window.sidebarEntries.contains { $0.id == work })
             #expect(window.canvas == .work(work))
         }
     }
@@ -667,7 +667,7 @@ struct WorkStoreTests {
         }
         #expect(DesktopSnapshotCache.load(from: directory) == snapshot)
         let callCount = await fixture.callCount
-        await store.flushPreferences()
+        await store.preferences.flush()
         let relaunched = WorkStore(transport: fixture, directory: directory)
         #expect(relaunched.window().state == window.state)
         #expect(relaunched.projection.catalog.count == 250)

@@ -135,7 +135,7 @@ final class DesktopLatencyMeasurement {
             try await wait(for: "committed attendance") {
                 (workWindow.store.projection.attendedOwners[work] != nil) == attend && workWindow.store.canSetAttended(work)
             }
-            await workWindow.store.flushPreferences()
+            await workWindow.store.preferences.flush()
             try #require(DesktopPreferencesStore.load(from: directory).windows.first?.visits.current.canvas == target)
             if attend {
                 let returned = window.measureFrame { workWindow.navigate(to: .init(place: .portfolio)) }

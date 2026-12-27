@@ -140,9 +140,9 @@ struct WorkSidebarView: View {
             }
             Picker("Scope", selection: Binding(get: { window.scope }, set: { window.setScope($0) })) {
                 Text("All repositories").tag(nil as WorkId?)
-                ForEach(tree.scopeChoices(attended: window.store.attendedWork, including: scope), id: \.work.id) { choice in
+                ForEach(tree.scopeChoices(attended: window.store.attendedWork, including: scope), id: \.id) { choice in
                     Text(verbatim: String(repeating: " ", count: choice.depth) + choice.label)
-                        .tag(Optional(choice.work.id))
+                        .tag(Optional(choice.id))
                 }
             }
             .pickerStyle(.inline)

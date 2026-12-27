@@ -103,7 +103,8 @@
     "pr": {
       "number": 1718,
       "url": "https://github.com/loopflowstudio/loopflow/pull/1718",
-      "phase": "merged"
+      "phase": "merged",
+      "merged_at": null
     },
     "next": null,
     "runs_on": null,

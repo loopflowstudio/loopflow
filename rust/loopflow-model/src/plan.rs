@@ -9,7 +9,7 @@ use crate::id::WorkId;
 
 pub use crate::contract::SyncScope;
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 5;
+pub const PLAN_PROTOCOL_VERSION: u32 = 6;
 
 impl SyncScope {
     pub fn personal_root() -> Self {
@@ -459,6 +459,19 @@ pub struct PublishedPullRequest {
     pub number: u32,
     pub url: String,
     pub phase: PublishedPrPhase,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub merged_at: Option<i64>,
+}
+
+impl PublishedPullRequest {
+    pub fn loses_merge_time_from(&self, previous: Option<&Self>) -> bool {
+        self.merged_at.is_none()
+            && previous.is_some_and(|old| old.merged_at.is_some() && self.same_publication(old))
+    }
+
+    pub fn same_publication(&self, other: &Self) -> bool {
+        self.number == other.number && self.url == other.url && self.phase == other.phase
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -591,6 +604,7 @@ plan_fields! {
     (EndedAt, "ended_at", Option<i64>),
     (EndReason, "end_reason", Option<String>),
     (SupersededBy, "superseded_by_id", Option<crate::id::WorkId>),
+    (Follows, "follows", crate::contract::WorkFollows),
     (PullRequest, "pull_request", PublishedPullRequest),
     (RemoteUrl, "remote_url", Option<String>),
     (SettingOwner, "setting_owner", WorkId),
@@ -619,7 +633,7 @@ impl PlanField {
         match self {
             Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
             | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
-            | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
+            | SupersededBy(_) | Follows(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
             SettingOwner(_) | SettingValue(_) => PlanRecordKind::WorkSetting,
             UsageRollup(_) => PlanRecordKind::UsageDailyRollup,
             UsageHourlyRollup(_) => PlanRecordKind::UsageHourlyRollup,
@@ -684,6 +698,22 @@ mod tests {
         PlanChangesRequest, PlanField, PlanRecord, PlanRecordId, PlanRecordKind,
         PLAN_PROTOCOL_VERSION,
     };
+
+    #[test]
+    fn work_review_fields_require_an_explicit_merge_time() {
+        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/plan_work_review.json"
+        ))
+        .unwrap();
+        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+        record.decode().unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap(), wire);
+        wire["fields"][1]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("merged_at");
+        assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+    }
 
     #[test]
     fn usage_rollup_preserves_an_explicit_unpriced_cost_on_the_wire() {

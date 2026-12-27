@@ -532,8 +532,9 @@ workflow alongside it.
       offline. Comments, choices and confirmed actions go to the page’s Work.
       Once a landed Task’s checkout is pruned, its retained pages move to its
       entry under **Landed**.
-    - **Landed** lists merged PRs for open Work first, then completed Work
-      by most recent completion, then undated Work. **Show earlier** loads
+    - **Landed** lists merged PRs for open Work first, then completed Work,
+      newest merge first within each group (falling back to completion time for
+      completed Work without a synced merge time, then undated Work). **Show earlier** loads
       more. Select a PR to read its summary, retained review pages, and
       verification receipts. Select a retained page to open a read-only copy
       from its source Machine with embedded screenshots intact. Choose
@@ -548,8 +549,8 @@ workflow alongside it.
     - **File follow-up** files your note under the same parent or, if absent,
       the repository. **Revert…** asks for confirmation and an optional
       reason, then starts a Run to open a revert PR for review. Links to
-      both kinds of Work stay on the filing Machine. A merged revert shows
-      **Reverted by #N**.
+      both kinds of Work sync across Machines through the hub. A merged revert
+      shows **Reverted by #N**.
     - If a Machine cannot answer, use **Retry** above the list. Other
       Machines can still show synced landings.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected

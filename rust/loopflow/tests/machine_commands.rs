@@ -2881,7 +2881,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
             .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
             row["pr"],
-            serde_json::json!({"number": 42, "url": url, "phase": phase}),
+            serde_json::json!({"number": 42, "url": url, "phase": phase, "merged_at": null}),
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
@@ -3013,7 +3013,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             row["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
-                "phase": phase
+                "phase": phase, "merged_at": null
             }),
         );
         assert!(laptop(&["task", "list"]).contains(&format!(" · #{number} {phase}")));

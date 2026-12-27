@@ -288,11 +288,13 @@ public struct PublishedPullRequest: Codable, Equatable, Sendable {
     public let number: UInt32
     public let url: String
     public let phase: PublishedPrPhase
+    public let mergedAt: UnixSeconds?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case number
         case url
         case phase
+        case mergedAt = "merged_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -300,5 +302,14 @@ public struct PublishedPullRequest: Codable, Equatable, Sendable {
         number = try fields.decode(UInt32.self, forKey: .number)
         url = try fields.decode(String.self, forKey: .url)
         phase = try fields.decode(PublishedPrPhase.self, forKey: .phase)
+        mergedAt = try fields.decode(UnixSeconds?.self, forKey: .mergedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(number, forKey: .number)
+        try fields.encode(url, forKey: .url)
+        try fields.encode(phase, forKey: .phase)
+        try fields.encode(mergedAt, forKey: .mergedAt)
     }
 }

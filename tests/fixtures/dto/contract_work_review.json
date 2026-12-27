@@ -46,7 +46,8 @@
       "pull_request": {
         "number": 43,
         "url": "https://example.com/studio/pull/43",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": 1796507200
       }
     }
   ]

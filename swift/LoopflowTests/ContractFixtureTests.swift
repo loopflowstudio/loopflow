@@ -58,6 +58,16 @@ struct ContractFixtureTests {
         #expect(review.landedNext == review.landed.first?.workId)
         #expect(review.landed.first?.body == nil)
         #expect(review.followUps.last?.pullRequest?.phase == .merged)
+        #expect(review.followUps.last?.pullRequest?.mergedAt?.rawValue == 1796507200)
+    }
+
+    @Test func publishedPRPreservesUnknownMergeTime() throws {
+        let data = Data(#"{"number":42,"url":"https://example.com/pull/42","phase":"merged","merged_at":null}"#.utf8)
+        let pr = try JSONDecoder().decode(PublishedPullRequest.self, from: data)
+        #expect(pr.mergedAt == nil)
+        let encoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(pr))
+        let original = try JSONDecoder().decode(JSONValue.self, from: data)
+        #expect(encoded == original)
     }
 
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {

@@ -512,9 +512,14 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
         completed_at: None,
         observation: crate::work::task::Observation::NotRequired,
     };
-    let pr = TaskPr {
+    let pr = task_pr(task_id, now);
+    (dir, store, task, pr)
+}
+
+pub(crate) fn task_pr(task_id: TaskId, now: time::OffsetDateTime) -> TaskPr {
+    TaskPr {
         id: TaskPrId::new(),
-        task_id: task_id.clone(),
+        task_id,
         sequence: 1,
         slug: "probe".to_string(),
         branch: "probe".to_string(),
@@ -530,8 +535,7 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
         linear_link_error: None,
         created_at: now,
         updated_at: now,
-    };
-    (dir, store, task, pr)
+    }
 }
 
 pub fn store_with_task() -> (tempfile::TempDir, SqliteStore, TaskId) {

@@ -184,8 +184,8 @@ impl SqliteStore {
             )?,
             links: keyed(
                 &snapshot,
-                "SELECT id,planning_url,planning_pull_request FROM tasks
-                 WHERE id IN (SELECT value FROM json_each(?1))",
+                &format!("SELECT id,planning_url,{} FROM tasks w
+                 WHERE id IN (SELECT value FROM json_each(?1))", super::work_tree::PUBLICATION),
                 &json,
                 |row| {
                     let pull_request = row.get::<_, Option<String>>(2)?

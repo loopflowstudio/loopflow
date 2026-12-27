@@ -427,6 +427,7 @@ impl SqliteStore {
                 &tx,
                 &TaskId::from_raw(owner),
                 PublishedPullRequest {
+                    merged_at: None,
                     number: github.number,
                     url: github.url.clone(),
                     phase: PublishedPrPhase::Open,
@@ -843,8 +844,8 @@ pub(super) fn claim_workspace_pr(
             github.and_then(|pr| pr.head_sha.as_deref())
         ],
     )?;
-    if let Some(pr) = task_pr_on(conn, &TaskPrId::from_raw(id))?.and_then(|pr| published_pr(&pr)) {
-        write_published_pr(conn, &task.id, pr)?;
+    if let Some(pr) = task_pr_on(conn, &TaskPrId::from_raw(id))? {
+        publish_task_pr(conn, &pr)?;
     }
     Ok(true)
 }
@@ -922,17 +923,34 @@ pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> Stor
     )?)
 }
 
-fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
-    let github = pr.github()?;
-    Some(PublishedPullRequest {
-        number: github.number,
-        url: github.url.clone(),
-        phase: match pr.phase() {
-            PrPhase::Abandoned => PublishedPrPhase::Abandoned,
-            PrPhase::Merged => PublishedPrPhase::Merged,
-            _ => PublishedPrPhase::Open,
+fn publish_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
+    let Some(github) = pr.github() else {
+        return Ok(());
+    };
+    let phase = match pr.phase() {
+        PrPhase::Abandoned => PublishedPrPhase::Abandoned,
+        PrPhase::Merged => PublishedPrPhase::Merged,
+        _ => PublishedPrPhase::Open,
+    };
+    let merged_at = if phase == PublishedPrPhase::Merged {
+        conn.query_row(
+            "SELECT merged_at FROM pull_requests WHERE id=?1",
+            [pr.id.as_str()],
+            |row| row.get(0),
+        )?
+    } else {
+        None
+    };
+    write_published_pr(
+        conn,
+        &pr.task_id,
+        PublishedPullRequest {
+            merged_at,
+            number: github.number,
+            url: github.url.clone(),
+            phase,
         },
-    })
+    )
 }
 
 fn write_published_pr(
@@ -999,10 +1017,7 @@ pub(super) fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> 
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
-    if let Some(published) = published_pr(pr) {
-        write_published_pr(conn, &pr.task_id, published)?;
-    }
-    Ok(())
+    publish_task_pr(conn, pr)
 }
 
 fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
@@ -1074,9 +1089,7 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
         ],
     )?;
     if changed != 0 && publication_changed {
-        if let Some(published) = published_pr(pr) {
-            write_published_pr(conn, &pr.task_id, published)?;
-        }
+        publish_task_pr(conn, pr)?;
     }
     Ok(changed)
 }
@@ -1168,10 +1181,10 @@ fn settle_task_pr_merged_in(
     settled: &TaskPr,
     merged_at: Option<OffsetDateTime>,
 ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
-    let accepted_at = conn.query_row(
-        "SELECT merged_at FROM pull_requests WHERE id=?1",
+    let (accepted_at, already_merged) = conn.query_row(
+        "SELECT merged_at,merge_commit IS NOT NULL FROM pull_requests WHERE id=?1",
         [settled.id.as_str()],
-        |row| row.get::<_, Option<i64>>(0),
+        |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, bool>(1)?)),
     )?;
     let observed_at = merged_at.map(OffsetDateTime::unix_timestamp);
     let outcome = match (accepted_at, observed_at) {
@@ -1185,7 +1198,28 @@ fn settle_task_pr_merged_in(
         (_, None) => crate::TaskPrMergeEvidenceOutcome::Missing,
     };
 
+    // The first settlement publishes the PR as part of update_task_pr.
+    if outcome == crate::TaskPrMergeEvidenceOutcome::Accepted {
+        conn.execute(
+            "UPDATE pull_requests SET merged_at=?2 WHERE id=?1",
+            params![settled.id.as_str(), observed_at],
+        )?;
+    }
     settle_task_pr_on(conn, settled)?;
+    // Late evidence can belong to a PR since replaced locally or on another Machine.
+    if already_merged && outcome == crate::TaskPrMergeEvidenceOutcome::Accepted {
+        let current: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pull_requests p JOIN tasks t ON t.id=p.task_id
+             WHERE p.id=?1 AND json_extract(t.planning_pull_request,'$.phase')='merged'
+             AND json_extract(t.planning_pull_request,'$.number')=p.github_number
+             AND json_extract(t.planning_pull_request,'$.url')=p.github_url)",
+            [settled.id.as_str()],
+            |row| row.get(0),
+        )?;
+        if current {
+            publish_task_pr(conn, settled)?;
+        }
+    }
     if let crate::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
         let checked_at = settled
             .github_observation
@@ -1203,12 +1237,6 @@ fn settle_task_pr_merged_in(
         conn.execute(
             "UPDATE pull_requests SET github_observation=?2 WHERE id=?1",
             params![settled.id.as_str(), serde_json::to_string(&observation)?],
-        )?;
-    }
-    if let Some(observed_at) = observed_at {
-        conn.execute(
-            "UPDATE pull_requests SET merged_at=COALESCE(merged_at, ?2) WHERE id=?1",
-            params![settled.id.as_str(), observed_at],
         )?;
     }
     Ok(outcome)
@@ -1357,6 +1385,19 @@ pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskP
 }
 
 #[cfg(test)]
+pub(crate) fn seed_v5_merged_pr(conn: &Connection, task: &str, merged_at: i64) {
+    conn.execute(
+        "INSERT INTO pull_requests(
+            id,task_id,sequence,slug,branch,base_commit,publication_requested_at,
+            github_number,github_url,merge_commit,merged_at,created_at,updated_at
+         ) VALUES('pr_11111111111111111111111111111111',?1,1,'pr','branch','base',1,
+                  1,'https://github.com/a/b/pull/1','merged',?2,1,1)",
+        params![task, merged_at],
+    )
+    .unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1461,6 +1502,43 @@ mod tests {
     }
 
     #[test]
+    fn late_merge_time_does_not_replace_a_newer_publication() {
+        let (_dir, store, task, placement) = crate::test_fixture::task();
+        store.seed_unplaced_task(&task);
+        let row = place(&store, &task, &placement, task.worktree().unwrap());
+        let now = OffsetDateTime::now_utc();
+        store.reserve_workspace_pr(&row.id, now).unwrap();
+        store
+            .attach_workspace_pr(&row.id, &github(), false, now)
+            .unwrap();
+        let mut first = store.active_task_pr(&task.id).unwrap().unwrap();
+        first.merge_commit = Some("abc".into());
+        store.settle_task_pr_merged(&first, None).unwrap();
+        let newer = PublishedPullRequest {
+            number: 8,
+            url: "https://example.test/pull/8".into(),
+            phase: PublishedPrPhase::Merged,
+            merged_at: Some(200),
+        };
+        crate::test_fixture::edit(
+            &store,
+            task.id.as_str(),
+            &[Edit::TaskPullRequest(newer.clone())],
+        )
+        .unwrap();
+        assert_eq!(
+            store.settle_task_pr_merged(&first, Some(now)).unwrap(),
+            crate::TaskPrMergeEvidenceOutcome::Accepted
+        );
+        let (number, _, detail) = store
+            .landed_pr(None, None, task.id.as_str())
+            .unwrap()
+            .unwrap();
+        assert_eq!(number, newer.number);
+        assert_eq!(detail.merged_at.unwrap().0, 200);
+    }
+
+    #[test]
     fn owned_workspace_records_publication_and_releases_the_settled_reservation() {
         let (_dir, store, task, placement) = crate::test_fixture::task();
         store.seed_unplaced_task(&task);
@@ -1482,6 +1560,7 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<PublishedPullRequest>(&published).unwrap(),
             PublishedPullRequest {
+                merged_at: None,
                 number: github.number,
                 url: github.url.clone(),
                 phase: PublishedPrPhase::Open,

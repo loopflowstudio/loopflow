@@ -4967,6 +4967,22 @@
         {
           "properties": {
             "field": {
+              "const": "follows",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkFollows"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
               "const": "pull_request",
               "type": "string"
             },
@@ -6006,6 +6022,13 @@
       "additionalProperties": false,
       "description": "The Task's current published pull request.",
       "properties": {
+        "merged_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "number": {
           "format": "uint32",
           "minimum": 0,
@@ -6021,7 +6044,8 @@
       "required": [
         "number",
         "url",
-        "phase"
+        "phase",
+        "merged_at"
       ],
       "type": "object"
     },
@@ -12611,7 +12635,7 @@
           "examples": [
             {
               "kind": "plan.apply",
-              "protocol_version": 5,
+              "protocol_version": 6,
               "records": [],
               "scope": {
                 "kind": "repository",
@@ -12676,7 +12700,7 @@
           "examples": [
             {
               "kind": "plan.changes",
-              "protocol_version": 5,
+              "protocol_version": 6,
               "scope": {
                 "kind": "repository",
                 "work_id": "repo_11111111111111111111111111111111"
@@ -12814,7 +12838,7 @@
               },
               "hub": "home_11111111111111111111111111111111",
               "kind": "plan.replica",
-              "protocol_version": 5
+              "protocol_version": 6
             }
           ],
           "properties": {
@@ -22001,8 +22025,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 40,
-  "x-revision": 40,
+  "x-min-revision": 41,
+  "x-revision": 41,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

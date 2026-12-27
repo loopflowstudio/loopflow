@@ -1182,7 +1182,12 @@ fn import_hub_page(
         let mut preserve_publication = tx.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
              SELECT ?1,'tasks',id,'pull_request' FROM tasks
-             WHERE id=?2 AND planning_pull_request IS NOT NULL",
+             WHERE id=?2 AND planning_pull_request IS NOT NULL
+               AND (?3 OR json_extract(planning_pull_request,'$.merged_at') IS NOT NULL)",
+        )?;
+        let mut preserve_follows = tx.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,'tasks',work_id,'follows' FROM work_follow_ups WHERE work_id=?2",
         )?;
         for record in records {
             let kind = record.id().kind();
@@ -1196,14 +1201,14 @@ fn import_hub_page(
             }
             let id = record.id().as_str();
             let cleared = clear.execute(params![repo, table, id])?;
-            if cleared != 0
-                && kind == Work
-                && !record
-                    .fields()
-                    .iter()
-                    .any(|field| matches!(field, PlanField::PullRequest(_)))
-            {
-                preserve_publication.execute(params![repo, id])?;
+            if cleared != 0 && kind == Work {
+                let publication = work_records::field!(record.fields(), PullRequest);
+                if publication.is_none_or(|pr| pr.merged_at.is_none()) {
+                    preserve_publication.execute(params![repo, id, publication.is_none()])?;
+                }
+                if work_records::field!(record.fields(), Follows).is_none() {
+                    preserve_follows.execute(params![repo, id])?;
+                }
             }
         }
     }
@@ -1268,7 +1273,7 @@ fn apply_changes(
     Ok(skipped)
 }
 
-fn owner_belongs_elsewhere(
+pub(super) fn owner_belongs_elsewhere(
     conn: &Connection,
     repo: &str,
     table: &str,
@@ -2782,11 +2787,12 @@ mod tests {
                     )
                     .unwrap();
             };
-            let publish = |number, phase| {
+            let publish = |number, phase, merged_at| {
                 crate::test_fixture::edit(
                     &laptop,
                     task.as_str(),
                     &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                        merged_at,
                         url: format!("https://github.com/acme/repo/pull/{number}"),
                         number,
                         phase,
@@ -2795,7 +2801,7 @@ mod tests {
                 .unwrap();
                 upload();
             };
-            publish(1, PublishedPrPhase::Merged);
+            publish(1, PublishedPrPhase::Merged, None);
             assert_eq!(title(&hub, &task), "Offline task");
             let actions = || {
                 hub.tracker_actions_for(&ActionOwner::Task(task.clone()))
@@ -2810,14 +2816,19 @@ mod tests {
             );
             assert_eq!(hub.enqueue_tracker_creations(REPO, tracker).unwrap(), 0);
 
-            publish(2, PublishedPrPhase::Open);
-            publish(2, PublishedPrPhase::Merged);
+            publish(2, PublishedPrPhase::Open, None);
+            publish(2, PublishedPrPhase::Merged, None);
             let pending = hub.unconfirmed_tracker_actions(REPO).unwrap();
             assert_eq!(pending.len(), 2);
             assert_eq!(pending[1].kind, ActionKind::Link);
             assert_eq!(pending[1].tracker, tracker);
             assert_eq!(pending[1].value["state"], "Merged");
             assert_eq!(pending[1].value["number"], 2);
+            publish(2, PublishedPrPhase::Merged, Some(100));
+            assert_eq!(
+                hub.unconfirmed_tracker_actions(REPO).unwrap()[1].seq,
+                pending[1].seq
+            );
         }
     }
 
@@ -2962,6 +2973,252 @@ mod tests {
     }
 
     #[test]
+    fn review_pages_by_settled_time_with_links_and_no_local_pr() {
+        use crate::sqlite::creation::{
+            CreationIdentity, TaskCreationRecord, TaskFiling, WORK_CREATE_KIND,
+        };
+        use crate::work::task::{GithubPr, PrPublication};
+        use loopflow_model::contract::{FollowUpKind, WorkFollows};
+        use loopflow_model::id::WorkId;
+        use time::OffsetDateTime;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (a, hub, b) = (machine(&dir, "a"), machine(&dir, "hub"), machine(&dir, "b"));
+        let (_, root) = task(&hub, "root");
+        exchange(&a, &hub);
+        let child = |title: &str| NewTask {
+            parent_task_id: Some(root.clone()),
+            repository_id: fixture_repository(),
+            id: TaskId::new(),
+            project_id: None,
+            title: title.into(),
+            description: "Brief".into(),
+            due_date: None,
+        };
+        let mut ids = [
+            a.create_task(&child("one")).unwrap().id,
+            a.create_task(&child("two")).unwrap().id,
+        ];
+        ids.sort_by(|x, y| x.as_str().cmp(y.as_str()));
+        let [newer, older] = ids;
+        for (id, number, at) in [(&newer, 1, 200), (&older, 2, 100)] {
+            let time = OffsetDateTime::from_unix_timestamp(at).unwrap();
+            let mut pr = crate::test_fixture::task_pr(id.clone(), time);
+            pr.publication = Some(PrPublication {
+                requested_at: time,
+                presentation: None,
+                github: Some(GithubPr {
+                    number,
+                    url: format!("https://github.com/a/b/pull/{number}"),
+                    head_sha: None,
+                }),
+                merge: None,
+            });
+            a.insert_task_pr(&pr).unwrap();
+            pr.merge_commit = Some("abc".into());
+            if number == 1 {
+                a.settle_task_pr_merged(&pr, None).unwrap();
+                exchange(&a, &hub);
+            }
+            a.settle_task_pr_merged(&pr, Some(time)).unwrap();
+            assert!(
+                matches!(a.settle_task_pr_merged(&pr, Some(OffsetDateTime::UNIX_EPOCH)).unwrap(),
+                crate::TaskPrMergeEvidenceOutcome::Conflict {accepted_at} if accepted_at == at)
+            );
+        }
+        let links = [
+            ("fix", FollowUpKind::FollowUp),
+            ("undo", FollowUpKind::Revert),
+        ];
+        for (title, kind) in links {
+            let input = child(title);
+            let me = crate::test_fixture::ownership(&a, a.promotion_scope(&input, None).unwrap());
+            let receipt = TaskCreationRecord {
+                filing: TaskFiling {
+                    identity: CreationIdentity {
+                        request_id: title.into(),
+                        kind: WORK_CREATE_KIND,
+                        fingerprint: title.into(),
+                        run: false,
+                    },
+                    follows: Some(WorkFollows {
+                        work_id: WorkId::parse(newer.as_str()).unwrap(),
+                        kind,
+                    }),
+                },
+                admission: None,
+            };
+            a.promote_task_prepared(
+                &input.id,
+                Some((&input, None)),
+                None,
+                None,
+                Some(&receipt),
+                &me,
+                &crate::sqlite::SessionCaller {
+                    agent: None,
+                    capture_key: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+        }
+        exchange(&a, &hub);
+        exchange(&b, &hub);
+        assert!(b.task_prs(&newer).unwrap().is_empty());
+        let page = |after: Option<&WorkId>| {
+            b.work_review(None, None, root.as_str(), Some(1), after)
+                .unwrap()
+                .unwrap()
+                .0
+        };
+        let first = page(None);
+        assert_eq!(first.landed[0].work_id.as_str(), newer.as_str());
+        assert_eq!(first.landed[0].landed_at.0, 200);
+        assert_eq!(first.follow_ups.len(), 2);
+        for (title, kind) in links {
+            assert!(first
+                .follow_ups
+                .iter()
+                .any(|link| link.title == title && link.kind == kind));
+        }
+        let second = page(first.landed_next.as_ref());
+        assert_eq!(second.landed[0].work_id.as_str(), older.as_str());
+        assert_eq!(second.landed[0].landed_at.0, 100);
+        assert!(second.landed_next.is_none());
+        assert!(second.follow_ups.is_empty());
+        let (_, _, detail) = b.landed_pr(None, None, newer.as_str()).unwrap().unwrap();
+        assert_eq!(detail.merged_at.unwrap().0, 200);
+
+        // Read-only clients also see v5 publications before the first migrated write.
+        b.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET planning_pull_request=json_object('number',3,'phase','open',
+             'url','https://github.com/a/b/pull/3') WHERE id=?1",
+                [first.follow_ups[0].work_id.as_str()],
+            )
+            .unwrap();
+        let legacy = page(None);
+        let pr = legacy.follow_ups[0].pull_request.as_ref().unwrap();
+        assert_eq!(pr.number, 3);
+        assert_eq!(pr.merged_at, None);
+    }
+
+    #[test]
+    fn review_fields_survive_pairing_and_edits_after_a_lost_reply() {
+        use loopflow_model::contract::{FollowUpKind, WorkFollows};
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        for edit_on_hub in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+            let (wave, task) = task(&hub, "linked");
+            let id = WorkId::parse(task.as_str()).unwrap();
+            let publication = |number, merged_at| {
+                PlanField::PullRequest(PublishedPullRequest {
+                    number,
+                    url: format!("https://github.com/a/b/pull/{number}"),
+                    phase: PublishedPrPhase::Merged,
+                    merged_at,
+                })
+            };
+            let follows = |kind| {
+                PlanField::Follows(WorkFollows {
+                    work_id: WorkId::parse(wave.as_str()).unwrap(),
+                    kind,
+                })
+            };
+            let save = |store: &SqliteStore, fields: &[PlanField]| {
+                store.save_work(&id, fields, None).unwrap();
+            };
+            let check = |expected: &[PlanField]| {
+                for store in [&hub, &laptop] {
+                    let fields =
+                        work_records::read(&store.conn.lock().unwrap(), "tasks", task.as_str())
+                            .unwrap();
+                    assert!(expected.iter().all(|f| fields.contains(f)), "{fields:?}");
+                }
+                assert_eq!(unsent(&laptop), 0);
+            };
+
+            save(&hub, &[publication(1, None)]);
+            exchange(&laptop, &hub);
+            laptop.forget_carrier().unwrap();
+            let local = [publication(1, Some(100)), follows(FollowUpKind::FollowUp)];
+            save(&laptop, &local);
+            exchange(&laptop, &hub);
+            check(&local);
+
+            save(
+                &laptop,
+                &[publication(2, None), follows(FollowUpKind::Revert)],
+            );
+            let sent = stage_upload(&laptop);
+            assert!(hub
+                .receive_plan_upload(REPO, &sent, &Default::default(), None)
+                .unwrap()
+                .is_empty());
+            let newer = [publication(2, Some(200)), follows(FollowUpKind::FollowUp)];
+            save(if edit_on_hub { &hub } else { &laptop }, &newer);
+            assert_eq!(stage_upload(&laptop), sent);
+            exchange(&laptop, &hub);
+            exchange(&laptop, &hub);
+            check(&newer);
+        }
+    }
+
+    #[test]
+    fn review_fields_reject_self_and_foreign_links_and_unmerged_timestamps() {
+        use loopflow_model::contract::{FollowUpKind, WorkFollows};
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let hub = machine(&dir, "hub");
+        let (_, task) = task(&hub, "invalid");
+        let foreign = crate::test_fixture::repository(&hub, "/foreign");
+        let link = |target| {
+            PlanField::Follows(WorkFollows {
+                work_id: WorkId::parse(target).unwrap(),
+                kind: FollowUpKind::Revert,
+            })
+        };
+        let pr = |phase| {
+            PlanField::PullRequest(PublishedPullRequest {
+                number: 1,
+                url: "https://github.com/a/b/pull/1".into(),
+                phase,
+                merged_at: Some(1),
+            })
+        };
+        for field in [
+            link(task.as_str()),
+            link(foreign.as_str()),
+            pr(PublishedPrPhase::Open),
+            pr(PublishedPrPhase::Abandoned),
+        ] {
+            assert!(matches!(
+                hub.save_work(
+                    &WorkId::parse(task.as_str()).unwrap(),
+                    std::slice::from_ref(&field),
+                    None
+                ),
+                Err(StoreError::InvalidData(_))
+            ));
+            let record = PlanRecord {
+                kind: Work,
+                id: task.as_str().into(),
+                fields: vec![field],
+            };
+            let refused = crate::test_fixture::upload(&hub, REPO, vec![record]).unwrap();
+            assert_eq!(refused.len(), 1);
+        }
+    }
+
+    #[test]
     fn the_first_hub_read_sends_the_publication_it_lacks() {
         use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
 
@@ -2972,6 +3229,7 @@ mod tests {
         laptop.forget_carrier().unwrap();
 
         let publication = |number| PublishedPullRequest {
+            merged_at: None,
             number,
             url: format!("https://github.com/fixture/repo/pull/{number}"),
             phase: PublishedPrPhase::Open,
@@ -3928,6 +4186,7 @@ mod tests {
             "end_reason",
             "superseded_by_id",
             "pull_request",
+            "follows",
             "remote_url",
             "setting_owner",
             "value",

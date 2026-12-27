@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use loopflow_model::contract::{FollowUp, LandedRow, UnixSeconds, WorkReview};
 use loopflow_model::id::{WorkId, WorkspaceId};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::{work_detail::WORK_OPEN, SqliteStore};
 use crate::StoreResult;
@@ -24,6 +24,11 @@ const SUBTREE: &str = "WITH RECURSIVE subtree(id,depth) AS (
     WHERE s.depth<64
 )";
 
+const LOCAL_PR: &str = "LEFT JOIN pull_requests p ON p.id=(
+    SELECT id FROM pull_requests WHERE task_id=t.id
+      AND github_number=json_extract(t.planning_pull_request,'$.number')
+    ORDER BY sequence DESC LIMIT 1)";
+
 // Merge can precede Work completion. Keep open landings above all completion
 // times and join Machine-local PR details only after paging by synced fields.
 fn landed_sql() -> String {
@@ -43,13 +48,10 @@ fn landed_sql() -> String {
 SELECT t.id,t.sync_channel,t.parent_task_id,json_extract(t.planning_pull_request,'$.number'),
        json_extract(t.planning_pull_request,'$.url'),
        COALESCE(NULLIF(trim(p.pr_title),''),t.issue_title,t.id),
-       t.issue_description,NULLIF(p.pr_body,''),p.merge_commit,
+       t.issue_description,p.pr_body,p.merge_commit,
        COALESCE(p.merged_at,unixepoch(t.planning_completed_at),t.updated_at)
 FROM page CROSS JOIN tasks t ON t.id=page.id
-LEFT JOIN pull_requests p ON p.id=(
-    SELECT id FROM pull_requests WHERE task_id=t.id
-      AND github_number=json_extract(t.planning_pull_request,'$.number')
-    ORDER BY sequence DESC LIMIT 1)
+{LOCAL_PR}
 ORDER BY page.rank DESC,page.id DESC",
         open_rank = i64::MAX
     )
@@ -60,7 +62,50 @@ SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch
 FROM subtree s CROSS JOIN workspaces w ON w.work_id=s.id CROSS JOIN tasks t ON t.id=s.id
 WHERE w.ended_at IS NULL";
 
+fn local_body(body: Option<String>) -> Option<String> {
+    body.filter(|text| !text.trim().is_empty())
+}
+
 impl SqliteStore {
+    pub fn landed_pr(
+        &self,
+        repo: Option<&str>,
+        checkout: Option<&Path>,
+        address: &str,
+    ) -> StoreResult<Option<(u32, String, loopflow_model::contract::LandedPr)>> {
+        use loopflow_model::contract::{LandedPr, PrBody};
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let Some(id) = super::work_tree::select_anywhere(&snapshot, repo, checkout, address)?
+        else {
+            return Ok(None);
+        };
+        let mut stmt = snapshot.prepare_cached(&format!(
+            "SELECT json_extract(t.planning_pull_request,'$.number'),
+                    json_extract(t.planning_pull_request,'$.url'),
+                    COALESCE(NULLIF(trim(p.pr_title),''),t.issue_title,t.id),
+                    p.pr_body,p.merge_commit,p.merged_at
+             FROM tasks t {LOCAL_PR}
+             WHERE t.id=?1 AND json_extract(t.planning_pull_request,'$.phase')='merged'"
+        ))?;
+        Ok(stmt
+            .query_row([id], |row| {
+                let body = local_body(row.get(3)?)
+                    .map_or(PrBody::Empty, |text| PrBody::Available { text });
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    LandedPr {
+                        title: row.get(2)?,
+                        body,
+                        merge_commit: row.get(4)?,
+                        merged_at: row.get::<_, Option<i64>>(5)?.map(UnixSeconds),
+                    },
+                ))
+            })
+            .optional()?)
+    }
+
     pub fn work_review(
         &self,
         repo: Option<&str>,
@@ -99,7 +144,8 @@ impl SqliteStore {
                     url: row.get(4)?,
                     title: row.get(5)?,
                     brief: row.get(6)?,
-                    body: row.get(7)?,
+                    body: local_body(row.get(7)?),
+                    pages: Vec::new(),
                     merge_commit: row.get(8)?,
                     landed_at: UnixSeconds(row.get(9)?),
                 })

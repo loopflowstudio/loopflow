@@ -9,7 +9,7 @@ import LoopflowMobile
 @Observable
 final class TaskFeed {
     /// The last reading; while reads fail it keeps what the list showed and the Notice says why.
-    private(set) var tasks: Reading<MobileTaskTree> = .loading {
+    private(set) var tasks: Reading<MobileWorkTree> = .loading {
         didSet {
             notices.read("tasks", "Work", from: oldValue.failure, to: tasks.failure, link: pendingChanges.link,
                          action: Notice.Action("Try again") { [weak self] in Task { await self?.start() } })
@@ -25,6 +25,10 @@ final class TaskFeed {
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
+    var search = ""
+    var term: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var browsingTree: Bool { filter == .all && term.isEmpty }
+
     var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
@@ -35,8 +39,6 @@ final class TaskFeed {
     }
     private(set) var reading = 0
     @ObservationIgnored private var requested: Interaction?
-    /// The Wave whose Tasks are listed; nil lists every Wave's.
-    var wave: String?
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
     @ObservationIgnored private var observation: RemoteTaskObservation?
@@ -53,12 +55,11 @@ final class TaskFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
-    var repositories: [RepositoryTasks] { tasks.value?.repositories ?? [] }
-    var waves: [MobileWave] { tasks.value?.waves ?? [] }
+    var tree: MobileWorkTree? { tasks.value }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
 
     func workTitle(_ work: WorkId) -> String? {
-        ready.titles[work] ?? content(for: work)?.title
+        ready.titles[work] ?? tree?.rows[work]?.title
     }
 
     func machineName(_ id: String) -> String {
@@ -67,7 +68,7 @@ final class TaskFeed {
     }
 
     func sessionTitle(_ id: String) -> String? {
-        repositories.lazy.flatMap(\.tasks).flatMap(\.placements).flatMap(\.execution.sessions)
+        tree?.rows.values.lazy.flatMap(\.placements).flatMap(\.execution.sessions)
             .first { $0.id == id }?.title
     }
 
@@ -81,26 +82,24 @@ final class TaskFeed {
         }
     }
 
-    /// The filtered Tasks with this phone's pending changes made.
-    func shownRepositories(in repository: String = "") -> [RepositoryTasks] {
-        let repositories = repository.isEmpty ? self.repositories : self.repositories.filter { $0.repository == repository }
-        return repositories.map { entry in
-            let rows = pendingChanges.apply(to: entry.tasks, readAt: tasks.readAt).filter { row in
-                row.belongs(to: filter) && wave.map { row.lineage.contains(WorkId($0)) } ?? true
-            }
-            return RepositoryTasks(repository: entry.repository, name: entry.name, tasks: rows)
+    func shown(in scope: WorkId?) -> (agents: [MobileTaskRow], rows: [MobileTaskRow]) {
+        guard let tree else { return ([], []) }
+        let term = self.term
+        let candidates = browsingTree ? tree.rows(in: scope) : tree.descendants(of: scope)
+        let rows = pendingChanges.apply(to: candidates, readAt: tasks.readAt).filter { row in
+            row.belongs(to: filter) && (term.isEmpty || row.title.localizedStandardContains(term)
+                || row.shortName?.localizedStandardContains(term) == true
+                || row.identifier?.localizedStandardContains(term) == true
+                || row.location?.worktree.localizedStandardContains(term) == true)
         }
+        guard term.isEmpty, !failed, pendingChanges.link == .connected else { return ([], rows) }
+        let agents = tree.agents(under: scope) { pendingChanges.apply(to: $0, readAt: tasks.readAt) }
+        return (agents, rows)
     }
 
     /// One Task with this phone's pending changes made.
     func row(_ id: WorkId) -> MobileTaskRow? {
-        content(for: id).flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
-    }
-
-    /// The nearest Wave above the Task.
-    func wave(of work: WorkId) -> String? {
-        guard let row = content(for: work) else { return nil }
-        return row.lineage.first { id in waves.contains { $0.id == id.rawValue } }?.rawValue
+        tree?.rows[id].flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
     }
 
     /// The parent awaiting a decision about its open children.
@@ -108,7 +107,7 @@ final class TaskFeed {
 
     func complete(_ task: MobileTaskRow, children: TaskChildPolicy? = nil, show: (@MainActor () -> Void)? = nil) {
         let work = task.id
-        let parent = task.openChildren > 0 ? task : content(for: work)
+        let parent = task.openChildren > 0 ? task : tree?.rows[work]
         if children == nil, let parent, parent.openChildren > 0 {
             completing = parent
             return
@@ -118,13 +117,9 @@ final class TaskFeed {
         let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
             self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }
-        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: action))
+        notices.post(Notice("Completed \(task.noticeName)", key: "complete-\(work.rawValue)", action: action))
         change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
-    }
-
-    private func content(for work: WorkId) -> MobileTaskRow? {
-        repositories.lazy.flatMap(\.tasks).first { $0.id == work }
     }
 
     func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
@@ -178,7 +173,7 @@ final class TaskFeed {
                     guard self.tasks.yields(to: update) else { continue }
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
-                        self.submissions.observed(tree.repositories)
+                        self.submissions.observed(tree.rows)
                     }
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
@@ -257,8 +252,8 @@ final class TaskFeed {
 }
 
 extension MobileTaskRow {
-    var displayName: String { identifier ?? title }
     var issue: String { identifier ?? "Work" }
+    var noticeName: String { shortName ?? identifier ?? title }
 }
 
 struct TaskListView: View {
@@ -266,38 +261,29 @@ struct TaskListView: View {
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     let open: (MobileTask) -> Void
-    @Binding var repository: String
-    @State private var search = ""
+    let scope: WorkId?
+    let active: String?
+    let stepIn: (WorkId) -> Void
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
     @Environment(\.theme) private var theme
 
     private func pending(matching term: String) -> [PendingCreation] {
-        guard feed.filter != .done, feed.wave == nil else { return [] }
+        guard feed.filter != .done else { return [] }
         return feed.submissions.rows.filter {
             let request = $0.submission
-            return (repository.isEmpty || repository == request.repository.rawValue)
+            return (scope == nil || scope == request.repository)
                 && (term.isEmpty || request.request.localizedStandardContains(term)
                     || request.repositoryName.localizedStandardContains(term))
-        }
-    }
-
-    private func sections(matching term: String) -> [RepositoryTasks] {
-        feed.project()
-        return feed.shownRepositories(in: repository).compactMap { entry in
-            let tasks = term.isEmpty ? entry.tasks : entry.tasks.filter {
-                $0.title.localizedStandardContains(term) || $0.location?.worktree.localizedStandardContains(term) == true
-            }
-            guard !tasks.isEmpty else { return nil }
-            return RepositoryTasks(repository: entry.repository, name: entry.name, tasks: tasks)
         }
     }
 
     private func grouped(_ tasks: [MobileTaskRow]) -> (visible: [MobileTaskRow], quiet: [MobileTaskRow]) {
         var visible: [MobileTaskRow] = [], quiet: [MobileTaskRow] = []
         for task in tasks {
-            if task.primarySession == nil && feed.submissions.note(for: task.id) == nil {
+            if task.primarySession == nil, task.state?.isAgent != true,
+               feed.tree?.scopes.canScope(task.id) != true, feed.submissions.note(for: task.id) == nil {
                 quiet.append(task)
             } else {
                 visible.append(task)
@@ -306,133 +292,117 @@ struct TaskListView: View {
         return (visible, quiet)
     }
 
-    private var title: String {
-        guard !repository.isEmpty else { return "All repositories" }
-        guard let wave = waves.first(where: { $0.id == feed.wave }) else { return name(repository) }
-        return "\(name(repository)) · \(wave.name)"
-    }
-
-    /// The shown repository's Waves; a Wave is chosen within a repository, as on Desktop.
-    private var waves: [MobileWave] { feed.waves.filter { $0.repository == repository } }
+    private var current: MobileTaskRow? { scope.flatMap(feed.row) }
 
     var body: some View {
         @Bindable var feed = feed
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pending = pending(matching: term)
-        let sections = sections(matching: term)
-        return NavigationStack {
-            List {
-                if !pending.isEmpty {
-                    Section {
-                        ForEach(pending) { pendingRow($0) }
-                    }
-                }
-                ForEach(sections, id: \.repository) { section in
-                    let (visible, quiet) = grouped(section.tasks)
-                    Section {
-                        if repository.isEmpty {
-                            MobileListHeading(title: section.name)
-                                .listRowInsets(EdgeInsets(top: Spacing.md, leading: Spacing.lg,
-                                                         bottom: Spacing.xs, trailing: Spacing.lg))
-                        }
-                        ForEach(visible) { link($0) }
-                        if !quiet.isEmpty {
-                            // Started Tasks nobody has opened a conversation for stay one tap away.
-                            DisclosureGroup("\(quiet.count) without a conversation") {
-                                ForEach(quiet) { link($0) }
-                            }
-                            .font(Typography.meta)
-                            .foregroundStyle(theme.palette.textSecondary)
-                            .listRowBackground(theme.palette.stage)
-                        }
-                    }
+        let pending = pending(matching: feed.term)
+        feed.project()
+        let shown = feed.shown(in: scope)
+        let (visible, quiet) = grouped(shown.rows)
+        let current = self.current
+        let title = current?.displayName ?? "All repositories"
+        return List {
+            if !shown.agents.isEmpty {
+                AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
+                                                  labels: feed.machineLabels),
+                           active: active, chats: feed.sessionChats, open: open)
+            }
+            if !pending.isEmpty {
+                Section {
+                    ForEach(pending) { pendingRow($0) }
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(theme.palette.stage)
-            .overlay {
-                if pending.isEmpty && !feed.loaded && !feed.failed {
-                    ProgressView()
-                } else if pending.isEmpty && sections.isEmpty && feed.loaded {
-                    if search.isEmpty {
-                        StateView(feed.emptyTitle) {
-                            Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
-                        }
-                    } else {
-                        StateView("No results for “\(search)”") {
-                            Button("Clear search") { search = "" }.buttonStyle(LoopflowButtonStyle(.accent))
-                        }
+            Section {
+                ForEach(visible) { link($0) }
+                if !quiet.isEmpty {
+                    DisclosureGroup("\(quiet.count) without a conversation") {
+                        ForEach(quiet) { link($0) }
                     }
+                    .font(Typography.meta)
+                    .foregroundStyle(theme.palette.textSecondary)
+                    .listRowBackground(theme.palette.stage)
                 }
-            }
-            .refreshable { await feed.refresh() }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarTitleMenu {
-                Picker("Repository", selection: $repository) {
-                    Text("All repositories").tag("")
-                    ForEach(feed.repositories.map(\.repository).sorted { name($0) < name($1) }, id: \.self) {
-                        Text(name($0)).tag($0)
-                    }
-                }
-            }
-            .searchable(text: $search, prompt: "Search Work")
-            .textInputAutocapitalization(.never)
-            .onChange(of: feed.reading) { _, _ in feed.observed() }
-            .sheet(item: $creation, onDismiss: {
-                if let created { open(created) }
-                created = nil
-            }) { model in
-                MobileNewTaskView(model: model) { task in
-                    guard creation === model else { return }
-                    created = task
-                    creation = nil
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Picker("Show", selection: $feed.filter) {
-                            ForEach(WorkStatusFilter.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        if !waves.isEmpty {
-                            Picker("Wave", selection: $feed.wave) {
-                                Text("Every Wave").tag(String?.none)
-                                ForEach(waves) { Text($0.name).tag(String?.some($0.id)) }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: feed.filter == .all && feed.wave == nil
-                            ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    }
-                    .accessibilityLabel("Show")
-                    .accessibilityValue(feed.filter.title)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: newTask) { Image(systemName: "plus") }
-                        .accessibilityLabel("New Work")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Text(feed.client.savedMachine.endpoint.host ?? "Machine")
-                        Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
-                            Task {
-                                do {
-                                    if InteractionFrame.isEnabled { await InteractionFrame.disableCapture() }
-                                    else { try await InteractionFrame.enableCapture() }
-                                } catch { captureError = error.localizedDescription }
-                            }
-                        }
-                        Button("Change address", action: onChangeAddress)
-                        Button("Forget Machine", role: .destructive, action: onForget)
-                    } label: { Image(systemName: "desktopcomputer") }
-                        .accessibilityLabel("Machine")
+                if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
+                    emptyState(title)
+                        .listRowBackground(theme.palette.stage)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(theme.palette.stage)
+        .overlay {
+            if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
+        }
+        .refreshable { await feed.refresh() }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $feed.search, prompt: "Search Work")
+        .textInputAutocapitalization(.never)
+        .sheet(item: $creation, onDismiss: {
+            if let created { open(created) }
+            created = nil
+        }) { model in
+            MobileNewTaskView(model: model) { task in
+                guard creation === model else { return }
+                created = task
+                creation = nil
+            }
+        }
+        .toolbar {
+            if let current {
+                ToolbarItem(placement: .principal) {
+                    Button {
+                        open(MobileTask(current))
+                    } label: {
+                        Text(verbatim: title)
+                            .font(Typography.textStrong)
+                            .foregroundStyle(.tint)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHint("Open Work")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Show", selection: $feed.filter) {
+                        ForEach(WorkStatusFilter.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                } label: {
+                    Image(systemName: feed.filter == .all
+                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("Show")
+                .accessibilityValue(feed.filter.title)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: newTask) { Image(systemName: "plus") }
+                    .accessibilityLabel("New Work")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Text(feed.client.savedMachine.endpoint.host ?? "Machine")
+                    Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
+                        Task {
+                            do {
+                                if InteractionFrame.isEnabled { await InteractionFrame.disableCapture() }
+                                else { try await InteractionFrame.enableCapture() }
+                            } catch { captureError = error.localizedDescription }
+                        }
+                    }
+                    Button("Change address", action: onChangeAddress)
+                    Button("Forget Machine", role: .destructive, action: onForget)
+                } label: { Image(systemName: "desktopcomputer") }
+                    .accessibilityLabel("Machine")
+            }
+        }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.displayName, openChildren: $0.openChildren) }
+            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
                 ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
@@ -454,13 +424,19 @@ struct TaskListView: View {
 
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(submissions: feed.submissions)
+        creation = MobileTaskCreation(submissions: feed.submissions, defaultRepository: current?.repository)
     }
 
-    /// A repository's folder name; one the Machine cannot place keeps its short ID,
-    /// so two of them stay told apart.
-    private func name(_ repository: String) -> String {
-        feed.repositories.first { $0.repository == repository }?.name ?? "Repository"
+    @ViewBuilder private func emptyState(_ title: String) -> some View {
+        if feed.term.isEmpty {
+            StateView(scope != nil && feed.filter == .all ? "No open Work in \(title)" : feed.emptyTitle) {
+                Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
+            }
+        } else {
+            StateView("No results for “\(feed.term)”") {
+                Button("Clear search") { feed.search = "" }.buttonStyle(LoopflowButtonStyle(.accent))
+            }
+        }
     }
 
     private func pendingRow(_ item: PendingCreation) -> some View {
@@ -487,23 +463,29 @@ struct TaskListView: View {
     }
 
     func link(_ task: MobileTaskRow) -> some View {
-        Button {
-            open(MobileTask(task))
+        let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
+        let status = parent?.strongest.map {
+            TaskRowStatus.execution($0.status, failed: $0.failed, sentence: $0.sentence)
+        } ?? task.status
+        let title = parent == nil ? task.title : task.displayName
+        return Button {
+            if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
-            // The list reading carries no issue link: the whole row opens the Task.
-            TaskRow(id: task.id.rawValue, title: task.title, identifier: task.identifier, status: task.status,
-                    auto: task.auto, context: task.context ?? feed.submissions.note(for: task.id))
+            TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
+                    auto: task.auto, context: parent == nil ? (task.context ?? feed.submissions.note(for: task.id)) : nil,
+                    openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }
-            .buttonStyle(.plain)
-            .swipeActions(edge: .trailing) {
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            if !task.isRepository && !task.ended {
                 Button("Complete", systemImage: "checkmark") { feed.complete(task) { open(MobileTask(task)) } }
                     .tint(theme.palette.success)
                     .disabled(!feed.pendingChanges.acceptsChanges)
             }
-            // With the row's own padding the title aligns with the repository heading.
-            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-            .listRowBackground(theme.palette.stage)
+        }
+        .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
+        .listRowBackground(theme.palette.stage)
     }
 }

@@ -297,7 +297,7 @@ struct WorkPortfolioTests {
         let hits = tree.portfolioRows(workWindow.portfolioQuery)
         #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Stream build logs"])
         #expect(workWindow.state.expandedWork == [])
-        #expect(workWindow.sidebarEntries.first?.expanded == false)
+        #expect(workWindow.sidebarEntries.allSatisfy { $0.expanded == nil })
         #expect(tree.portfolioRows(.init(filter: .working)).last?.work.title == "Outside studio")
         #expect(tree.portfolioRows(.init(filter: .idle)).isEmpty)
     }
@@ -467,6 +467,7 @@ struct PortfolioFixture {
             report["checkpoints"] = []
             report["workspaces"] = []
             report["primary_run"] = NSNull()
+            report["agent"] = NSNull()
             report["primary_session_id"] = NSNull()
             return report
         }

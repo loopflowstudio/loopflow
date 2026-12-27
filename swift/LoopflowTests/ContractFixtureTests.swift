@@ -51,6 +51,10 @@ struct ContractFixtureTests {
 
     @Test func workReviewKeepsLandingsWithoutLocalDetail() throws {
         let review = try check(WorkReview.self, "work_review")
+        let page = try check(RetainedReviewPage.self, "work_review_page")
+        #expect(page.path == review.landed.first?.pages.first?.path)
+        let prs = try check([LandedPr].self, "work_review_pr")
+        #expect(prs.map(\.body) == [.available(text: "Summary"), .empty, .unavailable(reason: "Offline")])
         #expect(review.landedNext == review.landed.first?.workId)
         #expect(review.landed.first?.body == nil)
         #expect(review.followUps.last?.pullRequest?.phase == .merged)
@@ -172,6 +176,7 @@ struct ContractFixtureTests {
         let work = try #require(overlay.works.first)
         #expect(work.status == .waiting && !work.attended && !work.failed)
         #expect(work.primaryRun?.state == .waiting)
+        #expect(work.agent == nil)
         #expect(work.checkpoints.first?.runStepId == work.primaryRun?.currentStepId)
         #expect(work.workspaces.first?.workId == work.workId)
         #expect(work.sentence == "Waiting for review.")
@@ -250,6 +255,11 @@ struct ContractFixtureTests {
     @Test func attendanceNamesTheMachineItChanged() throws {
         let attendance = try check(WorkAttendance.self, "work_attendance")
         #expect(attendance.machineId == "00000000-0000-4000-8000-000000000009")
+        let agent = try #require(attendance.execution.agent)
+        #expect(attendance.execution.sessions.contains { $0.id == agent.sessionId })
+        #expect(agent.harness == "codex")
+        #expect(agent.model == "gpt-6.2-sol")
+        #expect(agent.label == "Codex · gpt-6.2-sol")
     }
 
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {

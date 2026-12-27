@@ -1986,17 +1986,28 @@ pub fn prune(
         .into_iter()
         .map(|(path, _)| path)
         .collect();
-    let mut ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(
+    let mut workspaces = loopflow_storage::sqlite::workspaces::read_workspaces_at(
         &crate::store::database_path_from_env()?,
         &paths,
     )
     .map_err(task_error)?;
-    let report = crate::git::worktrees::prune_worktrees(main, current, ownership, all, false)?;
+    let report = crate::git::worktrees::prune_worktrees_with(
+        main,
+        current,
+        ownership,
+        all,
+        false,
+        |path| {
+            if let Some(id) = workspaces.get(path).and_then(|ws| ws.work_id.as_ref()) {
+                super::review_evidence::retain_from_checkout(id, path);
+            }
+        },
+    )?;
     end_removed_workspaces(
         report
             .removed
             .iter()
-            .filter_map(|target| ids.remove(&target.path)),
+            .filter_map(|target| workspaces.remove(&target.path).map(|ws| ws.id)),
     )?;
     Ok(report)
 }

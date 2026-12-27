@@ -62,15 +62,43 @@ extension FollowUp {
 }
 
 public struct LandedDetail: View {
-    private let item: ReviewLanding
+    private struct SummaryRequest: Equatable {
+        let machine: String?
+        let attempt: Int
+    }
+
+    private let landing: ReviewLanding
+    private let machineName: (String) -> String
+    private let select: (ViewAddress.Target) -> Void
+    private let readPr: () async throws -> LandedPr
+    @State private var fetched: LandedPr?
+    @State private var readError: String?
+    @State private var attempt = 0
+
+    private var item: ReviewLanding {
+        var item = landing
+        item.mergeCommit = landing.mergeCommit ?? fetched?.mergeCommit
+        return item
+    }
+
+    private var failure: String? {
+        if case .unavailable(let reason) = fetched?.body { return reason }
+        return readError
+    }
+
     private let proof: () async throws -> WorkProof
     private let open: (WorkId) -> Void
     private let file: (FollowUpSubmission) async throws -> Void
     @State private var action: FollowUpKind?
 
-    public init(item: ReviewLanding, proof: @escaping () async throws -> WorkProof,
+    public init(item: ReviewLanding, machineName: @escaping (String) -> String,
+                select: @escaping (ViewAddress.Target) -> Void, readPr: @escaping () async throws -> LandedPr,
+                proof: @escaping () async throws -> WorkProof,
                 open: @escaping (WorkId) -> Void, file: @escaping (FollowUpSubmission) async throws -> Void) {
-        self.item = item
+        self.landing = item
+        self.machineName = machineName
+        self.select = select
+        self.readPr = readPr
         self.proof = proof
         self.open = open
         self.file = file
@@ -80,11 +108,24 @@ public struct LandedDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 header
-                if let summary = item.row.body ?? item.row.brief {
+                if let failure {
+                    InlineCallout("PR summary unavailable", detail: failure) {
+                        Button("Retry") { attempt += 1 }
+                    }
+                }
+                if let summary = landing.row.summary(using: fetched?.body) {
                     MarkdownBlocks(source: summary)
                         .environment(\.openURL, OpenURLAction { url in
                             Self.isWebURL(url) ? .systemAction : .discarded
                         })
+                }
+                ForEach(item.retainedPages, id: \.self) { target in
+                    if case .retainedPage(let machine, _, let path) = target {
+                        Button { select(target) } label: {
+                            Label("\(path) · \(machineName(machine))", systemImage: "doc.richtext")
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                    }
                 }
                 ProofOfWorkStrip(revision: item.proofMachine, read: proof)
                     .id(item.proofMachine)
@@ -109,6 +150,18 @@ public struct LandedDetail: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.sm)
         }
+        .task(id: landing.row.summary == nil ? SummaryRequest(machine: landing.proofMachine, attempt: attempt) : nil) {
+            readError = nil
+            fetched = nil
+            guard landing.row.summary == nil else { return }
+            do {
+                let pr = try await readPr()
+                guard !Task.isCancelled else { return }
+                fetched = pr
+            } catch {
+                if !Task.isCancelled { readError = error.localizedDescription }
+            }
+        }
     }
 
     static func isWebURL(_ url: URL) -> Bool {
@@ -119,7 +172,7 @@ public struct LandedDetail: View {
     private var header: some View {
         let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: item.row.title).font(Typography.textStrong)
+            Text(verbatim: fetched?.title ?? item.row.title).font(Typography.textStrong)
             if let url = URL(string: item.row.url), Self.isWebURL(url) {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {

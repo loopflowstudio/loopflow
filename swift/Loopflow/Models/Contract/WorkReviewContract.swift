@@ -76,6 +76,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
     public let body: String?
     public let mergeCommit: String?
     public let landedAt: UnixSeconds
+    public let pages: [RetainedPageRow]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workId = "work_id"
@@ -88,6 +89,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         case body
         case mergeCommit = "merge_commit"
         case landedAt = "landed_at"
+        case pages
     }
 
     public init(from decoder: Decoder) throws {
@@ -102,6 +104,7 @@ public struct LandedRow: Codable, Equatable, Sendable {
         body = try fields.decode(String?.self, forKey: .body)
         mergeCommit = try fields.decode(String?.self, forKey: .mergeCommit)
         landedAt = try fields.decode(UnixSeconds.self, forKey: .landedAt)
+        pages = try fields.decode([RetainedPageRow].self, forKey: .pages)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -116,6 +119,113 @@ public struct LandedRow: Codable, Equatable, Sendable {
         try fields.encode(body, forKey: .body)
         try fields.encode(mergeCommit, forKey: .mergeCommit)
         try fields.encode(landedAt, forKey: .landedAt)
+        try fields.encode(pages, forKey: .pages)
+    }
+}
+
+public struct RetainedPageRow: Codable, Equatable, Sendable {
+    public let path: String
+    public let modifiedAt: UnixSeconds
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case path
+        case modifiedAt = "modified_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        path = try fields.decode(String.self, forKey: .path)
+        modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+}
+
+public struct RetainedReviewPage: Codable, Equatable, Sendable {
+    public let workId: WorkId
+    public let path: String
+    public let html: String
+    public let modifiedAt: UnixSeconds
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case workId = "work_id"
+        case path
+        case html
+        case modifiedAt = "modified_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        workId = try fields.decode(WorkId.self, forKey: .workId)
+        path = try fields.decode(String.self, forKey: .path)
+        html = try fields.decode(String.self, forKey: .html)
+        modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+}
+
+public struct LandedPr: Codable, Equatable, Sendable {
+    public let title: String
+    public let mergeCommit: String?
+    public let mergedAt: UnixSeconds?
+    public let body: PrBody
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case title
+        case mergeCommit = "merge_commit"
+        case mergedAt = "merged_at"
+        case body
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        title = try fields.decode(String.self, forKey: .title)
+        mergeCommit = try fields.decode(String?.self, forKey: .mergeCommit)
+        mergedAt = try fields.decode(UnixSeconds?.self, forKey: .mergedAt)
+        body = try fields.decode(PrBody.self, forKey: .body)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(mergeCommit, forKey: .mergeCommit)
+        try fields.encode(mergedAt, forKey: .mergedAt)
+        try fields.encode(body, forKey: .body)
+    }
+}
+
+public enum PrBody: Codable, Equatable, Sendable {
+    case available(text: String)
+    case empty
+    case unavailable(reason: String)
+
+    private enum Key: String, CodingKey { case state, text, reason }
+    private enum State: String, Codable { case available, empty, unavailable }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        switch try fields.decode(State.self, forKey: .state) {
+        case .available:
+            try decoder.rejectUnknownContractFields(except: [Key.state, .text])
+            self = .available(text: try fields.decode(String.self, forKey: .text))
+        case .empty:
+            try decoder.rejectUnknownContractFields(except: [Key.state])
+            self = .empty
+        case .unavailable:
+            try decoder.rejectUnknownContractFields(except: [Key.state, .reason])
+            self = .unavailable(reason: try fields.decode(String.self, forKey: .reason))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .available(let text):
+            try fields.encode(State.available, forKey: .state)
+            try fields.encode(text, forKey: .text)
+        case .empty:
+            try fields.encode(State.empty, forKey: .state)
+        case .unavailable(let reason):
+            try fields.encode(State.unavailable, forKey: .state)
+            try fields.encode(reason, forKey: .reason)
+        }
     }
 }
 

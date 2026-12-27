@@ -11,7 +11,7 @@ import XCTest
 /// every write unanswered or refuses it.
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
-    private let works: [[String: Any]]
+    private var works: [[String: Any]]
     private var executions: [[String: Any]]
     private var answered = false
     private(set) var checkpointWrites = 0
@@ -86,10 +86,12 @@ actor HeldServer: ServerCarrier {
         works.append(Self.work(Self.task(4), parent: Self.archive, title: "Archived study", identifier: "LOO-4"))
         if let leadingRepository {
             let repository = "repo_leading"
-            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true)]
+            let project = "project_delivery"
+            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true),
+                         Self.work(project, parent: repository, title: "Delivery", kind: "project")]
             for (index, title) in leadingRepository.titles.enumerated() {
                 let number = index + 5 // Tasks 1–4 belong to fixture and archive.
-                group.append(Self.work(Self.task(number), parent: repository, title: title, owner: machineID))
+                group.append(Self.work(Self.task(number), parent: project, title: title, owner: machineID))
                 executions.append(Self.execution(number, status: "idle", session: "session_fixture_\(number)",
                                                  workspace: nil, sentence: "Idle."))
             }
@@ -97,6 +99,24 @@ actor HeldServer: ServerCarrier {
         }
         self.works = works
         self.executions = executions
+    }
+
+    func nestWork(quiet: Bool = false) {
+        let project = "project_flow"
+        let parent = Self.task(5)
+        works[0]["title"] = "loopflow"
+        for index in 1...3 { works[index]["parent_id"] = parent }
+        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: "project"))
+        works.append(Self.work(parent, parent: project, title: "LOO-1270"))
+        if quiet {
+            executions[0]["status"] = "idle"
+            executions[0]["sentence"] = "Idle."
+        } else {
+            executions[2]["status"] = "stopped"
+            executions[2]["sentence"] = "Stopped at review."
+            executions.append(Self.execution(5, status: "waiting", session: nil, workspace: nil,
+                                             sentence: "Waiting for approval."))
+        }
     }
 
     func recordAnswer(reopenOn number: Int? = nil) {
@@ -154,7 +174,7 @@ actor HeldServer: ServerCarrier {
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
-                "primary_run": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+                "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
 
@@ -471,7 +491,7 @@ actor HeldServer: ServerCarrier {
 @MainActor
 final class TaskFeedTests: XCTestCase {
     private func identifiers(_ feed: TaskFeed) -> [String] {
-        feed.shownRepositories().flatMap(\.tasks).compactMap(\.identifier)
+        feed.shown(in: WorkId(HeldServer.repository)).rows.compactMap(\.identifier)
     }
 
     private func until(_ condition: () async -> Bool) async throws {
@@ -664,9 +684,12 @@ final class TaskFeedTests: XCTestCase {
         feed.change(.runContinue(work: work), issue: "LOO-2", verb: "started")
         XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .stopped)
+        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].state, .stopped)
+        let agents = feed.shown(in: nil).agents
+        XCTAssertEqual(agents.map(\.identifier), ["LOO-1", "LOO-2", "LOO-3"])
+        XCTAssertNil(agents.last?.primarySession)
         try await until { feed.notices.current != nil }
-        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Stopped")
+        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows[1].status?.word, "Stopped")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -680,9 +703,9 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
-        XCTAssertEqual(feed.shownRepositories(in: HeldServer.repository), feed.shownRepositories())
-        XCTAssertTrue(feed.shownRepositories(in: "other-repository").isEmpty)
+        let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
+        XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
+        XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
         try root.inspect().find(button: row.title).tap()
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
@@ -718,7 +741,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        XCTAssertEqual(feed.repositories.map(\.repository), [HeldServer.repository])
+        XCTAssertEqual(feed.tree?.repositories, [WorkId(HeldServer.repository)])
         let archived = try await feed.client.task(id: HeldServer.task(4))
         XCTAssertEqual(archived.title, "Archived study")
     }
@@ -729,9 +752,16 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
+        let first = WorkId(HeldServer.task(1))
+        XCTAssertEqual(feed.shown(in: nil).agents.map(\.id), [first])
+        feed.search = " LOO-2 "
+        XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.task(2))])
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
+        feed.search = ""
         feed.filter = .working
         XCTAssertEqual(identifiers(feed), ["LOO-1"], "only LOO-1 is running")
         feed.filter = .idle
+        XCTAssertEqual(feed.shown(in: nil).agents.map(\.id), [first])
         XCTAssertEqual(identifiers(feed), ["LOO-2", "LOO-3"])
         feed.filter = .waiting
         XCTAssertEqual(identifiers(feed), [])
@@ -751,10 +781,26 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, repository: .constant(""))
+                                open: { _ in }, scope: nil, active: nil, stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
+    }
+
+    func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        await server.nestWork()
+        await server.recordAnswer(reopenOn: 1)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
+        XCTAssertEqual(parent.context, "Waiting for approval.")
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
+                                open: { _ in }, scope: WorkId("project_flow"), active: nil, stepIn: { _ in })
+        XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
+        XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
     }
 
     func testCompleteHidesTheRowBeforeTheMachineAnswers() async throws {
@@ -764,7 +810,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        feed.complete(feed.shownRepositories()[0].tasks[1])
+        feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1])
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
         XCTAssertEqual(feed.notices.current?.text, "Completed LOO-2")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
@@ -793,7 +839,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        let parent = feed.shownRepositories()[0].tasks[1]
+        let parent = feed.shown(in: WorkId(HeldServer.repository)).rows[1]
         feed.complete(parent)
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren),
@@ -827,7 +873,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        let row = feed.shownRepositories()[0].tasks[0]
+        let row = feed.shown(in: WorkId(HeldServer.repository)).rows[0]
         let leaf = MobileTaskRow(id: row.id, title: row.title)
         feed.complete(leaf)
         XCTAssertNil(feed.completing)
@@ -848,7 +894,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         var shown = false
-        feed.complete(feed.shownRepositories()[0].tasks[1]) { shown = true }
+        feed.complete(feed.shown(in: WorkId(HeldServer.repository)).rows[1]) { shown = true }
         try await until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")

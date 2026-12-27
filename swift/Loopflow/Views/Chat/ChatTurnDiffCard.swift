@@ -159,15 +159,16 @@ struct ChatTurnDiffFile: View {
                 .accessibilityAddTraits(.isHeader)
             if file.blocks.isEmpty { Text(file.status == .binary ? "Binary file" : "No text hunks") }
             VStack(alignment: .leading, spacing: 0) {
-                let rows = file.turnDiffRows
-                ForEach(rows.prefix(rowLimit)) { row in
-                    switch row.content {
-                    case .hunk(let header):
-                        Text(verbatim: header)
+                let rows = file.rows
+                let ranges = (comments?.noteRanges ?? []) + sent.compactMap { $0.0.original }
+                ForEach(rows.prefix(rowLimit).indices, id: \.self) { index in
+                    let row = rows[index]
+                    if row.isHunk {
+                        Text(verbatim: row.text)
                             .font(Typography.mono)
                             .padding(.vertical, Spacing.xxs)
-                    case .line(let line, let segments):
-                        diffLine(line, segments: segments)
+                    } else {
+                        diffLine(row, ranges: ranges)
                     }
                 }
                 if rows.count > rowLimit {
@@ -204,42 +205,31 @@ struct ChatTurnDiffFile: View {
         }
     }
 
-    @ViewBuilder private func diffLine(_ line: ReviewLine, segments: [ReviewSegment]?) -> some View {
-        let side: ReviewSelection.Side = line.kind == .removed ? .old : .new
-        let number = side == .old ? line.old : line.new
-        let path = side == .old ? file.oldPath ?? file.path : file.path
-        let revision = side == .old ? before : after
-        let source = revision.map { ReviewSelection.Source.diff(side: side, revision: $0) }
-        let selection = comments?.selection
-        let pending = comments?.items ?? []
-        let matches: (ReviewSelection) -> Bool = { $0.path == path && $0.source == source }
-        let ranges = ([selection].compactMap { $0 } + pending.compactMap(\.original)
-                      + sent.compactMap { $0.0.original }).filter(matches)
-        let selected = number.map { n in ranges.contains { ($0.first...$0.last).contains(n) } } ?? false
-        let row = lineLabel(line, segments: segments, selected: selected)
+    @ViewBuilder private func diffLine(_ line: DiffSurface.Row, ranges: [ReviewSelection]) -> some View {
+        let anchor = DiffLineAnchor(line, path: file.path, oldPath: file.oldPath, before: before, after: after)
+        let row = lineLabel(line, selected: anchor?.isCovered(by: ranges) == true)
 
-        if canNote, let comments, let source, let number {
+        if canNote, let comments, let anchor {
             Button {
-                comments.select(path: path, source: source, line: number, extend: extendsDiffSelection())
+                anchor.select(in: comments, extend: extendsDiffSelection())
             } label: { row }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    if let selection, matches(selection) {
-                        Button("Extend range to line \(number)") {
-                            comments.select(path: path, source: source, line: number, extend: true)
+                    if let selection = comments.selection, anchor.matches(selection) {
+                        Button("Extend range to line \(anchor.number)") {
+                            anchor.select(in: comments, extend: true)
                         }
                     }
                 }
-            if let selection, matches(selection), selection.last == number {
+            if let selection = comments.selection, anchor.ends(selection) {
                 noteEditor(selection, comments: comments).padding(Spacing.sm)
             }
         } else {
             row
         }
-        if let number {
-            ForEach(pending.filter { note in
-                note.original.map { matches($0) && $0.last == number } == true
-            }) { note in
+        if let anchor {
+            let pending = comments?.items ?? []
+            ForEach(pending.filter { $0.original.map(anchor.ends) == true }) { note in
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     noteText(note, status: "Goes with your next message")
                     Button("Remove note") { comments?.items.removeAll { $0.id == note.id } }
@@ -247,78 +237,31 @@ struct ChatTurnDiffFile: View {
                 }
                 .padding(Spacing.sm)
             }
-            ForEach(sent.filter { note, _ in
-                note.original.map { matches($0) && $0.last == number } == true
-            }, id: \.0.id) { note, date in
+            ForEach(sent.filter { $0.0.original.map(anchor.ends) == true }, id: \.0.id) { note, date in
                 noteText(note, status: "Sent \(date.formatted(date: .omitted, time: .shortened))")
                     .padding(Spacing.sm)
             }
         }
     }
 
-    private func lineLabel(_ line: ReviewLine, segments: [ReviewSegment]?, selected: Bool) -> some View {
-        let (marker, highlight): (String, DiffHighlight?) = switch line.kind {
-        case .added: ("+", palette.diffAdded)
-        case .removed: ("−", palette.diffRemoved)
-        case .context: (" ", nil)
-        }
-        let fill = selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear
+    private func lineLabel(_ line: DiffSurface.Row, selected: Bool) -> some View {
+        let paint = palette.diffLine(line, selected: selected)
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
-            Text(verbatim: marker)
+            Text(verbatim: paint.marker)
                 .accessibilityHidden(true)
-            Text(highlightedText(line, segments: segments, wordFill: highlight?.word))
+            paint.code
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typography.mono)
-        .foregroundStyle(palette.textSecondary)
+        .foregroundStyle(paint.gutter)
         .padding(.vertical, Spacing.xxs)
-        .background(fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .background(paint.fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }
-
-    private func highlightedText(_ line: ReviewLine, segments: [ReviewSegment]?, wordFill: Color?) -> AttributedString {
-        if let cut = line.cut { return AttributedString(cut.shown + " …") }
-        guard let segments, let wordFill else { return AttributedString(line.text.isEmpty ? " " : line.text) }
-        var text = AttributedString()
-        for segment in segments {
-            var part = AttributedString(segment.text)
-            if segment.changed { part.backgroundColor = wordFill }
-            text.append(part)
-        }
-        return text
-    }
 }
-
-extension ReviewFile {
-    struct TurnDiffRow: Identifiable {
-        enum Content {
-            case hunk(String)
-            case line(ReviewLine, [ReviewSegment]?)
-        }
-        let id: String
-        let content: Content
-    }
-
-    var turnDiffRows: [TurnDiffRow] {
-        func row(_ line: ReviewLine, _ segments: [ReviewSegment]? = nil) -> TurnDiffRow {
-            TurnDiffRow(id: line.id(in: path), content: .line(line, segments))
-        }
-        return blocks.flatMap { block in
-            switch block {
-            case .hunk(let header): [TurnDiffRow(id: block.id(in: path), content: .hunk(header))]
-            case .context(let line): [row(line)]
-            case .moved(let move): move.lines.map { row($0) }
-            case .change(let change):
-                change.pairs.compactMap { pair in pair.removed.map { row($0, pair.removedSegments) } }
-                    + change.pairs.compactMap { pair in pair.added.map { row($0, pair.addedSegments) } }
-            }
-        }
-    }
-}
-
 
 struct ForkOutcomeRow: View {
     let forked: TurnFork

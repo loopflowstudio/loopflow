@@ -155,6 +155,10 @@ actor WorkFixtureTransport: WorkTransport {
             "id": "session_work_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(),
         ]
         running["sessions"] = [studioPresence]
+        running["agent"] = [
+            "session_id": "session_work_fixture", "harness": "codex",
+            "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol",
+        ]
         running["sentence"] = "Implement is running."
         let companionId = "session_work_companion"
         let companionPresence: [String: Any] = [
@@ -162,7 +166,7 @@ actor WorkFixtureTransport: WorkTransport {
         ]
         second["works"] = [running, [
             "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
-            "primary_run": NSNull(), "checkpoints": [],
+            "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
         ]]
 
@@ -403,6 +407,24 @@ actor WorkFixtureTransport: WorkTransport {
         return try decode(fields)
     }
 
+    private(set) var reviewReads: [ServedRead] = []
+    private var reviewPr: LandedPr?
+
+    func setReviewPr(_ pr: LandedPr) {
+        reviewPr = pr
+    }
+
+    func workReviewPage(_ work: WorkId, path: String, on machine: String) throws -> RetainedReviewPage {
+        reviewReads.append(.workReviewPage(work: work, path: path, machine: machine))
+        return try Self.decode(loadFixture("contract_work_review_page.json"))
+    }
+
+    func workReviewPr(_ work: WorkId, on machine: String?) throws -> LandedPr {
+        reviewReads.append(.workReviewPr(work: work, machine: machine))
+        guard let reviewPr else { throw RegistryQueryError("Offline") }
+        return reviewPr
+    }
+
     func workReview(_ work: WorkId, after: WorkId?, on machine: String) throws -> WorkReview {
         if let reviewRead { return try reviewRead(work, after, machine) }
         return try Self.reviewWindow()
@@ -496,7 +518,7 @@ actor WorkFixtureTransport: WorkTransport {
         if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
         rows.append([
             "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
-            "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+            "agent": NSNull(), "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
             "sentence": "No Run reported.",
         ])
         return rows.count - 1
@@ -609,6 +631,7 @@ extension WorkFixtureTransport {
             var fields = try Self.fields(state)
             var rows: [[String: Any]] = try Self.cast(fields["works"])
             rows[index]["sessions"] = []
+            rows[index]["agent"] = NSNull()
             rows[index]["primary_session_id"] = NSNull()
             fields["works"] = rows
             publish(try Self.decode(fields), on: machine)

@@ -204,7 +204,7 @@ struct WorkFilesView: View {
     private func row(_ entry: TaskFileEntry, depth: Int, title: String) -> some View {
         let folder = entry.kind == .directory
         let toggle: () -> Void = { Task { await tree.toggle(entry.path) } }
-        return TreeRow(title, depth: depth, expanded: folder ? tree.expanded.contains(entry.path) : nil,
+        return WorkRow(title, depth: depth, expanded: folder ? tree.expanded.contains(entry.path) : nil,
                        selected: false, select: folder ? toggle : { open(entry.path) }, disclose: toggle) {
             Image(systemName: folder ? "folder" : "doc").font(Typography.meta)
         } facts: {} actions: { _ in }

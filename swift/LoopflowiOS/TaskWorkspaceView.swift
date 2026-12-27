@@ -14,7 +14,7 @@ struct TaskWorkspaceView: View {
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
-    let openOverview: () -> Void
+    let showAgents: () -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
@@ -35,7 +35,7 @@ struct TaskWorkspaceView: View {
 
     init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         openOverview: @escaping () -> Void, connectionRetry: Int,
+         showAgents: @escaping () -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
         self.task = task
@@ -44,7 +44,7 @@ struct TaskWorkspaceView: View {
         self.sheet = sheet
         self.terminal = terminal
         self.showPanel = showPanel
-        self.openOverview = openOverview
+        self.showAgents = showAgents
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
@@ -83,7 +83,7 @@ struct TaskWorkspaceView: View {
     private var previewSession: String? {
         guard link == .connected else { return nil }
         if inSheet { return sheet.shownSession?.id }
-        guard deck.resting == .chat, !deck.showingOverview, rawChatTerminal == nil else { return nil }
+        guard deck.resting == .chat, rawChatTerminal == nil else { return nil }
         return session
     }
 
@@ -189,18 +189,18 @@ struct TaskWorkspaceView: View {
         let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title : task.title
         return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
-                Button(action: openOverview) {
+                Button(action: showAgents) {
                     Image(systemName: "square.grid.2x2").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
-                .accessibilityLabel("Session Overview")
-                .accessibilityIdentifier("task-overview")
-                Button(action: openOverview) {
+                .accessibilityLabel("Agents")
+                .accessibilityIdentifier("task-agents")
+                Button(action: showAgents) {
                     title(name)
                         .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Open Session Overview")
+                .accessibilityHint("Show Agents")
                 if raw != nil {
                     Button("Back to Chat", systemImage: "bubble.left", action: terminal.close)
                         .labelStyle(.iconOnly)
@@ -275,7 +275,7 @@ struct TaskWorkspaceView: View {
             guard !Task.isCancelled else { return }
             brief = .failed(machineConnectionMessage(error))
         }
-        if let repository = row?.lineage.last, let path = try? await query.repositoryPath(repository.rawValue) {
+        if let repository = row?.repository, let path = try? await query.repositoryPath(repository.rawValue) {
             next.repositoryPath = path
         }
         if let primary {
@@ -366,12 +366,11 @@ struct TaskWorkspaceView: View {
                         feed.change(.workClaim(work: work), issue: issue, verb: "claimed")
                     }
                 }
-                Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+                if !row.isRepository {
+                    Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+                }
             }
             Divider()
-        }
-        if let wave = feed.wave(of: work) {
-            Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
         }
         Button("Copy Work ID") { UIPasteboard.general.string = row.identifier ?? row.id.rawValue }
         if let link = details.link {
@@ -415,8 +414,10 @@ struct TaskWorkspaceView: View {
                         issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
-        Button("Complete Work") { feed.complete(row) }
-            .accessibilityIdentifier("task-complete")
+        if !row.isRepository {
+            Button("Complete Work") { feed.complete(row) }
+                .accessibilityIdentifier("task-complete")
+        }
         Divider()
     }
 
@@ -447,7 +448,7 @@ struct TaskWorkspaceView: View {
 
     private var chatPanel: some View {
         let raw = rawChatTerminal
-        let visible = raw == nil && !inSheet && !deck.showingOverview && deck.allowsHitTesting(.chat)
+        let visible = raw == nil && !inSheet && deck.allowsHitTesting(.chat)
         return ZStack {
             VStack(spacing: 0) {
                 TerminalRecoveryView(replies: client.terminalReplies(for: task.id), title: replyTitle)
@@ -538,7 +539,9 @@ struct TaskWorkspaceView: View {
                 let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
                 CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
                                requested: $requestedPage, message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, openDeepLink: openDeepLink)
+                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, readImage: {
+                        try await client.query.workspaceFile(address.workspace, machine: address.machine, path: $0)
+                    }, openDeepLink: openDeepLink)
                 }
                 .id(address).id(connectionRetry)
                 .buttonStyle(LoopflowButtonStyle())
@@ -808,7 +811,9 @@ struct TaskFileView: View {
                 if let content = file.content {
                     if let comments, let openDeepLink,
                        content.contains(ReviewPageBridge.stamp) {
-                        MobileReviewPage(html: content, path: path, comments: comments, client: client, openDeepLink: openDeepLink)
+                        MobileReviewPage(html: content, path: path, comments: comments, client: client, readImage: {
+                            try await client.file(task: task.id, path: $0)
+                        }, openDeepLink: openDeepLink)
                     } else {
                         source(content)
                     }

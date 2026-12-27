@@ -74,7 +74,7 @@ struct WorkDetailView: View {
                     if let id = window.store.projection.workID(for: selection) {
                         changes(id, machine: machine, turn: turn)
                     } else { StateView("Changes requires a bound Work") }
-                case .review, .page, .landed:
+                case .review, .page, .retainedPage, .landed:
                     if let id = window.store.projection.workID(for: selection) {
                         WorkReviewView(window: window, work: id, target: companion.target)
                             .id(id)
@@ -487,7 +487,7 @@ struct WorkBindSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").font(Typography.lede)
-            InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
+            InputField(WorkSearchIndex.placeholder, text: $query, leadingIcon: "magnifyingglass")
             List(window.store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)

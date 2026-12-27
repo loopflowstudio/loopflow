@@ -334,7 +334,7 @@ final class SessionTerminalTests: XCTestCase {
         addTeardownBlock { @MainActor in try feed.forget() }
         await feed.start()
         try await until("task feed did not load") { feed.loaded }
-        return (server, feed, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
+        return (server, feed, MobileTask(try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)))
     }
 
     private func until(_ failure: @autoclosure () -> String = "The terminal fixture did not respond", _ ready: () -> Bool) async throws {

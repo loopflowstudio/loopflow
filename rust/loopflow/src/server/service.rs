@@ -1024,6 +1024,8 @@ pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Resu
     }
     if let Read::WorkShow { work_id }
     | Read::WorkReview { work_id, .. }
+    | Read::WorkReviewPage { work_id, .. }
+    | Read::WorkReviewPr { work_id, .. }
     | Read::WorkLinkList { work_id } = &read
     {
         crate::lf::commands::work_route::require_peer_work(repository, work_id)

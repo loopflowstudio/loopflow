@@ -17,7 +17,7 @@ pub fn isolated_command(repo: &Path, home: &Path) -> std::process::Command {
         .env_clear()
         .env("HOME", home)
         .env("LF_HOME", home)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", format!("{}/bin:/usr/bin:/bin", home.display()))
         .current_dir(repo)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

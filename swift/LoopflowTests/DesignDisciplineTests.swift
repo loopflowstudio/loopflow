@@ -114,12 +114,12 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("Workspace views use Atkinson and Spline")
-    func serifStaysOnReadingPages() throws {
+    @Test("Serif is reserved for reading pages and repository titles")
+    func serifStaysOnReadingPagesAndPlaceTitles() throws {
         let chrome = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
             (#"\.serif\("#, "an editorial face in workspace chrome", false),
         ])
-        let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowMac/AboutView.swift", "LoopflowDesign/Data/PlaceRow.swift"]
+        let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowDesign/Data/PlaceTitle.swift"]
         let violations = chrome.filter { line in !editorial.contains { line.hasPrefix($0 + ":") } }
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }

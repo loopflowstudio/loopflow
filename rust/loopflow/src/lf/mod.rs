@@ -757,6 +757,14 @@ Tags and controls:
   `data-label` names the item in the ⌘↩ reply and renders as its heading on a
   bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller
   selectable prompt while keeping `data-label` concise.
+  <img src=\"screenshots/…\" alt=\"…\">    Embed a PNG/JPEG capture under .lf/scratch/
+                                         (≤ 16 MiB, relative to the page file);
+                                         stamped with dimensions and SHA-256 so all
+                                         hosts render it and support direct box/pin
+                                         markup (no inline max-width needed)
+  data-region=\"<name>\"                  Optional label on HTML elements/containers
+                                         cited in Mark-mode (`M`) replies with the
+                                         element's CSS selector
   <button data-lf='{\"kind\":\"work.create\",\"title\":\"…\"}'>…</button>
                                          Immediate confirmed Machine Operation (in-place receipt;
                                          partial JSON is expanded and validated at build time)
@@ -769,8 +777,10 @@ Build checks (fail naming element and line):
   Malformed, duplicate, missing, or unreachable focus bindings; invalid map
   nodes, tiers, or edges, including crossing wires and overcrowded gutters;
   missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent
-  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid
-  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.
+  from diff; non-data: <img> with remote/absolute src, path outside .lf/scratch/,
+  missing file, > 16 MiB, or non-PNG/JPEG bytes; unknown 7-40 hex SHA in <code>
+  (add data-no-check to skip); invalid data-lf operation; forbidden <html>,
+  <head>, <style>, or <script> tags.
 
 Writing rules:
   Show real code, diffs, and command output over commentary. Mark proposed work
@@ -1234,7 +1244,7 @@ pub enum HolderCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum PageCommand {
-    /// Compile a body-only page fragment in .lf/scratch/ into a self-contained page
+    /// Compile a body-only page fragment in .lf/scratch/ into an HTML review page
     Build {
         /// Path to the `.page.html` fragment to compile
         source: PathBuf,
@@ -2200,6 +2210,12 @@ pub enum TaskCommand {
     Review {
         #[arg(value_name = "WORK")]
         issue: String,
+        /// Read one retained compiled page
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["pr","after","limit"])]
+        page: Option<String>,
+        /// Read the landed PR summary, consulting GitHub for a missing body
+        #[arg(long, conflicts_with_all = ["after","limit"])]
+        pr: bool,
         /// Landed Work per page (default 50, clamped to 1–200)
         #[arg(long)]
         limit: Option<u32>,

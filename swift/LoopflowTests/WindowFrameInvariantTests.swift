@@ -9,11 +9,12 @@ import Testing
 @Suite("Work window frame invariants")
 struct WindowFrameInvariantTests {
     @Test(arguments: InterfaceDensity.allCases)
-    func crewUsesNoSpaceWhenEmptyAndScrollsAfterFiveRows(_ density: InterfaceDensity) {
+    func agentsDrawerUsesNoSpaceWhenEmptyAndScrollsAfterFiveRows(_ density: InterfaceDensity) {
         func height(_ count: Int, expanded: Bool) -> CGFloat {
-            let drawer = CrewDrawer(Array(0..<count), id: \.self, facts: [.init("\(count) working")],
+            let drawer = AgentsDrawer(Array(0..<count), id: \.self, facts: [.init("\(count) working")],
                                     expanded: .constant(expanded)) { index in
-                CrewRow("Task \(index)", mark: .hollow, sentence: "Running tests.") {}
+                AgentRow("Task \(index)", mark: .hollow, sentence: "Running tests on Desktop.",
+                         harness: "Antigravity · gemini-4-neon-high", machine: "Studio Mac") {}
             }
             return NSHostingView(rootView: drawer.environment(\.interfaceDensity, density).frame(width: 400)).fittingSize.height
         }
@@ -76,7 +77,7 @@ struct WindowFrameInvariantTests {
                 switch WorkTopBarView(window: workWindow).location {
                 case .runningHead(let crumbs, _):
                     #expect(failure == nil)
-                    #expect(crumbs.first?.title == "Portfolio")
+                    #expect(crumbs.first?.title == "All repositories")
                 case .alert(let message):
                     #expect(message == failure.map { "Work list unavailable · \($0)" })
                 }
@@ -130,12 +131,12 @@ struct WindowFrameInvariantTests {
 
     @Test func scopeHeaderMeetsTheStageAtBothDensities() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
-        try await WorkWindowSnapshotFixture.use { fixture in
+        try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
             let workWindow = try #require(fixture.page)
             let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
-            let wave = try #require(workWindow.store.projection.scopeParent(of: task))
-            let repo = try #require(workWindow.store.projection.scopeParent(of: wave))
-            for scope in [repo, wave] {
+            let parent = try #require(workWindow.store.projection.scopeParent(of: task))
+            let repo = try #require(workWindow.store.projection.scopeParent(of: parent))
+            for scope in [repo, parent, task] {
                 workWindow.setScope(scope)
                 for density in InterfaceDensity.allCases {
                     let view = WorkWindowView(window: workWindow)

@@ -46,7 +46,7 @@ title display in Herdr's own settings.
 
 ## Review pages
 
-Review skills compile self-contained HTML pages under `.lf/scratch/`. For
+Review skills compile HTML pages under `.lf/scratch/`. For
 example, `tech-review` opens a map of internal seams and public interfaces and
 links ranked decisions back to the map nodes they cover. You can
 annotate and answer from any host.
@@ -57,12 +57,12 @@ lf page show .lf/scratch/ship-review.html --print          # print the local URL
 lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 ```
 
-| Where you work | `lf page show` does | `⌘↩` sends |
+| Where you work | How the page opens | How to reply |
 |---|---|---|
-| Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** | Notes, choices, and answers from the card or the full page go with your next message |
+| Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
+| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Send your next Chat message to include card answers, full-page notes, and marked screenshots. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
-| Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
+| Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
 On the page:
 
@@ -76,13 +76,38 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
+- **Mark a screenshot.** Click to drop a pin or drag to draw a box. On touch
+  screens, tap to pin and drag to scroll.
+- **Mark HTML.** Click **Mark** beside **Comments** or press `M` outside an
+  input. Hover to outline an element, then click it or drag across a region.
+  Press `Esc` to exit Mark mode.
+- **Save a mark.** Choose **Incorporate**, **Like**, **Iterate**, or **Cut**,
+  write a note, or do both. `Esc` cancels the editor. Each saved mark keeps
+  its number across edits, deletions, and sends within the same page build.
+  Use **Comments** to jump to a mark, edit it, or delete it.
+
+  On send, each marked screenshot adds one numbered PNG to the reply
+  (up to 2048 px on the long edge). Its path precedes the notes—checkout-relative
+  from Desktop and Mobile, or absolute from browser loopback.
+  HTML marks identify the element by selector and, when available, `data-region`.
+
+  ```text
+  .lf/scratch/attachments/chat-dark-marked-a1b2c3d4.png
+
+  (1) `.lf/scratch/ship-review.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.3–0.55 — gutter too tight (2) `.lf/scratch/ship-review.html` #2 [Cut] `data-region="sidebar"` (`#sidebar`)
+  ```
+
+  Desktop and Mobile show pending PNGs above the Chat composer. Delete the
+  last mark on a screenshot to remove its chip. Send saves the images in the
+  Session checkout. If saving fails, Chat keeps your draft and marks.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
   URL hash (`#node:work`, `#view:api&node:run`), and relative links to sibling
   pages in the same scratch directory (such as `tech-topics.html#topic:1` and
   `tech-map.html#node:cli`) open in the browser. Open each
-  page with `lf page show` because a loopback token only serves its own file.
+  page with `lf page show` because a loopback token only serves its own HTML
+  file and stamped `.lf/scratch/` images.
   Notes stay anchored to their enclosing panel even while it is hidden. Line
   notes include the panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``).
   Clicking a note in the **Comments** sidebar or a chip in the dock switches
@@ -131,7 +156,12 @@ falls back to copying. Browser loopback serves checkouts
 on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
 `.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
 dock. Passing a raw `*.page.html` source to `lf page show` exits with the
-`lf page build` command instead of serving uncompiled tags.
+`lf page build` command instead of serving uncompiled tags. When a Task's PR
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
+`~/.lf/review/<work_id>/` so they stay readable on the landed PR in
+**Companion → Review** and `lf work review`. Loopflow refreshes the copies
+before retirement or pruning removes the checkout. See [retention limits and
+embedded images](work.md#review-pages-and-landed-work).
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -156,14 +186,14 @@ Machine is live and healthy.
 │ ● ● ●  ◧ ‹ All repos…     │ ‹ ›  platform  Wire server                  ● 3   ⚠ 1  │
 │ [L] loopflow           ⌄  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
 │ Search                ⌘K  │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
-│ Portfolio              M  │ ├──────────────────────────────┤ ├───────────────────┤ │
+│ All Work               M  │ ├──────────────────────────────┤ ├───────────────────┤ │
 │ Waiting 2 Working 1 Att.  │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
 │                           │ │ the transport suite.         │ │                   │ │
-│ ● platform                │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
-│   1 waiting · 1 working   │ │                              │ │ ▸ Proof-of-work   │ │
-│   ─────────────────────── │ ├──────────────────────────────┤ │   receipts · 4    │ │
-│ ● billing                 │ │ Checkpoint · ship-review     │ │                   │ │
-│   1 waiting · 7 open      │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
+│ ▾ platform                │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│   ● Wire server           │ │                              │ │ ▸ Proof-of-work   │ │
+│   ○ Delivery              │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│ ▸ ● billing               │ │ Checkpoint · ship-review     │ │                   │ │
+│                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
 │                           │ ├──────────────────────────────┤ │ Children,         │ │
 │                           │ │ Steer …                      │ │ Workspaces,       │ │
 │ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
@@ -171,37 +201,44 @@ Machine is live and healthy.
 ```
 
 Desktop restores your open windows on launch. The first time, it opens
-**Portfolio** (`M`) at **All repositories**. Opening Work shows its conversation
-without changing attendance or starting a Session or Run. Use **Companion**
-to review changes, read files and follow the workflow alongside it.
+**All repositories** (`M`). Opening Work shows its conversation without
+changing attendance or starting a Session or Run. Use **Companion** to read
+the brief, review changes and landed Work, browse files, and follow the
+workflow alongside it.
 
-- **Scope a window.** Click **All repositories ⌄** above Search and pick a
-  Repository or Wave, or scope directly from the sidebar: double-click a
-  Repository or Wave row, press `→` on it, or click the chevron revealed on
-  hover or focus. Choose `loopflow`, for example, and the sidebar narrows to
-  its Waves and loose Work under `[L] loopflow ⌄`. Use `‹ All repositories`
-  beside the sidebar toggle—or press `←` on a top-level non-expanded row—to
-  go up one level and land the cursor on the scope you just left. Clicking a
-  row or pressing `Return` opens its page without changing the window's scope.
-  When the scope changes, the current Work stays open if it belongs to the
-  new scope; otherwise the window shows **Portfolio**.
-  - The header shows the scope's status and selection. Choose **Open “loopflow”**
-    from its menu to see the repository's own Brief and Sessions. The picker
-    hides set-aside repositories unless you're inside one.
-  - Right-click a Repository or Wave and choose **Scope Window to “\<name\>”**
-    to change scope from a context menu. **⌘[** undoes the change.
+- **Scope a window.** Pick a repository or parent Work from **All repositories ⌄**
+  above Search. In the sidebar, double-click a repository or any Work with
+  open children to narrow the window to it. You can also click the chevron
+  that appears on hover or press **⌘↓** with the sidebar focused. A single
+  click or `Return` opens the Work and keeps the current scope.
+  - Try `→` on `loopflow` at **All repositories**. In the repository outline,
+    double-click `flow`. Press `→` on `LOO-1270` to see its children inline,
+    then **⌘↓** to scope the window to `loopflow › flow › LOO-1270`.
+  - Click `‹ <parent>` beside the sidebar toggle or press **⌘↑** to go up one
+    level. The sidebar cursor returns to the scope you left. The current Work
+    stays open if it belongs to the new scope. Otherwise the window shows
+    **All repositories** at the root or **All Work** inside a scope.
+  - The picker shows the same branches as the root sidebar, plus the
+    current scope's path, even in a set-aside repository. When scoped to
+    `loopflow`, choose **Open “loopflow”** for its Brief, Sessions and **Agents**.
+    At the root, **Open “All repositories”** returns to the table and selects
+    the header.
+  - You can also right-click a repository or parent and choose **Scope Window
+    to “\<name\>”**. Press **⌘[** to undo a scope change.
 - **Open another window.** Press **⌘N** or choose **Open in New Window** in
-  the scope picker for a fresh Portfolio at the same scope. Each window keeps
-  its own history, sidebar, split dividers and terminal viewers. Two windows can
-  show the same Session or Shell. Focusing or typing in a terminal sets its size.
-  - Right-click a sidebar or Portfolio row and choose **Open in New Window**
-    to open that row directly. A Wave like `platform` opens in its own window
-    titled `loopflow › platform`. Repositories open at their own scope. Tasks
-    open in their nearest Wave or Repository. Unbound Workspaces and Sessions
-    open at **All repositories**.
-  - Closing a window removes it from the saved set. Desktop keeps the last
-    window so **⌘N**, the Dock icon or a relaunch can bring it back. If its
-    scope has ended or disappeared, Desktop uses the nearest live enclosing scope.
+  the scope picker to open the table at the same scope. Each window keeps
+  its own history, sidebar, split dividers and terminal viewers. Two windows
+  can show the same Session or Shell. Focusing or typing in a terminal sets
+  its size.
+  - Right-click a sidebar or table row and choose **Open in New Window** to
+    open it directly. Repositories and parents open at their own scope,
+    with the full path in the window title. Leaves open under their nearest
+    eligible parent or repository. Unbound Workspaces and Sessions open at
+    **All repositories**.
+  - Desktop forgets closed windows except the last one, which **⌘N**, the
+    Dock icon or a relaunch can restore. A scope stays open when its last
+    child ends. If the scope ends or disappears, Desktop falls back to the
+    nearest live enclosing scope.
 - **Navigate across scopes.** **⌘K**, breadcrumbs and Waiting entries stay
   in the current window when it contains the destination. Otherwise Desktop
   brings forward the narrowest window that contains it, preferring the most
@@ -211,14 +248,16 @@ to review changes, read files and follow the workflow alongside it.
     last active window just enough to include it. Going from `loopflow › platform`
     to `loopflow › billing` widens to `loopflow`. Going to another repository
     widens to **All repositories**. **⌘[** restores the previous scope and Place.
-- **Portfolio (`M`).** Search the current subtree or filter by status
-  (**All**, **Waiting**, **Working**, **Stopped**, **Idle**). At **All
-  repositories** you can also switch between **Repositories** and **All records**.
-  **Portfolio**, **⌘K**, and Work pickers match any part of a
-  title, short name, or tracker identifier and only the start of a Work ID,
-  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
-  and pickers, a title or short name match also includes descendants.
-  When space is tight, the filters share one menu.
+- **All repositories and All Work.** Press `M` to open the current scope's
+  table. Inside a scope, **All Work** sits beneath Search. Search the subtree or
+  filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**).
+  When space is tight, the filters share one menu. At the root you can also
+  switch between **Repositories** and **All records**.
+
+  The table, **⌘K**, and Work pickers match any part of a title, short name,
+  or tracker identifier and only the start of a Work ID, just like
+  [`lf work ls`](work.md#see-where-everything-stands). In the table and
+  pickers, matching a title or short name also includes descendants.
 
   ```text
   [ Repositories | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -248,18 +287,18 @@ to review changes, read files and follow the workflow alongside it.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
     the Work to see its title in the window header. When projects share a name,
-    Desktop adds a label beside each name in **Portfolio**, the sidebar,
-    **⌘K** and **⌃Tab**. For example, `api  north/api` and `api  south/api`
-    both match `api`. Search ignores the added labels. Desktop uses the first
-    detail that distinguishes the projects in view, trying remote `owner/repo`,
-    checkout parent folder, reporting Machine label, short Work ID and full
-    ID in that order.
+    Desktop adds a label beside each name in the **All repositories** / **All
+    Work** table, the sidebar, **⌘K** and **⌃Tab**. For example,
+    `api  north/api` and `api  south/api` both match `api`. Search ignores the
+    added labels. Desktop uses the first detail that distinguishes the projects
+    in view, trying remote `owner/repo`, checkout parent folder, reporting
+    Machine label, short Work ID and full ID in that order.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
-    Press **⌘[** (Back) to return to **Portfolio** with your scroll position
-    and cursor restored. Right-click a Work row to **Attend** or **Unattend**,
-    **Open in New Window**, or (on a Repository or Wave) **Scope Window to
-    “\<name\>”**.
+    Press **⌘[** (Back) to return to the table with your scroll position and
+    cursor restored. Right-click a Work row to **Attend** or **Unattend**,
+    **Open in New Window**, or (on a repository or any Work with open children)
+    **Scope Window to “\<name\>”**.
     At **All repositories**, unbound Workspaces and Sessions appear at the
     bottom under **All**, where a local unbound Session can be bound to Work
     from its Page. Provider limits
@@ -285,8 +324,9 @@ to review changes, read files and follow the workflow alongside it.
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Desktop saves your **Repositories │ All records** choice in
     that window's preferences without adding a Back/Forward history entry.
-- **Sidebar index.** Below **Search** (**⌘K**), **Portfolio** (`M`) and the
-  filters, **All repositories** shows each Repository and its direct Waves.
+- **Sidebar index.** At **All repositories**, below **Search** (**⌘K**) and
+  the filters, the sidebar shows each visible repository and its immediate
+  children that have open children of their own.
 
   ```text
   [L] loopflow             ▁▄▂▆
@@ -303,13 +343,21 @@ to review changes, read files and follow the workflow alongside it.
   - **Repositories** have a monogram and a serif name. The 24-hour sparkline
     appears when at least one hour has measured tokens. Below the name you'll
     see Run counts, **Last known activity** for cached reports, or the last
-    turn when available. Set-aside records stay in **Portfolio → All records**.
-  - **Waves** have a semibold name. The dot shows the most urgent live Run in
-    the branch, including the Wave’s own Run. The summary shows nonzero counts
-    and the owning Machine when remote.
-  - **Tasks** appear when you scope into a Repository or Wave. Child Waves
-    come first, then a hairline and the Tasks outside those Waves. Expand a
-    Task to see sub-Tasks. **Portfolio** shares that expansion state.
+    turn when available. Set-aside records stay in **All repositories → All
+    records**.
+  - **Branches at All repositories** show a semibold name and a dot for the
+    most urgent live Run in that branch, including the parent’s own Run.
+    The second line shows nonzero counts and the remote Machine, if any.
+    When the last open child ends, the branch leaves the index. You can
+    still find the parent as a leaf in the repository outline.
+  - **Inside a scope**, parents and leaves appear together in rank order
+    below **All Work**. Parents with open children have semibold titles.
+    Click the leading chevron to expand a parent inline. The trailing chevron
+    scopes the window to that parent. Collapsed parents show the most urgent
+    live Run in the branch. Expanded parents and leaves show their own Run.
+    Filters reveal matches and their ancestors, hiding the disclosure
+    chevrons. Clear the filters to restore the expansion state shared with
+    the **All Work** table.
 
   An amber dot means **Waiting**, red means **Failed**, a hollow circle means
   **Working**, and a muted dot means **Stopped** without failure. **Idle**
@@ -318,30 +366,41 @@ to review changes, read files and follow the workflow alongside it.
   Work. If the current Work is hidden, its nearest visible ancestor is highlighted.
 
   Use the arrow keys or type a name prefix to move, `Return` to open and
-  `Space` to toggle triage selection. `M` always opens **Portfolio**.
+  `Space` to toggle triage selection. At **All repositories**, `→` scopes into
+  the selected repository or parent. Inside a scope, `→` expands a parent or
+  moves to its first child. Press `←` to collapse a parent, move to the parent
+  row, or go up one scope from a top-level row that isn't expanded.
   The footer holds Settings (**⌘,**). At **All repositories**, **N set aside**
-  opens **Portfolio → All records** and clears its search and status filters.
-  If nothing is set aside, the footer names any Machine that hasn't reported.
-- **Crew drawer.** Click a Wave or Repository to open its conversation.
-  When Work beneath it has live Runs, the active Session shows a bar such as
-  **› Crew  1 waiting · 2 working** below the composer or TUI. Click **Crew**
-  to see up to five rows at a time and scroll for more. Each row shows the
-  title, status and remote Machine. Click a row to open it in this window.
-  **Back** returns to the conversation.
+  opens **All repositories → All records** and clears its search and status
+  filters. If nothing is set aside, the footer names any Machine that hasn't
+  reported.
+- **Agents drawer.** Open a repository or parent Work's conversation. If any
+  descendant is **Waiting**, **Working** or **Stopped**, a strip such as
+  **› Agents  1 waiting · 2 working** appears below the composer or TUI. Click
+  **Agents** to see up to five rows at a time and scroll for more. Each row
+  shows a Work title, status sentence and remote Machine, if any. Click a
+  row to open that Work. **Back** (**⌘[**) returns to the parent.
 
-  Crew counts each descendant once, including nested Waves, using its most
-  urgent live report. **Waiting** comes first, then **Failed**, **Working**
-  and other **Stopped** Runs. The scope’s own Run stays in its Session pane.
+  While a step runs, its row also shows the harness and model, as in
+  **Codex · gpt-6.2-sol · Studio Mac**. If the harness chooses its own model,
+  the row omits the model name. Narrow rows hide the harness and model
+  together. Hover the row to see all details.
 
-  Each window remembers whether you expanded Crew. It starts collapsed and
-  stays available when you hide the sidebar (**⌘\\**). With **Open beside**,
-  only the active Session shows Crew. Without a Session or active crew, find
-  children in **Brief**.
+  Each open descendant appears once, using its most urgent live report.
+  **Waiting** comes first, then **Failed**, **Working** and other **Stopped**
+  Runs. The drawer omits **Idle** Work and cached reports. The parent's own
+  Run stays in its Session pane.
+
+  Each window remembers whether you expanded **Agents**. The drawer starts
+  collapsed and stays available with the sidebar hidden (**⌘\\**). With
+  **Open beside**, only the active Session shows **Agents**. When the drawer
+  is absent, find children in **Brief**.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
   header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
-  You can also right-click a row in **Portfolio**. Changing attendance keeps
-  the current Work open. Closing the window leaves attendance unchanged.
+  You can also right-click a row in **All repositories** or **All Work**.
+  Changing attendance keeps the current Work open. Closing the window leaves
+  attendance unchanged.
 
   - **Attending** a Work routes its checkpoints to you on the owning Machine.
     Its primary conversation can answer for unattended Work beneath it.
@@ -354,14 +413,14 @@ to review changes, read files and follow the workflow alongside it.
   already changed it. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** Each chip counts matching Work below the current scope
-  once. A single Wave row can represent several matches. Scope into the Wave
-  to see individual Tasks, open **Crew**, or click `● N` for waiting items.
+  once. A collapsed parent row can represent several matches. Expand it, scope
+  into it, open **Agents**, or click `● N` for waiting items.
 
   **Waiting** matches `lf ready`, including unattended Work with a checkpoint
   addressed to you or a blocked PR landing. Checkpoints addressed to a parent’s
   Session stay out of Waiting. **Working** shows live working Runs outside
-  Waiting. Failed Runs and CI incidents appear under **Stopped** in **Portfolio**.
-  New failures trigger notifications.
+  Waiting. Failed Runs and CI incidents appear under **Stopped** in **All
+  repositories** / **All Work**. New failures trigger notifications.
 
   Combine **Attended** with a status or choose a **Machine** to narrow the
   list. Filters keep enclosing branches visible. Their summaries still cover
@@ -378,8 +437,9 @@ to review changes, read files and follow the workflow alongside it.
   sentence, **as of** time, and **Retry**). When the sidebar is visible in a
   scoped window, the breadcrumb trail omits the scope and every ancestor above
   it so location is never repeated; collapse the sidebar (**⌘\\**) to show full
-  crumbs (including the scope crumb on **Portfolio**). Only live reports count
-  in `● N`. If the Work-list or Machine-report stream fails, the title and crumb
+  crumbs (including the scope crumb on **All Work**). Click the **All
+  repositories** crumb to return to the root table in this window. Only live
+  reports count in `● N`. If the Work-list or Machine-report stream fails, the title and crumb
   slot switches to a same-height inline alert (click for the full message) with
   **Retry** without hiding navigation, `● N`, or Machine health. The sidebar
   toggle icon (**⌘\\**) lives in the top `32 pt` zone clear of the window
@@ -392,14 +452,14 @@ to review changes, read files and follow the workflow alongside it.
     Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
     to open `LOO-12` even when `LOO-120` also matches.
   - **⌘K** skips set-aside repositories and Work, even when
-    Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
-    You can still find `My Work` and ended Work under current projects.
-  - Choose **N matches in set-aside records** to open **Portfolio → All
-    records** at **All repositories** with your search and no status or branch
-    filters. This row appears before files when fewer than 80 catalog results
-    match. The count includes open matches and open descendants of matching
-    titles or short names. It excludes ended Work and ancestors shown only for
-    context.
+    **All repositories** shows **All records**. Recent visits stay in **⌘K**
+    and **⌃Tab**. You can still find `My Work` and ended Work under current
+    projects.
+  - Choose **N matches in set-aside records** to open **All repositories → All
+    records** with your search and no status or branch filters. This row
+    appears before files when fewer than 80 catalog results match. The count
+    includes open matches and open descendants of matching titles or short
+    names. It excludes ended Work and ancestors shown only for context.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through this
   window's recent visits, restoring each visit's scope and destination inside
   the same window. Add **Shift** to go backward. Release **Control** to open
@@ -448,8 +508,10 @@ to review changes, read files and follow the workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, then choose **Pin note**.
-    **Whole file** and **Back to diff** keep your place. Choose a Machine
-    for Work on several Machines. Changes needs a bound Work and cannot
+    Draft and pinned notes tint the range in both Changes and Chat when they
+    show the same snapshot. Changed words stay highlighted. The grey cursor
+    marks your place across **Whole file** and **Back to diff**. Choose a
+    Machine for Work on several Machines. Changes needs a bound Work and cannot
     distinguish two of its active Workspaces on the same Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
@@ -461,17 +523,27 @@ to review changes, read files and follow the workflow alongside it.
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
   - **Review (⌥⌘5)** shows [pages and landed Work](work.md#review-pages-and-landed-work)
-    for the selected Task, Wave or repository and its descendants across
+    for the selected Work or repository and its descendants across
     reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
-    - **Review pages** lists compiled HTML from `.lf/scratch` newest first.
-      An amber dot marks an unanswered checkpoint. Pages open offline.
-      Comments, choices and confirmed actions go to the page’s Task.
+    - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
+      newest first. An amber dot marks an unanswered checkpoint. Pages open
+      offline. Comments, choices and confirmed actions go to the page’s Work.
+      Once a landed Task’s checkout is pruned, its retained pages move to its
+      entry under **Landed**.
     - **Landed** lists merged PRs for open Work first, then completed Work
       by most recent completion, then undated Work. **Show earlier** loads
-      more. Select a PR to read its summary and verification receipts
-      from the Machine that supplied it. If the summary is missing, Review
-      shows the Work’s brief and checks the local Machine for receipts.
+      more. Select a PR to read its summary, retained review pages, and
+      verification receipts. Select a retained page to open a read-only copy
+      from its source Machine with embedded screenshots intact. Choose
+      **Back to landed Work** to return. When no local PR summary exists
+      (for example, on a PR merged from a rental or an offline Machine),
+      Review fetches the PR body and merge commit from GitHub on demand and
+      supplies that merge commit to **Revert…**. If GitHub has no body, Review
+      falls back to the Work’s brief; if GitHub is unavailable, Review falls
+      back to the brief and shows an inline notice with the reason and
+      **Retry**. When receipts are missing on the supplying Machine, Review
+      checks the local Machine.
     - **File follow-up** files your note under the same parent or, if absent,
       the repository. **Revert…** asks for confirmation and an optional
       reason, then starts a Run to open a revert PR for review. Links to
@@ -533,7 +605,9 @@ to review changes, read files and follow the workflow alongside it.
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
 | **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Review**) |
-| `M` | Switch to **Portfolio** (scoped to the window's current subtree) |
+| `M` | Open **All repositories** at the root or **All Work** in the current scope, outside editors, terminals and web views |
+| **⌘↓** | Scope into the focused repository or parent Work in the sidebar |
+| **⌘↑** | Go to the parent scope, outside editors, terminals and web views |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher for this window's visits (restoring scope and Place) |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
@@ -775,6 +849,8 @@ Each completed reference stays editable at the caret and travels as typed.
   Chat keeps PNG and JPEG, converts TIFF to PNG and other formats to JPEG, and
   turns rotated images upright. The limit is 64 megapixels and 25 MiB in a local
   Mac checkout or 20 MiB on iPhone, iPad, and remote Mac checkouts.
+  Marked screenshots from **Companion → Review** also appear in this attachment
+  row as chips and save when you send.
   Attachments precede your message as file paths for images, fenced text for
   pastes and shell output, and blockquotes for citations.
 - **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
@@ -948,9 +1024,16 @@ a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
 Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
 a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
 
-**For Sessions on another Machine**, programs that don't send OSC 52 can
-confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
+On another Machine, **Codex**, **Claude Code**, and **Antigravity** can
+confirm a copy that stays on that Machine's clipboard. Use **Shift-drag**
 then **⌘C** to copy directly to this Mac.
+
+**Pi** and **OpenCode** send copies to this Mac over OSC 52 by default.
+Codex falls back to OSC 52 on headless Linux without a display server.
+Desktop ignores these copies if Ghostty sets `clipboard-write = deny`.
+
+A fresh terminal view skips earlier copies. A reconnect that resumes
+the live stream can deliver copies made during the interruption.
 
 ### Keep reading through a reconnect
 
@@ -999,7 +1082,7 @@ edits retry lost links up to a 60-second wall-clock cap before surfacing
 ### Repositories
 
 Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
-The window lists the same repositories as **Portfolio → Repositories**.
+The window lists the same repositories as **All repositories → Repositories**.
 It opens on the repository with the most measured tokens in the last 24 hours,
 or the first in display order if none were measured.
 
@@ -1062,8 +1145,8 @@ report stays visible with actions disabled.
 
 If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
-**N set aside** opens **Portfolio → All records** in an **All repositories**
-window with each Machine's reason.
+**N set aside** opens **All repositories → All records** with each Machine's
+reason.
 
 If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
 in the error message. Starting a Run never clones a repository.
@@ -1221,37 +1304,57 @@ question as stale or missing, the card says it’s no longer waiting.
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status. Mobile's repository and Wave
-lists omit repositories that the fleet has set aside. You can still open a
-Task in one of those repositories through a direct Task link.
+**Stopped** and **Idle** use live Run status. Cached and unreachable Work
+stays under **All** and never appears under **Idle** or in **Agents**.
+
+At **All repositories**, live **Agents** appear above the repository list.
+Direct links still open Work in repositories you’ve set aside. Tap a repository
+to see its open children. A semibold row with a chevron shows the number of
+open descendants and the most urgent live status in that branch. Tap the row
+to go deeper. For example, tap `loopflow`, then `flow`, then `LOO-1270`. Tap
+the title in the navigation bar to open `LOO-1270` itself. Tap Back or swipe
+from the left edge to go up one level. Hold Back to jump to any ancestor.
+
+Search or choose a filter other than **All** to see matches at every depth
+below you. Each result opens directly, including parents. Filters keep
+**Agents** visible. Search hides the tiles until you clear the query, open Work
+or jump to **Agents**. Expand **N without a conversation** to see quiet leaves.
+Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,
 steering and switching Work preserve the terminal grid on your Machine.
 
 - **Move between panels.** Tap **Work**, **Chat** or **Companion** at the
-  bottom, or swipe between panels. From the Work list, swipe left from the
-  trailing edge to return to the selected Work. Swiping a row keeps its
-  usual actions. Panels keep their scroll positions through rotation.
+  bottom, or swipe between panels. **Work** shows the open Work’s siblings
+  or, for a parent, its children. Swipe left from the list’s trailing edge
+  to return to the open Work. Swiping a row keeps its usual actions. Panels
+  keep their scroll positions through rotation.
 - **Switch Companion modes.** Swipe the strip above the tabs to reach
   **Brief**, **Changes**, **Files**, **Workflow**, **Review** and **Shell**.
-  **Brief** and **Workflow** work before a Workspace exists; on Mobile,
-  **Review** displays compiled review pages for the Work's Workspace. The other
-  modes show **No Workspace yet**. Returning to a Work restores its last
-  reading mode. Open **Shell** explicitly to connect.
-- **Switch Work.** Tap the top-leading **Overview** grid button or the active
-  Work title in the header, pinch inward on the transcript, or press **⌘O** to
-  open **Session Overview**. It shows conversations under the list’s current
-  filter, repository, and Area. Each tile carries a top status bar, with the
-  Work title, a Machine badge for remote Work, and a lit stage surface on the
-  active Session. An open stream supplies a live snippet. A saved snippet shows
-  its time today or its date on earlier days. Cards without either show the
-  Run step when available. Tap a tile to open its Chat.
+  **Brief** and **Workflow** can open before a Workspace exists. The other
+  modes show **No Workspace yet** until one is available. On Mobile,
+  **Review** displays compiled review pages for the Work’s Workspace.
+  Returning to a Work restores its last reading mode. Open **Shell**
+  explicitly to connect.
+- **Agents.** The grid shows **Waiting**, **Working** and **Stopped** Work
+  below you, most pressing first. At the root it also includes live repositories.
+  When no Work qualifies, the grid and heading disappear. Each tile shows
+  status, title and, for remote Work, the Machine. A conversation shows a live
+  snippet or a saved one with its time today or date on earlier days. Tap it
+  to open **Chat**. Work without a conversation shows its status sentence
+  and opens **Companion**.
+
+  To jump to **All repositories**, tap the grid button or the Work title,
+  pinch inward in **Chat**, or press **⌘O**. The open Work’s tile is highlighted
+  if it has one. **Idle** Work has no tile. Tap **Chat** or press **⌘O** again
+  to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
-  list. Write or dictate a request, choose a repository and tap
-  **Create & start**. The Task opens when the Machine answers. If the reply
-  is lost or you close the sheet first, look for your words at the top of
-  the list.
+  scope. Inside a repository or nested scope, a fresh draft pre-selects that
+  repository. Write or dictate a request, choose a repository if needed, and
+  tap **Create & start**. The Task opens when the Machine answers. If the
+  reply is lost or you close the sheet first, look for your words at the top
+  of the list.
 
   ```text
   Add retry metrics for webhook delivery
@@ -1260,8 +1363,9 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   **Starting…** and **Waiting for Laptop** need no action. Mobile checks
   automatically on launch, on reconnect and when you pull to refresh. The
-  Task replaces the request when it appears. Search and repository filters
-  apply. **Done** and individual Waves hide pending requests.
+  Task replaces the request when it appears. You can find pending requests
+  at **All repositories** or in their repository, including through search.
+  **Done** and nested scopes hide them.
 - **Choose a default agent.** If several harnesses are installed and the
   Machine has no default, **New Work** keeps your draft. Tap a harness to
   save it as the default for that Machine and start this Work. If saving
@@ -1284,7 +1388,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
-  **Attend** routes checkpoints to you.
+  **Attend** routes checkpoints to you. Repository Work omits **Complete Work**
+  and **Abandon Work** (and has no **Complete** swipe in the list).
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
   **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
   The row returns immediately. If the connection drops, Mobile waits for the
@@ -1384,7 +1489,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening a file sheet, opening Overview, switching Work, or
+  panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
 - **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
   tap a printed URL, checkout path, or OSC 8 hyperlink. The tap sends nothing
@@ -1447,7 +1552,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   |---|---|
   | `1`–`9` | Answer an open Flow Checkpoint option in served order |
   | **⌘[** / **⌘]** | Move left or right across the three panels (Work · Chat · Companion) |
-  | **⌘O** | Open the Session Overview grid |
+  | **⌘O** | Toggle between **All repositories** (with live **Agents**) and **Chat** when a Work is open |
   | **⌘F** | Find in the loaded transcript |
   | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
   | **⌘S** | Stash or restore the current draft |

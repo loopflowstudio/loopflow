@@ -38,26 +38,39 @@ public struct TaskRow: View {
     let status: TaskRowStatus?
     let auto: Bool
     let context: String?
+    let openCount: Int?
+    let selected: Bool
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(id: String, title: String, identifier: String?, status: TaskRowStatus?,
-                auto: Bool = false, context: String? = nil) {
+                auto: Bool = false, context: String? = nil, openCount: Int? = nil, selected: Bool = false) {
         self.id = id
         self.title = title
         self.identifier = identifier
         self.status = status
         self.auto = auto
         self.context = context
+        self.openCount = openCount
+        self.selected = selected
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(title)
-                .font(Typography.text)
-                .foregroundStyle(palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .allowsHitTesting(false)
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                Text(title)
+                    .font(openCount == nil ? Typography.text : Typography.textStrong)
+                    .foregroundStyle(palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
+                if let openCount {
+                    Spacer(minLength: 0)
+                    Text("\(openCount) open").monospacedDigit()
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+            }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 if let identifier {
                     Text(verbatim: identifier)
@@ -102,6 +115,8 @@ public struct TaskRow: View {
         .padding(.vertical, Spacing.sm)
         .padding(.horizontal, Spacing.md)
         .frame(maxWidth: .infinity, minHeight: HitTarget.control, alignment: .leading)
+        .background(selected ? palette.selectionFill : .clear)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     public func opening(_ action: @escaping () -> Void) -> some View {

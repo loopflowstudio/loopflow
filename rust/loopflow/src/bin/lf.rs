@@ -1120,9 +1120,19 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         } => loopflow::lf::commands::waves::show_task_pane(issue, *subscribe),
         TaskCommand::Review {
             issue,
+            page,
+            pr,
             limit,
             after,
-        } => loopflow::lf::commands::work::show_review(repo, issue, *limit, after.as_ref(), json),
+        } => loopflow::lf::commands::work::show_review(
+            repo,
+            issue,
+            page.as_deref(),
+            *pr,
+            *limit,
+            after.as_ref(),
+            json,
+        ),
         TaskCommand::Show {
             issue, subscribe, ..
         } => loopflow::lf::commands::work::show(repo, issue, json, *subscribe),

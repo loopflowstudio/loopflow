@@ -925,6 +925,9 @@ pub async fn settle_task_landing(
         return Ok(());
     }
     let pr = if current.phase() == PrPhase::Merged {
+        if let Some(path) = task.worktree.as_deref() {
+            crate::ops::review_evidence::retain_from_checkout(&task.id, path);
+        }
         current
     } else {
         reconcile_task_pr_observation(store, &mut task, crate::ops::pr::PrReadFreshness::Fresh)
@@ -1214,6 +1217,9 @@ pub(super) async fn reconcile_task_pr_observation(
                 .settle_task_pr_merged(&pr, authoritative_merged_at)
                 .await
                 .map_err(task_error)?;
+            if let Some(path) = task.worktree.as_deref() {
+                crate::ops::review_evidence::retain_from_checkout(&task.id, path);
+            }
             if let crate::store::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
                 let reason =
                     format!("GitHub merged_at conflicts with first accepted value {accepted_at}");

@@ -19,6 +19,7 @@ final class WorkWindow {
     var shellDock: WorkShellDockStore?
     @ObservationIgnored var narrowCanvas = false
     private(set) var visitFocus: PaneFocus?
+    var sidebarCursor: WorkId?
     @ObservationIgnored var portfolioCursor: ViewAddress.Place?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]

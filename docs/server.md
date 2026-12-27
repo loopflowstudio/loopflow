@@ -18,8 +18,8 @@ asking. `executable_sha256` names the server's own executable. A server
 `ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 39 requires an exact match
-(`x-revision: 39`, `x-min-revision: 39`). Older clients receive `incompatible`.
+servers together. Protocol revision 40 requires an exact match
+(`x-revision: 40`, `x-min-revision: 40`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -244,7 +244,9 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks [ownership](#task-held-by-a-teammate) and the [checkout](#missing-or-removed-checkout) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages and follow-ups and the synced merged PRs under this Work. |
+| `work.review` | Takes `{ work_id, landed_limit, landed_after, machine }` and returns [Review pages and landed work](work.md#review-pages-and-landed-work). Use `null` for the default limit, first page and local Machine. The selected Machine reads its own live pages, retained pages under `<lf_home>/review/<work_id>/` (for landed Works without a live Workspace in the same read), follow-ups, and the synced merged PRs under this Work. Never calls GitHub. |
+| `work.review.page` | Takes `{ work_id, path, machine }` and returns `RetainedReviewPage` (`{ work_id, path, html, modified_at }`) from `<lf_home>/review/<work_id>/<path>` unchanged (up to 8 MiB; returns `not_found` when missing or expired). |
+| `work.review.pr` | Takes `{ work_id, machine }` and returns `LandedPr` (`{ title, merge_commit, merged_at, body }`), checking local `pull_requests` first and falling back on demand to cached `gh api` reads for `github.com` PR URLs. [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is `available` with `body.text`, `empty`, or `unavailable` with `body.reason`. |
 | `work.create` | Takes `creation_id` and `follows` in the body. Send `null` for ordinary Work or `{ work_id, kind }` to link the new Work to landed Work on this Machine. The kind is `follow_up` or `revert`. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks the [checkout](#missing-or-removed-checkout) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
@@ -562,6 +564,21 @@ An unknown ticket and a ticket issued to another admission both return
 `WorkExecution.primary_session_id` names the Work's saved primary Session until
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
+
+`WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
+live agent running the primary Run's current step on that Machine. Read it at
+`.execution.agent` in `lf work show <ID> --json` or at
+`.machines[].reading.value.works[].agent` in `lf machine state --json` for
+Machines with a reading.
+
+```json
+{"session_id": "session_…", "harness": "codex", "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"}
+```
+
+`model` is `null` when the harness runs its default without an explicit model
+choice, and `label` falls back to the harness display name alone (such as
+`"Claude"`). Waiting, stopped, between-steps, and idle rows report
+`agent: null`, even when the Work's primary conversation is open.
 
 Rust derives `WorkExecution.status` and `WorkExecution.failed` in order of
 precedence (first match wins):

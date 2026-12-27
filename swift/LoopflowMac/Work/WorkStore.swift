@@ -715,20 +715,6 @@ final class WorkStore {
     }
 }
 
-extension WorkLink.Target {
-    func workID(using query: RegistryQuery) async throws -> WorkId {
-        switch kind {
-        case .task:
-            if let taskId { return WorkId(taskId) }
-        case .repository:
-            if let repositoryId { return WorkId(repositoryId) }
-        case .wave:
-            if let wave { return try await query.workDetail(selector: wave, directory: repositoryPath).work.id }
-        }
-        throw RegistryQueryError("The link does not identify Work.")
-    }
-}
-
 struct WorkMachineUnavailable: LocalizedError {
     var errorDescription: String? { "The target Machine is not live." }
 }

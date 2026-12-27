@@ -25,7 +25,7 @@ pub use harness_models::{
 };
 pub use machine_state::{
     DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,
-    RepositoryRegistration, SetAside, WorkAttendance, WorkAutoChange, WorkExecution,
+    RepositoryRegistration, SetAside, WorkAgent, WorkAttendance, WorkAutoChange, WorkExecution,
     WorkExecutionStatus,
 };
 pub use run::{
@@ -66,7 +66,10 @@ pub use work::{
     WorkOwner, WorkSpend,
 };
 pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
-pub use work_review::{FollowUp, FollowUpKind, LandedRow, ReviewPageRow, WorkFollows, WorkReview};
+pub use work_review::{
+    FollowUp, FollowUpKind, LandedPr, LandedRow, PrBody, RetainedPageRow, RetainedReviewPage,
+    ReviewPageRow, WorkFollows, WorkReview,
+};
 pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 
 #[cfg(test)]

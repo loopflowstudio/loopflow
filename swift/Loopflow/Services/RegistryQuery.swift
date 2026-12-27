@@ -17,6 +17,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionTranscript(id: String, task: String?, before: String?, machine: String? = nil)
     case sessionTranscriptChunk(id: String, task: String?, more: String, machine: String? = nil)
     case sessionTurnDiffs(session: String, task: String?, machine: String? = nil)
+    case workReviewPage(work: WorkId, path: String, machine: String?)
+    case workReviewPr(work: WorkId, machine: String?)
     case workReview(work: WorkId, limit: Int?, after: WorkId?, machine: String?)
     case workProof(work: String, machine: String?)
     case sessionContinuity(session: String, task: String?, machine: String? = nil)
@@ -77,6 +79,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript.chunk", ["session_id": id, "work_id": task, "machine": machine, "more": more])
         case .sessionTurnDiffs(let session, let task, let machine):
             TaggedFields("session.turn_diffs", ["session_id": session, "work_id": task, "machine": machine])
+        case .workReviewPage(let work, let path, let machine):
+            TaggedFields("work.review.page", ["work_id": work, "path": path, "machine": machine])
+        case .workReviewPr(let work, let machine):
+            TaggedFields("work.review.pr", ["work_id": work, "machine": machine])
         case .workReview(let work, let limit, let after, let machine):
             TaggedFields("work.review", ["work_id": work, "landed_limit": limit, "landed_after": after, "machine": machine])
         case .workProof(let work, let machine): TaggedFields("work.proof", ["work_id": work, "machine": machine])
@@ -616,8 +622,8 @@ public struct RegistryQuery: Sendable {
         try await serve(.repoPath(id: id)).decode(String.self)
     }
 
-    public func works() async throws -> [Work] {
-        try await serve(.workLs(includeEnded: true)).decode(WorkList.self).works
+    public func works(root: WorkId? = nil, depth: UInt32? = nil) async throws -> [Work] {
+        try await serve(.workLs(root: root, depth: depth, includeEnded: true)).decode(WorkList.self).works
     }
 
     /// Decode retained wire text through the decoder live reads use.

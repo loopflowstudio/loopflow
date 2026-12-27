@@ -54,6 +54,10 @@ enum WorkflowStage: String, Sendable {
             let area = add(title, under: parent, group: true)
             for child in children { _ = add(child, under: area) }
         }
+        if self == .live {
+            _ = add("Refresh the connection", under: 3)
+            _ = add("Retry the handshake", under: 3)
+        }
         _ = add("Retain queued drafts", under: 2)
         _ = add("Pair a second Mac", under: 2)
         group("Desktop", under: 1, ["Review page links", "Restore pane focus", "Sidebar shortcuts"])

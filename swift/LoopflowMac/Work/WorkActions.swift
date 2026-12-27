@@ -19,7 +19,13 @@ struct WorkAction: Identifiable {
         $0.store.newWindow(scope: $0.scope)
     }
     static let search = Self(id: "search", title: "Command Palette", defaultKey: .init(.character("k"), .command)) { $0.switcher.open(.search, in: $0) }
-    static let portfolio = Self(id: "all-work", title: "Portfolio", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .portfolio)) }
+    static let portfolio = Self(id: "all-work", title: "All Work", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .portfolio)) }
+    static let scopeUp = Self(id: "scope-up", title: "Go to Parent Scope", defaultKey: .init(.up, .command),
+                              enabled: { $0.scope != nil }) { window in
+        guard let scope = window.scope else { return }
+        window.setScope(window.store.projection.scopeParent(of: scope))
+        window.sidebarCursor = scope
+    }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
         $0.state.sidebarCollapsed.toggle()
     }
@@ -66,10 +72,14 @@ struct WorkAction: Identifiable {
     static let zoom = Self(id: "zoom-pane", title: "Zoom Pane", defaultKey: .init(.return, [.command, .shift]),
                            enabled: { $0.canvas.selection != nil }) { $0.state.zoomed.toggle() }
 
-    private static let navigation = [search, openFile, shell, zoom, portfolio, sidebar, back, forward, recent, reverse, nextWaiting] + modes
+    private static let navigation = [search, openFile, shell, zoom, portfolio, scopeUp, sidebar, back, forward, recent, reverse, nextWaiting] + modes
     static let all = navigation + [newWindow, undo] + numbered
     static let go = navigation.filter { $0.id != reverse.id }
     static let commands = go.filter { $0.id != search.id } + [newWindow, undo]
+
+    func title(in window: WorkWindow) -> String {
+        id == Self.portfolio.id ? window.store.projection.title(for: .portfolio, in: window.scope) : title
+    }
 
     // A menu or palette choice has no modifier release to commit a held switch.
     func choose(in workWindow: WorkWindow) {
@@ -89,11 +99,10 @@ extension WorkWindow {
     func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
         var actions: [(String, @MainActor () -> Void)] = [
             ("Open in New Window", { [store] in
-                let scope = store.projection.scopePath(for: place).first
-                store.newWindow(scope: scope, selecting: place)
+                store.newWindow(scope: store.projection.nearestScope(for: place), selecting: place)
             })
         ]
-        if case .work(let id) = place, let work = store.projection.work(id), store.projection.isScope(work) {
+        if case .work(let id) = place, let work = store.projection.work(id), store.projection.canScope(id) {
             actions.append(("Scope Window to “\(work.displayName)”", { self.setScope(id) }))
         }
         return actions
@@ -216,9 +225,9 @@ struct WorkKeyMonitor: NSViewRepresentable {
             for action in actions {
                 let binding = action.key
                 guard binding.matches(event) else { continue }
-                if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
+                let unmodifiedTableShortcut = action.id == WorkAction.portfolio.id && binding.modifiers.isEmpty
+                if unmodifiedTableShortcut || action.id == WorkAction.undo.id || action.id == WorkAction.scopeUp.id,
                    Self.acceptsTyping(responder) { continue }
-                if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }
                 guard action.perform(workWindow) else { continue }
                 if workWindow.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
                    let modifier = [NSEvent.ModifierFlags.control, .command, .option].first(where: binding.modifiers.contains) {
@@ -304,10 +313,11 @@ struct WorkGoActions: View {
 
     @ViewBuilder
     private func menuItem(_ action: WorkAction, in workWindow: WorkWindow) -> some View {
-        let button = Button(action.title) { action.choose(in: workWindow) }
+        let button = Button(action.title(in: workWindow)) { action.choose(in: workWindow) }
             .disabled(!action.enabled(workWindow))
         let key = action.key
-        if !key.eventModifiers.isEmpty {
+        // A menu equivalent would reclaim ⌘↑ after the monitor yields to an editor.
+        if !key.eventModifiers.isEmpty, action.id != WorkAction.scopeUp.id {
             button.keyboardShortcut(key)
         } else {
             button

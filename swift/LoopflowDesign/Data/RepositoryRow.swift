@@ -1,10 +1,9 @@
 import SwiftUI
 
-public struct PlaceRow: View {
+public struct RepositoryRow: View {
     let title: String
     let facts: [MetaLine.Fact]
     private let spark: UsageButterfly?
-    @Environment(\.palette) private var palette
 
     public init(_ title: String, facts: [MetaLine.Fact], bars: [UsageButterfly.Bar?]) {
         self.title = title
@@ -18,10 +17,7 @@ public struct PlaceRow: View {
             MonogramTile(title)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Spacing.sm) {
-                    Text(verbatim: title)
-                        .serif(.place)
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
+                    PlaceTitle(title)
                     if let spark {
                         Spacer(minLength: 0)
                         spark.frame(width: 64)

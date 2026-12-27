@@ -124,6 +124,9 @@ pub struct WorkExecution {
     pub failed: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
+    /// The live agent running the primary Run's current step on this Machine while this Work is working.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent: Option<WorkAgent>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<Workspace>,
     pub sessions: Vec<SessionStatus>,
@@ -132,6 +135,16 @@ pub struct WorkExecution {
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_session_id: Option<LfSessionId>,
     pub sentence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAgent {
+    pub session_id: LfSessionId,
+    pub harness: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub model: Option<String>,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

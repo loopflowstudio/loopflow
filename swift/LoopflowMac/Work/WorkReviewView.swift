@@ -72,7 +72,12 @@ struct WorkReviewView: View {
             if wide { Divider() }
             if let selected {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
-                    if !wide {
+                    if case .retainedPage(_, let owner, _) = selected {
+                        Button { select(.landed(work: owner)) } label: {
+                            Label("Back to landed Work", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                    } else if !wide {
                         Button { select(.review) } label: {
                             Label("All \(count)", systemImage: "chevron.left")
                         }
@@ -83,7 +88,7 @@ struct WorkReviewView: View {
                 .padding(Spacing.sm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if wide {
-                StateView("Choose a page")
+                StateView("Choose a page or landed Work")
             }
         }
     }
@@ -104,7 +109,16 @@ struct WorkReviewView: View {
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
-        if case .page(let machine, let id, let path) = selected {
+        if case .retainedPage(let machine, let owner, let path) = selected {
+            PageReader(path: path, attempt: $pageAttempt, load: {
+                try await store.transport.workReviewPage(owner, path: path, on: machine).html
+            }) { _, html in
+                TaskHTMLView(html: html, baseURL: nil) { url in
+                    window.openDeepLink(url, using: window.deck.query)
+                }
+            }
+            .id(selected)
+        } else if case .page(let machine, let id, let path) = selected {
             let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
             let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
             let listed = review.pages.first { $0.id == selected }
@@ -114,7 +128,9 @@ struct WorkReviewView: View {
                 unavailable("This page is no longer available")
             }
         } else if let item = review.landed.first(where: { $0.target == selected }) {
-            LandedDetail(item: item, proof: {
+            LandedDetail(item: item, machineName: store.machineName, select: select, readPr: {
+                try await store.transport.workReviewPr(item.id, on: item.proofMachine)
+            }, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
             }, open: { id in
                 window.navigate(to: .init(place: .work(id)))
@@ -124,6 +140,7 @@ struct WorkReviewView: View {
                 window.revealChildren(of: submission.parent)
             })
             .id(item.id)
+            .id(item.row.number)
         } else if case .landed = selected, let showEarlier {
             StateView("This Work may be on an earlier page") {
                 Button("Show earlier", action: showEarlier).disabled(loading)
@@ -159,7 +176,9 @@ struct WorkReviewView: View {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
+                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, readImage: {
+                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
+                }, localDirectoryOverride: {
                     if base != nil { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)

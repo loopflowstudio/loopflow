@@ -122,6 +122,9 @@ struct WorkSidebarView: View {
             .padding(.vertical, Spacing.xs)
         }
         .background(palette.desk)
+        .task(id: window.scope == nil) {
+            if window.scope == nil { await window.store.observeRepositoryUsage() }
+        }
     }
 
     private var scopeHeader: some View {
@@ -130,8 +133,7 @@ struct WorkSidebarView: View {
         let work = scope.flatMap(tree.work)
         let title = work?.displayName ?? "All repositories"
         let selected = scope.map { window.canvas == .work($0) } ?? false
-        return ScopeHeader(title, monogram: work?.isRepository == true ? title.prefix(1).uppercased() : nil,
-                           selected: selected) {
+        return ScopeHeader(title, isRepository: work?.isRepository == true, selected: selected) {
             if let scope { sidebarStatus(tree.execution(for: scope)) }
         } menu: {
             if let scope, !selected {
@@ -153,7 +155,8 @@ struct WorkSidebarView: View {
     }
 
     private func tree(_ entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> some View {
-        ScrollViewReader { scroll in
+        let ancestor = window.sidebarAncestor
+        return ScrollViewReader { scroll in
             ScrollView {
                 if entries.isEmpty {
                     let filter = window.state.sidebarFilter.run
@@ -170,15 +173,21 @@ struct WorkSidebarView: View {
                         .padding(.vertical, Spacing.md)
                 } else {
                     LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
-                        ForEach(entries) { entry in
-                            WorkSidebarRow(window: window, entry: entry,
-                                           keyboardCursor: treeFocused && cursor == entry.id) {
-                                let modifiers = NSApplication.shared.currentEvent?.modifierFlags ?? []
-                                cursor = entry.id
-                                treeFocused = true
-                                window.selectSidebarWork(entry.id, ordered: ids, extending: modifiers.contains(.shift),
-                                                        toggling: modifiers.contains(.command))
+                        ForEach(entries.enumerated(), id: \.element.id) { index, entry in
+                            let tree = window.store.projection
+                            let container = tree.isScope(entry.work)
+                            VStack(spacing: 0) {
+                                if !entry.work.isRepository, index > 0,
+                                   !entries[index - 1].work.isRepository, tree.isScope(entries[index - 1].work) {
+                                    SidebarSeparator(inset: container)
+                                }
+                                WorkSidebarRow(window: window, entry: entry, container: container,
+                                               containsSelection: entry.id == ancestor,
+                                               keyboardCursor: treeFocused && cursor == entry.id) {
+                                    select(entry, ordered: ids)
+                                }
                             }
+                            .padding(.top, index > 0 && entry.work.isRepository ? Spacing.xs : 0)
                         }
                     }
                     .padding(.horizontal, Spacing.xs)
@@ -189,7 +198,8 @@ struct WorkSidebarView: View {
             .focused($treeFocused)
             .accessibilityLabel("Work tree")
             .onChange(of: window.canvas, initial: true) { _, place in
-                if let id = window.store.projection.workID(for: place), ids.contains(id) {
+                let active = window.store.projection.workID(for: place)
+                if let id = ancestor ?? active, ids.contains(id) {
                     if cursor == id { scroll.scrollTo(id) }
                     else { cursor = id }
                 }
@@ -214,6 +224,20 @@ struct WorkSidebarView: View {
         }
     }
 
+    private func select(_ entry: WorkTreeProjection.PortfolioRow, ordered ids: [WorkId]) {
+        let event = NSApplication.shared.currentEvent
+        let modifiers = event?.modifierFlags ?? []
+        cursor = entry.id
+        treeFocused = true
+        if event?.type == .leftMouseUp, event?.clickCount == 2, modifiers.intersection([.shift, .command]).isEmpty,
+           window.store.projection.isScope(entry.work) {
+            window.setScope(entry.id)
+        } else {
+            window.selectSidebarWork(entry.id, ordered: ids, extending: modifiers.contains(.shift),
+                                     toggling: modifiers.contains(.command))
+        }
+    }
+
     private func navigate(_ press: KeyPress, entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> KeyPress.Result {
         guard !entries.isEmpty,
               press.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
@@ -223,7 +247,13 @@ struct WorkSidebarView: View {
         case .upArrow: cursor = ids[max(0, index - 1)]
         case .downArrow: cursor = ids[min(ids.count - 1, index + 1)]
         case .leftArrow, .rightArrow:
-            if let next = window.moveHorizontally(in: entries, from: index, right: press.key == .rightArrow) {
+            let tree = window.store.projection
+            if press.key == .rightArrow, tree.isScope(entry.work) {
+                window.setScope(entry.id)
+            } else if press.key == .leftArrow, entry.depth == 0, entry.expanded != true, let scope = window.scope {
+                window.setScope(tree.scopeParent(of: scope))
+                cursor = scope
+            } else if let next = window.moveHorizontally(in: entries, from: index, right: press.key == .rightArrow) {
                 cursor = ids[next]
             }
         case .return, .space:
@@ -283,6 +313,8 @@ struct WorkSidebarHeader: View {
 private struct WorkSidebarRow: View {
     let window: WorkWindow
     let entry: WorkTreeProjection.PortfolioRow
+    let container: Bool
+    let containsSelection: Bool
     let keyboardCursor: Bool
     let select: () -> Void
     @Environment(\.palette) private var palette
@@ -290,68 +322,97 @@ private struct WorkSidebarRow: View {
 
     private var selected: Bool { window.canvas == .work(entry.id) }
     private var marked: Bool { window.isSelectedForTriage(entry.id) }
-    var body: some View {
-        TreeRow(entry.work.displayName, titleHelp: entry.work.displayHelp,
-                depth: entry.depth, expanded: entry.expanded,
-                selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
-                keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
-            sidebarStatus(entry.execution)
-        } facts: {
-            if let label = entry.disambiguator {
-                Text(label).metadataStyle(palette).lineLimit(1)
-            } else if let machine = entry.machine, machine != window.store.localMachineId {
-                ViewThatFits(in: .horizontal) {
-                    Text(window.store.machineName(machine))
-                        .metadataStyle(palette)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
+    private var remote: String? {
+        guard let machine = entry.machine, machine != window.store.localMachineId else { return nil }
+        return window.store.machineName(machine)
+    }
+
+    private var initiativeFacts: [MetaLine.Fact] {
+        let activity = entry.activity
+        var facts = activity.statusFacts
+        if activity.open > 0 { facts.append(.init("\(activity.open) open")) }
+        if let remote { facts.append(.init(remote)) }
+        return facts
+    }
+
+    @ViewBuilder private var row: some View {
+        if container {
+            RowChrome(raised: entry.work.isRepository, selected: selected || marked,
+                      highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
+                if entry.work.isRepository {
+                    let usage = window.store.usageByRepository[entry.id]
+                    PlaceRow(entry.title, facts: entry.activity.repositoryStatus(usage: usage),
+                             bars: usage?.series.hours24.bars ?? [])
+                        .help(entry.title)
+                } else {
+                    InitiativeRow(entry.title, facts: initiativeFacts) { sidebarStatus(entry.execution) }
+                        .help(entry.work.displayHelp)
+                }
+            } actions: { hover in
+                actions(hover)
+                if hover.isHovered || keyboardCursor {
+                    RexIconButton("chevron.right", "Scope to \(entry.title) (→)") { window.setScope(entry.id) }
                 }
             }
-        } actions: { hover in
-            if marked {
-                Image(systemName: "checkmark").font(Typography.meta)
-                    .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                    .accessibilityHidden(true)
-            } else {
-                attendance(hover)
-            }
-        }
-        .contextMenu {
-            ForEach(window.windowActions(for: .work(entry.id)), id: \.title) { action in
-                Button(action.title, action: action.perform)
-            }
-        }
-        .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in
-            let drops = providers.compactMap(WorkDrop.load)
-            guard !drops.isEmpty else { return false }
-            Task {
-                var failure: (any Error)?
-                var confirmation: Notice?
-                for drop in drops {
-                    do {
-                        try await window.stageDrop(try await drop.value, onto: entry.id)
-                        confirmation = window.notices.event
+        } else {
+            TreeRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth, expanded: entry.expanded,
+                    selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
+                    keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
+                sidebarStatus(entry.execution)
+            } facts: {
+                if let remote {
+                    ViewThatFits(in: .horizontal) {
+                        Text(remote).metadataStyle(palette).lineLimit(1).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
                     }
-                    catch { failure = error }
                 }
-                if let failure {
-                    let text = [confirmation?.text, failure.localizedDescription].compactMap { $0 }.joined(separator: " · ")
-                    window.notices.post(Notice(text, action: confirmation?.action))
-                }
+            } actions: { hover in
+                actions(hover)
             }
-            return true
         }
     }
 
-    @ViewBuilder private func attendance(_ hover: HoverFlag) -> some View {
-        let attended = window.store.isAttended(entry.id)
-        if hover.isHovered || keyboardCursor {
+    var body: some View {
+        row
+            .contextMenu {
+                ForEach(window.windowActions(for: .work(entry.id)), id: \.title) { action in
+                    Button(action.title, action: action.perform)
+                }
+            }
+            .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in
+                let drops = providers.compactMap(WorkDrop.load)
+                guard !drops.isEmpty else { return false }
+                Task {
+                    var failure: (any Error)?
+                    var confirmation: Notice?
+                    for drop in drops {
+                        do {
+                            try await window.stageDrop(try await drop.value, onto: entry.id)
+                            confirmation = window.notices.event
+                        }
+                        catch { failure = error }
+                    }
+                    if let failure {
+                        let text = [confirmation?.text, failure.localizedDescription].compactMap { $0 }.joined(separator: " · ")
+                        window.notices.post(Notice(text, action: confirmation?.action))
+                    }
+                }
+                return true
+            }
+    }
+
+    @ViewBuilder private func actions(_ hover: HoverFlag) -> some View {
+        if marked {
+            Image(systemName: "checkmark").font(Typography.meta)
+                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                .accessibilityHidden(true)
+        } else if hover.isHovered || keyboardCursor {
+            let attended = window.store.isAttended(entry.id)
             RexIconButton(attended ? "bell.slash" : "bell", window.store.attendanceHelp(entry.id)) {
                 window.store.setAttended(!attended, for: entry.id, notices: window.notices)
             }
             .disabled(window.triaging || !window.store.canSetAttended(entry.id))
-        } else if attended {
+        } else if window.store.isAttended(entry.id) {
             Image(systemName: "bell.fill")
                 .font(Typography.meta)
                 .foregroundStyle(palette.textTertiary)

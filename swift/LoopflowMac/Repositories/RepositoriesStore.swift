@@ -57,8 +57,7 @@ struct RepositoryStage {
         var rows = projection.portfolioRows(.init(attended: attended)).filter(\.work.isRepository).map { row in
             let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)
             let checkout = records.first { $0.machine == localMachine && $0.value.standing == .current }?.value.path
-            let title = row.work.displayName + (row.disambiguator.map { " (\($0))" } ?? "")
-            return RepositorySeat(id: row.id, title: title, activity: row.activity,
+            return RepositorySeat(id: row.id, title: row.title, activity: row.activity,
                                   usage: remaining.removeValue(forKey: row.id), registrations: records,
                                   checkout: checkout, explicitlyAdded: checkout.map(explicit.contains) == true)
         }
@@ -128,7 +127,6 @@ struct RepositoryStage {
 final class RepositoriesStore {
     let work: WorkStore
     let notices = NoticeCenter()
-    private(set) var usage = Reading<RepositoryUsageSeries>.loading
     private(set) var portfolio = Reading<Portfolio>.loading
     private(set) var harnesses = Reading<HarnessCatalog>.loading
     var settings: RepositorySettings?
@@ -163,15 +161,14 @@ final class RepositoriesStore {
         guard !changing else { return }
         generation += 1
         let request = generation
-        let now = UnixSeconds(rawValue: Int64(Date().timeIntervalSince1970))
         let transport = work.transport
-        async let series = usage.refreshed { try await transport.repositoryUsage(asOf: now) }
         async let membership = portfolio.refreshed { try await transport.portfolio() }
         async let catalog = harnesses.refreshed { try await transport.harnessCatalog() }
-        let next = await series
+        await work.refreshRepositoryUsage()
         guard request == generation, !Task.isCancelled else { return }
-        if let current = next.current { settle(stage(current, resettle: true).seats.map(\.id)) }
-        usage = next
+        if let current = work.repositoryUsage.current {
+            settle(stage(current, resettle: true).seats.map(\.id))
+        }
 
         let selection = await membership
         guard request == generation, !Task.isCancelled else { return }

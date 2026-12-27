@@ -518,6 +518,9 @@ private struct WorkSessionPane: View {
                     (presentation.isEndedHeadless || (focused && window.composer(for: selection).receipt != nil)) {
                     fallbackFooter
                 }
+                if workspace.focused == address, let work {
+                    WorkCrewDrawer(window: window, scope: work)
+                }
             }
         }
         .task(id: key) { await deck.transcripts.open(key, query: deck.query) }

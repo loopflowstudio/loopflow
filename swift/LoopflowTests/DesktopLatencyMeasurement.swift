@@ -300,6 +300,7 @@ final class DesktopLatencyMeasurement {
         }
 
         let attendance = workWindow.store.attendedWork
+        workWindow.setScope(workWindow.store.projection.scopeParent(of: trial.work))
         workWindow.reveal(trial.work)
         workWindow.reveal(trial.checkpointWork)
         let ordered = workWindow.sidebarEntries.map(\.id)

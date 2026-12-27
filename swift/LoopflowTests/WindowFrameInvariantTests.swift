@@ -8,6 +8,22 @@ import Testing
 @MainActor
 @Suite("Work window frame invariants")
 struct WindowFrameInvariantTests {
+    @Test(arguments: InterfaceDensity.allCases)
+    func crewUsesNoSpaceWhenEmptyAndScrollsAfterFiveRows(_ density: InterfaceDensity) {
+        func height(_ count: Int, expanded: Bool) -> CGFloat {
+            let drawer = CrewDrawer(Array(0..<count), id: \.self, facts: [.init("\(count) working")],
+                                    expanded: .constant(expanded)) { index in
+                CrewRow("Task \(index)", mark: .hollow, sentence: "Running tests.") {}
+            }
+            return NSHostingView(rootView: drawer.environment(\.interfaceDensity, density).frame(width: 400)).fittingSize.height
+        }
+        let header = density.rowHeight + Mark.hairline
+        #expect(height(0, expanded: true) == 0)
+        #expect(height(30, expanded: false) == header)
+        #expect(height(2, expanded: true) == header + 2 * density.rowHeight)
+        #expect(height(30, expanded: true) == header + 5 * density.rowHeight)
+    }
+
     @Test func repositoriesClearTheTitleBarWithOnlyOneStage() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

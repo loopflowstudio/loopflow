@@ -62,6 +62,8 @@ public struct MetaLine: View {
                     .font(fact.mono ? Typography.metaMono : Typography.meta)
                     .foregroundStyle(fact.tone?.ink(in: palette) ?? palette.textSecondary)
                     .lineLimit(1)
+                    .frameAnchor(.warningMark, enabled: fact.tone == .warning)
+                    .frameAnchor(.failureMark, enabled: fact.tone == .failure)
                 Text("·")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textTertiary)

@@ -38,7 +38,7 @@ public struct RepositoryCard: View {
                 }
                 if !status.isEmpty { MetaLine(status) }
                 if !bars.isEmpty {
-                    UsageButterfly(bars: bars, compact: true, label: total)
+                    UsageButterfly(bars: bars, size: .card, label: total)
                         .accessibilityHidden(true)
                         .padding(.top, Spacing.xs)
                 }

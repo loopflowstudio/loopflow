@@ -1,0 +1,1981 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[4/8] Write swift-version--58304C5D6DBC2206.txt
+[6/10] Compiling LoopflowDesign AgentsDrawer.swift
+[7/10] Emitting module LoopflowDesign
+[8/19] Compiling Loopflow ChatPageCard.swift
+[9/19] Compiling Loopflow ChatComposerView.swift
+[10/19] Compiling Loopflow SessionChatModel.swift
+[11/19] Compiling Loopflow ReviewComments.swift
+[12/19] Compiling Loopflow ReviewPageBridge.swift
+[13/19] Compiling Loopflow ChatComposerInputIOS.swift
+[14/19] Compiling Loopflow ChatComposerInputMac.swift
+[15/30] Compiling Loopflow ReviewPage.swift
+[16/30] Emitting module Loopflow
+[17/31] Compiling Loopflow ChatReadingInteraction.swift
+[18/31] Compiling Loopflow SharedFindPasteboardMac.swift
+[19/31] Compiling Loopflow ChatTimelineProjection.swift
+[20/31] Compiling Loopflow SessionContinuityController.swift
+[21/31] Compiling Loopflow ChatTurnDiffCard.swift
+[22/31] Compiling Loopflow HarnessModelSwitcherView.swift
+[23/31] Compiling Loopflow SessionChatView.swift
+[24/31] Compiling Loopflow TranscriptScroll.swift
+[25/31] Compiling Loopflow ChatTimelineRowViews.swift
+[26/31] Compiling Loopflow SessionLiveTailController.swift
+[27/31] Compiling Loopflow ChatSelectionCiteMac.swift
+[28/31] Compiling Loopflow ChatReadingControls.swift
+[29/143] Compiling LoopflowMobile TaskCheckout.swift
+[30/143] Compiling LoopflowMac GhosttyThemeConfiguration.swift
+[31/143] Compiling LoopflowMac NativeTextPalette.swift
+[32/143] Compiling LoopflowMobile SessionTranscriptCache.swift
+[33/143] Compiling LoopflowMobile SessionTranscriptStream.swift
+[34/143] Compiling LoopflowMobile TerminalLink.swift
+[35/143] Compiling LoopflowMobile MobileTaskList.swift
+[36/143] Compiling LoopflowMobile TaskFilesTree.swift
+[37/144] Compiling LoopflowMobile SessionOverview.swift
+[38/144] Compiling LoopflowMobile RemoteTaskObservation.swift
+[39/144] Compiling LoopflowMac LoopflowApp.swift
+[40/144] Compiling LoopflowMac MacLocalWaveAgentLauncher.swift
+[41/144] Compiling LoopflowMac AppTestMode.swift
+[42/144] Compiling LoopflowMac AppUpdater.swift
+[43/144] Compiling LoopflowMobile RemoteMobileClient.swift
+[44/144] Emitting module LoopflowMobile
+[45/144] Compiling LoopflowMobile SessionLinks.swift
+[46/144] Compiling LoopflowMac ThemeLibrary.swift
+[47/144] Compiling LoopflowMac DesktopShortcutStore.swift
+[48/144] Compiling LoopflowMac ChatShellRunner.swift
+[49/144] Compiling LoopflowMac AppearanceStore.swift
+[50/144] Compiling LoopflowMobile TerminalReplies.swift
+[51/144] Compiling LoopflowMac InteractionFrame.swift
+[52/144] Compiling LoopflowMac InteractionInput.swift
+[53/144] Compiling LoopflowMac LaunchJournal.swift
+[54/144] Compiling LoopflowMac Perf.swift
+[55/144] Compiling LoopflowMac ProcessEnvironment.swift
+[56/144] Compiling LoopflowMac RegistryQueryLocal.swift
+[57/149] Compiling LoopflowMac ResponseVisibility.swift
+[58/149] Compiling LoopflowMac ScopedSettingsModel.swift
+[59/149] Compiling LoopflowMac ServerClient.swift
+[60/149] Compiling LoopflowMac ServerConnection.swift
+[61/149] Compiling LoopflowMac SettingsProjects.swift
+[62/149] Compiling LoopflowMac SettingsUndo.swift
+[63/149] Compiling LoopflowMac AttentionNotificationService.swift
+[64/149] Compiling LoopflowMac DesktopPreferencesStore.swift
+[65/149] Compiling LoopflowMac DesktopSnapshotCache.swift
+[66/149] Compiling LoopflowMac LiveWorkTransport.swift
+[67/149] Compiling LoopflowMac WorkActions.swift
+[68/149] Compiling LoopflowMac WorkAgentsDrawer.swift
+[69/149] Compiling LoopflowMac RepositoriesWindowView.swift
+[70/149] Compiling LoopflowMac RepositoryCheckout.swift
+[71/149] Compiling LoopflowMac RepositoryGraph.swift
+[72/149] Compiling LoopflowMac RepositorySettings.swift
+[73/149] Compiling LoopflowMac RepositorySetup.swift
+[74/149] Compiling LoopflowMac RepositoryWaiting.swift
+[75/149] Compiling LoopflowMac SnapshotService.swift
+[76/149] Compiling LoopflowMac WaveOrigin.swift
+[77/149] Compiling LoopflowMac SessionChatCompletions.swift
+[78/149] Compiling LoopflowMac SessionChatStateStore.swift
+[79/149] Compiling LoopflowMac SessionTranscriptStore.swift
+[80/149] Compiling LoopflowMac KeyboardShortcutsView.swift
+[81/149] Compiling LoopflowMac MachineConnections.swift
+[82/149] Compiling LoopflowMac MachineFileAccess.swift
+[83/149] Compiling LoopflowMac MobileSettings.swift
+[84/149] Compiling LoopflowMac ScopedSettingRow.swift
+[85/149] Compiling LoopflowMac ScopedSettings.swift
+[86/149] Compiling LoopflowMac SettingsSearch.swift
+[87/149] Compiling LoopflowMac SettingsTargetPicker.swift
+[88/149] Compiling LoopflowMac SettingsWindow.swift
+[89/149] Compiling LoopflowMac TaskHTMLView.swift
+[90/149] Compiling LoopflowMac ThemeChooser.swift
+[91/149] Compiling LoopflowMac ThemeEditor.swift
+[92/149] Compiling LoopflowMac WorkMemoryView.swift
+[93/149] Compiling LoopflowMac WorkWindow.swift
+[94/149] Compiling LoopflowMac WorkWindowView.swift
+[95/149] Compiling LoopflowMac WorkWorkflowView.swift
+[96/149] Compiling LoopflowMac WorkspaceActionsView.swift
+[97/149] Compiling LoopflowMac resource_bundle_accessor.swift
+[98/149] Compiling LoopflowMac WorkFilesView.swift
+[99/149] Compiling LoopflowMac WorkOutlinerTable.swift
+[100/149] Compiling LoopflowMac WorkOutlinerView.swift
+[101/149] Compiling LoopflowMac WorkPalette.swift
+[102/149] Compiling LoopflowMac WorkPanes.swift
+[103/149] Compiling LoopflowMac WorkReview.swift
+[104/149] Compiling LoopflowMac WorkCanvasHost.swift
+[105/149] Compiling LoopflowMac WorkChangesView.swift
+[106/149] Compiling LoopflowMac WorkCheckpointDock.swift
+[107/149] Compiling LoopflowMac WorkCompanionStore.swift
+[108/149] Compiling LoopflowMac WorkDetailView.swift
+[109/149] Compiling LoopflowMac WorkDrop.swift
+[110/149] Compiling LoopflowMac ConfigurationScope.swift
+[111/149] Compiling LoopflowMac DesktopLog.swift
+[112/149] Compiling LoopflowMac DesktopPaths.swift
+[113/149] Compiling LoopflowMac DesktopVitals.swift
+[114/149] Compiling LoopflowMac ExitSignals.swift
+[115/149] Compiling LoopflowMac GhosttyKeyEvent.swift
+[116/149] Compiling LoopflowMac GhosttyManager.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[117/149] Compiling LoopflowMac GhosttyTerminalView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[118/149] Compiling LoopflowMac ProgramStatusCallback.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[119/149] Compiling LoopflowMac ProgramStatusObservation.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[120/149] Compiling LoopflowMac TerminalHyperlink.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[121/149] Compiling LoopflowMac TerminalSearchBar.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[122/149] Emitting module LoopflowMac
+[133/149] Compiling LoopflowMac OpenSourceLicenses.swift
+[134/149] Compiling LoopflowMac RepositoriesStore.swift
+[135/149] Compiling LoopflowMac WorkSidebarView.swift
+[136/149] Compiling LoopflowMac WorkStore.swift
+[137/149] Compiling LoopflowMac WorkTopBarView.swift
+[138/149] Compiling LoopflowMac WorkTreeProjection.swift
+[139/149] Compiling LoopflowMac WorkVisitLog.swift
+[140/149] Compiling LoopflowMac WorkReviewView.swift
+[141/149] Compiling LoopflowMac WorkRoutingMatrixView.swift
+[142/149] Compiling LoopflowMac WorkSessionComposerView.swift
+[143/149] Compiling LoopflowMac WorkSessionDeckView.swift
+[144/149] Compiling LoopflowMac WorkShellDock.swift
+[144/149] Write Objects.LinkFileList
+[145/149] Linking LoopflowMac
+[146/149] Applying LoopflowMac
+[148/259] Compiling LoopflowTests LocalServerFixture.swift
+[149/259] Compiling LoopflowTests LocalWaveAgentLauncherTests.swift
+[150/259] Compiling LoopflowTests MachineThemeAnswerTests.swift
+[151/259] Compiling LoopflowTests MarkdownReferenceTests.swift
+[152/259] Compiling LoopflowTests MobileConnectionLineTests.swift
+[153/259] Compiling LoopflowTests MobileControlConnectionTests.swift
+[154/259] Compiling LoopflowTests MobilePairingTests.swift
+[155/266] Compiling LoopflowTests RegistryQueryTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[156/266] Compiling LoopflowTests RepositoriesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[157/266] Compiling LoopflowTests ResponseVisibilityTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[158/266] Compiling LoopflowTests ServerClientTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[159/266] Compiling LoopflowTests ServerConnectionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[160/266] Compiling LoopflowTests ServerMessageOrderTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[161/266] Compiling LoopflowTests ServerPerformanceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/RepositoriesTests.swift:475:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+473 | 
+474 |     @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+475 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+476 |         let row = RepositoryCheckout(store: store, title: report.label, report: report)
+477 |         let host = NSHostingView(rootView: row)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[162/266] Compiling LoopflowTests AppAppearanceTests.swift
+[163/266] Compiling LoopflowTests AppBootstrapResourceTests.swift
+[164/266] Compiling LoopflowTests AppUpdatesTests.swift
+[165/266] Compiling LoopflowTests BuiltLf.swift
+[166/266] Compiling LoopflowTests CanvasLayoutPixelGridTests.swift
+[167/266] Compiling LoopflowTests ChatCatchUpDigestTests.swift
+[168/266] Compiling LoopflowTests ChatCheckpointTests.swift
+[169/266] Compiling LoopflowTests ChatControlFeedbackTests.swift
+[170/266] Compiling LoopflowTests ContextSettingsWorkflowTests.swift
+[171/266] Compiling LoopflowTests ContractFixtureTests.swift
+[172/266] Compiling LoopflowTests DTOFixtureTests.swift
+[173/266] Compiling LoopflowTests DesignCatalogSnapshotTests.swift
+[174/266] Compiling LoopflowTests DesignCatalogView.swift
+[175/266] Compiling LoopflowTests DesignDisciplineTests.swift
+[176/266] Compiling LoopflowTests DesignRatchetTests.swift
+[177/266] Compiling LoopflowTests DesktopAppDelegateReopenTests.swift
+[178/266] Compiling LoopflowTests MobilePanelDeckTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[179/266] Compiling LoopflowTests MobileReadyLiveTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[180/266] Compiling LoopflowTests MobileReadyTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[181/266] Compiling LoopflowTests MobileRemoteTaskWorkspaceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[182/266] Compiling LoopflowTests MobileSheetStackTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[183/266] Compiling LoopflowTests OffscreenSnapshot.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[184/266] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:593:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 591 |                                alsoVisible: String? = nil,
+ 592 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 593 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 594 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 595 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1009:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1007 |             return nil
+1008 |         }
+1009 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1010 |     }
+1011 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[185/266] Compiling LoopflowTests WorkAttentionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[186/266] Compiling LoopflowTests WorkCLIFixture.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[187/266] Compiling LoopflowTests WorkCanvasIdentityTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[188/266] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[189/266] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[190/266] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[191/266] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkCompanionTests.swift:382:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+380 | enum CompanionFixture {
+381 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+382 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+383 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+384 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopNavigationTests.swift:754:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+751 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+752 |             let provider = NSItemProvider()
+753 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+754 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+755 |                 return nil
+756 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:116:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+114 |             }
+115 | 
+116 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+117 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+118 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:601:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+599 |             defer { window.resignKey(); window.contentView = nil }
+600 |             window.makeKey()
+601 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+602 |             window.layoutIfNeeded()
+603 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:678:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+676 |             status.receive(.report(prompt), incarnation: status.incarnation)
+677 | 
+678 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+679 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+680 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkDesktopTests.swift:802:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+800 | 
+801 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+802 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+803 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+804 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[192/266] Compiling LoopflowTests WorkScopeTests.swift
+[193/266] Compiling LoopflowTests WorkSearchProjectionTests.swift
+[194/266] Compiling LoopflowTests WorkShellDockTests.swift
+[195/266] Compiling LoopflowTests WorkStoreTests.swift
+[196/266] Compiling LoopflowTests WorkWindowBehaviorTests.swift
+[197/266] Compiling LoopflowTests WorkflowStage.swift
+[198/266] Compiling LoopflowTests resource_bundle_accessor.swift
+[199/266] Compiling LoopflowTests TaskWorkspaceFixture.swift
+[200/266] Compiling LoopflowTests TerminalColorTests.swift
+[201/266] Compiling LoopflowTests TerminalFeedbackTests.swift
+[202/266] Compiling LoopflowTests TerminalHyperlinkTests.swift
+[203/266] Compiling LoopflowTests TerminalPolishTests.swift
+[204/266] Compiling LoopflowTests TerminalRepliesTests.swift
+[205/266] Compiling LoopflowTests TestHostTerminator.swift
+[206/266] Compiling LoopflowTests OpenSourceLicensesTests.swift
+[207/266] Compiling LoopflowTests OwnerStreamTests.swift
+[208/266] Compiling LoopflowTests PaneResizeTests.swift
+[209/266] Compiling LoopflowTests PendingChangesTests.swift
+[210/266] Compiling LoopflowTests ProgramStatusTests.swift
+[211/266] Compiling LoopflowTests ProofOfWorkTests.swift
+[212/266] Compiling LoopflowTests RawJSONTests.swift
+[213/266] Compiling LoopflowTests WorkFixtureTransport.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[214/266] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[215/266] Compiling LoopflowTests WorkPaletteShellTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[216/266] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[217/266] Compiling LoopflowTests WorkPanesTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[218/266] Compiling LoopflowTests WorkPortfolioTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[219/266] Compiling LoopflowTests WorkReviewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:84:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:85:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 87 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:86:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 85 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 86 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 87 |         #expect(rest == palette.surface)
+ 88 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkPaletteTests.swift:90:103: note: expanded code originates here
+ 80 | 
+ 81 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 82 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 83 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 84 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 88 |         #expect(hover == palette.surfaceMuted)
+ 89 |         #expect(press == palette.surfaceElement)
+ 90 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+ 91 |         #expect(0 < abs(hover.luminance - rest.luminance))
+ 92 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[220/266] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1041:24: warning: no calls to throwing functions occur within 'try' expression
+1039 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1040 |             }
+1041 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1042 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1043 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[221/266] Compiling LoopflowTests GhosttyTerminalInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[222/266] Compiling LoopflowTests HardwareKeyboardTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[223/266] Compiling LoopflowTests HarnessModelSwitcherTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[224/266] Compiling LoopflowTests InteractionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[225/266] Compiling LoopflowTests KeyboardShortcutsTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[226/266] Compiling LoopflowTests LaunchJournalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[227/266] Compiling LoopflowTests LiveWorkTransportTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/HardwareKeyboardTests.swift:18:17: warning: 'present' mutated after capture by sendable closure
+ 8 |     @Test func noticesRecheckWhetherAHardwareKeyboardIsAvailable() {
+ 9 |         let center = NotificationCenter()
+10 |         var present = false
+   |             `- note: variable defined here
+11 |         let observer = HardwareKeyboardObserver(center: center, probe: { present })
+   |                                                                        | `- note: capturing use
+   |                                                                        `- note: variable captured by sendable closure
+12 |         #expect(!observer.connected)
+13 |         present = true
+   :
+16 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+17 |         #expect(observer.connected) // A different keyboard is still coalesced.
+18 |         present = false
+   |                 `- warning: 'present' mutated after capture by sendable closure
+19 |         center.post(name: .GCKeyboardDidDisconnect, object: nil)
+20 |         #expect(!observer.connected)
+[228/266] Compiling LoopflowTests ChatCraftTests.swift
+[229/266] Compiling LoopflowTests ChatPageCardTests.swift
+[230/266] Compiling LoopflowTests ChatShellRunnerTests.swift
+[231/266] Compiling LoopflowTests ChatTimestampFormatterTests.swift
+[232/266] Compiling LoopflowTests ChatToolPresentationTests.swift
+[233/266] Compiling LoopflowTests ChatTurnDiffTests.swift
+[234/266] Compiling LoopflowTests ChromaBudgetTests.swift
+[235/266] Compiling LoopflowTests ConfigurationSettingsTests.swift
+[236/266] Compiling LoopflowTests DesktopCheckpointSteerTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[237/266] Compiling LoopflowTests DesktopLatencyMeasurement.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[238/266] Compiling LoopflowTests DesktopLogTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[239/266] Compiling LoopflowTests DesktopTerminalFixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[240/266] Compiling LoopflowTests DisplayTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[241/266] Compiling LoopflowTests Fixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[242/266] Compiling LoopflowTests FrameTiming.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[243/266] Compiling LoopflowTests GhosttyModifierInputTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[244/266] Compiling LoopflowTests ServerProtocolTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[245/266] Compiling LoopflowTests SessionActionFixtures.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[246/266] Compiling LoopflowTests SessionChatModelTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[247/266] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[248/266] Compiling LoopflowTests SessionConnectionProofTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[249/266] Compiling LoopflowTests SessionContinuityControllerTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[250/266] Compiling LoopflowTests SessionLinksTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/SessionChatViewTests.swift:1517:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1515 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1516 |         _ = NSApplication.shared
+1517 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1518 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1519 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[251/266] Compiling LoopflowTests SessionModifierInputTests.swift
+[252/266] Compiling LoopflowTests SessionOverviewTests.swift
+[253/266] Compiling LoopflowTests SessionTranscriptStoreTests.swift
+[254/266] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[255/266] Compiling LoopflowTests SessionTranscriptWindowTests.swift
+[256/266] Compiling LoopflowTests SettingsWorkflowTests.swift
+[257/266] Compiling LoopflowTests StateViewTests.swift
+[258/266] Compiling LoopflowTests ThemeTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[259/266] Compiling LoopflowTests ThemeWorkflowTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[260/266] Compiling LoopflowTests TwoMachines.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[261/266] Compiling LoopflowTests UninheritedPipeTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[262/266] Compiling LoopflowTests WaveOriginTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[263/266] Compiling LoopflowTests WindowFrameInvariantTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[264/266] Compiling LoopflowTests WorkAdmissionVerticalSliceTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/swift/LoopflowTests/WorkAdmissionVerticalSliceTests.swift:19:13: warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 17 |         let task = try #require(created["task"] as? [String: Any])
+ 18 |         let work = try #require(task["id"] as? String)
+ 19 |         let directory = fixture.repo.path
+    |             `- warning: initialization of immutable value 'directory' was never used; consider replacing with assignment to '_' or removing it [#no-usage]
+ 20 |         let request = RunAdmitRequest(creationId: "req-1", workId: work,
+ 21 |                                       flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
+[264/266] Write Objects.LinkFileList
+[265/266] Linking LoopflowSwiftPackageTests
+Build complete! (25.15s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✔ Test captureRequestedCatalog() passed after 15.165 seconds.
+✔ Suite "Design catalog snapshots" passed after 15.165 seconds.
+✔ Test run with 1 test in 1 suite passed after 15.165 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/companion-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/controls-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/foundations-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/frame-and-chrome-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/repositories-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/shelf-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/theme-contact-sheet-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/theme-contact-sheet-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-degraded-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/work-healthy-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/285706-carry-running-harness/.lf/scratch/screenshots/catalog/index.html

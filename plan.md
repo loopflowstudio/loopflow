@@ -129,12 +129,7 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 
 Passes 1–2 built in `23ee3e2848`. Rust and Swift contracts, storage, projection and schema passed 8 focused Rust and 5 Swift tests. The live Work and an isolated store copy both showed Codex · gpt-6.3-astra for this step. The installed server lacks `agent` so use fixtures for Desktop. The Studio Mac row in `WorkFixtureTransport.swift` already has a populated label.
 
-### Pass 3: Desktop `AgentRow`, catalog, screenshots & docs
-- Add `harness: String? = nil` to `AgentRow` (`swift/LoopflowDesign/Data/AgentsDrawer.swift`) with trailing `harness · machine` layout (`ViewThatFits` dropping `harness` whole under pressure, `machine` at `.layoutPriority(1)`, tooltip and VoiceOver carrying all facts).
-- Pass `harness: execution.agent?.label` in `swift/LoopflowMac/Work/WorkAgentsDrawer.swift`.
-- Update `DesignCatalogView.swift` (and `WorkFixtureTransport` if needed for realistic Desktop Agents screenshots) so catalog and app screenshots exercise harness-only, harness + remote Machine, no-harness, and tight 400 pt overflow rows.
-- Verify `docs/surfaces.md`, `docs/server.md`, `DESIGN.md`, and `rust/loopflow-model/README.md` still match the final implementation after screenshots.
-- Verify `WindowFrameInvariantTests`, render screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`), and inspect the Agents drawer PNGs across Loopflow Dark, Loopflow Light, and Terracotta.
+Pass 3 built in `7b232c0b7a`. Desktop AgentRow, catalog, accessibility and docs complete. Drawer navigation and both density frame checks passed. Inspected `.lf/scratch/screenshots/desktop-work-agents-expanded-wide-*.png` and `catalog/controls-*.png` across all three themes. At 400 pt the harness drops whole and Studio Mac stays visible.
 
 ## Deferred findings
 

@@ -15,3 +15,5 @@
 5. **Version skew:** Older peer Machines omitting `agent` fail to decode until upgraded (`Machines move together`); no `release/unreleased/` note needed since there is no manual upgrade step beyond updating `lf`.
 
 6. **Pass 1 fixtures.** The shared Machine fixture is a waiting checkpoint consumed by Desktop tests. Keep its agent null and use the attendance fixture for the populated running case. The three matches in step4_single_writer_e2e.rs are closure return types, so no literal needs updating.
+
+7. **Desktop layout.** Use ViewThatFits around the entire row label so SwiftUI measures the title and sentence before deciding whether the harness fits. The 400 pt catalog specimen retained the full Machine and dropped the long harness in both densities and all three themes. The installed server still lacks the new key, so the mounted navigation check and captures use WorkFixtureTransport.

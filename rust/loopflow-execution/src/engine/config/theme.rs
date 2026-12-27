@@ -2,6 +2,7 @@ use crate::observe;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+const DEFAULT_NAMES: [&str; 2] = ["Loopflow Light", "Loopflow Dark"];
 const MAX_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
@@ -20,9 +21,6 @@ pub struct ChosenThemeFile {
 }
 
 pub(super) fn chosen_files(value: Option<&str>) -> Vec<ChosenThemeFile> {
-    let Some(value) = value else {
-        return Vec::new();
-    };
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -62,11 +60,14 @@ fn names(text: &str) -> Vec<&str> {
     names
 }
 
-fn files(value: &str, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
-    let mut names = names(value);
+fn files(value: Option<&str>, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
+    let mut names = names(value.unwrap_or_default());
     names.retain(|name| !name.is_empty() && !name.starts_with('.'));
-    if names.is_empty() {
-        return Vec::new();
+    // Unset and failed sides can both draw a personal override of a default.
+    for name in DEFAULT_NAMES {
+        if !names.contains(&name) {
+            names.push(name);
+        }
     }
 
     // Only open exact directory entries. Send both sources so a malformed
@@ -116,13 +117,36 @@ mod tests {
     }
 
     #[test]
+    fn sends_default_overrides_once_even_without_a_declaration() {
+        let catalogue = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../swift/LoopflowDesign/Themes/Catalogue");
+        let personal = tempfile::tempdir().unwrap();
+        for name in DEFAULT_NAMES {
+            assert!(catalogue.join(name).is_file(), "{name}");
+            fs::write(personal.path().join(name), "custom").unwrap();
+        }
+        for value in [
+            None,
+            Some(""),
+            Some("Loopflow Light"),
+            Some("light:Folio,dark:Onxy"),
+        ] {
+            let sent = files(value, personal.path(), None);
+            assert_eq!(
+                sent.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+                DEFAULT_NAMES
+            );
+        }
+    }
+
+    #[test]
     fn sends_both_sources_once_for_the_selected_name() {
         let personal = tempfile::tempdir().unwrap();
         let ghostty = tempfile::tempdir().unwrap();
         fs::write(personal.path().join("Latte"), "saved").unwrap();
         fs::write(ghostty.path().join("Latte"), "import").unwrap();
         fs::write(ghostty.path().join("Other"), "unselected").unwrap();
-        let read = |value| files(value, personal.path(), Some(ghostty.path()));
+        let read = |value| files(Some(value), personal.path(), Some(ghostty.path()));
         let both = read("light:Latte,dark:Latte");
         assert_eq!(both.len(), 2);
         assert!(matches!(both[0].source, ThemeFileSource::Personal));
@@ -158,8 +182,8 @@ mod tests {
             "Huge",
             "max",
         ] {
-            assert!(files(name, &dir, None).is_empty(), "{name}");
+            assert!(files(Some(name), &dir, None).is_empty(), "{name}");
         }
-        assert_eq!(files("Max", &dir, None)[0].text.len(), MAX_BYTES);
+        assert_eq!(files(Some("Max"), &dir, None)[0].text.len(), MAX_BYTES);
     }
 }

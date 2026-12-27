@@ -34,7 +34,7 @@ struct ChatDraft: Equatable, Sendable {
     }
 }
 
-public enum ChatAttachment: Equatable, Sendable {
+public enum ChatAttachment: Codable, Equatable, Sendable {
     case shell(command: String, output: String, exitCode: Int32, truncated: Bool)
     case quote(text: String, source: ChatItemKey)
     case paste(String)

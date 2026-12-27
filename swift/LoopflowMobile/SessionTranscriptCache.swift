@@ -1,18 +1,6 @@
 import Foundation
 import Loopflow
 
-struct PendingSessionSteer: Codable, Equatable, Sendable {
-    let id: String
-    let body: String
-    let machineID: String
-    let sessionID: String
-    let task: String?
-    // Pending records from older versions used immediate delivery.
-    var delivery: SteerDeliveryMode?
-    // Absent on older records and on writes still awaiting a receipt.
-    var failed: Bool?
-}
-
 struct SessionTranscriptCache: Sendable {
     let machineID: String
     let tails: ChatTranscriptTailCache
@@ -24,27 +12,12 @@ struct SessionTranscriptCache: Sendable {
         self.support = support
     }
 
-    /// Display tails may be purged. An unsent draft or an uncertain write may not.
-    struct Draft: Codable, Equatable {
-        var text = ""
-        var pending: [PendingSessionSteer] = []
-    }
-
     var draftDirectory: URL {
         support.appending(path: "Loopflow/session-chat-\(Self.component(machineID))")
     }
 
-    func loadDraft(_ id: String) throws -> Draft {
-        let draft = try load(Draft.self, file: .chat(id)) ?? Draft()
-        var ids = Set<String>()
-        guard draft.pending.allSatisfy({ $0.sessionID == id && $0.machineID == machineID && ids.insert($0.id).inserted }) else {
-            throw RegistryQueryError("Invalid saved steers for this Machine and Session.")
-        }
-        return draft
-    }
-
-    func saveDraft(_ draft: Draft, sessionID: String) throws {
-        try save(draft, file: .chat(sessionID))
+    func draftURL(_ sessionID: String) -> URL {
+        draftDirectory.appending(path: File.chat(sessionID).name)
     }
 
     enum File {
@@ -71,18 +44,7 @@ struct SessionTranscriptCache: Sendable {
     }
 
     func save(_ value: some Encodable, file: File) throws {
-        let data = try JSONEncoder().encode(value)
-        var directory = draftDirectory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        #if os(iOS)
-        // Set this before publishing a protected file inside the directory.
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
-        try data.write(to: directory.appending(path: file.name), options: [.atomic, .completeFileProtection])
-        #else
-        try data.write(to: directory.appending(path: file.name), options: .atomic)
-        #endif
+        try saveSessionRecovery(value, to: draftDirectory.appending(path: file.name))
     }
 
     func forget() throws {

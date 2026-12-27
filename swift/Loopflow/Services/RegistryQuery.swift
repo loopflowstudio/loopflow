@@ -505,9 +505,9 @@ public struct RegistryQuery: Sendable {
         try watch(.sessionLiveTail(session: session, task: task, machine: machine))
     }
 
-    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String,
+    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?,
                                 machine: String? = nil) async throws -> SessionContinuity {
-        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, machine: machine)).decode()
+        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text, draftID: draftID, machine: machine)).decode()
     }
 
     public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat,
@@ -516,10 +516,11 @@ public struct RegistryQuery: Sendable {
     }
 
     public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
-                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String? = nil,
-                                      expectedDraftRevision: String? = nil) async throws -> SessionContinuity {
+                                      lastReadKey: TranscriptItemKey, machine: String? = nil, draft: String?, draftID: String?,
+                                      expectedDraftRevision: String?) async throws -> SessionContinuity {
         try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey,
-                                                 machine: machine, draft: draft, expectedDraftRevision: expectedDraftRevision)).decode()
+                                                 machine: machine, draft: draft, draftID: draftID,
+                                                 expectedDraftRevision: expectedDraftRevision)).decode()
     }
 
     public func watchMemory(directory: String, args: MemoryListArgs) throws -> ServerWatch<SubscriptionFrame<WorkMemoryReading>> {

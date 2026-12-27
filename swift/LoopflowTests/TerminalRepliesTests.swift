@@ -92,7 +92,7 @@ struct TerminalRepliesTests {
         #expect(restore().uncertain.map(\.address) == [shell])
         #expect(restore().draft(for: session) == "next")
         #expect(restore().draft(for: shell) == "next")
-        #expect(try cache().loadDraft("../session") == .init())
+        #expect(!FileManager.default.fileExists(atPath: cache().draftURL("../session").path))
     }
 
     @Test(arguments: [true, false])

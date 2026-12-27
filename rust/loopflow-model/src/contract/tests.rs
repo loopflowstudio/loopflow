@@ -217,22 +217,15 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
 
 #[test]
 fn continuity_timestamps_round_trip_as_unix_milliseconds() {
-    assert_contract::<SessionContinuity>(&json!({
-        "session_id": "session_00000000000000000000000000000001",
-        "machine_id": null,
-        "draft": {
-            "holder": {"id": "desktop", "device": "Mac"},
-            "char_count": 4,
-            "updated_at": 1796507000123_i64,
-            "revision": "draft-1"
-        },
-        "handoff": {
-            "from": {"id": "phone", "device": "iPhone"},
-            "last_read_key": {"source_gen": "source", "record_locator": "10", "part_ordinal": 0},
-            "handed_off_at": 1796507000789_i64
-        },
-        "claimed_draft_revision": null
-    }));
+    let mut wire: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/session_continuity.json"
+    ))
+    .unwrap();
+    assert_contract::<SessionContinuity>(&wire);
+    wire["machine_id"] = Value::Null;
+    wire["draft"]["updated_at"] = json!(1796507000123_i64);
+    wire["handoff"]["handed_off_at"] = json!(1796507000789_i64);
+    assert_contract::<SessionContinuity>(&wire);
 }
 
 #[test]

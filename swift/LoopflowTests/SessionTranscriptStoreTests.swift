@@ -7,7 +7,11 @@ import Testing
 @testable import LoopflowMac
 
 @MainActor
-struct SessionTranscriptStoreTests {
+final class SessionTranscriptStoreTests {
+    private let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
     @Test(arguments: [false, true])
     func sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst: Bool) async throws {
         let (transcript, pages) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
@@ -93,9 +97,111 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.draft == "Keep this draft")
     }
 
+    @Test(arguments: [false, true])
+    func relaunchAfterPhoneSendAndServerRestartKeepsOnlyLocalChanges(edited: Bool) async throws {
+        let machine = ContinuityMachine()
+        let identity = SessionTranscriptKey(machineId: nil, sessionId: machine.session, task: machine.route)
+        let query = machine.query(transcript: try frame(page(items: [message(1, "Before quitting")])))
+        let phone = machine.chat("iPhone")
+        defer { phone.controller.stop() }
+        let host = UUID()
+        let quote = ChatAttachment.quote(text: "Before quitting", source: key(1))
+        let original: String
+        do {
+            let registry = SessionTranscriptRegistry(directory: directory)
+            let mac = await registry.open(identity, query: query)
+            mac.activate(host)
+            mac.model.composerDraft = ChatDraft(text: "v1", attachments: [quote])
+            original = try #require(mac.model.draftID)
+            try await eventually {
+                phone.controller.remoteDraft?.id == original && mac.model.confirmedDraftRevision != nil
+            }
+            mac.deactivate(host)
+            if edited {
+                mac.model.draft = "v2"
+                registry.flush()
+            }
+        }
+        try await phone.controller.claimDraft()
+        await phone.model.submit { body, request, _ in
+            #expect(body == "v1" && request == original)
+            machine.admitted.insert(request)
+            return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
+        }
+        try await phone.controller.flushDraft()
+        try machine.restart()
+
+        let reopened = await SessionTranscriptRegistry(directory: directory).open(identity, query: query)
+        let restored = reopened.model
+        #expect(restored.draftID == original)
+        #expect(restored.composerDraft == ChatDraft(text: edited ? "v2" : "v1", attachments: [quote]))
+        reopened.activate(host)
+        defer { reopened.deactivate(host) }
+        try await eventually { restored.continuityNotice != nil }
+        #expect(restored.draft == (edited ? "v2" : ""))
+        #expect(restored.continuityNotice == (edited ? "An earlier version of this draft was already sent." : "This draft was already sent."))
+        #expect(restored.composerDraft.attachments == [quote])
+        #expect(restored.draftID != nil && restored.draftID != original)
+        if edited { try await eventually { machine.saves.last == "v2" } }
+    }
+
+    @Test func relaunchBeforeReceiptHasOnlyTheExactPendingRequest() async throws {
+        let identity = SessionTranscriptKey(machineId: "mini", sessionId: Self.session, task: Self.task)
+        let original = ChatDraft(text: "Check", attachments: [.paste("a snippet")])
+        let offline = registry()
+        let query = registry(change: { [directory] write, id in
+            #expect(write == .steerSend(target: .session(sessionId: Self.session), body: original.wire,
+                                        delivery: .afterTurn, work: Self.task, machine: "mini"))
+            let reopened = await SessionTranscriptRegistry(directory: directory).open(identity, query: offline)
+            try await MainActor.run {
+                #expect(reopened.model.composerDraft.isEmpty)
+                #expect(reopened.model.submissions.count == 1)
+                let pending = try #require(reopened.model.submissions.first)
+                #expect(pending.id == id && pending.body == original.wire && pending.delivery == .afterTurn)
+                guard case .unconfirmed = pending.state else { Issue.record("Missing pending request"); return }
+                #expect(!reopened.model.canResend(pending))
+            }
+            throw RegistryQueryError("Receipt lost")
+        })
+        let store = await SessionTranscriptRegistry(directory: directory).open(identity, query: query)
+        store.model.apply(.available(ChatTranscript(source: .read, session: TranscriptSession(
+            interactive: false, title: "Fixture", skill: nil, endedAt: nil, harness: "pi", model: "test", modelSwitch: nil))))
+        store.model.composerDraft = original
+        await store.model.submit(delivery: .afterTurn) { try await store.steer(body: $0, requestID: $1, delivery: $2) }
+        let submission = try #require(store.model.submissions.first)
+        #expect(submission.state == .unconfirmed(reason: "Receipt lost"))
+    }
+
+    @Test func unreadableDraftSurvivesBlurAndRetryMergesEditsOnItsOwnRoute() async throws {
+        let identity = SessionTranscriptKey(machineId: "mini", sessionId: "../session", task: "../task")
+        let files = directory.appending(path: "session-chat-drafts")
+        let url = identity.file(in: files)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: url)
+        let first = SessionTranscriptRegistry(directory: directory)
+        let store = await first.open(identity, query: registry())
+        let model = store.model
+        model.beginWaking()
+        model.draft = "new"
+        first.flush()
+        #expect(store.draftFile.warning != nil && !model.canSubmit)
+        #expect(try Data(contentsOf: url) == damaged)
+
+        try JSONEncoder().encode(SavedChatDraft(id: "old", text: "earlier")).write(to: url)
+        store.draftFile.retryStorage()
+        #expect(store.draftFile.warning == nil && model.canSubmit)
+        model.draft += " edit"
+        model.continuityController?.composerBlurred()
+        let reopened = SessionTranscriptRegistry(directory: directory)
+        let restored = await reopened.open(identity, query: registry())
+        #expect(restored.model.draft == "new\n\nearlier edit")
+        let local = SessionTranscriptKey(machineId: nil, sessionId: identity.sessionId, task: identity.task)
+        let other = await reopened.open(local, query: registry())
+        #expect(other.model.draft.isEmpty)
+    }
+
     @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
         let identity = SessionTranscriptKey(machineId: nil, sessionId: Self.session, task: Self.task)
         let first = SessionTranscriptRegistry(directory: directory)
         #expect(first.mode(for: identity) == nil)
@@ -194,8 +300,6 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
         let identity = SessionTranscriptKey(machineId: nil, sessionId: "../session", task: "../task")
         let state = SessionChatStateStore(directory: directory, key: identity)
         state.setPlace(key(1))
@@ -616,11 +720,15 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.submissions.first?.state == .saved(updated) }
     }
 
-    @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
+    @Test(arguments: [false, true])
+    func knownRejectionRestoresDraftAndDoesNotOfferResend(alreadySent: Bool) async throws {
         let data = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "session": sessionMetadata, "conversation": NSNull(),
         ])
         let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
+            if alreadySent {
+                throw ServerError(code: "invalid", message: "Conflict", data: .object(["reason": .string("idempotency_conflict")]))
+            }
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         })
         let store = makeStore(query)
@@ -632,7 +740,9 @@ struct SessionTranscriptStoreTests {
         store.model.draft = "Please try this"
         await store.model.submit { try await store.steer(body: $0, requestID: $1, delivery: $2) }
         let submission = try #require(store.model.submissions.first)
-        #expect(submission.state == .failed(reason: "The Machine is busy"))
+        let reason = alreadySent ? "This draft was already sent. Sending it again adds a second message." : "The Machine is busy"
+        #expect(submission.state == .failed(reason: reason))
+        #expect(store.model.draftID != submission.id)
         #expect(store.model.draft == "Please try this")
         #expect(!store.model.canResend(submission))
     }
@@ -643,7 +753,7 @@ struct SessionTranscriptStoreTests {
 
     private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
         let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)
-        return SessionTranscriptStore(key: key, query: query)
+        return SessionTranscriptStore(key: key, query: query, draftURL: directory.appending(path: "draft.json"))
     }
 
     private func registry(serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in throw RegistryQueryError("Unexpected read") },

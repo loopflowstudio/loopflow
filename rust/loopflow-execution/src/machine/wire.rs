@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 42 names repository selection RPCs repositories.get and repositories.set.
-pub const REVISION: u32 = 42;
-pub const MIN_REVISION: u32 = 42;
+/// Revision 43 carries draft identity across saves, handoffs and claims.
+pub const REVISION: u32 = 43;
+pub const MIN_REVISION: u32 = 43;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);
@@ -398,6 +398,8 @@ pub enum ServerOperation {
         seat: ContinuitySeat,
         text: DraftText,
         #[serde(deserialize_with = "Option::deserialize")]
+        draft_id: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Transfer the draft and return its text to the claiming install.
@@ -423,6 +425,8 @@ pub enum ServerOperation {
         last_read_key: TranscriptItemKey,
         #[serde(deserialize_with = "Option::deserialize")]
         draft: Option<DraftText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        draft_id: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         expected_draft_revision: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]

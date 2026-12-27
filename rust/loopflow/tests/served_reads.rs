@@ -898,10 +898,9 @@ fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
             .unwrap()
             .request_with_key(operation, "one")
             .unwrap_err();
-        assert_eq!(
-            err.downcast_ref::<Error>().unwrap().code,
-            ErrorCode::Invalid
-        );
+        let error = err.downcast::<Error>().unwrap();
+        assert_eq!(error.code, ErrorCode::Invalid);
+        assert_eq!(error.data.unwrap()["reason"], "idempotency_conflict");
     };
     replay_measured();
     replay_plain();
@@ -1809,11 +1808,11 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
 
 #[test]
 fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
-    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+    use loopflow_model::contract::{ContinuitySeat, DraftText, SteerTarget, TranscriptItemKey};
     use loopflow_model::id::LfSessionId;
     use serde_json::json;
 
@@ -1831,7 +1830,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     rusqlite::Connection::open(&database)
         .unwrap()
         .execute(
-            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
             [session.as_str()],
         )
         .unwrap();
@@ -1873,6 +1872,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         session_id: session.clone(),
         work_id: None,
         seat: seat.clone(),
+        draft_id: (!text.is_empty()).then(|| "draft".into()),
         text: DraftText(text.into()),
         machine: None,
     };
@@ -1912,16 +1912,18 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
         record_locator: "line:8".into(),
         part_ordinal: 2,
     };
-    let handoff = |session: LfSessionId| ServerOperation::SessionReadingHandoff {
-        session_id: session,
-        work_id: None,
-        seat: mac_seat.clone(),
-        last_read_key: anchor.clone(),
-        draft: None,
-        expected_draft_revision: None,
-        machine: None,
-    };
-    let stamped = mac.request(handoff(session.clone())).unwrap().result;
+    let handoff =
+        |session: LfSessionId, text: Option<&str>| ServerOperation::SessionReadingHandoff {
+            session_id: session,
+            work_id: None,
+            seat: mac_seat.clone(),
+            last_read_key: anchor.clone(),
+            draft_id: text.map(|_| "draft".into()),
+            draft: text.map(|text| DraftText(text.into())),
+            expected_draft_revision: None,
+            machine: None,
+        };
+    let stamped = mac.request(handoff(session.clone(), None)).unwrap().result;
     assert_eq!(reading(&mut phone, &stream), stamped);
     assert_eq!(reading(&mut mac, &mac_stream), stamped);
     assert_eq!(stamped["handoff"]["last_read_key"], json!(anchor));
@@ -1929,6 +1931,7 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
 
     let claimed = phone.request(claim(&phone_seat)).unwrap().result;
     assert_eq!(claimed["text"], text);
+    assert_eq!(claimed["continuity"]["draft"]["id"], "draft");
     assert_eq!(claimed["continuity"]["handoff"], stamped["handoff"]);
     assert_eq!(
         claimed["continuity"]["claimed_draft_revision"],
@@ -1972,7 +1975,10 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
             .code,
         ErrorCode::NotFound
     );
-    assert_eq!(error(mac.request(handoff(unknown))), ErrorCode::NotFound);
+    assert_eq!(
+        error(mac.request(handoff(unknown, None))),
+        ErrorCode::NotFound
+    );
     assert_eq!(store.revisions().unwrap(), revisions);
     assert!(store
         .command_answer("not-a-durable-write")
@@ -1982,12 +1988,60 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     drop(phone);
     drop(mac);
     drop(server);
-    let _restarted = Server::start(repo.path(), home.path());
+    let restarted = Server::start(repo.path(), home.path());
     let mut mac = connect();
     assert_eq!(mac.query(&query).unwrap().result, empty);
     assert_eq!(
         mac.request(set(&mac_seat, text)).unwrap().result["draft"]["holder"],
         json!(mac_seat)
+    );
+
+    let mut phone = connect();
+    let claimed = phone.request(claim(&phone_seat)).unwrap().result;
+    let stream = mac.subscribe(&query).unwrap();
+    assert_eq!(reading(&mut mac, &stream), claimed["continuity"]);
+    let send = Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.clone(),
+        },
+        body: text.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: None,
+    };
+    let key = claimed["continuity"]["draft"]["id"].as_str().unwrap();
+    let receipt = phone.request_with_key(&send, key).unwrap().result;
+    let cleared = reading(&mut mac, &stream);
+    assert!(cleared["draft"].is_null());
+    assert_eq!(
+        cleared["claimed_draft_revision"],
+        claimed["continuity"]["claimed_draft_revision"]
+    );
+
+    drop(phone);
+    drop(mac);
+    drop(restarted);
+    let _after_send = Server::start(repo.path(), home.path());
+    let mut mac = connect();
+    let late = handoff(session.clone(), Some("late edit"));
+    for operation in [set(&mac_seat, text), late] {
+        let error = mac
+            .request(operation)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.data.unwrap()["reason"], "draft_sent");
+        assert_eq!(mac.query(&query).unwrap().result, empty);
+    }
+    assert_eq!(mac.request_with_key(&send, key).unwrap().result, receipt);
+    assert_eq!(
+        store
+            .session_steers(session.as_str(), 0, 10)
+            .unwrap()
+            .items
+            .len(),
+        1
     );
 }
 

@@ -1182,7 +1182,12 @@ fn import_hub_page(
         let mut preserve_publication = tx.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
              SELECT ?1,'tasks',id,'pull_request' FROM tasks
-             WHERE id=?2 AND planning_pull_request IS NOT NULL",
+             WHERE id=?2 AND planning_pull_request IS NOT NULL
+               AND (?3 OR json_extract(planning_pull_request,'$.merged_at') IS NOT NULL)",
+        )?;
+        let mut preserve_follows = tx.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,'tasks',work_id,'follows' FROM work_follow_ups WHERE work_id=?2",
         )?;
         for record in records {
             let kind = record.id().kind();
@@ -1196,14 +1201,21 @@ fn import_hub_page(
             }
             let id = record.id().as_str();
             let cleared = clear.execute(params![repo, table, id])?;
-            if cleared != 0
-                && kind == Work
-                && !record
+            if cleared != 0 && kind == Work {
+                let publication = record.fields().iter().find_map(|field| match field {
+                    PlanField::PullRequest(pr) => Some(pr),
+                    _ => None,
+                });
+                if publication.is_none_or(|pr| pr.merged_at.is_none()) {
+                    preserve_publication.execute(params![repo, id, publication.is_none()])?;
+                }
+                if !record
                     .fields()
                     .iter()
-                    .any(|field| matches!(field, PlanField::PullRequest(_)))
-            {
-                preserve_publication.execute(params![repo, id])?;
+                    .any(|field| matches!(field, PlanField::Follows(_)))
+                {
+                    preserve_follows.execute(params![repo, id])?;
+                }
             }
         }
     }
@@ -1268,7 +1280,7 @@ fn apply_changes(
     Ok(skipped)
 }
 
-fn owner_belongs_elsewhere(
+pub(super) fn owner_belongs_elsewhere(
     conn: &Connection,
     repo: &str,
     table: &str,
@@ -2787,6 +2799,7 @@ mod tests {
                     &laptop,
                     task.as_str(),
                     &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                        merged_at: None,
                         url: format!("https://github.com/acme/repo/pull/{number}"),
                         number,
                         phase,
@@ -2962,6 +2975,118 @@ mod tests {
     }
 
     #[test]
+    fn review_fields_survive_pairing_and_edits_after_a_lost_reply() {
+        use loopflow_model::contract::{FollowUpKind, WorkFollows};
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        for edit_on_hub in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+            let (wave, task) = task(&hub, "linked");
+            let id = WorkId::parse(task.as_str()).unwrap();
+            let publication = |number, merged_at| {
+                PlanField::PullRequest(PublishedPullRequest {
+                    number,
+                    url: format!("https://github.com/a/b/pull/{number}"),
+                    phase: PublishedPrPhase::Merged,
+                    merged_at,
+                })
+            };
+            let follows = |kind| {
+                PlanField::Follows(WorkFollows {
+                    work_id: WorkId::parse(wave.as_str()).unwrap(),
+                    kind,
+                })
+            };
+            let save = |store: &SqliteStore, fields: &[PlanField]| {
+                store.save_work(&id, fields, None).unwrap();
+            };
+            let check = |expected: &[PlanField]| {
+                for store in [&hub, &laptop] {
+                    let fields =
+                        work_records::read(&store.conn.lock().unwrap(), "tasks", task.as_str())
+                            .unwrap();
+                    assert!(expected.iter().all(|f| fields.contains(f)), "{fields:?}");
+                }
+                assert_eq!(unsent(&laptop), 0);
+            };
+
+            save(&hub, &[publication(1, None)]);
+            exchange(&laptop, &hub);
+            laptop.forget_carrier().unwrap();
+            let local = [publication(1, Some(100)), follows(FollowUpKind::FollowUp)];
+            save(&laptop, &local);
+            exchange(&laptop, &hub);
+            check(&local);
+
+            save(
+                &laptop,
+                &[publication(2, None), follows(FollowUpKind::Revert)],
+            );
+            let sent = stage_upload(&laptop);
+            assert!(hub
+                .receive_plan_upload(REPO, &sent, &Default::default(), None)
+                .unwrap()
+                .is_empty());
+            let newer = [publication(2, Some(200)), follows(FollowUpKind::FollowUp)];
+            save(if edit_on_hub { &hub } else { &laptop }, &newer);
+            assert_eq!(stage_upload(&laptop), sent);
+            exchange(&laptop, &hub);
+            exchange(&laptop, &hub);
+            check(&newer);
+        }
+    }
+
+    #[test]
+    fn review_fields_reject_self_and_foreign_links_and_unmerged_timestamps() {
+        use loopflow_model::contract::{FollowUpKind, WorkFollows};
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let hub = machine(&dir, "hub");
+        let (_, task) = task(&hub, "invalid");
+        let foreign = crate::test_fixture::repository(&hub, "/foreign");
+        let link = |target| {
+            PlanField::Follows(WorkFollows {
+                work_id: WorkId::parse(target).unwrap(),
+                kind: FollowUpKind::Revert,
+            })
+        };
+        let pr = |phase| {
+            PlanField::PullRequest(PublishedPullRequest {
+                number: 1,
+                url: "https://github.com/a/b/pull/1".into(),
+                phase,
+                merged_at: Some(1),
+            })
+        };
+        for field in [
+            link(task.as_str()),
+            link(foreign.as_str()),
+            pr(PublishedPrPhase::Open),
+            pr(PublishedPrPhase::Abandoned),
+        ] {
+            assert!(matches!(
+                hub.save_work(
+                    &WorkId::parse(task.as_str()).unwrap(),
+                    std::slice::from_ref(&field),
+                    None
+                ),
+                Err(StoreError::InvalidData(_))
+            ));
+            let record = PlanRecord {
+                kind: Work,
+                id: task.as_str().into(),
+                fields: vec![field],
+            };
+            let refused = crate::test_fixture::upload(&hub, REPO, vec![record]).unwrap();
+            assert_eq!(refused.len(), 1);
+        }
+    }
+
+    #[test]
     fn the_first_hub_read_sends_the_publication_it_lacks() {
         use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
 
@@ -2972,6 +3097,7 @@ mod tests {
         laptop.forget_carrier().unwrap();
 
         let publication = |number| PublishedPullRequest {
+            merged_at: None,
             number,
             url: format!("https://github.com/fixture/repo/pull/{number}"),
             phase: PublishedPrPhase::Open,
@@ -3928,6 +4054,7 @@ mod tests {
             "end_reason",
             "superseded_by_id",
             "pull_request",
+            "follows",
             "remote_url",
             "setting_owner",
             "value",

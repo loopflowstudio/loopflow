@@ -67,6 +67,7 @@ const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
     ("personal_root_key_settings_usage_rollups", 3),
     ("usage_routing", 4),
     ("usage_hourly_rollups", 5),
+    ("work_follows_and_pr_merged_at", 6),
 ];
 
 pub fn catalog_planning_epoch() -> u32 {
@@ -806,6 +807,9 @@ fn apply_set_with_purpose(
             check_pending_plan_sync(conn, splits_settings)?;
         }
         conn.execute_batch(sql)?;
+        if migration_contains(migration, "work_follows_and_pr_merged_at") {
+            upgrade_frozen_publications(conn)?;
+        }
         convert_released_data(conn, migration.sql)?;
         backfill_known_checksums(conn, set)?;
         insert_applied_migration(build, conn, migration, &parent_history)?;
@@ -814,6 +818,48 @@ fn apply_set_with_purpose(
 
     validate_applied_checksums(conn, set)?;
     validate_applied_schema(build, conn, set, &applied_versions(conn)?)
+}
+
+// Keep the sequence and the v5 value even if the live PR has since changed.
+// A Hub that already applied the sequence will return its saved receipt.
+fn upgrade_frozen_publications(conn: &rusqlite::Connection) -> StoreResult<()> {
+    let mut query =
+        conn.prepare("SELECT repository_id,page FROM plan_outgoing WHERE page IS NOT NULL")?;
+    let pages = query
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (repo, raw) in pages {
+        let Ok(mut page) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let mut changed = false;
+        let Some(serde_json::Value::Array(records)) = page.get_mut("records") else {
+            continue;
+        };
+        for record in records {
+            let Some(serde_json::Value::Array(fields)) = record.get_mut("fields") else {
+                continue;
+            };
+            for field in fields {
+                if field["field"] == "pull_request"
+                    && field["value"].is_object()
+                    && field["value"].get("merged_at").is_none()
+                {
+                    field["value"]["merged_at"] = serde_json::Value::Null;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            conn.execute(
+                "UPDATE plan_outgoing SET page=?2 WHERE repository_id=?1",
+                rusqlite::params![repo, page.to_string()],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Convert stored rows whose shape a migration's SQL changes. Released
@@ -1825,7 +1871,7 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "usage_hourly_rollups";
+        let boundary = "work_follows_and_pr_merged_at";
         apply_before_migration(&observers(), &build(), &conn, boundary);
         // If boundaries ship in one batch, its ledger row marks all of them.
         let before = super::PLANNING_EPOCH_MIGRATIONS
@@ -1836,7 +1882,7 @@ mod tests {
             .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(5));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(6));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1844,7 +1890,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(5));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(6));
     }
 
     #[test]

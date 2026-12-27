@@ -479,9 +479,12 @@ impl SqliteStore {
             }
             .stored_result()?;
             if let Some(link) = &receipt.filing.follows {
-                tx.execute(
-                    "INSERT INTO work_follow_ups(work_id,follows_work_id,kind) VALUES (?1,?2,json_extract(?3,'$'))",
-                    params![task_id.as_str(),link.work_id,serde_json::to_string(&link.kind)?],
+                super::work_records::save_work(
+                    &tx,
+                    &loopflow_model::id::WorkId::parse(task_id.as_str())
+                        .map_err(|e| StoreError::InvalidData(e.to_string()))?,
+                    &[loopflow_model::plan::PlanField::Follows(link.clone())],
+                    None,
                 )?;
             }
             super::creation::insert_in(

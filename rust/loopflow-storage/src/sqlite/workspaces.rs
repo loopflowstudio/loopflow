@@ -427,6 +427,7 @@ impl SqliteStore {
                 &tx,
                 &TaskId::from_raw(owner),
                 PublishedPullRequest {
+                    merged_at: None,
                     number: github.number,
                     url: github.url.clone(),
                     phase: PublishedPrPhase::Open,
@@ -925,6 +926,7 @@ pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> Stor
 fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
     let github = pr.github()?;
     Some(PublishedPullRequest {
+        merged_at: None,
         number: github.number,
         url: github.url.clone(),
         phase: match pr.phase() {
@@ -1482,6 +1484,7 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<PublishedPullRequest>(&published).unwrap(),
             PublishedPullRequest {
+                merged_at: None,
                 number: github.number,
                 url: github.url.clone(),
                 phase: PublishedPrPhase::Open,

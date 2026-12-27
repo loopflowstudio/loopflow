@@ -1987,6 +1987,7 @@ mod tests {
                 &store,
                 task.as_str(),
                 &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                    merged_at: None,
                     url: URL.into(),
                     number: 7,
                     phase,

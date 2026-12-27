@@ -1,0 +1,8 @@
+{
+  "kind": "work",
+  "id": "task_11111111111111111111111111111111",
+  "fields": [
+    { "field": "follows", "value": { "work_id": "task_22222222222222222222222222222222", "kind": "revert" } },
+    { "field": "pull_request", "value": { "number": 2, "url": "https://github.com/a/b/pull/2", "phase": "merged", "merged_at": null } }
+  ]
+}

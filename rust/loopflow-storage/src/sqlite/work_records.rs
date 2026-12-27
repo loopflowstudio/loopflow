@@ -455,8 +455,9 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         short_name,issue_title,issue_description,planning_rank,
                         planning_assignee,planning_due_date,planning_deleted_at,planning_branch_name,
                         planning_state,COALESCE(abandoned_at,unixepoch(planning_completed_at)),
-                        abandon_reason,superseded_by_id,planning_pull_request,remote_url
-                 FROM tasks WHERE id=?1",
+                        abandon_reason,superseded_by_id,planning_pull_request,remote_url,
+                        f.follows_work_id,json_quote(f.kind)
+                 FROM tasks t LEFT JOIN work_follow_ups f ON f.work_id=t.id WHERE t.id=?1",
             )?;
             let mut rows = query.query([id])?;
             let row = rows.next()?.ok_or(StoreError::NotFound)?;
@@ -478,6 +479,12 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
             ];
             if let Some(pr) = row.get::<_, Option<String>>(13)? {
                 fields.push(PullRequest(serde_json::from_str(&pr)?));
+            }
+            if let Some(work_id) = row.get(15)? {
+                fields.push(Follows(loopflow_model::contract::WorkFollows {
+                    work_id,
+                    kind: serde_json::from_str(&row.get::<_, String>(16)?)?,
+                }));
             }
             Ok(fields)
         }
@@ -571,6 +578,7 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
 
 pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
     match field {
+        PlanField::Follows(link) => Some(&link.work_id),
         PlanField::Parent(id) | PlanField::SupersededBy(id) => id.as_ref(),
         PlanField::LinkOwner(id)
         | PlanField::SettingOwner(id)
@@ -825,8 +833,41 @@ pub(super) fn apply_work(
     let mut columns = BTreeMap::new();
     let mut changed = Vec::new();
     for field in fields.iter().filter(|field| !before.contains(field)) {
+        if let PullRequest(pr) = field {
+            if pr.merged_at.is_none()
+                && field!(before, PullRequest)
+                    .is_some_and(|old| old.same_publication(pr) && old.merged_at.is_some())
+            {
+                continue;
+            }
+        }
         changed.push(field.field());
         let column = match field {
+            Follows(link) => {
+                if link.work_id.as_str() == id {
+                    return Err(invalid("Work cannot follow itself"));
+                }
+                if origin == WriteOrigin::Local
+                    && super::plan_carriers::owner_belongs_elsewhere(
+                        conn,
+                        repo,
+                        "tasks",
+                        link.work_id.as_str(),
+                    )?
+                {
+                    return Err(invalid("Work belongs to another repository"));
+                }
+                conn.execute(
+                    "DELETE FROM work_follow_ups WHERE work_id=?1 AND follows_work_id<>?2",
+                    params![id, link.work_id],
+                )?;
+                conn.execute(
+                    "INSERT INTO work_follow_ups(work_id,follows_work_id,kind) VALUES (?1,?2,json_extract(?3,'$'))
+                     ON CONFLICT(work_id,follows_work_id) DO UPDATE SET kind=excluded.kind",
+                    params![id, link.work_id, serde_json::to_string(&link.kind)?],
+                )?;
+                continue;
+            }
             Parent(_) => "parent_task_id",
             ShortName(_) => "short_name",
             Title(_) => "issue_title",
@@ -998,6 +1039,11 @@ fn queue_work_changes(
                     planning_completed: i64::from(state.as_deref() == Some("completed")),
                     planning_completed_at: completed_at,
                 })
+            }
+            PlanField::PullRequest(pr)
+                if field!(before, PullRequest).is_some_and(|old| old.same_publication(pr)) =>
+            {
+                continue
             }
             PlanField::PullRequest(pr)
                 if pr.phase == loopflow_model::plan::PublishedPrPhase::Open

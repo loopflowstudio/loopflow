@@ -411,3 +411,65 @@ fn reconnect_twice(sender: Connection, hub: Connection, first_title: &str, pendi
             .is_empty());
     }
 }
+
+#[test]
+fn frozen_publication_retries_on_its_sequence_then_ships_known_review_facts() {
+    for lost_reply in [false, true] {
+        let (_dir, conn) = sender_before("work_follows_and_pr_merged_at");
+        let pr = |number| json!({"number":number,"url":format!("https://github.com/a/b/pull/{number}"),"phase":"merged"});
+        let hub = hub_after_lost_reply(&conn, "A", json!([]));
+        if lost_reply {
+            hub.execute(
+                "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
+                params![TASK, pr(2).to_string()],
+            )
+            .unwrap();
+        } else {
+            hub.execute("DELETE FROM plan_received", []).unwrap();
+            conn.execute("INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,github_url,merge_commit,merged_at,created_at,updated_at)
+                VALUES('pr_11111111111111111111111111111111',?1,1,'pr','branch','base',1,1,'https://github.com/a/b/pull/1','merged',123,1,1)",[TASK]).unwrap();
+        }
+        conn.execute(
+            "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
+            params![TASK, pr(1).to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO work_follow_ups(work_id,follows_work_id,kind,created_at)
+            VALUES(?1,'task_33333333333333333333333333333333','follow_up',1),(?1,?2,'revert',2)",
+            params![TASK, REPOSITORY],
+        )
+        .unwrap();
+        pair_with_hub(&conn);
+        freeze(&conn, "work", TASK, "pull_request", pr(1));
+        let sender = upgrade(conn);
+        let hub = upgrade(hub);
+        let scope = sender.plan_scope("/repo").unwrap().unwrap();
+        let (page, _) = sender
+            .stage_plan_upload("/repo", &scope, "hub", None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.sender_seq, 2);
+        assert!(
+            matches!(&page.records[0].fields[..], [PlanField::PullRequest(pr)] if pr.number==1 && pr.merged_at.is_none())
+        );
+        exchange(&sender, "/repo", &hub, "/repo");
+        exchange(&sender, "/repo", &hub, "/repo");
+        for store in [&sender, &hub] {
+            let conn = store.conn.lock().unwrap();
+            let (number,time,links): (u32, Option<i64>, String) = conn.query_row(
+                "SELECT json_extract(planning_pull_request,'$.number'),json_extract(planning_pull_request,'$.merged_at'),
+                    (SELECT group_concat(kind) FROM work_follow_ups WHERE work_id=?1) FROM tasks WHERE id=?1",
+                [TASK],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+            assert_eq!(links, "revert");
+            assert_eq!(
+                (number, time),
+                if lost_reply {
+                    (2, None)
+                } else {
+                    (1, Some(123))
+                }
+            );
+        }
+    }
+}

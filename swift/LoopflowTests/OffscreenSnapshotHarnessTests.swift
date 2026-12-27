@@ -747,6 +747,9 @@ struct OffscreenSnapshotHarnessTests {
                                             path: path, content: html, data: nil, state: .text,
                                             revision: "snapshot", readOnlyReason: nil, sizeBytes: UInt64(html.utf8.count))
                 let page = try #require(ReviewPage.read(file))
+                comments.syncPage(path: path, buildID: page.buildId, state: .object([:]),
+                                  items: ["#1 [Iterate] Task row — keep the reason beside the title"],
+                                  composites: [PageComposite(name: "task-row-marked.png", data: Data(count: 184_000))])
                 comments.select(["row"], for: try #require(page.controls.first), on: page)
                 let command = item(1, .tool(name: "exec", effect: .runs, status: .completed,
                     subject: .init(kind: .command, text: "lf page show \(path)"),

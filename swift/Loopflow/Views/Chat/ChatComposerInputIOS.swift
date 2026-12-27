@@ -56,7 +56,10 @@ struct ChatComposerControls: View {
 
     private func submit() {
         guard canSend && model.canSubmit(including: actions.reviewComments) else { return }
-        Task { await model.submit(delivery: busySendMode, including: actions.reviewComments, using: actions.steer) }
+        Task {
+            await model.submit(delivery: busySendMode, including: actions.reviewComments,
+                               attachImage: actions.attachImage, using: actions.steer)
+        }
     }
 }
 

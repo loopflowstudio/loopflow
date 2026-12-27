@@ -68,11 +68,30 @@ struct ReviewPage: Decodable {
         case buildId = "build_id"
     }
 
+    struct StampedImage: Decodable, Sendable {
+        let src: String
+        let path: String
+        let sha256: String
+        let mime: String
+    }
+
+    private static func stampData(in html: String) -> Data? {
+        guard let start = html.range(of: ReviewPageBridge.stamp)?.upperBound,
+              let end = html.range(of: "</script>", range: start..<html.endIndex)?.lowerBound else { return nil }
+        return Data(html[start..<end].utf8)
+    }
+
+    static func stampedImages(in html: String) -> [String: StampedImage] {
+        struct Manifest: Decodable { let images: [StampedImage] }
+        guard let data = stampData(in: html),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return [:] }
+        return Dictionary(manifest.images.map { ($0.src, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     static func read(_ file: TaskFileSnapshot) -> Self? {
         guard file.sizeBytes <= maxBytes, let html = file.content, html.utf8.count <= maxBytes,
-              let start = html.range(of: ReviewPageBridge.stamp)?.upperBound,
-              let end = html.range(of: "</script>", range: start..<html.endIndex)?.lowerBound,
-              let page = try? JSONDecoder().decode(Self.self, from: Data(html[start..<end].utf8)),
+              let data = stampData(in: html),
+              let page = try? JSONDecoder().decode(Self.self, from: data),
               page.path == file.path, !page.controls.isEmpty else { return nil }
         return page
     }

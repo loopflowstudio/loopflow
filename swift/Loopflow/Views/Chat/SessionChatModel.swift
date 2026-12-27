@@ -89,7 +89,8 @@ public final class SessionChatModel {
     }
     private(set) var imageError: String?
     private var imageImports: [Task<Void, Never>] = []
-    var isAttachingImage: Bool { !imageImports.isEmpty }
+    private var savingReviewID: String?
+    var isAttachingImage: Bool { savingReviewID != nil || !imageImports.isEmpty }
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -759,9 +760,36 @@ public final class SessionChatModel {
     }
 
     public func submit(delivery: SteerDeliveryMode = .immediate, including comments: ReviewComments? = nil,
-                       using steer: @escaping Steer) async {
+                       attachImage: SessionChatActions.AttachImage? = nil, using steer: @escaping Steer) async {
         guard canSubmit(including: comments) else { return }
-        var draft = composerDraft
+        let id = UUID().uuidString
+        let original = composerDraft
+        var draft = original
+        let images = comments?.composites ?? []
+        if let comments, !images.isEmpty {
+            guard let attachImage else {
+                imageError = "Marked images need a Session checkout."
+                return
+            }
+            let items = comments.items
+            savingReviewID = id
+            defer { if savingReviewID == id { savingReviewID = nil } }
+            do {
+                for image in images {
+                    let attachment = try await attachImage(.data(image.data, suggestedName: image.name))
+                    guard savingReviewID == id, !Task.isCancelled else { return }
+                    guard items == comments.items, original == composerDraft else {
+                        imageError = "Draft changed while saving images. Check the message and send again."
+                        return
+                    }
+                    draft.attachments.append(attachment)
+                }
+            } catch {
+                if savingReviewID == id { imageError = error.localizedDescription }
+                return
+            }
+        }
+        guard canSubmit(including: comments) else { return }
         let lineNotes = comments?.items.filter { $0.original != nil } ?? []
         comments?.insert { note in
             draft.text = ChatDraft.join(draft.text, note)
@@ -769,7 +797,7 @@ public final class SessionChatModel {
         }
         imageError = nil
         let hold = awaitingFirstLive != nil
-        let submission = Submission(id: UUID().uuidString, delivery: hold || isBusy ? delivery : .immediate,
+        let submission = Submission(id: id, delivery: hold || isBusy ? delivery : .immediate,
                                     draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
@@ -798,6 +826,7 @@ public final class SessionChatModel {
         shellError = nil
         imageImports.forEach { $0.cancel() }
         imageImports.removeAll()
+        savingReviewID = nil
         imageError = nil
         composerDraft = ChatDraft()
         stash = nil

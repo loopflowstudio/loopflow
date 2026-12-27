@@ -262,6 +262,113 @@ async fn repository_page_memory() {
     assert_eq!(private().body, "CLI revision");
 }
 
+fn capture_png() -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    ).unwrap()
+}
+
+#[test]
+fn page_build_pins_images_and_rejects_unservable_sources() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let scratch = repo.path().join(".lf/scratch");
+    fs::create_dir_all(&scratch).unwrap();
+    let png = capture_png();
+    let image = scratch.join("capture one.png");
+    fs::write(&image, &png).unwrap();
+    fs::write(repo.path().join("outside.png"), &png).unwrap();
+    symlink("../../outside.png", scratch.join("escape.png")).unwrap();
+    fs::write(scratch.join("bad.png"), &png[..24]).unwrap();
+    fs::write(
+        scratch.join("bad.jpg"),
+        b"\xff\xd8\xff\xc0\x00\x07\x08\x00\x01\x00\x01",
+    )
+    .unwrap();
+    fs::File::create(scratch.join("large.png"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    let build = |body: &str| {
+        fs::write(
+            scratch.join("demo.page.html"),
+            format!("<h1>Review</h1>\n{body}"),
+        )
+        .unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args([
+                "page",
+                "build",
+                ".lf/scratch/demo.page.html",
+                "--base",
+                "HEAD",
+            ])
+            .output()
+            .unwrap()
+    };
+    for src in [
+        "",
+        "missing.png",
+        "../../outside.png",
+        "escape.png",
+        "bad.png",
+        "bad.jpg",
+        "large.png",
+        "https://example.org/x",
+        "//example.org/x",
+        "file:///tmp/x",
+        image.to_str().unwrap(),
+    ] {
+        let result = build(&format!(r#"<img src="{src}">"#));
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("line 2: <img>"),
+            "{src}: {error}"
+        );
+    }
+    let alternate =
+        build(r#"<picture><source srcset="elsewhere"><img src="capture%20one.png"></picture>"#);
+    assert!(!alternate.status.success());
+    assert!(String::from_utf8_lossy(&alternate.stderr).contains("srcset"));
+    let body = r#"<img src="capture%20one.png" height="99" alt="Screenshot" SRC="unstamped.png">
+<img src="capture%20one.png"/><template><img src="missing"></template><img src="data:image/png;base64,AA==">"#;
+    let compile = || {
+        let result = build(body);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let html = fs::read_to_string(scratch.join("demo.html")).unwrap();
+        assert_eq!(
+            html.matches(r#"width="1" height="1" data-lf-src="capture%20one.png""#)
+                .count(),
+            2
+        );
+        assert!(html.contains(r#"alt="Screenshot""#));
+        assert!(!html.contains(r#"height="99""#));
+        assert!(!html.contains("unstamped.png"));
+        page_stamp(&html)
+    };
+    let stamp = compile();
+    assert_eq!(
+        stamp["images"],
+        serde_json::json!([{
+            "src":"capture%20one.png", "path":".lf/scratch/capture one.png",
+            "sha256":"431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460",
+            "width":1, "height":1, "mime":"image/png"
+        }])
+    );
+    // A new capture with unchanged layout must invalidate saved page marks.
+    use base64::Engine;
+    let replacement = base64::engine::general_purpose::STANDARD.decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+    ).unwrap();
+    fs::write(image, replacement).unwrap();
+    assert_ne!(compile()["build_id"], stamp["build_id"]);
+}
+
 #[test]
 fn loopback_serves_page_enforces_admission_and_steers_task() {
     let repo = TestRepo::new();
@@ -291,9 +398,15 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     // Build a page with a dock target and a declared action.
     let scratch = repo.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
+    let captures = repo.path().join(".lf/scratch");
+    fs::create_dir_all(&captures).unwrap();
+    let capture = captures.join("preview.png");
+    fs::write(&capture, capture_png()).unwrap();
+    fs::write(captures.join("private.png"), capture_png()).unwrap();
     let page = scratch.join("ship-review.html");
     let source = scratch.join("ship-review.page.html");
     fs::write(&source, r#"<h1>Ship review</h1>
+<img src="../.lf/scratch/preview.png">
 <button data-lf='{"kind":"work.create","title":"Declared follow-up"}'>File follow-up</button>
 <button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
 <button data-lf='{"kind":"machines.state","status":null}'>Machines</button>
@@ -421,6 +534,13 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .unwrap();
     let edited = reqwest::Url::parse(String::from_utf8(edited.stdout).unwrap().trim()).unwrap();
 
+    fs::write(scratch.join("plain.html"), "<p>Plain</p>").unwrap();
+    let plain = lf_cmd(repo.path(), home.path())
+        .args(["page", "show", "scratch/plain.html", "--print"])
+        .output()
+        .unwrap();
+    let plain = reqwest::Url::parse(String::from_utf8(plain.stdout).unwrap().trim()).unwrap();
+
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
     let parsed_url = reqwest::Url::parse(&url).unwrap();
     let port = parsed_url.port().unwrap();
@@ -455,12 +575,59 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             "nosniff"
         );
         assert_eq!(response.text().await.unwrap(), page_html);
-        for name in ["unrelated.html", "unrelated-link.html"] {
+        let image_url = parsed_url.join("../.lf/scratch/preview.png").unwrap();
+        let response = client.get(image_url.clone()).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.bytes().await.unwrap(), capture_png());
+        fs::write(&capture, b"changed after show").unwrap();
+        for name in ["unrelated.html", "unrelated-link.html", "../.lf/scratch/private.png", "../.lf/scratch/preview.png"] {
             let sibling_url = parsed_url.join(name).unwrap();
             let response = client.get(sibling_url).send().await.unwrap();
             assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
             assert!(response.text().await.unwrap().is_empty());
         }
+
+        let origin = parsed_url.origin().ascii_serialization();
+        let upload = |url: &reqwest::Url| {
+            let grant = url.path_segments().unwrap().next().unwrap();
+            client.post(format!("{origin}/{grant}/attachments?name=..%2Fpreview-marked"))
+                .header("content-type", "image/png")
+        };
+        for request in [
+            upload(&plain).header("origin", &origin),
+            upload(&edited).header("origin", &origin),
+            upload(&parsed_url),
+            upload(&parsed_url).header("origin", "https://evil.example"),
+            upload(&parsed_url).header("origin", &origin).header("host", "evil.example"),
+            upload(&parsed_url.join("/wrong/f/page").unwrap()).header("origin", &origin),
+        ] {
+            let denied = request.body(capture_png()).send().await.unwrap();
+            assert_eq!(denied.status(), 404);
+            assert!(denied.headers().get("access-control-allow-origin").is_none());
+            assert!(denied.bytes().await.unwrap().is_empty());
+        }
+        let unsupported = client.post(format!("{origin}/{token}/attachments?name=preview"))
+            .header("origin", &origin)
+            .header("content-type", "text/plain")
+            .body(capture_png()).send().await.unwrap();
+        assert_eq!(unsupported.status(), 415);
+        let post = |body| upload(&parsed_url).header("origin", &origin).body(body).send();
+        assert_eq!(post(b"plain".to_vec()).await.unwrap().status(), 400);
+        let mut oversized = capture_png();
+        oversized.resize(20 * 1024 * 1024 + 1, 0);
+        assert_eq!(post(oversized).await.unwrap().status(), 413);
+        assert!(!captures.join("attachments").exists());
+        let response = post(capture_png()).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let saved: serde_json::Value = response.json().await.unwrap();
+        let path = std::path::Path::new(saved["path"].as_str().unwrap());
+        assert_eq!(path.parent().unwrap(), captures.canonicalize().unwrap().join("attachments"));
+        assert!(path.file_name().unwrap().to_str().unwrap().starts_with("preview-marked-"));
+        assert_eq!(fs::read(path).unwrap(), capture_png());
+        assert_eq!(saved["byte_count"], capture_png().len());
 
         // Admission checks: missing Origin, foreign Origin, wrong Host, wrong token → 404.
         let ws_url = format!("ws://127.0.0.1:{port}/{token}/machine");
@@ -559,7 +726,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
                 "delivery": "immediate",
                 "work_id": null,
                 "machine": null,
-                "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
+                "body": format!("{}\n\n(1) `scratch/ship-review.html` #1 [Cut] `preview.png` pin x 0.20 y 0.55", path.display())
             },
             "idempotency_key": "req-page-steer-1"
         });

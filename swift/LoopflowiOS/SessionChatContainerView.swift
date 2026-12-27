@@ -49,7 +49,6 @@ struct SessionChatContainerView: View {
                                 showsComposer: stream.showsComposer, composerHeader: receiptHeader)
             }
         }
-        .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
     }
 
     private var receiptHeader: AnyView? {

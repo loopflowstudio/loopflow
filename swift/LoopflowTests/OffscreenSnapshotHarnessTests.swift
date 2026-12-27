@@ -70,6 +70,8 @@ struct OffscreenSnapshotHarnessTests {
         case children = "LoopflowMac.WorkWindowView · Brief children"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
+        case restoredDraft = "Loopflow.SessionChatView · Restored draft"
+        case sentDraft = "Loopflow.SessionChatView · Draft sent on another device"
         case picker = "Loopflow.HarnessModelPicker"
         case taskRows = "Loopflow.TaskRow + Loopflow.StateView"
         case checkpoint = "Loopflow.SessionChatView · Checkpoint"
@@ -198,7 +200,11 @@ struct OffscreenSnapshotHarnessTests {
             [Surface(group: "desktop", name: name, scene: scene, viewports: [("narrow", 520, 720)]),
              Surface(group: "mobile", name: name, scene: scene, viewports: phoneViewport)]
         }
-        static let detailed = [mobileChat, work, settings] + portfolio + repositories + cards + companion
+        static let detailed = [
+            mobileChat, work, settings,
+            Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
+            Surface(group: "desktop", name: "chat-sent-draft", scene: .sentDraft, viewports: [("narrow", 520, 720)])
+        ] + portfolio + repositories + cards + companion
         static let all = detailed + [
             workArea,
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
@@ -343,9 +349,9 @@ struct OffscreenSnapshotHarnessTests {
                                                           settings: .constant(.init()))
                         bitmap = try await renderMounted(view, press: checkout.press, visible: checkout.visible,
                                                          size: size, theme: theme, density: density)
-                    } else if let card = try Fixtures.card(for: surface.scene) {
+                    } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
-                                                         size: size, theme: theme, density: density)
+                                                         size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
@@ -443,6 +449,7 @@ struct OffscreenSnapshotHarnessTests {
         let view: SessionChatView
         let press: String?
         let visible: String
+        let alsoVisible: String?
     }
 
     private func renderPortfolio(_ view: WorkWindowView, row: String, size: NSSize, theme: ThemeDefinition,
@@ -680,7 +687,7 @@ struct OffscreenSnapshotHarnessTests {
                                   checkout: nil, personal: model)
         }
 
-        static func card(for scene: Scene) throws -> CardFixture? {
+        static func card(for scene: Scene) async throws -> CardFixture? {
             let model = SessionChatModel()
             let comments = ReviewComments()
             let conversation = ChatConversation(harness: "pi", agentSessionID: "snapshot-card")
@@ -691,7 +698,7 @@ struct OffscreenSnapshotHarnessTests {
             let request = item(0, .request(from: .person, body: ChatText("Review the waiting status on the Task row.")))
             func make(_ items: [ChatItem], checkpoint: Checkpoint? = nil, provenance: TranscriptTurnProvenance? = nil,
                       page: TaskFileSnapshot? = nil, interval: SessionTurnDiff? = nil, patch: TaskDiffSnapshot? = nil,
-                      press: String? = nil, visible: String) -> CardFixture {
+                      press: String? = nil, visible: String, alsoVisible: String? = nil) -> CardFixture {
                 let turn = ChatTurn(key: request.key, conversation: conversation, state: .ended,
                                     items: items, provenance: provenance)
                 let session = TranscriptSession(interactive: true, title: "Roadmap review", skill: nil,
@@ -717,11 +724,40 @@ struct OffscreenSnapshotHarnessTests {
                     )))
                 }
                 return CardFixture(view: SessionChatView(model: model, actions: actions, composerHeader: dock),
-                                   press: press, visible: visible)
+                                   press: press, visible: visible, alsoVisible: alsoVisible)
             }
 
             let decoder = JSONDecoder()
             switch scene {
+            case .restoredDraft, .sentDraft:
+                let quote = "The waiting reason is hidden."
+                let message = item(1, .message(body: ChatText(quote)))
+                let text = "Show the reason beside the Task title."
+                let draft = ChatDraft(text: text, attachments: [
+                    .quote(text: quote, source: message.key),
+                    .shell(command: "git status --short", output: " M TaskRow.swift", exitCode: 0, truncated: false)
+                ])
+                let id = "snapshot-draft"
+                model.restoreDraft(draft, id: id, revision: "confirmed")
+                if scene == .restoredDraft {
+                    #expect(model.composerDraft == draft)
+                    return make([request, message], visible: "Jump to quote: \(quote)",
+                                alsoVisible: "git status --short · Exit 0")
+                }
+                let sent = item(2, .request(from: .person, body: ChatText(text)))
+                let card = make([request, message, sent], visible: "This draft was already sent.",
+                                alsoVisible: "Jump to quote: \(quote)")
+                let machine = ContinuityMachine()
+                machine.admitted.insert(id)
+                let controller = SessionContinuityController(model: model, query: machine.query(), session: machine.session,
+                    task: machine.route, seat: ContinuitySeat(id: "desktop", device: "Mac"))
+                controller.start()
+                defer { controller.stop() }
+                try await eventually { controller.isAvailable }
+                try await controller.flushDraft()
+                #expect(model.composerDraft == ChatDraft(attachments: draft.attachments))
+                return card
+
             case .checkpoint:
                 let state = try decoder.decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
                 let existing = try #require(state.works.first?.checkpoints.first)

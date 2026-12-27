@@ -55,6 +55,7 @@ impl Entry {
     fn replace_draft(
         &mut self,
         seat: &ContinuitySeat,
+        id: Option<String>,
         text: DraftText,
         now: SystemTime,
     ) -> Result<Option<SessionDraft>, Error> {
@@ -71,7 +72,8 @@ impl Entry {
             ));
         }
         self.text = text;
-        Ok((!self.text.0.is_empty()).then(|| SessionDraft {
+        Ok(id.map(|id| SessionDraft {
+            id,
             holder: seat.clone(),
             char_count: self.text.0.chars().count() as u32,
             updated_at: unix_millis(now),
@@ -87,7 +89,7 @@ impl Entry {
 
 impl SessionContinuityStore {
     pub(crate) fn read(&self, session: &LfSessionId) -> Result<SessionContinuity, Error> {
-        let (entries, machine) = self.verified(session)?;
+        let (entries, machine) = self.verified(session, None)?;
         Ok(entries.get(session).map_or_else(
             || empty(session.clone(), machine),
             |entry| entry.state.borrow().clone(),
@@ -98,7 +100,7 @@ impl SessionContinuityStore {
         &self,
         session: LfSessionId,
     ) -> Result<watch::Receiver<SessionContinuity>, Error> {
-        let (mut entries, machine) = self.verified(&session)?;
+        let (mut entries, machine) = self.verified(&session, None)?;
         if let Some(entry) = entries.get(&session) {
             return Ok(entry.state.subscribe());
         }
@@ -114,15 +116,37 @@ impl SessionContinuityStore {
         &self,
         session: LfSessionId,
         seat: ContinuitySeat,
+        draft_id: Option<String>,
         text: DraftText,
     ) -> Result<SessionContinuity, Error> {
         validate_seat(&seat)?;
-        validate_draft(&text)?;
-        self.update(session, |entry, now| {
-            let draft = entry.replace_draft(&seat, text, now)?;
+        validate_draft(draft_id.as_deref(), Some(&text))?;
+        let verified = self.verified(&session, draft_id.as_deref())?;
+        Self::update(verified, session, |entry, now| {
+            let draft = entry.replace_draft(&seat, draft_id, text, now)?;
             entry.publish(now, |state| state.draft = draft);
             Ok(entry.state.borrow().clone())
         })
+    }
+
+    pub(super) fn clear_sent_draft(&self, session: &LfSessionId, key: &str) {
+        let mut entries = lock(&self.entries);
+        let Some(entry) = entries.get_mut(session) else {
+            return;
+        };
+        if entry
+            .state
+            .borrow()
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.id == key)
+        {
+            entry.text.0 = String::new();
+            entry.publish(SystemTime::now(), |state| state.draft = None);
+            if entry.is_empty() && entry.state.receiver_count() == 0 {
+                entries.remove(session);
+            }
+        }
     }
 
     pub(super) fn claim(
@@ -131,7 +155,8 @@ impl SessionContinuityStore {
         seat: ContinuitySeat,
     ) -> Result<SessionDraftClaim, Error> {
         validate_seat(&seat)?;
-        self.update(session, |entry, now| {
+        let verified = self.verified(&session, None)?;
+        Self::update(verified, session, |entry, now| {
             let mut draft = entry.state.borrow().draft.clone().ok_or_else(|| {
                 Error::new(ErrorCode::NotFound, "This Session has no draft to claim")
             })?;
@@ -157,19 +182,19 @@ impl SessionContinuityStore {
         session: LfSessionId,
         seat: ContinuitySeat,
         last_read_key: TranscriptItemKey,
+        draft_id: Option<String>,
         draft: Option<DraftText>,
         expected_draft_revision: Option<&str>,
     ) -> Result<SessionContinuity, Error> {
         validate_seat(&seat)?;
-        if let Some(text) = &draft {
-            validate_draft(text)?;
-        }
+        validate_draft(draft_id.as_deref(), draft.as_ref())?;
         if last_read_key.source_gen.len() > 512 || last_read_key.record_locator.len() > 512 {
             return Err(invalid(
                 "Transcript item key fields may hold up to 512 bytes",
             ));
         }
-        self.update(session, |entry, now| {
+        let verified = self.verified(&session, draft_id.as_deref())?;
+        Self::update(verified, session, |entry, now| {
             if draft.is_some() || expected_draft_revision.is_some() {
                 let state = entry.state.borrow();
                 if state.draft.as_ref().map(|draft| draft.revision.as_str())
@@ -179,7 +204,7 @@ impl SessionContinuityStore {
                 }
             }
             let metadata = draft
-                .map(|text| entry.replace_draft(&seat, text, now))
+                .map(|text| entry.replace_draft(&seat, draft_id, text, now))
                 .transpose()?;
             entry.publish(now, |state| {
                 if let Some(metadata) = metadata {
@@ -196,11 +221,10 @@ impl SessionContinuityStore {
     }
 
     fn update<T>(
-        &self,
+        (mut entries, machine): Verified<'_>,
         session: LfSessionId,
         update: impl FnOnce(&mut Entry, SystemTime) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let (mut entries, machine) = self.verified(&session)?;
         let now = SystemTime::now();
         prune(&mut entries, now);
         if let Some(entry) = entries.get_mut(&session) {
@@ -218,40 +242,61 @@ impl SessionContinuityStore {
         Ok(result)
     }
 
-    // No disk work under the continuity lock, and no repeat registry reads for
-    // tracked Sessions. An untouched Session's read doesn't allocate a slot.
-    fn verified(&self, session: &LfSessionId) -> Result<Verified<'_>, Error> {
+    // Tracked Sessions only need disk for a draft receipt. Release the lock
+    // during I/O. A concurrent send is still fenced at steer admission.
+    fn verified(
+        &self,
+        session: &LfSessionId,
+        draft_id: Option<&str>,
+    ) -> Result<Verified<'_>, Error> {
         let entries = lock(&self.entries);
-        if let Some(entry) = entries.get(session) {
-            let machine = entry.state.borrow().machine_id.clone();
-            return Ok((entries, machine));
+        let known = entries
+            .get(session)
+            .map(|entry| entry.state.borrow().machine_id.clone());
+        if draft_id.is_none() {
+            if let Some(machine) = known {
+                return Ok((entries, machine));
+            }
         }
         drop(entries);
-        if let Some(store) =
-            loopflow_execution::store::read_existing_registry().map_err(unavailable)?
-        {
-            if store
+
+        let store = loopflow_execution::store::read_existing_registry()
+            .map_err(unavailable)?
+            .ok_or_else(unknown_session)?;
+        if let Some(id) = draft_id {
+            if store.sqlite.is_steer_admitted(id).map_err(unavailable)? {
+                return Err(
+                    Error::new(ErrorCode::Conflict, "This draft was already sent.")
+                        .with(serde_json::json!({"reason": "draft_sent"})),
+                );
+            }
+        }
+        let machine = if let Some(machine) = known {
+            machine
+        } else {
+            store
                 .sqlite
                 .session(session.as_str())
                 .map_err(unavailable)?
-                .is_some()
-            {
-                let machine = match store.sqlite.saved_local_machine() {
-                    Ok(machine) => Some(machine.id),
-                    Err(
-                        StoreError::NotFound
-                        | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows),
-                    ) => None,
-                    Err(error) => return Err(unavailable(error)),
-                };
-                return Ok((lock(&self.entries), machine));
+                .ok_or_else(unknown_session)?;
+            match store.sqlite.saved_local_machine() {
+                Ok(machine) => Some(machine.id),
+                Err(
+                    StoreError::NotFound | StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows),
+                ) => None,
+                Err(error) => return Err(unavailable(error)),
             }
-        }
-        Err(Error::new(
-            ErrorCode::NotFound,
-            "No record of this Session on this Machine",
-        ))
+        };
+        drop(store);
+        Ok((lock(&self.entries), machine))
     }
+}
+
+fn unknown_session() -> Error {
+    Error::new(
+        ErrorCode::NotFound,
+        "No record of this Session on this Machine",
+    )
 }
 
 fn empty(session_id: LfSessionId, machine_id: Option<MachineId>) -> SessionContinuity {
@@ -284,11 +329,16 @@ fn prune(entries: &mut HashMap<LfSessionId, Entry>, now: SystemTime) {
     });
 }
 
-fn validate_draft(text: &DraftText) -> Result<(), Error> {
-    if text.0.len() > MAX_DRAFT_BYTES {
-        return Err(invalid("Draft exceeds 64 KiB"));
+fn validate_draft(id: Option<&str>, text: Option<&DraftText>) -> Result<(), Error> {
+    match (text.map_or(0, |text| text.0.len()), id) {
+        (0, None) => Ok(()),
+        (0, Some(_)) => Err(invalid(
+            "An empty or omitted draft requires a null draft_id",
+        )),
+        (bytes, _) if bytes > MAX_DRAFT_BYTES => Err(invalid("Draft exceeds 64 KiB")),
+        (_, Some(id)) if (1..=128).contains(&id.len()) => Ok(()),
+        _ => Err(invalid("Draft ID must contain 1–128 bytes")),
     }
-    Ok(())
 }
 
 fn admit(
@@ -333,11 +383,44 @@ fn invalid(message: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use loopflow_execution::journal::TestLedgerGuard;
+    use loopflow_execution::store::{default_db_path, opening::open_ephemeral};
+
+    fn registered_session() -> (TestLedgerGuard, LfSessionId) {
+        let ledger = TestLedgerGuard::new();
+        let session = LfSessionId::from("session_00000000000000000000000000000001");
+        open_ephemeral(&default_db_path()).unwrap().test_session(
+            session.as_str(),
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        (ledger, session)
+    }
+
+    #[test]
+    fn draft_id_is_present_only_with_text_and_bounded_in_bytes() {
+        let text = DraftText("private".into());
+        let empty = DraftText(String::new());
+        for (id, draft) in [
+            (None, Some(&text)),
+            (Some(""), Some(&text)),
+            (Some("draft"), None),
+            (Some("draft"), Some(&empty)),
+            (Some("é".repeat(65).as_str()), Some(&text)),
+        ] {
+            assert_eq!(
+                validate_draft(id, draft).unwrap_err().code,
+                ErrorCode::Invalid
+            );
+        }
+        validate_draft(Some(&"é".repeat(64)), Some(&text)).unwrap();
+        validate_draft(None, Some(&empty)).unwrap();
+        validate_draft(None, None).unwrap();
+    }
 
     #[test]
     fn claimed_revision_outlasts_the_cleared_draft_until_idle_prune() {
         let store = SessionContinuityStore::default();
-        let session = LfSessionId::from("session_00000000000000000000000000000001");
+        let (_ledger, session) = registered_session();
         let mac = ContinuitySeat {
             id: "mac".into(),
             device: "Mac".into(),
@@ -346,24 +429,32 @@ mod tests {
             id: "phone".into(),
             device: "iPhone".into(),
         };
-        lock(&store.entries).insert(
-            session.clone(),
-            Entry::new(session.clone(), None, SystemTime::now()),
-        );
         let saved = store
-            .set(session.clone(), mac, DraftText("private".into()))
+            .set(
+                session.clone(),
+                mac,
+                Some("draft".into()),
+                DraftText("private".into()),
+            )
             .unwrap()
             .draft
             .unwrap();
-        let claimed = store.claim(session.clone(), phone.clone()).unwrap();
+        let claimed = store.claim(session.clone(), phone).unwrap();
         assert_eq!(
             claimed.continuity.claimed_draft_revision.as_ref(),
             Some(&saved.revision)
         );
-        assert_ne!(claimed.continuity.draft.unwrap().revision, saved.revision);
-        let cleared = store
-            .set(session.clone(), phone, DraftText(String::new()))
-            .unwrap();
+        let transferred = claimed.continuity.draft.as_ref().unwrap();
+        assert_eq!(transferred.id, saved.id);
+        assert_ne!(transferred.revision, saved.revision);
+        let mut watch = store.subscribe(session.clone()).unwrap();
+        store.clear_sent_draft(&session, "different");
+        assert!(!watch.has_changed().unwrap());
+        store.clear_sent_draft(&session, &saved.id);
+        assert!(watch.has_changed().unwrap());
+        let cleared = watch.borrow_and_update().clone();
+        drop(watch);
+        assert!(lock(&store.entries)[&session].text.0.is_empty());
         assert!(cleared.draft.is_none());
         assert_eq!(cleared.claimed_draft_revision, Some(saved.revision));
         assert_eq!(*store.subscribe(session.clone()).unwrap().borrow(), cleared);
@@ -377,7 +468,7 @@ mod tests {
     #[test]
     fn idle_draft_expires_without_breaking_its_live_watch() {
         let store = SessionContinuityStore::default();
-        let session = LfSessionId::from("session_00000000000000000000000000000001");
+        let (_ledger, session) = registered_session();
         let old = SystemTime::now() - IDLE_TTL;
         let entry = Entry::new(session.clone(), None, old);
         let mut watch = entry.state.subscribe();
@@ -388,7 +479,12 @@ mod tests {
         };
         let text = "private 🦊".to_owned();
         let saved = store
-            .set(session.clone(), seat.clone(), DraftText(text.clone()))
+            .set(
+                session.clone(),
+                seat.clone(),
+                Some("draft".into()),
+                DraftText(text.clone()),
+            )
             .unwrap();
         assert_eq!(saved.draft.as_ref().unwrap().char_count, 9);
         assert_eq!(*watch.borrow_and_update(), saved);
@@ -401,7 +497,9 @@ mod tests {
         assert!(watch.has_changed().unwrap());
         assert_eq!(*watch.borrow_and_update(), empty(session.clone(), None));
         assert!(lock(&store.entries)[&session].text.0.is_empty());
-        let reopened = store.set(session.clone(), seat, DraftText(text)).unwrap();
+        let reopened = store
+            .set(session.clone(), seat, Some("draft".into()), DraftText(text))
+            .unwrap();
         assert_eq!(*watch.borrow_and_update(), reopened);
     }
 

@@ -27,8 +27,7 @@ final class SessionChatStateStore {
     @ObservationIgnored private(set) var savedAt: Date
 
     init(directory: URL, key: SessionTranscriptKey) {
-        url = directory.appendingPathComponent(key.route, isDirectory: true)
-            .appendingPathComponent(SessionTranscriptKey.routeComponent(key.sessionId) + ".json", isDirectory: false)
+        url = key.file(in: directory)
         let saved = Self.load(from: url)
         mode = saved?.mode
         place = saved?.place

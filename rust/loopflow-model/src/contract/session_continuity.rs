@@ -17,6 +17,8 @@ pub struct ContinuitySeat {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionDraft {
+    /// Stable across edits and claims. The sending seat uses this as its steer key.
+    pub id: String,
     pub holder: ContinuitySeat,
     pub char_count: u32,
     /// Unix time in milliseconds.

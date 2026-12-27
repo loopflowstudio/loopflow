@@ -155,6 +155,17 @@ fn record_in(
 }
 
 impl SqliteStore {
+    /// A gateway reservation alone does not prove the owning Machine saved a steer.
+    pub fn is_steer_admitted(&self, key: &str) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM creation_receipts
+             WHERE request_id=?1 AND kind=?2 AND milestone IN ('saved','complete'))",
+            params![slot(key), KIND],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Check even a different operation kind against a previously admitted steer.
     pub fn steer_record(
         &self,
@@ -256,9 +267,11 @@ mod tests {
             .unwrap();
         match (saved, sent, winner) {
             (Ok(steer), Err(StoreError::Stale(_)), SteerRecord::Saved(answer)) => {
+                assert!(gateway.is_steer_admitted("race").unwrap());
                 assert_eq!(answer.receipt.steer_id, steer.id)
             }
             (Err(StoreError::Stale(_)), Ok(()), SteerRecord::Dispatch(pin)) => {
+                assert!(!local.is_steer_admitted("race").unwrap());
                 assert_eq!(pin.destination, dispatch.destination);
                 assert!(local
                     .session_steers(session, 0, 2)
@@ -340,7 +353,9 @@ mod tests {
             .unwrap()
             .execute_batch("DROP TRIGGER fail_receipt")
             .unwrap();
+        assert!(!other.is_steer_admitted("retry").unwrap());
         let id = send(&comment).unwrap().unwrap();
+        assert!(other.is_steer_admitted("retry").unwrap());
         assert!(store
             .creation_receipt(&request.0.request_id)
             .unwrap()
@@ -375,6 +390,8 @@ mod tests {
         };
         first.receipt.delivery.sentence = "First answer".into();
         store.complete_steer(&request, first).unwrap();
+        assert!(other.is_steer_admitted("retry").unwrap());
+        assert!(!other.is_steer_admitted("different").unwrap());
         let winner = other.complete_steer(&request, saved).unwrap();
         assert_eq!(winner.receipt.delivery.sentence, "First answer");
     }

@@ -666,7 +666,7 @@ private struct WorkSessionPane: View {
             retry: transcript.retry,
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
-            openDeepLink: { window.openDeepLink($0, using: query) },
+            openLink: openLink,
             reviewComments: work.map(deck.reviewComments),
             readPage: files.map { files in
                 { path, maxBytes in
@@ -752,6 +752,11 @@ private struct WorkSessionPane: View {
         return path
     }
 
+    private func openLink(_ link: TerminalHyperlink) {
+        window.openLink(link, in: selection, machine: address.machine,
+                        workspace: presentation.reading?.workspaceId, query: deck.query)
+    }
+
     private func openReference(_ reference: MarkdownReference) {
         switch reference {
         case .task(let id):
@@ -763,17 +768,13 @@ private struct WorkSessionPane: View {
             if let url = link.url { window.openDeepLink(url, using: deck.query) }
         case .pullRequest(let number):
             if let pr = checkout?.pullRequest, pr.number.map(UInt64.init) == number,
-               let url = pr.url.flatMap(URL.init(string:)) {
-                NSWorkspace.shared.open(url)
+               let target = pr.url {
+                openLink(TerminalHyperlink(target: target))
             } else {
                 window.notices.post(Notice("No pull request link is available for #\(number)."))
             }
         case .file(let path, let line):
-            do {
-                let destination = try window.store.fileAddress(in: selection, machine: address.machine,
-                    checkout: checkout, path: path, line: line)
-                window.navigate(to: destination)
-            } catch { window.notices.post(Notice(error.localizedDescription)) }
+            openLink(TerminalHyperlink(path: path, line: line))
         }
     }
 
@@ -790,10 +791,7 @@ private struct WorkSessionPane: View {
                         }
                     },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
-                    onOpenLink: {
-                        window.openTerminalLink($0, in: selection, machine: address.machine,
-                                               workspace: presentation.reading?.workspaceId, query: deck.query)
-                    })
+                    onOpenLink: openLink)
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)
@@ -876,8 +874,8 @@ struct WorkSessionHeader: View {
 }
 
 extension WorkWindow {
-    func openTerminalLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
-                          workspace: WorkspaceId?, query: RegistryQuery) {
+    func openLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
+                  workspace: WorkspaceId?, query: RegistryQuery) {
         switch link {
         case .defaultApp(let url):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
@@ -888,7 +886,7 @@ extension WorkWindow {
         case .file(let file):
             do {
                 let checkout = store.activeCheckout(machine: machine, workspace: workspace)
-                try openTerminalFile(file, in: place, machine: machine, checkout: checkout) {
+                try openFileLink(file, in: place, machine: machine, checkout: checkout) {
                     NSWorkspace.shared.activateFileViewerSelecting([$0])
                 }
             } catch { notices.post(Notice(error.localizedDescription)) }

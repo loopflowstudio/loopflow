@@ -475,7 +475,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw, replyTitle: replyTitle, openLink: openTerminalLink) {
+                TerminalView(link: raw, replyTitle: replyTitle, openLink: links.open) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -499,7 +499,14 @@ struct TaskWorkspaceView: View {
                             Text(verbatim: sentence).font(Typography.meta)
                         }
                         if detail.brief.isEmpty { StateView("No brief yet") }
-                        else { MarkdownBlocks(source: detail.brief).textSelection(.enabled) }
+                        else {
+                            MarkdownBlocks(source: detail.brief)
+                                .textSelection(.enabled)
+                                .environment(\.openURL, OpenURLAction { url in
+                                    links.open(TerminalHyperlink(url: url))
+                                    return .handled
+                                })
+                        }
                         if row?.primaryRun != nil {
                             Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
                         }
@@ -552,7 +559,7 @@ struct TaskWorkspaceView: View {
             } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link, replyTitle: replyTitle, openLink: openTerminalLink) {
+                TerminalView(link: link, replyTitle: replyTitle, openLink: links.open) {
                     terminal.close()
                     deck.mode = .changes
                 }
@@ -560,41 +567,22 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func openTerminalLink(_ link: TerminalHyperlink) {
-        switch link {
-        case .file(let file):
-            guard let workspace else {
-                feed.notices.post(Notice("No Workspace yet.", key: "terminal-link"))
-                return
+    private var links: MobileLinks {
+        let files: MobileLinks.Files = workspace.map { workspace in
+            .workspace(checkout: workspace.worktree) { page in
+                if inSheet { sheet.push(page) }
+                else { sheet.present(page) }
             }
-            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace.worktree,
-                                                   line: file.line) else {
-                feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
-                return
-            }
-            sheet.present(page)
-        case .work(let url):
-            openDeepLink(url)
-        case .defaultApp(let url):
-            feed.notices.post(Notice(terminalLink: url) { [openURL] in openURL($0) })
-        case .externalScheme(let url):
-            feed.notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "terminal-link"))
-        case .refused(let reason):
-            feed.notices.post(Notice(reason, key: "terminal-link"))
-        }
+        } ?? .unavailable("No Workspace yet.")
+        return MobileLinks(notices: feed.notices, files: files, openWork: openDeepLink,
+                           leave: { [openURL] in openURL($0) })
     }
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
-        let details = _details
-        let initialDirectory = task.workspace?.worktree
-        return SessionChatContainerView(feed: feed, stream: stream, session: seed,
-            machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
-            directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
+        SessionChatContainerView(feed: feed, stream: stream, session: seed,
+            machine: row?.owner ?? workspace?.machineId,
             pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
-            openFile: { page in
-                if inSheet { sheet.push(page) }
-                else { sheet.present(page) }
-            }, openDeepLink: openDeepLink, reviewComments: reviewComments,
+            links: links, reviewComments: reviewComments,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)
             },
@@ -628,6 +616,9 @@ struct TaskWorkspaceView: View {
         case .headlessSession(let session):
             if let sheetStream {
                 chat(sheetStream, seed: session.transcriptSession, visible: true)
+                    .overlay(alignment: .top) {
+                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)
+                    }
                     .id(session.id)
                     .onAppear { ready.checkPending() }
             }

@@ -31,7 +31,7 @@ public struct SessionChatActions {
     let loadMore: (ChatItemKey) -> Void
     let retry: () -> Void
     let openTerminal: (() -> Void)?
-    let openDeepLink: ((URL) -> Void)?
+    let openLink: @MainActor (TerminalHyperlink) -> Void
     let reviewComments: ReviewComments?
     let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     let openChanges: ((String, String) -> Void)?
@@ -56,7 +56,7 @@ public struct SessionChatActions {
         retry: @escaping () -> Void,
         openTerminal: (() -> Void)? = nil,
         openReference: @escaping (MarkdownReference) -> Void,
-        openDeepLink: ((URL) -> Void)? = nil,
+        openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
         reviewComments: ReviewComments? = nil,
         readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
@@ -79,7 +79,7 @@ public struct SessionChatActions {
         self.retry = retry
         self.openTerminal = openTerminal
         self.openReference = openReference
-        self.openDeepLink = openDeepLink
+        self.openLink = openLink
         self.reviewComments = reviewComments
         self.readPage = readPage
         self.openChanges = openChanges
@@ -165,7 +165,6 @@ public struct SessionChatView: View {
     @Environment(\.interfaceDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
-    @Environment(\.openURL) private var openURL
     @Environment(\.dismissGhostHint) private var dismissGhostHint
     @AppStorage(UserDefaults.chatActivityKey) private var activity = ChatActivity.grouped
     @AppStorage(UserDefaults.chatLiveTailKey) private var liveTailEnabled = true
@@ -275,16 +274,12 @@ public struct SessionChatView: View {
         }
         .foregroundStyle(palette.text)
         .environment(\.openURL, OpenURLAction { url in
-            if url.scheme?.lowercased() == "loopflow", let route = actions.openDeepLink {
-                route(url)
-                return .handled
+            if url.scheme?.lowercased() == MarkdownReference.scheme {
+                guard let reference = MarkdownReference(url: url) else { return .discarded }
+                actions.openReference(reference)
+            } else {
+                actions.openLink(TerminalHyperlink(url: url))
             }
-            guard url.scheme?.lowercased() == MarkdownReference.scheme else {
-                openURL(url)
-                return .handled
-            }
-            guard let reference = MarkdownReference(url: url) else { return .discarded }
-            actions.openReference(reference)
             return .handled
         })
         .environment(\.copyText, copyText ?? copyToPasteboard)

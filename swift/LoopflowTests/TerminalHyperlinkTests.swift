@@ -47,6 +47,34 @@ struct TerminalHyperlinkTests {
         #expect(TerminalHyperlink(target: target) == .work(try #require(URL(string: target))))
     }
 
+    @Test(arguments: [
+        ("doc%20set/my%20file.md", "doc set/my file.md"),
+        ("src/a%2520b.rs", "src/a%20b.rs"),
+        ("file:///tmp/a%2520b.rs", "/tmp/a%20b.rs"),
+        ("README.md#L8", "README.md:8"),
+        ("AGENTS.md:12", "AGENTS.md:12"),
+    ])
+    func markdownPathsDecodeOnce(_ encoded: String, _ target: String) throws {
+        let url = try #require(URL(string: encoded))
+        #expect(TerminalHyperlink(url: url) == TerminalHyperlink(target: target))
+    }
+
+    @Test(arguments: ["src/%2e%2e/x.rs", "src/a%00b.rs", "src/%E2%80%AE.rs", "https%3A//example.com"])
+    func unsafeMarkdownPathsAreRefused(_ encoded: String) throws {
+        let url = try #require(URL(string: encoded))
+        #expect(TerminalHyperlink(url: url).refusal != nil)
+    }
+
+    @Test func printedPathsStayLiteralAndUseTheSameFileChecks() {
+        #expect(TerminalHyperlink(path: "src/a%20b.rs", line: 8) == TerminalHyperlink(target: "src/a%20b.rs:8"))
+        for path in ["src/../x", "src/fi\0le", "src/\u{202e}file"] {
+            #expect(TerminalHyperlink(path: path, line: nil).refusal != nil)
+        }
+        for line in [0, -1, NSNotFound] {
+            #expect(TerminalHyperlink(path: "file.md", line: line).refusal != nil)
+        }
+    }
+
     @Test func checkoutFileLinksKeepTheirLineAndHostname() {
         let link = TerminalHyperlink(target: "file://WORKSTATION.local/tmp/check%20out/scripts/test.py#L12")
         guard case .file(let file) = link else {

@@ -345,8 +345,8 @@ final class WorkWindow {
         navigate(to: address)
     }
 
-    func openTerminalFile(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                          checkout: Workspace?, reveal: (URL) -> Void) throws {
+    func openFileLink(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
+                      checkout: Workspace?, reveal: (URL) -> Void) throws {
         let local = machine == store.localMachineId
         if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
 

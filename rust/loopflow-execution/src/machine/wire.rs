@@ -889,7 +889,7 @@ mod tests {
         };
         let refusal = ServerMessage::error(
             Some("run-1".into()),
-            Error::checkout_missing(&repository, &record),
+            Error::checkout_missing(&repository, &record, &[]),
         );
         let raw = include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json");
         let expected: serde_json::Value = serde_json::from_str(raw).unwrap();

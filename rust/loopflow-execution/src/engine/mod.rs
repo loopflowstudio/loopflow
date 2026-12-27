@@ -100,11 +100,25 @@ impl Error {
     pub fn checkout_missing(
         id: &loopflow_model::durable::RepositoryId,
         record: &loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord,
+        found_at: &[String],
     ) -> Self {
         use crate::repository::location::{missing_sentence, removed_sentence};
+        let found_at = if record.removed || record.path.is_none() {
+            &[]
+        } else {
+            found_at
+        };
         let (standing, action, command) = match record.path.as_deref() {
             Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate"),
-            Some(path) => (missing_sentence(path), "Locate…", "relocate"),
+            Some(path) => (
+                missing_sentence(path, found_at),
+                if found_at.is_empty() {
+                    "Locate…"
+                } else {
+                    "Reconnect"
+                },
+                "relocate",
+            ),
             None => (
                 "No checkout of this repository on this Machine.".to_owned(),
                 "Add repo",
@@ -112,11 +126,17 @@ impl Error {
             ),
         };
         let fix = format!("lf repo --{command} {id}");
+        let from = match found_at {
+            [] => "the checkout",
+            [only] => only,
+            _ => "the one to keep",
+        };
         let mut message =
-            format!("{standing} Choose {action} in Repositories or run `{fix}` from the checkout.");
+            format!("{standing} Choose {action} in Repositories or run `{fix}` from {from}.");
         if let Some(url) = record
             .remote_url
             .as_deref()
+            .filter(|_| found_at.is_empty())
             .and_then(|url| shlex::try_quote(url).ok())
         {
             message.push_str(&format!(

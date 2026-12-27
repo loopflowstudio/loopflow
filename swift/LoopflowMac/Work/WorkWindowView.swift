@@ -3,38 +3,39 @@ import Loopflow
 import SwiftUI
 
 struct WorkWindowView: View {
-    let store: WorkStore
-    let deck: WorkSessionDeckStore
+    let window: WorkWindow
+    private var deck: WorkSessionDeckStore { window.deck }
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
     var body: some View {
-        WindowScaffold(sidebarVisible: !store.preferences.sidebarCollapsed, header: WorkTopBarView(store: store)) {
-            WorkSidebarHeader(store: store)
+        WindowScaffold(sidebarVisible: !window.state.sidebarCollapsed, header: WorkTopBarView(window: window)) {
+            WorkSidebarHeader(window: window)
         } sidebar: {
-            WorkSidebarView(store: store)
+            WorkSidebarView(window: window)
                 .frame(width: density == .compact ? 244 : 268)
                 .frameAnchor(.sidebar)
         } canvas: {
             canvas
         }
         .ignoresSafeArea(.container, edges: .top)
+        .navigationTitle(window.store.projection.windowTitle(for: window.scope))
         .measuredWindowMetrics()
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
-        .background { WorkKeyMonitor(store: store).frame(width: 0, height: 0) }
+        .background { WorkKeyMonitor(workWindow: window).frame(width: 0, height: 0) }
         .overlay {
-            if store.switcher.mode != nil {
-                WorkPaletteView(store: store, query: deck.query)
+            if window.switcher.mode != nil {
+                WorkPaletteView(window: window, query: deck.query)
             }
         }
-        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
-        .focusedSceneValue(\.workStore, store)
-        .onChange(of: store.projection.retainedSessions, initial: true) { _, sessions in
+        .overlay(alignment: .bottom) { NoticeView(center: window.notices) }
+        .focusedSceneValue(\.workWindow, window)
+        .onChange(of: window.store.projection.retainedSessions, initial: true) { _, sessions in
             deck.pruneStatuses(keeping: sessions)
         }
-        .onChange(of: store.canvas) { _, canvas in
+        .onChange(of: window.canvas) { _, canvas in
             if canvas.selection == nil { deck.retain([]) }
         }
         .onDisappear { deck.retain([]) }
@@ -42,26 +43,26 @@ struct WorkWindowView: View {
 
     @ViewBuilder
     private var canvas: some View {
-        switch store.canvas {
+        switch window.canvas {
         case .portfolio:
             Pane(isFocused: true) {
-                WorkOutlinerView(store: store)
+                WorkOutlinerView(window: window)
             }
         case .work, .workspace, .session:
-            let selection = store.canvas
-            WorkPage(store: store, selection: selection, deck: deck)
+            let selection = window.canvas
+            WorkPage(window: window, selection: selection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .id(selection)
         }
     }
 }
 
-private struct WorkStoreKey: FocusedValueKey { typealias Value = WorkStore }
+private struct WorkWindowKey: FocusedValueKey { typealias Value = WorkWindow }
 
 extension FocusedValues {
-    var workStore: WorkStore? {
-        get { self[WorkStoreKey.self] }
-        set { self[WorkStoreKey.self] = newValue }
+    var workWindow: WorkWindow? {
+        get { self[WorkWindowKey.self] }
+        set { self[WorkWindowKey.self] = newValue }
     }
 }
 
@@ -103,15 +104,15 @@ private struct WorkVisitScroll: ViewModifier {
         let maximum: Double
     }
 
-    let store: WorkStore
+    let window: WorkWindow
     let canvas: ViewAddress.Place
     @State private var position: ScrollPosition
     @State private var restoringOffset: Double?
 
-    init(store: WorkStore, canvas: ViewAddress.Place) {
-        self.store = store
+    init(window: WorkWindow, canvas: ViewAddress.Place) {
+        self.window = window
         self.canvas = canvas
-        let offset = store.canvas == canvas ? store.restoringVisit.scrollOffsetY : 0
+        let offset = window.canvas == canvas ? window.restoringVisit.scrollOffsetY : 0
         _position = State(initialValue: ScrollPosition(y: offset))
         _restoringOffset = State(initialValue: offset > 0 ? offset : nil)
     }
@@ -130,20 +131,20 @@ private struct WorkVisitScroll: ViewModifier {
                     return
                 }
                 restoringOffset = nil
-                store.noteScroll(extent.offset, on: canvas)
+                window.noteScroll(extent.offset, on: canvas)
             }
             .onScrollPhaseChange { _, phase, context in
                 if phase == .tracking || phase == .interacting {
                     restoringOffset = nil
                     let geometry = context.geometry
-                    store.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
+                    window.noteScroll(max(0, geometry.contentOffset.y + geometry.contentInsets.top), on: canvas)
                 }
             }
     }
 }
 
 extension View {
-    func workVisitScroll(_ store: WorkStore, canvas: ViewAddress.Place) -> some View {
-        modifier(WorkVisitScroll(store: store, canvas: canvas))
+    func workVisitScroll(_ window: WorkWindow, canvas: ViewAddress.Place) -> some View {
+        modifier(WorkVisitScroll(window: window, canvas: canvas))
     }
 }

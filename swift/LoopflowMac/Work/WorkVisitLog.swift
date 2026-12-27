@@ -17,6 +17,7 @@ enum PaneFocus: Codable, Equatable {
 struct WorkVisit: Codable, Equatable, Identifiable {
     var id = UUID()
     let canvas: ViewAddress.Place
+    var scope: WorkId?
     var target: ViewAddress.Target?
     var focus: PaneFocus?
     var scrollOffsetY: Double = 0
@@ -30,8 +31,8 @@ struct WorkVisitLog: Codable, Equatable {
     private var trail: [UUID]
     private var cursor = 0
 
-    init(canvas: ViewAddress.Place = .portfolio) {
-        let first = WorkVisit(canvas: canvas)
+    init(canvas: ViewAddress.Place = .portfolio, scope: WorkId? = nil) {
+        let first = WorkVisit(canvas: canvas, scope: scope)
         visits = [first]
         trail = [first.id]
     }
@@ -62,8 +63,14 @@ struct WorkVisitLog: Codable, Equatable {
         }
     }
 
+    mutating func revisit(_ place: ViewAddress.Place) {
+        guard var visit = visits.first(where: { $0.canvas == place }) else { return }
+        visit.id = UUID()
+        record(visit)
+    }
+
     mutating func record(_ visit: WorkVisit) {
-        guard current.canvas != visit.canvas else {
+        guard current.canvas != visit.canvas || current.scope != visit.scope else {
             visits[0].target = visit.target
             visits[0].focus = visit.focus
             return

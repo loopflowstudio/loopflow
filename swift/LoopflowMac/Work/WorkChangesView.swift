@@ -69,7 +69,7 @@ struct CompanionPatch: Sendable {
 }
 
 struct WorkChangesView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let companion: WorkCompanionStore
     let files: WorkspaceAddress
     let work: WorkId
@@ -88,14 +88,14 @@ struct WorkChangesView: View {
     }
 
     var body: some View {
-        let live = store.isLive(files.machine)
-        let listing = live ? changes : changes.failed(store.machineFreshness(files.machine))
+        let live = window.store.isLive(files.machine)
+        let listing = live ? changes : changes.failed(window.store.machineFreshness(files.machine))
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let turn {
                 HStack {
                     MetaLine([.init("\(turn.before.prefix(8)) → \(turn.after.prefix(8))")])
                     Button("Work changes") {
-                        store.navigate(to: .init(place: store.canvas, target: .changes(machineId: files.machine)))
+                        window.navigate(to: .init(place: window.canvas, target: .changes(machineId: files.machine)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
             }

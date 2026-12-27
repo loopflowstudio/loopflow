@@ -3,19 +3,19 @@ import Loopflow
 import SwiftUI
 
 struct WorkTopBarView: View {
-    let store: WorkStore
+    let window: WorkWindow
 
     var body: some View {
-        let health = WorkHealthSummary(machines: store.machines)
-        WindowHeader(location: location, navigation: .init(sidebarCollapsed: store.preferences.sidebarCollapsed,
-            canGoBack: store.canStep(.back), canGoForward: store.canStep(.forward)),
-            perform: perform, openCrumb: { store.navigate(to: .init(place: $0)) }) {
+        let health = WorkHealthSummary(machines: window.store.machines)
+        WindowHeader(location: location, navigation: .init(sidebarCollapsed: window.state.sidebarCollapsed,
+            canGoBack: window.canStep(.back), canGoForward: window.canStep(.forward)),
+            perform: perform, openCrumb: { window.navigate(to: .init(place: $0)) }) {
                 HStack(spacing: Spacing.xs) {
-                    if !store.projection.waiting.isEmpty {
-                        WaitingPopover(store: store)
+                    if !window.store.projection.waiting.isEmpty {
+                        WaitingPopover(window: window)
                     }
                     if health.machineCount > 0 {
-                        MachineHealthPopover(summary: health, retry: store.retryFleet)
+                        MachineHealthPopover(summary: health, retry: window.store.retryFleet)
                     }
                 }
             }
@@ -23,22 +23,24 @@ struct WorkTopBarView: View {
     }
 
     var location: WindowHeaderLocation<ViewAddress.Place> {
-        if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
+        if let message = Self.alert(workList: window.store.workListError, fleet: window.store.fleetError) {
             return .alert(message)
         }
-        guard let selection = store.canvas.selection else { return .runningHead([], title: "Portfolio") }
-        let ancestors: [Work]
-        if case .work(let id) = selection, store.projection.work(id) != nil {
-            ancestors = store.projection.ancestors(of: id).reversed().filter { $0.parentId != nil || $0.isRepository }
-        } else {
-            ancestors = store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
+        let selection = window.canvas
+        let tree = window.store.projection
+        let visibleScope = window.state.sidebarCollapsed ? nil : window.scope
+        var crumbs: [WindowHeaderLocation<ViewAddress.Place>.Crumb] = []
+        if selection != .portfolio, visibleScope == nil {
+            crumbs.append(.init(.portfolio, "Portfolio"))
         }
-        let crumbs = [.init(.portfolio, "Portfolio")] + ancestors.map {
-            WindowHeaderLocation<ViewAddress.Place>.Crumb(.work($0.id), $0.displayName)
+        if let id = tree.workID(for: selection) ?? window.scope {
+            var path = Array(tree.branchPath(to: id, inside: visibleScope).reversed())
+            if selection != .work(id), id != visibleScope { path.append(id) }
+            crumbs += path.compactMap(tree.work).map { .init(.work($0.id), $0.displayName) }
         }
         let title: String
-        if case .work(let id) = selection, let work = store.projection.work(id) { title = work.title }
-        else { title = store.projection.title(for: selection) }
+        if case .work(let id) = selection, let work = window.store.projection.work(id) { title = work.title }
+        else { title = window.store.projection.title(for: selection) }
         return .runningHead(crumbs, title: title)
     }
 
@@ -50,21 +52,21 @@ struct WorkTopBarView: View {
 
     private func perform(_ command: WindowHeaderCommand) {
         switch command {
-        case .showSidebar: WorkAction.sidebar.perform(store)
-        case .back: WorkAction.back.perform(store)
-        case .forward: WorkAction.forward.perform(store)
-        case .retry: store.retryFleet()
+        case .showSidebar: WorkAction.sidebar.perform(window)
+        case .back: WorkAction.back.perform(window)
+        case .forward: WorkAction.forward.perform(window)
+        case .retry: window.store.retryFleet()
         }
     }
 }
 
 private struct WaitingPopover: View {
-    let store: WorkStore
+    let window: WorkWindow
     @State private var presented = false
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let waiting = store.projection.waiting
+        let waiting = window.store.projection.waiting
         Button { presented.toggle() } label: {
             HStack(spacing: Spacing.xs) {
                 StatusDot(.filled(.warning)).accessibilityHidden(true)
@@ -92,15 +94,15 @@ private struct WaitingPopover: View {
     private func rows(_ waiting: [WaitingItem]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             ForEach(waiting) { item in
-                let machine = store.machineName(item.machine)
+                let machine = window.store.machineName(item.machine)
                 let detail = switch item {
                 case .stop(let stop): "\(machine) · \(stop.checkpoint.runStepId.rawValue)"
                 case .landing: machine
                 }
-                CheckpointCard(title: store.projection.title(for: .work(item.work)),
+                CheckpointCard(title: window.store.projection.title(for: .work(item.work)),
                                question: item.sentence, detail: detail) {
                     presented = false
-                    store.openWaiting(item)
+                    window.openWaiting(item)
                 }
             }
         }

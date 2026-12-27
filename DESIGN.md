@@ -10,11 +10,11 @@ Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and contr
 import LoopflowDesign
 
 WindowScaffold(
-    sidebarVisible: !store.preferences.sidebarCollapsed,
-    sidebarHeader: sidebarToggle,
-    header: WorkTopBarView(store: store)
+    sidebarVisible: !window.state.sidebarCollapsed,
+    sidebarHeader: WorkSidebarHeader(window: window),
+    header: WorkTopBarView(window: window)
 ) {
-    WorkSidebarView(store: store)
+    WorkSidebarView(window: window)
 } canvas: {
     Pane(isFocused: detailFocused) {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +26,7 @@ WindowScaffold(
 .measuredWindowMetrics()
 ```
 
-At both tested window sizes (`1440×900` and `900×720`), the sidebar search trigger starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). `CanvasLayout` renders the wide Session + Companion split at `>= 840 pt` canvas width (with an optional full-width `⌘J` Shell dock) and collapses to a single framed pane below `840 pt` without unmounting live terminals. A Machine warning indicator appears in the running head and preserves that alignment.
+At both tested window sizes (`1440×900` and `900×720`), the sidebar's `ScopeHeader` starts level with the top row of panes (`sidebarFirstControl.minY == topRowStage.minY`). `CanvasLayout` renders the wide Session + Companion split at `>= 840 pt` canvas width (with an optional full-width `⌘J` Shell dock) and collapses to a single framed pane below `840 pt` without unmounting live terminals. A Machine warning indicator appears in the running head and preserves that alignment.
 
 ## Visual principles
 
@@ -44,7 +44,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 
 Editorial warmth and developer minimalism share one instrument by owning distinct layers:
 
-1. **Materials are warm.** Cream paper (`#faf8f5`), warm charcoal (`#2b2d30`), fired terracotta (`#391e16`), and warm ink (`#2a2624` / `#f5f1ea`). Warmth lives in the substrate and costs zero decoration.
+1. **Materials are warm.** In Loopflow Light, an alabaster desk and burgundy accents (`#8b1e2d`) frame charcoal ink (`#171615`) on white paper. Loopflow Dark uses warm ink (`#f5f1ea`) on charcoal (`#2b2d30`). Terracotta uses fired clay (`#391e16`).
 2. **Geometry is cold.** Radii `2 / 3 / 4 / 6 / 8`, `1 pt` hairlines, strict alignment, one `20 pt` control height per `PaneHeader` row, and zero decorative gradients or frosted glass blurs over reading surfaces.
 3. **Typography follows the content kind.**
 
@@ -56,7 +56,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 ## Surfaces, borders, radii & lift
 
-In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and `surfaceMuted` (`#f3eee7`). Surfaces are defined by **role and direction from the stage**, never a fake monotonic shade ladder:
+Choose surfaces by **role and direction from the stage**. In light themes, `stage` is lighter than both `desk` and `surfaceMuted`. Loopflow Light uses white (`#ffffff`) for both `stage` and `background` so panes, terminals and sheets match. The desk is `#f6f6f4` and `surfaceMuted` is `#f3f3f1`.
 
 | Role | Token | Direction & Usage |
 |---|---|---|
@@ -66,7 +66,7 @@ In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and
 | **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **No shadows on panes.** Elevation between `desk`, `stageUnfocused`, and `stage` comes from ground contrast and a `1 pt` hairline.
+- **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
 - **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` for sheets and popovers. Never `Capsule()` in chrome.
 - **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`.
@@ -125,9 +125,9 @@ Views outside `swift/LoopflowDesign/` compose from this closed set instead of ha
 
 ### Frame (`swift/LoopflowDesign/Frame/`)
 
-- `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle clears the traffic lights while the first sidebar control stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
+- `WindowScaffold` places the full-height sidebar beside the canvas, with an optional `sidebarHeader` inside `metrics.topInset` (so the sidebar toggle—and, when scoped, the quiet parent-scope back link—clear the traffic lights while `ScopeHeader` stays flush with top-row panes) and the header directly above the panes. It owns the outer gutters, which show only `desk`.
 - `WindowMetrics` supplies header height, traffic-light clearance, corner radius and merged-title-bar state. Mac roots apply `.measuredWindowMetrics()`. Detached snapshots inject fixed measurements (32 pt header, 69 pt clearance, 16 pt radius).
-- `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
+- `WindowHeader` places `RexIconButton` navigation (`‹ ›`), clickable muted ancestors (dropping left-first, and omitting the window's scope and ancestors above it while the sidebar is visible), and the active Work title (`Typography.headerTitle`) on the left, with the trailing `● N` waiting trigger (`WaitingPopover`) and compact warning icon + count (`MachineHealthPopover` with Retry) on the right. A window-wide `.alert` occupies the title/crumb slot at the same height with a Retry action and full-message popover.
 - `Pane` draws the focused or unfocused sheet and publishes its frame anchor (`isVisible: false` parks offscreen panes inside the flat `ZStack` without publishing ghost `.stage` anchors). `PaneHeader` takes a label or `ModeStrip` and up to three trailing controls. Companion and Session use `PaneOptionsMenu` for their trailing ellipsis. Settings composes on a `palette.desk` sidebar beside a framed `Pane` on `palette.stage`.
 - `CanvasLayout` computes pane frames for the identity-preserving flat `ZStack` Work canvas: measure-capped wide split (`min(62%, 720 + 2 * columnInset)` with `[measureCap, 0.5]` snap targets), optional horizontal Session split (`"Open beside"`), `< 840 pt` single-pane deck, `⇧⌘↩` zoom, and optional full-width bottom `Shell` dock (`⌘J`). `SplitSizing` keeps the draggable `SplitDivider` seams inside the `6 pt` gutters.
 
@@ -152,6 +152,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
+- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a neutral one-letter tile on `surfaceElement` for Repositories. The whole row opens the picker. Show the scope Work's `StatusDot` and apply `selectionFill` when that Work is open.
 - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 

@@ -53,6 +53,7 @@ public final class CheckpointReply {
     public private(set) var isChecking = false
 
     private var requestID: String?
+    private var heldNotices: NoticeCenter?
     private var stillWaiting = false
 
     /// A waiting read permits a new choice, but the previous write could still commit.
@@ -89,7 +90,10 @@ public final class CheckpointReply {
     public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter, reply: Submit) async {
         guard canSubmit, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         guard connected else {
-            if state == .ready { state = .held(value) }
+            if state == .ready {
+                heldNotices = notices
+                state = .held(value)
+            }
             return
         }
         let previous = state
@@ -126,15 +130,17 @@ public final class CheckpointReply {
 
     public func invalidate() {
         requestID = nil
+        heldNotices = nil
         state = .ready
     }
 
     public func cancelHeldAnswer() {
-        if case .held = state { state = .ready }
+        if case .held = state { invalidate() }
     }
 
-    public func sendHeldAnswer(notices: NoticeCenter, reply: Submit) async {
-        guard case .held(let value) = state else { return }
+    public func sendHeldAnswer(reply: Submit) async {
+        guard case .held(let value) = state, let notices = heldNotices else { return }
+        heldNotices = nil
         state = .ready
         await submit(value, notices: notices, reply: reply)
     }

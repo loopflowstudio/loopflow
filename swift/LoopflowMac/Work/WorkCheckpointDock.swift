@@ -4,6 +4,7 @@ import SwiftUI
 
 struct WorkCheckpointDock: View {
     let store: WorkStore
+    let notices: NoticeCenter
     let stop: WaitingStop
     let focusRequest: Int?
     let steer: () -> Void
@@ -14,10 +15,10 @@ struct WorkCheckpointDock: View {
         }
         if let report {
             WorkRunRead(store: store, report: report) { run in
-                WorkCheckpointCard(store: store, stop: stop, detail: detail(for: run), focusRequest: focusRequest, steer: steer)
+                WorkCheckpointCard(store: store, notices: notices, stop: stop, detail: detail(for: run), focusRequest: focusRequest, steer: steer)
             }
         } else {
-            WorkCheckpointCard(store: store, stop: stop, detail: detail(for: nil), focusRequest: focusRequest, steer: steer)
+            WorkCheckpointCard(store: store, notices: notices, stop: stop, detail: detail(for: nil), focusRequest: focusRequest, steer: steer)
         }
     }
 
@@ -30,6 +31,7 @@ struct WorkCheckpointDock: View {
 
 private struct WorkCheckpointCard: View {
     let store: WorkStore
+    let notices: NoticeCenter
     let stop: WaitingStop
     let detail: String
     let focusRequest: Int?
@@ -47,7 +49,7 @@ private struct WorkCheckpointCard: View {
             allowsAnswer: waiting && (reply?.state ?? .ready) == .ready,
             focusRequest: focusRequest,
             select: { index in
-                Task { await store.answerCheckpoint(checkpoint.options[index].value, at: stop) }
+                Task { await store.answerCheckpoint(checkpoint.options[index].value, at: stop, notices: notices) }
             },
             steer: steer,
             action: action(for: reply, connected: connected)
@@ -58,14 +60,14 @@ private struct WorkCheckpointCard: View {
         guard let reply else { return nil }
         if case .held = reply.state { return ("Cancel", true, reply.cancelHeldAnswer) }
         if reply.needsReadback {
-            return ("Check status", connected && !reply.isChecking, { Task { await store.readCheckpoint(reply) } })
+            return ("Check status", connected && !reply.isChecking, { Task { await store.readCheckpoint(reply, notices: notices) } })
         }
         return nil
     }
 }
 
 struct EmptyWorkSession: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     let checkpoint: WaitingStop?
     let focusRequest: Int?
@@ -87,9 +89,9 @@ struct EmptyWorkSession: View {
                 }
                 StateView("No conversation yet").frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let checkpoint {
-                    WorkCheckpointDock(store: store, stop: checkpoint, focusRequest: focusRequest) { steerFocus += 1 }
+                    WorkCheckpointDock(store: window.store, notices: window.notices, stop: checkpoint, focusRequest: focusRequest) { steerFocus += 1 }
                 }
-                WorkSessionComposerView(store: store, selection: selection, focusRequest: steerFocus)
+                WorkSessionComposerView(window: window, selection: selection, focusRequest: steerFocus)
             }
         }
     }

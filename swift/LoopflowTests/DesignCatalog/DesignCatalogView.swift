@@ -188,7 +188,7 @@ struct DesignCatalogView: View {
             }
             HStack(spacing: Spacing.md) {
                 ScopeHeader("All repositories") { Text("All repositories") }
-                ScopeHeader("loopflow", monogram: "L") { Text("loopflow") }
+                ScopeHeader("loopflow", isRepository: true) { Text("loopflow") }
                 ScopeHeader("platform", selected: true) { StatusDot(.hollow) } menu: { Text("platform") }
             }
             HStack(spacing: Spacing.sm) {
@@ -206,15 +206,15 @@ struct DesignCatalogView: View {
                     .fixedSize()
             }
             HStack(spacing: Spacing.md) {
-                RowChrome(raised: true, selected: false, select: {}) {
+                RowChrome(raised: true, select: {}) {
                     PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")],
                              bars: Array(month.prefix(24)))
-                } actions: { _ in EmptyView() }
-                RowChrome(selected: false, select: {}) {
+                }
+                RowChrome(select: {}) {
                     InitiativeRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {
                         StatusDot(.filled(.failure))
                     }
-                } actions: { _ in EmptyView() }
+                }
             }
             TreeRow("Release notes", depth: 1, expanded: nil, selected: true, select: {}, disclose: {}) {
                 StatusDot(.hollow)

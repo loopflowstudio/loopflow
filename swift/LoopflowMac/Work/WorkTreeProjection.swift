@@ -392,7 +392,6 @@ struct WorkTreeProjection: Sendable {
         let setAside: [Report<RepositoryRegistration>]
         let disambiguator: String?
         let expanded: Bool?
-        var hidesActive = false
         let execution: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
@@ -413,11 +412,19 @@ struct WorkTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
+    private enum Layout { case portfolio, sidebar }
+
+    private struct CachedRows: Sendable {
+        let layout: Layout
+        let query: PortfolioQuery
+        let rows: [PortfolioRow]
+        let visible: Set<WorkId>
+    }
+
     private struct Memo: Sendable {
         var searchIndex: WorkSearchIndex?
         var catalogSearch: (text: String, entries: [Entry])?
-        var portfolios: [(query: PortfolioQuery, rows: [PortfolioRow])] = []
-        var sidebars: [(query: PortfolioQuery, rows: [PortfolioRow], positions: [WorkId: Int])] = []
+        var lists: [CachedRows] = []
         var walks = 0
 
         mutating func index(for works: [Work]) -> WorkSearchIndex {
@@ -944,52 +951,50 @@ struct WorkTreeProjection: Sendable {
     }
 
     func portfolioRows(_ query: PortfolioQuery) -> [PortfolioRow] {
-        memo.withLock { cache in
-            if let index = cache.portfolios.firstIndex(where: { $0.query == query }) {
-                let hit = cache.portfolios.remove(at: index)
-                cache.portfolios.append(hit)
-                return hit.rows
-            }
-            let hidden = setAsideIDs(attended: query.attended)
-            let roots = query.root.map { childIds[$0] ?? [] }
-                ?? topLevelIds.filter { query.records == .allRecords || !hidden.contains($0) }
-            let labels = disambiguators(for: roots)
-            let entries = cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                self.entries(roots: roots, matcher: matcher, portfolio: query)
-            }
-            let rows = entries.map { entry in
-                row(entry, query: query, expanded: query.filtered ? nil : query.expanded.contains(entry.id),
-                    label: labels[entry.id], setAside: hidden.contains(entry.id) ? registrations[entry.id] ?? [] : [])
-            }
-            if cache.portfolios.count == 8 { cache.portfolios.removeFirst() }
-            cache.portfolios.append((query, rows))
-            cache.walks += 1
-            return rows
-        }
+        cachedRows(.portfolio, query).rows
     }
 
-    func sidebarEntries(_ query: PortfolioQuery, active: WorkId? = nil) -> [PortfolioRow] {
-        let cached = memo.withLock { cache in
-            if let index = cache.sidebars.firstIndex(where: { $0.query == query }) {
-                let hit = cache.sidebars.remove(at: index)
-                cache.sidebars.append(hit)
+    func sidebarEntries(_ query: PortfolioQuery) -> [PortfolioRow] {
+        cachedRows(.sidebar, query).rows
+    }
+
+    func sidebarAncestor(of active: WorkId, in query: PortfolioQuery) -> WorkId? {
+        let visible = cachedRows(.sidebar, query).visible
+        guard !visible.contains(active) else { return nil }
+        return ancestors(of: active).first { visible.contains($0.id) }?.id
+    }
+
+    private func cachedRows(_ layout: Layout, _ query: PortfolioQuery) -> CachedRows {
+        memo.withLock { cache in
+            if let index = cache.lists.firstIndex(where: { $0.layout == layout && $0.query == query }) {
+                let hit = cache.lists.remove(at: index)
+                cache.lists.append(hit)
                 return hit
             }
             let rows = cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                sidebarRows(query, matcher: matcher)
+                switch layout {
+                case .portfolio: portfolioRows(query, matcher: matcher)
+                case .sidebar: sidebarRows(query, matcher: matcher)
+                }
             }
-            let positions = Dictionary(uniqueKeysWithValues: rows.indices.map { (rows[$0].id, $0) })
-            if cache.sidebars.count == 8 { cache.sidebars.removeFirst() }
-            cache.sidebars.append((query, rows, positions))
+            let list = CachedRows(layout: layout, query: query, rows: rows,
+                                  visible: layout == .sidebar ? Set(rows.lazy.map(\.id)) : [])
+            if cache.lists.count == 8 { cache.lists.removeFirst() }
+            cache.lists.append(list)
             cache.walks += 1
-            return (query, rows, positions)
+            return list
         }
-        guard let active, cached.positions[active] == nil,
-              let parent = ancestors(of: active).first(where: { cached.positions[$0.id] != nil }),
-              let index = cached.positions[parent.id] else { return cached.rows }
-        var rows = cached.rows
-        rows[index].hidesActive = true
-        return rows
+    }
+
+    private func portfolioRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
+        let hidden = setAsideIDs(attended: query.attended)
+        let roots = query.root.map { childIds[$0] ?? [] }
+            ?? topLevelIds.filter { query.records == .allRecords || !hidden.contains($0) }
+        let labels = disambiguators(for: roots)
+        return entries(roots: roots, matcher: matcher, portfolio: query).map { entry in
+            row(entry, query: query, expanded: query.filtered ? nil : query.expanded.contains(entry.id),
+                label: labels[entry.id], setAside: hidden.contains(entry.id) ? registrations[entry.id] ?? [] : [])
+        }
     }
 
     private func sidebarRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {

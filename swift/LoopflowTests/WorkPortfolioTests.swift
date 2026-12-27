@@ -375,7 +375,8 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false) throws {
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false,
+         editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -447,6 +448,7 @@ struct PortfolioFixture {
         }
         setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
+        try editWorks(&nodes)
         body["works"] = nodes
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
 

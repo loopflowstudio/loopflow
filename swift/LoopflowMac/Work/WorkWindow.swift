@@ -67,7 +67,13 @@ final class WorkWindow {
     }
 
     var sidebarEntries: [WorkTreeProjection.PortfolioRow] {
-        store.projection.sidebarEntries(sidebarQuery, active: store.projection.workID(for: canvas))
+        store.projection.sidebarEntries(sidebarQuery)
+    }
+
+    var sidebarAncestor: WorkId? {
+        let tree = store.projection
+        guard let active = tree.workID(for: canvas) else { return nil }
+        return tree.sidebarAncestor(of: active, in: sidebarQuery)
     }
 
     func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {

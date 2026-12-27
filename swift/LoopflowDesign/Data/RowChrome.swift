@@ -14,9 +14,10 @@ public struct RowChrome<Leading: View, Label: View, Actions: View>: View {
     @Environment(\.interfaceDensity) private var density
     @State private var hover = HoverFlag()
 
-    public init(raised: Bool = false, selected: Bool, highlighted: Bool = false, keyboardCursor: Bool = false,
+    public init(raised: Bool = false, selected: Bool = false, highlighted: Bool = false, keyboardCursor: Bool = false,
                 select: @escaping () -> Void, @ViewBuilder leading: () -> Leading = { EmptyView() },
-                @ViewBuilder label: () -> Label, @ViewBuilder actions: @escaping (HoverFlag) -> Actions) {
+                @ViewBuilder label: () -> Label,
+                @ViewBuilder actions: @escaping (HoverFlag) -> Actions = { _ in EmptyView() }) {
         self.raised = raised
         self.selected = selected
         self.highlighted = highlighted

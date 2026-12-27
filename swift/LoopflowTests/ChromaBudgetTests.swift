@@ -11,7 +11,7 @@ struct ChromaBudgetTests {
         LoopflowDesign.bootstrapLoopflowApp()
         let size = CGSize(width: 244, height: 32)
         for theme in ThemeDefinition.builtins {
-            let view = ScopeHeader("loopflow", monogram: "L", selected: true) { Text("All repositories") }
+            let view = ScopeHeader("loopflow", isRepository: true, selected: true) { Text("All repositories") }
                 .background(theme.palette.desk)
             let bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: .compact)
             let budget = ChromaBudget(theme.palette.definition)

@@ -47,7 +47,7 @@ struct WorkDesktopTests {
             try row.inspect().find(button: task.work.displayName).tap()
             #expect(workWindow.canvas == .work(task.id))
             #expect(workWindow.store.attendedWork.isEmpty)
-            #expect(workWindow.sidebarEntries.filter(\.hidesActive).map(\.id) == [area.id])
+            #expect(workWindow.sidebarAncestor == area.id)
 
             let taskPage = WorkDetailView(window: workWindow, selection: .work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")

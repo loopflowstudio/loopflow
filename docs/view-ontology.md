@@ -32,7 +32,14 @@ Each surface has one role.
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
-The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` leads with `ScopeHeader` (and a quiet parent-scope back link in `WorkSidebarHeader` when scoped) above a three-level scope index—`PlaceRow` (Repositories) and `InitiativeRow` (Waves) at **All repositories**, `InitiativeRow`s plus a `1 pt` hairline and loose leaf `TreeRow`s at Repository scope, and nested `InitiativeRow`s plus a `1 pt` hairline and leaf `TreeRow`s at Wave scope—where scoping (`→`, double-click, or hover/focus chevron) replaces disclosure on containers, with a quiet Settings icon and—at **All repositories**—the set-aside summary in its footer. On a Repository or Wave page with a Session, `WorkCrewDrawer` (`CrewDrawer`) docks beneath the active Session pane's composer or TUI terminal whenever active crew exists beneath that scope. Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
+The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action.
+
+`WorkSidebarView` puts `ScopeHeader` above the [sidebar index](surfaces.md).
+Repositories and Waves narrow the window scope. Tasks expand inline within
+that scope. The footer holds Settings and, at **All repositories**, the
+set-aside summary.
+
+Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
 
 **Auxiliary scenes and OS panels (beside the primary Place grammar):**
 Desktop also owns independent scenes and native system panels (Repositories, Settings, About, Open Source Licenses, Keyboard Shortcuts, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
@@ -119,7 +126,7 @@ Desktop keeps checkpoint replies in `WorkStore`. Mobile uses `CheckpointReply` i
 - `CheckpointCard(.interactive)` docks directly above the scoped `Composer` in the owning Work's Session pane with a clean top hairline and zero left stripe. A Work with zero Sessions and an active checkpoint mounts that same framed Session pane beside `Brief`.
 - `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Workflow`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
 - The scoped `Composer` (`72–76 pt` resting height) mounts in the Session pane's footer while Chat is visible, unmounts under TUI (moving the model switcher into the Session header/menu), and is dedicated to steering (for an Area with children and zero Sessions, it docks in the `Brief` pane footer for subtree Steer).
-- `CrewDrawer` (`WorkCrewDrawer`) docks directly beneath the composer (or TUI terminal) with a `1 pt` top hairline inside the active Session pane on any Repository or Wave page that has active crew (`waiting`, `working`, or `stopped` Work beneath the scope), stays hidden when empty or without a Session, and toggles instantaneously (`0 ms`) so Ghostty TUI resizes cleanly in one pass.
+- `CrewDrawer` docks below the active Session’s composer or TUI on Repository and Wave pages. It appears only for Waiting, Working or Stopped descendants.
 
 ---
 

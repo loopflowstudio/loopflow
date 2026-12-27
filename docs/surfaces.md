@@ -283,10 +283,8 @@ to review changes, read files and follow the workflow alongside it.
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Desktop saves your **Repositories │ All records** choice in
     that window's preferences without adding a Back/Forward history entry.
-- **Sidebar index and quiet status.** Below the scope header, **Search**
-  (**⌘K**), **Portfolio** (`M`), and the filter chips, the sidebar uses three
-  distinct visual levels so Repositories, Waves, and leaf Tasks read apart at a
-  glance:
+- **Sidebar index.** Below **Search** (**⌘K**), **Portfolio** (`M`) and the
+  filters, **All repositories** shows each Repository and its direct Waves.
 
   ```text
   [L] loopflow             ▁▄▂▆
@@ -300,73 +298,42 @@ to review changes, read files and follow the workflow alongside it.
       Last turn Dec 4 at 3 PM
   ```
 
-  - **All repositories** lists visible Repositories as **place rows**—a
-    monogram tile, serif Repository name (with any project disambiguator such
-    as `api (north/api)`), a 24-hour sparkline when usage is available and
-    at least one hour has measured tokens, and a one-line status
-    summary (`1 waiting · 1 failed · 3 working`, `Last known activity` when
-    reporting Machines are cached/offline, or `Last turn …`) on a subtle raised
-    surface—followed by each Repository's direct Waves as **initiative rows**.
-    Leaf Work stays out of **All repositories**; set-aside records stay in
-    **Portfolio → All records**.
-  - **A Repository scope** lists the Repository's direct Waves as **initiative
-    rows**—a leading `6 pt` status dot, semibold Wave title, and a second-line
-    branch summary (`1 waiting · 1 failed · 2 working · 1 stopped · 9 open`,
-    omitting zero counts, plus the Machine name when owned on another Machine;
-    Waves with no facts render as one line), separated from consecutive Waves
-    by an inset hairline—followed by a hairline (when both groups are
-    non-empty) and the Repository's loose Work as single-line **leaf rows**.
-  - **A Wave scope** lists any nested Waves as **initiative rows**, then a
-    hairline (when both groups are non-empty) and the Wave's Tasks and
-    sub-Tasks as **leaf rows** (indented with disclosure triangles that share
-    sub-Task expansion state with **Portfolio**; all leaf titles use primary
-    text ink).
-  - **Status marks and navigation.** Container rows do not expand inline;
-    scoping (`→`, double-click, or hover/focus chevron) replaces disclosure on
-    Repositories and Waves, while clicking or pressing `Return` opens the row's
-    page. A leading `6 pt` dot marks live Machine state: **amber** for
-    **Waiting** (an unanswered checkpoint addressed to you or a blocked PR
-    landing), **red** for failed **Stopped** (matching `N failed` in failure
-    ink), a **hollow neutral dot** for **Working** (a live Run moving with no
-    open reply or stop), a **muted neutral dot** for normal **Stopped** (held
-    or interrupted, matching muted `N stopped`), and blank for **Idle**.
-    Pausing Work clears its failure dot on that Machine. Each Wave row rolls up
-    the strongest execution across its branch (its own Run included), and the
-    nearest visible container holding the active Work shows a subtle marker.
-    Hover any dot for the full status sentence and Machine. Attended rows show
-    a quiet trailing bell icon; hover or keyboard focus reveals the bell button
-    to **Attend** or **Unattend**. Navigate with
-    `↑`/`↓`/`←`/`→`/`Return`/`Space` (`Space` toggles triage selection) or
-    prefix type-ahead (`M` for **Portfolio** takes precedence). The sidebar
-    footer holds Settings (**⌘,**) on the left; at **All repositories**,
-    **N set aside** opens **Portfolio → All records** and clears the Portfolio
-    search and status filters (or shows **Nothing set aside** and names any
-    Machine that hasn't reported).
-- **Crew drawer.** Click a Wave or Repository from the sidebar—for example,
-  click `platform` at **All repositories**—to open its conversation without
-  leaving the unscoped index. Whenever active Work exists beneath that scope, a
-  collapsible **Crew** bar docks directly below the active Session pane's
-  composer (or TUI terminal) with a `1 pt` top hairline:
+  - **Repositories** have a monogram and a serif name. The 24-hour sparkline
+    appears when at least one hour has measured tokens. Below the name you'll
+    see Run counts, **Last known activity** for cached reports, or the last
+    turn when available. Set-aside records stay in **Portfolio → All records**.
+  - **Waves** have a semibold name. The dot shows the most urgent live Run in
+    the branch, including the Wave’s own Run. The summary shows nonzero counts
+    and the owning Machine when remote.
+  - **Tasks** appear when you scope into a Repository or Wave. Child Waves
+    come first, then a hairline and the Tasks outside those Waves. Expand a
+    Task to see sub-Tasks. **Portfolio** shares that expansion state.
 
-  ```text
-  ──────────────────────────────────────────────────────────────
-  › Crew  1 waiting · 2 working
-  ```
+  An amber dot means **Waiting**, red means **Failed**, a hollow circle means
+  **Working**, and a muted dot means **Stopped** without failure. **Idle**
+  leaves the slot empty. Hover a dot for the full sentence and Machine.
+  Pausing Work clears its failure dot on that Machine. A bell marks attended
+  Work. If the current Work is hidden, its nearest visible ancestor is highlighted.
 
-  Click **Crew** to see up to five rows at a time. Scroll for more. Each row
-  shows a status dot, the Work title, the status sentence and, for remote Work,
-  the Machine name. Click a row to open that Work in the same window. **Back**
-  returns to the conversation.
+  Use the arrow keys or type a name prefix to move, `Return` to open and
+  `Space` to toggle triage selection. `M` always opens **Portfolio**.
+  The footer holds Settings (**⌘,**). At **All repositories**, **N set aside**
+  opens **Portfolio → All records** and clears its search and status filters.
+  If nothing is set aside, the footer names any Machine that hasn't reported.
+- **Crew drawer.** Click a Wave or Repository to open its conversation.
+  When Work beneath it has live Runs, the active Session shows a bar such as
+  **› Crew  1 waiting · 2 working** below the composer or TUI. Click **Crew**
+  to see up to five rows at a time and scroll for more. Each row shows the
+  title, status and remote Machine. Click a row to open it in this window.
+  **Back** returns to the conversation.
 
-  The counts and rows cover the same Work beneath the Wave or Repository,
-  including nested Waves. Each Work appears once, using its most urgent live
-  report. **Waiting** comes first, followed by **Failed**, **Working** and
-  other **Stopped** Runs. The scope’s own Run stays in its Session pane.
+  Crew counts each descendant once, including nested Waves, using its most
+  urgent live report. **Waiting** comes first, then **Failed**, **Working**
+  and other **Stopped** Runs. The scope’s own Run stays in its Session pane.
 
-  The drawer starts collapsed and remembers your choice per window. With
-  **Open beside**, only the active Session shows it. It stays available with
-  the sidebar collapsed (**⌘\\**) and resizes the TUI immediately. If there
-  is no active crew or no Session, the bar stays hidden. You can still find
+  Each window remembers whether you expanded Crew. It starts collapsed and
+  stays available when you hide the sidebar (**⌘\\**). With **Open beside**,
+  only the active Session shows Crew. Without a Session or active crew, find
   children in **Brief**.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
@@ -384,24 +351,19 @@ to review changes, read files and follow the workflow alongside it.
   If the Machine refuses, Desktop restores attendance unless another window
   already changed it. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
-- **Sidebar filters.** **Waiting** filters for unended Work below the current
-  scope in `waiting` state (an unanswered checkpoint addressed to you or a
-  blocked PR landing, matching `lf ready`), including Work you aren't
-  attending. Checkpoints addressed to a parent's Session stay out of Waiting.
-  **Working** filters for live working Runs below the current scope outside
-  Waiting. Each chip counts matching unended Work below the current scope (each
-  Work counted once). At **All repositories** and Repository scope, enabling a
-  filter narrows the visible Repositories and Waves to branches holding a match
-  (plus matching loose Work in Repository scope); open a container's Crew
-  drawer, scope in, or click `● N` in the header to jump directly to an
-  individual waiting item. In Wave scope, the filter lists matching Work rows
-  directly. **Attended** narrows the sidebar to attended Work (and matching
-  containers) and can combine with the status and Machine filters. Failed Runs
-  and CI incidents stay out of **Waiting** and appear under **Stopped** in
-  **Portfolio**. Their failure dot and `N failed` count remain in the sidebar
-  and new failures trigger notifications. If you have multiple Machines, use
-  the **Machine** menu to narrow the sidebar to one. Clearing filters returns
-  to the scoped index.
+- **Sidebar filters.** Each chip counts matching Work below the current scope
+  once. A single Wave row can represent several matches. Scope into the Wave
+  to see individual Tasks, open **Crew**, or click `● N` for waiting items.
+
+  **Waiting** matches `lf ready`, including unattended Work with a checkpoint
+  addressed to you or a blocked PR landing. Checkpoints addressed to a parent’s
+  Session stay out of Waiting. **Working** shows live working Runs outside
+  Waiting. Failed Runs and CI incidents appear under **Stopped** in **Portfolio**.
+  New failures trigger notifications.
+
+  Combine **Attended** with a status or choose a **Machine** to narrow the
+  list. Filters keep enclosing branches visible. Their summaries still cover
+  the whole branch.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
   sidebar scope header. It carries icon buttons for Back/Forward (`‹ ›`),
@@ -576,12 +538,10 @@ Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
 return. Selecting a Work with a dormant conversation shows its brief, PR,
 Run status, and any saved transcript. Sending a message from **Chat** starts
-or wakes its provider. Choosing **TUI** connects the terminal and unmounts the
-composer, moving the harness and model switcher into the Session pane
-header/menu so TUI keeps the composer unmounted (when the Work has a live
-checkpoint, a compact one-row pointer jumps back to **Chat** and focuses the
-answering card; on a Repository or Wave with active crew, the collapsible Crew
-drawer docks at the bottom edge). Returning to **Chat** saves **Chat** as
+or wakes its provider. Choosing **TUI** connects the terminal, unmounts the
+composer and moves the harness and model switcher into the Session header.
+For a live checkpoint, a one-row pointer jumps to **Chat** and focuses the
+answering card. Returning to **Chat** saves **Chat** as
 the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.

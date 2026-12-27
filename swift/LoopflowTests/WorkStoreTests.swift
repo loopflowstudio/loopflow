@@ -101,10 +101,10 @@ struct WorkStoreTests {
         #expect(store.attendedWork.isEmpty)
         window.clearSidebarSelection()
         window.toggleBranch(parent)
-        #expect(window.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
+        #expect(window.sidebarAncestor == parent)
         window.step(.back)
         #expect(window.canvas == .portfolio)
-        #expect(window.sidebarEntries.last?.hidesActive == false)
+        #expect(window.sidebarAncestor == nil)
         await store.preferences.flush()
     }
 

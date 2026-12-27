@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct ScopeHeader<Status: View, Content: View>: View {
     let title: String
-    let monogram: String?
+    let isRepository: Bool
     let selected: Bool
     @ViewBuilder let status: () -> Status
     @ViewBuilder let menu: () -> Content
@@ -10,11 +10,11 @@ public struct ScopeHeader<Status: View, Content: View>: View {
     @Environment(\.interfaceDensity) private var density
     @State private var hovering = false
 
-    public init(_ title: String, monogram: String? = nil, selected: Bool = false,
+    public init(_ title: String, isRepository: Bool = false, selected: Bool = false,
                 @ViewBuilder status: @escaping () -> Status = { EmptyView() },
                 @ViewBuilder menu: @escaping () -> Content) {
         self.title = title
-        self.monogram = monogram
+        self.isRepository = isRepository
         self.selected = selected
         self.status = status
         self.menu = menu
@@ -24,9 +24,7 @@ public struct ScopeHeader<Status: View, Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: CornerRadius.row)
         Menu(content: menu) {
             HStack(spacing: Spacing.xs) {
-                if let monogram {
-                    MonogramTile(monogram)
-                }
+                if isRepository { MonogramTile(title) }
                 Text(verbatim: title).font(Typography.textStrong).lineLimit(1)
                 status()
                 Spacer(minLength: 0)

@@ -66,12 +66,11 @@ struct WorkDesktopNavigationTests {
         #expect(expanded.filter { $0.execution != nil }.map(\.id) == [reply.workId])
         #expect(expanded.first { $0.id == parent }?.execution == nil)
 
-        let collapsed = projection.sidebarEntries(.init(), active: reply.workId)
+        let collapsed = projection.sidebarEntries(.init())
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
-        #expect(group.hidesActive)
         #expect(group.execution?.value.status == .waiting)
-        #expect(collapsed.filter(\.hidesActive).map(\.id) == [parent])
+        #expect(projection.sidebarAncestor(of: reply.workId, in: .init()) == parent)
         for row in collapsed {
             let facts = row.activity.repositoryStatus(usage: nil)
             #expect(facts.map(\.text) == ["1 waiting", "1 failed", "1 stopped"])

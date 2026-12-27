@@ -22,7 +22,7 @@ public struct CrewDrawer<Member, ID: Hashable>: View {
         if !members.isEmpty {
             VStack(spacing: 0) {
                 palette.border.frame(height: Mark.hairline)
-                RowChrome(selected: false, select: { expanded.toggle() }) {
+                RowChrome(select: { expanded.toggle() }) {
                     HStack(spacing: Spacing.sm) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .font(Typography.meta)
@@ -33,7 +33,7 @@ public struct CrewDrawer<Member, ID: Hashable>: View {
                             .fixedSize()
                         MetaLine(facts)
                     }
-                } actions: { _ in EmptyView() }
+                }
                 .padding(.horizontal, Spacing.paneInset)
                 .accessibilityLabel("Crew")
                 .accessibilityValue(([expanded ? "Expanded" : "Collapsed"] + facts.map(\.text)).joined(separator: ", "))
@@ -70,7 +70,7 @@ public struct CrewRow: View {
     }
 
     public var body: some View {
-        RowChrome(selected: false, select: select) {
+        RowChrome(select: select) {
             HStack(spacing: Spacing.sm) {
                 StatusDot(mark).frame(width: Spacing.md)
                 Text(verbatim: title).font(Typography.text).foregroundStyle(palette.text)
@@ -80,7 +80,7 @@ public struct CrewRow: View {
             }
             .lineLimit(1)
             .help(MetaLine.plainText([title, sentence, machine]))
-        } actions: { _ in EmptyView() }
+        }
         .accessibilityLabel(title)
         .accessibilityValue(MetaLine.plainText([sentence, machine]))
     }

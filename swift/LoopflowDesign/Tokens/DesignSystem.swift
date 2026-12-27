@@ -127,6 +127,7 @@ private struct PersistedInterfaceDensity: ViewModifier {
 /// |-------------|---------------------|-----|--------|
 /// | display     | Old Standard        | 34  | 34     |
 /// | title       | Old Standard        | 26  | 26     |
+/// | place       | Old Standard        | 17  | —      |
 /// | lede        | Atkinson 600        | 17  | 20     |
 /// | paneTitle   | Atkinson 600        | 15  | 17     |
 /// | text        | Atkinson 400        | 13  | 17     |

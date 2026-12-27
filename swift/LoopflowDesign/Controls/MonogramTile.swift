@@ -1,12 +1,12 @@
 import SwiftUI
 
-public struct MonogramTile: View {
+struct MonogramTile: View {
     let letter: String
     @Environment(\.palette) private var palette
 
-    public init(_ letter: String) { self.letter = letter }
+    init(_ title: String) { letter = title.prefix(1).uppercased() }
 
-    public var body: some View {
+    var body: some View {
         Text(verbatim: letter)
             .font(Typography.meta.bold())
             .foregroundStyle(palette.text)

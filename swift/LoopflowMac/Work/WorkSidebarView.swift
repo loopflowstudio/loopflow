@@ -133,8 +133,7 @@ struct WorkSidebarView: View {
         let work = scope.flatMap(tree.work)
         let title = work?.displayName ?? "All repositories"
         let selected = scope.map { window.canvas == .work($0) } ?? false
-        return ScopeHeader(title, monogram: work?.isRepository == true ? title.prefix(1).uppercased() : nil,
-                           selected: selected) {
+        return ScopeHeader(title, isRepository: work?.isRepository == true, selected: selected) {
             if let scope { sidebarStatus(tree.execution(for: scope)) }
         } menu: {
             if let scope, !selected {
@@ -156,7 +155,8 @@ struct WorkSidebarView: View {
     }
 
     private func tree(_ entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> some View {
-        ScrollViewReader { scroll in
+        let ancestor = window.sidebarAncestor
+        return ScrollViewReader { scroll in
             ScrollView {
                 if entries.isEmpty {
                     let filter = window.state.sidebarFilter.run
@@ -182,6 +182,7 @@ struct WorkSidebarView: View {
                                     SidebarSeparator(inset: container)
                                 }
                                 WorkSidebarRow(window: window, entry: entry, container: container,
+                                               containsSelection: entry.id == ancestor,
                                                keyboardCursor: treeFocused && cursor == entry.id) {
                                     select(entry, ordered: ids)
                                 }
@@ -198,7 +199,7 @@ struct WorkSidebarView: View {
             .accessibilityLabel("Work tree")
             .onChange(of: window.canvas, initial: true) { _, place in
                 let active = window.store.projection.workID(for: place)
-                if let id = entries.first(where: { $0.id == active || $0.hidesActive })?.id {
+                if let id = ancestor ?? active, ids.contains(id) {
                     if cursor == id { scroll.scrollTo(id) }
                     else { cursor = id }
                 }
@@ -313,6 +314,7 @@ private struct WorkSidebarRow: View {
     let window: WorkWindow
     let entry: WorkTreeProjection.PortfolioRow
     let container: Bool
+    let containsSelection: Bool
     let keyboardCursor: Bool
     let select: () -> Void
     @Environment(\.palette) private var palette
@@ -336,7 +338,7 @@ private struct WorkSidebarRow: View {
     @ViewBuilder private var row: some View {
         if container {
             RowChrome(raised: entry.work.isRepository, selected: selected || marked,
-                      highlighted: dropTargeted || entry.hidesActive, keyboardCursor: keyboardCursor, select: select) {
+                      highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
                 if entry.work.isRepository {
                     let usage = window.store.usageByRepository[entry.id]
                     PlaceRow(entry.title, facts: entry.activity.repositoryStatus(usage: usage),
@@ -354,7 +356,7 @@ private struct WorkSidebarRow: View {
             }
         } else {
             TreeRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth, expanded: entry.expanded,
-                    selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
+                    selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
                     keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
                 sidebarStatus(entry.execution)
             } facts: {
@@ -404,19 +406,13 @@ private struct WorkSidebarRow: View {
             Image(systemName: "checkmark").font(Typography.meta)
                 .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                 .accessibilityHidden(true)
-        } else {
-            attendance(hover)
-        }
-    }
-
-    @ViewBuilder private func attendance(_ hover: HoverFlag) -> some View {
-        let attended = window.store.isAttended(entry.id)
-        if hover.isHovered || keyboardCursor {
+        } else if hover.isHovered || keyboardCursor {
+            let attended = window.store.isAttended(entry.id)
             RexIconButton(attended ? "bell.slash" : "bell", window.store.attendanceHelp(entry.id)) {
                 window.store.setAttended(!attended, for: entry.id, notices: window.notices)
             }
             .disabled(window.triaging || !window.store.canSetAttended(entry.id))
-        } else if attended {
+        } else if window.store.isAttended(entry.id) {
             Image(systemName: "bell.fill")
                 .font(Typography.meta)
                 .foregroundStyle(palette.textTertiary)

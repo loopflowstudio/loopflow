@@ -15,7 +15,7 @@ public struct PlaceRow: View {
 
     public var body: some View {
         HStack(alignment: .top, spacing: Spacing.sm) {
-            MonogramTile(title.prefix(1).uppercased())
+            MonogramTile(title)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Spacing.sm) {
                     Text(verbatim: title)

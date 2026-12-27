@@ -169,13 +169,13 @@ struct WorkScopeTests {
         let repo = works[1].id
         let wave = works[2].id
         let task = works[3].id
-        let index = tree.sidebarEntries(.init(), active: task)
+        let index = tree.sidebarEntries(.init())
         #expect(index.prefix(4).map(\.title) == ["studio", "delivery", "api (north/api)", "api (south/api)"])
         #expect(index.allSatisfy { tree.isScope($0.work) })
-        #expect(index.filter(\.hidesActive).map(\.id) == [wave])
+        #expect(tree.sidebarAncestor(of: task, in: .init()) == wave)
         #expect(!index.contains { $0.id == WorkId("repo_old1") })
         let walks = tree.entryWalks
-        #expect(tree.sidebarEntries(.init(), active: wave).allSatisfy { !$0.hidesActive })
+        #expect(tree.sidebarAncestor(of: wave, in: .init()) == nil)
         #expect(tree.entryWalks == walks)
         #expect(tree.sidebarEntries(.init(root: repo)).map(\.id) == [wave])
         #expect(tree.sidebarEntries(.init(root: wave, filter: .waiting)).map(\.title) == ["Sprint", "record-run"])
@@ -183,14 +183,13 @@ struct WorkScopeTests {
     }
 
     @Test func nestedWaveAppearsOnceAheadOfTasksEvenWhenItsParentTaskIsCollapsed() throws {
-        let sample = try PortfolioFixture(largeCatalog: false)
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            let nested = try #require(records.firstIndex { $0["id"] as? String == "working" })
+            records[nested]["short_name"] = "build"
+            records[nested]["parent_id"] = "intermediate"
+        }
+        let tree = sample.tree
         let wave = sample.list.works[2].id
-        var records = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sample.list.works)) as? [[String: Any]])
-        let nested = try #require(records.firstIndex { $0["id"] as? String == "working" })
-        records[nested]["short_name"] = "build"
-        records[nested]["parent_id"] = "intermediate"
-        let works = try JSONDecoder().decode([Work].self, from: JSONSerialization.data(withJSONObject: records))
-        let tree = WorkTreeProjection(works: works, machines: sample.machines)
         let sprint = WorkId("intermediate")
         let index = tree.sidebarEntries(.init(root: wave))
         #expect(index.map(\.title) == ["build", "Sprint", "Verify release notes"])
@@ -199,18 +198,18 @@ struct WorkScopeTests {
         #expect(expanded.map(\.title) == ["build", "Sprint", "record-run", "Verify release notes"])
         #expect(expanded.map(\.depth) == [0, 0, 1, 0])
         #expect(tree.sidebarEntries(.init(root: wave, filter: .working)).map(\.title) == ["build"])
-        #expect(tree.crew(of: wave).map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(tree.crew(of: wave).map(\.value.workId) == [sample.list.works[3].id, WorkId("failed"), WorkId("working")])
         #expect(tree.crew(of: sprint).isEmpty)
     }
 
     @Test func crewIncludesLooseTasksAndUsesOnlyTheStrongestLiveReportPerWork() throws {
-        let sample = try PortfolioFixture(largeCatalog: false)
-        var records = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sample.list.works)) as? [[String: Any]])
-        // Turn the Wave into an ordinary parent Task, leaving the Repository without Waves.
-        records[2]["short_name"] = NSNull()
-        records[2]["tracker"] = NSNull()
-        let works = try JSONDecoder().decode([Work].self, from: JSONSerialization.data(withJSONObject: records))
-        let tree = WorkTreeProjection(works: works, machines: sample.machines)
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            // Turn the Wave into an ordinary parent Task.
+            records[2]["short_name"] = NSNull()
+            records[2]["tracker"] = NSNull()
+        }
+        let works = sample.list.works
+        let tree = sample.tree
         let crew = tree.crew(of: works[1].id)
         #expect(crew.map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
         #expect(crew.map(\.value.status) == [.waiting, .stopped, .working])
@@ -259,7 +258,7 @@ struct WorkScopeTests {
             #expect(workWindow.canvas == .work(WorkId("working")))
             workWindow.navigate(to: .init(place: .work(task)))
             workWindow.state.expandedWork = []
-            #expect(workWindow.sidebarEntries.first?.hidesActive == true)
+            #expect(workWindow.sidebarAncestor == WorkId("intermediate"))
             let header = WorkTopBarView(window: workWindow)
             @MainActor func crumbs() -> [String] {
                 guard case .runningHead(let trail, _) = header.location else { return [] }

@@ -40,7 +40,7 @@ struct WorkCompanionTests {
             let work = try #require(store.projection.workID(for: store.canvas))
             let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
             let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            store.navigate(to: try store.fileAddress(in: place, machine: remote.machine, workspace: remote.value.id,
+            store.navigate(to: try store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
                                                      path: Fixture.path, line: 3))
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }

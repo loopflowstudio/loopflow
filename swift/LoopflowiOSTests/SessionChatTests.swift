@@ -640,14 +640,16 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         let changed = "\(Fixture.checkout)/src/changed.swift:42"
         let unchanged = "\(Fixture.checkout)/src/unchanged.swift"
-        try fixture.save(fixture.page(message: "\(changed) and \(unchanged)"))
+        let message = "\(changed) and src/changed.swift:2 and \(unchanged)"
+        try fixture.save(fixture.page(message: message))
         let workspace = try fixture.openWorkspace()
         let sheet = workspace.sheet
         let chat = try workspace.inspect().find(SessionChatView.self).actualView()
-        let reply = try chat.inspect().find(text: "\(changed) and \(unchanged)").attributedString()
+        let reply = try chat.inspect().find(text: message).attributedString()
         let urls = reply.runs.compactMap(\.link)
         XCTAssertEqual(urls.compactMap(MarkdownReference.init(url:)), [
             .file(path: "\(Fixture.checkout)/src/changed.swift", line: 42),
+            .file(path: "src/changed.swift", line: 2),
             .file(path: unchanged, line: nil),
         ])
         let openURL = try chat.body.inspect().vStack().environment(\.openURL)
@@ -655,13 +657,19 @@ final class SessionChatTests: XCTestCase {
 
         try await ViewHosting.host(workspace) {
             openURL(try XCTUnwrap(urls.first))
-            try await Self.until { sheet.top == .diff(path: "src/changed.swift") }
+            let diff = MobileSheetStack.Page.diff(path: "src/changed.swift", line: 42)
+            try await Self.until { sheet.top == diff }
             try chrome.inspect().find(button: "Whole file").tap()
-            XCTAssertEqual(sheet.pages, [.diff(path: "src/changed.swift"), .file(path: "src/changed.swift")])
+            XCTAssertEqual(sheet.pages, [diff, .file(path: "src/changed.swift", line: 42)])
             try chrome.inspect().find(button: "Back").tap()
-            XCTAssertEqual(sheet.top, .diff(path: "src/changed.swift"))
+            XCTAssertEqual(sheet.top, diff)
             try chrome.inspect().find(button: "Close").tap()
             XCTAssertNil(sheet.top)
+
+            openURL(try XCTUnwrap(urls.dropFirst().first))
+            try await Self.until { sheet.top == .file(path: "src/changed.swift", line: 2) }
+            XCTAssertFalse(sheet.canGoBack)
+            try chrome.inspect().find(button: "Close").tap()
 
             openURL(try XCTUnwrap(urls.last))
             try await Self.until { sheet.top == .file(path: "src/unchanged.swift") }

@@ -204,10 +204,20 @@ struct ServerProtocolTests {
     }
 
 
+    @Test func workReviewRequestsMatchTheWire() throws {
+        let read = ServedRead.workReview(work: WorkId("task_00000000000040008000000000000001"),
+                                         limit: 50, after: nil, machine: nil)
+        #expect(try encoded(.request(id: "review-1", operation: .read(read), idempotencyKey: nil))
+                == value("work_review"))
+    }
+
     @Test func workProofRequestsAndPartialReceiptsMatchTheWire() throws {
-        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001")
+        let read = ServedRead.workProof(work: "task_00000000000040008000000000000001", machine: nil)
         #expect(try encoded(.request(id: "proof-1", operation: .read(read), idempotencyKey: nil))
                 == value("work_proof"))
+        let remote = ServedRead.workProof(work: "merged", machine: "other")
+        let routed = try encoded(.request(id: "proof-2", operation: .read(remote), idempotencyKey: nil))
+        #expect(routed["operation"]["machine"] == .string("other"))
         guard case .response("proof-1", _, let result, _) = try message("work_proof_answer") else {
             Issue.record("Missing proof response")
             return
@@ -707,7 +717,7 @@ struct ServerProtocolTests {
     @Test func workCreationCarriesItsIdentityInTheBody() throws {
         let write = ServedWrite.workCreate(creationID: "00000000-0000-4000-8000-000000000002",
             parent: WorkId("repo_00000000000040008000000000000003"), title: nil, request: "Fix the retry test",
-            flow: nil, session: nil, run: false)
+            flow: nil, session: nil, run: false, follows: nil)
         #expect(try encoded(.request(id: "create-2", operation: .command(write), idempotencyKey: nil))
             == value("work_create"))
     }

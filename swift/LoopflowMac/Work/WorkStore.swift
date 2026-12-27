@@ -306,10 +306,6 @@ final class WorkStore {
         try await transport.workDetail(work)
     }
 
-    func proof(for work: WorkId) async throws -> WorkProof {
-        try await transport.workProof(work)
-    }
-
     func checkpointTarget(for work: WorkId) -> WaitingStop? {
         let replies = checkpointReplies[work] ?? []
         return replies.last(where: \.isPending)?.target

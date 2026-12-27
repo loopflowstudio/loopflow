@@ -304,6 +304,8 @@ writes! {
     /// top-level, with a durable creation identity; `run` also starts it.
     #[serde(rename = "work.create")]
     WorkCreate {
+        #[serde(deserialize_with = "Option::deserialize")]
+        follows: Option<loopflow_model::contract::WorkFollows>,
         creation_id: String,
         parent_id: WorkId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -317,11 +319,12 @@ writes! {
         session_id: Option<LfSessionId>,
         run: bool,
     } => super::task_create::TaskCreated;
-    { creation_id, parent_id, title, request, flow, session_id, run } => {
+    { creation_id, parent_id, title, request, flow, session_id, run, follows } => {
         let ParentScope { directory, wave, parent } = parent_scope(parent_id)?;
         let created = loopflow_execution::engine::creation::create(
             creation_id,
             loopflow_execution::engine::creation::TaskCreation {
+                follows: follows.clone(),
                 directory,
                 title: title.clone(),
                 request: request.clone(),

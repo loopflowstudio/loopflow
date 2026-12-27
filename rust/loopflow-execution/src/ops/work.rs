@@ -6,7 +6,8 @@ use std::path::Path;
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkSpend,
+    ReviewPageRow, SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkExecution,
+    WorkExecutionStatus, WorkList, WorkReview, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -19,6 +20,43 @@ use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
 use loopflow_storage::StoreResult;
+
+pub fn review(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+    limit: Option<u32>,
+    after: Option<&WorkId>,
+) -> anyhow::Result<Option<WorkReview>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let repo = repo.map(Path::to_string_lossy);
+    let Some((mut review, workspaces)) =
+        store.work_review(repo.as_deref(), checkout, address, limit, after)?
+    else {
+        return Ok(None);
+    };
+    for workspace in workspaces {
+        for (path, modified) in crate::observe::scratch_pages(&workspace.path)? {
+            review.pages.push(ReviewPageRow {
+                work_id: workspace.work_id.clone(),
+                work_title: workspace.title.clone(),
+                workspace_id: workspace.workspace_id.clone(),
+                workspace_branch: workspace.branch.clone(),
+                path,
+                modified_at: UnixSeconds(modified),
+            });
+        }
+    }
+    review.pages.sort_by(|a, b| {
+        b.modified_at
+            .cmp(&a.modified_at)
+            .then_with(|| a.workspace_id.as_str().cmp(b.workspace_id.as_str()))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    Ok(Some(review))
+}
 
 pub fn detail(
     repo: Option<&Path>,

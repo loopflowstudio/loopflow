@@ -145,7 +145,7 @@ const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
              w.updated_at,w.created_at),
     w.planning_rank";
 
-const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
+pub(super) const WORK_OPEN: &str = "w.abandoned_at IS NULL AND w.planning_completed_at IS NULL
     AND w.planning_deleted_at IS NULL AND w.superseded_by_id IS NULL";
 
 impl super::SqliteStore {

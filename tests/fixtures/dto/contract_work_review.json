@@ -1,0 +1,47 @@
+{
+  "pages": [
+    {
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "work_title": "Record the run",
+      "workspace_id": "ws_00000000000000000000000000000001",
+      "workspace_branch": "record-run",
+      "path": ".lf/scratch/review.html",
+      "modified_at": 1796507100
+    }
+  ],
+  "landed": [
+    {
+      "work_id": "00000000-0000-4000-8000-000000000005",
+      "repository_id": "repo_00000000000000000000000000000002",
+      "parent_id": "00000000-0000-4000-8000-000000000003",
+      "number": 42,
+      "url": "https://example.com/studio/pull/42",
+      "title": "Keep run history",
+      "brief": "Preserve earlier runs.",
+      "body": null,
+      "merge_commit": null,
+      "landed_at": 1796507000
+    }
+  ],
+  "landed_next": "00000000-0000-4000-8000-000000000005",
+  "follow_ups": [
+    {
+      "follows": "00000000-0000-4000-8000-000000000005",
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "title": "Record the run",
+      "kind": "follow_up",
+      "pull_request": null
+    },
+    {
+      "follows": "00000000-0000-4000-8000-000000000005",
+      "work_id": "00000000-0000-4000-8000-000000000006",
+      "title": "Revert #42",
+      "kind": "revert",
+      "pull_request": {
+        "number": 43,
+        "url": "https://example.com/studio/pull/43",
+        "phase": "merged"
+      }
+    }
+  ]
+}

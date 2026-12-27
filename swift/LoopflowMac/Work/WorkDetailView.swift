@@ -74,7 +74,12 @@ struct WorkDetailView: View {
                     if let id = window.store.projection.workID(for: selection) {
                         changes(id, machine: machine, turn: turn)
                     } else { StateView("Changes requires a bound Work") }
-                default: checkoutMode
+                case .review, .page, .landed:
+                    if let id = window.store.projection.workID(for: selection) {
+                        WorkReviewView(window: window, work: id, target: companion.target)
+                            .id(id)
+                    } else { StateView("Review requires a bound Work") }
+                case .files, .file: filesMode
                 }
             }
             .simultaneousGesture(TapGesture().onEnded {
@@ -113,11 +118,8 @@ struct WorkDetailView: View {
         }
     }
 
-    @ViewBuilder private var checkoutMode: some View {
-        let choices = window.store.projection.checkouts(for: selection).filter { files in
-            if case .page(let machine, nil, _) = companion.target { return files.machine == machine }
-            return true
-        }
+    @ViewBuilder private var filesMode: some View {
+        let choices = window.store.projection.checkouts(for: selection)
         let chosen = companion.resolve(choices)
         let work = window.store.projection.workID(for: selection)
         if choices.isEmpty {
@@ -127,21 +129,16 @@ struct WorkDetailView: View {
                 DropdownMenu(chosen.map(window.store.checkoutLabel) ?? "Choose a Workspace", truncates: true) {
                     ForEach(choices, id: \.self) { files in
                         Button(window.store.checkoutLabel(files)) {
-                            window.navigate(to: .init(place: selection, target: companion.choose(files)))
+                            companion.checkout = files
+                            window.navigate(to: .init(place: selection, target: .files))
                         }
                     }
                 }
                 .padding(Spacing.sm)
             }
             if let files = chosen {
-                if companion.mode == .files {
-                    WorkFilesView(window: window, companion: companion, files: files, query: query, bound: work != nil)
-                        .id(files)
-                } else if let work {
-                    WorkPagesView(window: window, files: files, work: work, query: query,
-                                  comments: deck.reviewComments(for: work), target: companion.target)
-                        .id(files)
-                } else { StateView("Review pages require a bound Work") }
+                WorkFilesView(window: window, companion: companion, files: files, query: query, bound: work != nil)
+                    .id(files)
             } else {
                 StateView("Select an active Workspace")
             }
@@ -229,7 +226,7 @@ struct WorkDetailView: View {
         }
         if !work.isRepository, work.parentId != nil, hasExecution || children.isEmpty || work.owner != nil {
             ProofOfWorkStrip(revision: reports.map(ProofRevision.init)) {
-                try await window.store.proof(for: work.id)
+                try await window.store.transport.workProof(work.id, on: nil)
             }
             .id(work.id)
         }

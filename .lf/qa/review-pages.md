@@ -16,3 +16,7 @@ To run a page-writing Skill for real, use a throwaway `git clone` of the checkou
 with a temporary `LF_HOME`, `LF_*` unset, the debug build first on `PATH`, and
 `lf -b -a <agent> <skill>`; the empty home has no default agent. The run leaves an
 `lf server run` behind with its cwd in that home: stop it by PID.
+
+## Wave Review read on a store copy
+
+`sqlite3 ~/.lf/loopflow.db "VACUUM INTO '$QH/loopflow.db'"`, then run `target/debug/lf work review <wave> --json` with every `LF_*` unset and `LF_HOME=$QH`. Follow `landed_next` with `--after` until it is empty: windows must not repeat a Work. In zsh pipe the JSON with `printf '%s'`, not `echo` (PR bodies hold escapes `echo` expands).

@@ -233,6 +233,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_diffs.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_turn_fork.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_review.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_proof.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_image_save.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -951,11 +952,14 @@ mod tests {
             let takes = |key: &str| arm["properties"].get(key).is_some();
             // A Work or Session ID may also be the subject of a local command.
             // work.move and rental.route name destinations, checkpoint.get
-            // checks the Work without following it.
+            // and work.review read Work without following its owner.
             let (machine, work) = match runs {
                 Runs::Here => (matches!(kind.as_str(), "work.move" | "rental.route"), None),
                 Runs::AllMachines => (false, Some(false)),
-                Runs::OnMachine => (true, Some(kind == "checkpoint.get")),
+                Runs::OnMachine => (
+                    true,
+                    Some(matches!(kind.as_str(), "checkpoint.get" | "work.review")),
+                ),
                 Runs::OnHub => (false, Some(true)),
                 Runs::OnSession | Runs::OnMachineOrWork | Runs::OnPinnedWork | Runs::OnWork => {
                     (true, Some(true))

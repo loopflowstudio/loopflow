@@ -148,6 +148,18 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     },
+    /// Live scratch pages, landed Work and follow-ups under this Work.
+    #[serde(rename = "work.review")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkReview>()))]
+    WorkReview {
+        work_id: WorkId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        landed_limit: Option<u32>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        landed_after: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    },
     /// Recent verification receipts recorded on the Work's Machine.
     #[serde(rename = "work.proof")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkProof>()))]
@@ -582,7 +594,8 @@ macro_rules! address_of {
             | Read::WorkChanges {
                 work_id, machine, ..
             } => (Some(work_id.as_str()), Some(machine)),
-            Read::CheckpointGet { machine, .. }
+            Read::WorkReview { machine, .. }
+            | Read::CheckpointGet { machine, .. }
             | Read::WorkspaceFile { machine, .. }
             | Read::WorkspaceFiles { machine, .. }
             | Read::WorkspaceFind { machine, .. }
@@ -658,6 +671,18 @@ impl Read {
                 argv.extend(optional("--task", task.as_ref()));
                 argv.extend(optional("--origin-machine", machine.as_ref()));
                 argv.push("--json".into());
+                argv
+            }
+            Self::WorkReview {
+                work_id,
+                landed_limit,
+                landed_after,
+                machine,
+            } => {
+                let mut argv = optional("--machine", machine.as_ref());
+                argv.extend(words(&["work", "review", work_id.as_str(), "--json"]));
+                argv.extend(optional("--limit", landed_limit.as_ref()));
+                argv.extend(optional("--after", landed_after.as_ref()));
                 argv
             }
             Self::WorkShow { work_id } => words(&["work", "show", work_id.as_str(), "--json"]),
@@ -988,6 +1013,17 @@ impl Read {
                     .ok_or_else(missing)?;
                 value(&turn_snapshots::session_turn_diffs(&store.sqlite, &record)?)
             }
+            Self::WorkReview {
+                work_id,
+                landed_limit,
+                landed_after,
+                ..
+            } => value(&super::work::review(
+                None,
+                work_id.as_str(),
+                *landed_limit,
+                landed_after.as_ref(),
+            )?),
             Self::WorkProof { work_id: work, .. } => {
                 use loopflow_execution::{store, transcript::proof};
                 let missing = || {
@@ -1345,6 +1381,7 @@ impl Read {
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
+            | Self::WorkReview { .. }
             | Self::WorkProof { .. }
             | Self::WorkDiff { .. }
             | Self::WorkChanges { .. }

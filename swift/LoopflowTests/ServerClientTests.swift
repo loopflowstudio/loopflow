@@ -291,7 +291,7 @@ struct ServerClientTests {
     private static func submission(peer: ServerPeer) async throws -> String {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let change = ServedWrite.workCreate(creationID: "creation-one", parent: WorkId("repo_fixture"), title: nil,
-            request: "A bounded request", flow: nil, session: nil, run: true)
+            request: "A bounded request", flow: nil, session: nil, run: true, follows: nil)
         let result = try await link.write(change, requestID: "creation-one").result
         await link.close()
         return String(decoding: result.bytes, as: UTF8.self)

@@ -947,6 +947,7 @@ impl Commands {
                 TaskCommand::SyncStatus { .. }
                     | TaskCommand::Detail { .. }
                     | TaskCommand::ClosedTasks { .. }
+                    | TaskCommand::Review { .. }
                     | TaskCommand::Show { .. }
                     | TaskCommand::Pane { .. }
                     | TaskCommand::Attend { .. }
@@ -1139,6 +1140,7 @@ impl TaskCommand {
             | Self::Pane { .. }
             | Self::List(_)
             | Self::ClosedTasks { .. }
+            | Self::Review { .. }
             | Self::Show { .. }
             | Self::Location { .. }
             | Self::Status { .. }
@@ -2099,7 +2101,7 @@ pub struct TaskListArgs {
 }
 
 const WORK_GROUPS: &[(&str, &[&str])] = &[
-    ("Inspect", &["ls", "show", "diff", "wait"]),
+    ("Inspect", &["ls", "show", "review", "diff", "wait"]),
     ("Create & edit", &["create", "update", "link"]),
     ("Lifecycle", &["complete", "reopen", "abandon"]),
     (
@@ -2107,6 +2109,43 @@ const WORK_GROUPS: &[(&str, &[&str])] = &[
         &["attend", "unattend", "claim", "unassign", "move"],
     ),
 ];
+
+// Compile-time check: adding a TaskCommand variant fails compilation right next
+// to WORK_GROUPS so public subcommands are registered before CI runs
+// navigation::work_groups_cover_public_commands_once.
+const _: fn(&TaskCommand) = |cmd| match cmd {
+    // Public commands — keep in sync with WORK_GROUPS above.
+    TaskCommand::List(_)
+    | TaskCommand::Show { .. }
+    | TaskCommand::Review { .. }
+    | TaskCommand::Diff { .. }
+    | TaskCommand::Wait { .. }
+    | TaskCommand::Create(_)
+    | TaskCommand::Update { .. }
+    | TaskCommand::Link { .. }
+    | TaskCommand::Complete { .. }
+    | TaskCommand::Reopen { .. }
+    | TaskCommand::Abandon { .. }
+    | TaskCommand::Attend { .. }
+    | TaskCommand::Unattend { .. }
+    | TaskCommand::Claim { .. }
+    | TaskCommand::Unassign { .. }
+    | TaskCommand::Move { .. } => {}
+    // Hidden or internal commands.
+    TaskCommand::SyncStatus {}
+    | TaskCommand::Detail { .. }
+    | TaskCommand::ClosedTasks { .. }
+    | TaskCommand::Pane { .. }
+    | TaskCommand::Checkout { .. }
+    | TaskCommand::Reply(_)
+    | TaskCommand::Admit { .. }
+    | TaskCommand::Run(_)
+    | TaskCommand::Location { .. }
+    | TaskCommand::Status { .. }
+    | TaskCommand::Pause { .. }
+    | TaskCommand::PauseRun { .. }
+    | TaskCommand::Interrupt { .. } => {}
+};
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
@@ -2131,6 +2170,17 @@ pub enum TaskCommand {
     /// List open Work in this repository or the saved My Work tree
     #[command(name = "ls", alias = "list")]
     List(TaskListArgs),
+    /// List compiled pages and merged PRs under this Work on the answering Machine
+    Review {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        /// Landed Work per page (default 50, clamped to 1–200)
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Continue after the Work ID returned in landed_next
+        #[arg(long, value_name = "WORK_ID")]
+        after: Option<loopflow_model::id::WorkId>,
+    },
     /// Show the saved Work brief and its execution on this Machine
     #[command(alias = "get")]
     Show {
@@ -2416,6 +2466,7 @@ impl TaskCommand {
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
+            | Self::Review { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
@@ -2449,6 +2500,7 @@ impl TaskCommand {
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
+            | Self::Review { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }

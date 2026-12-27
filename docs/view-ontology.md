@@ -156,7 +156,9 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 
 `ViewAddress` pairs a Desktop Place (**All repositories** / **All Work**, Work, Workspace, or Session) with
 an optional Companion target. A file target identifies its Machine and
-Workspace. A turn comparison keeps the original before and after revisions.
+Workspace. A review target addresses either a compiled page (`machine`,
+`workspace`, `path`) or a landed Work (`work`). A turn comparison keeps the
+original before and after revisions.
 Each `WorkVisit` pairs that Place with a scope. A missing or ended scope
 resolves to the nearest live scope enclosing the Place, leaving history intact.
 
@@ -175,8 +177,8 @@ resolves to the nearest live scope enclosing the Place, leaving history intact.
   **Agents** drawer expansion (`agentsExpanded`), root view mode, split ratios
   and zoom. Closing a window removes its state unless it was the last window.
   Quit freezes the list before AppKit closes windows. Restoration never starts
-  a shell. Legacy `allWork`, `ready`, and `page` entries still decode, and flat
-  single-window preferences upgrade into a one-window list.
+  a shell. Legacy `allWork`, `ready`, `page`, and `pages` entries still decode,
+  and flat single-window preferences upgrade into a one-window list.
 - `lf open`, `loopflow://<repo>/task/<ID>?path=<path>&line=<n>`, `--repo`,
   macOS notification clicks, and Repositories window actions route through
   `WorkStore.route(_:from: nil)`, opening checkout files in Companion when the
@@ -199,7 +201,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
 | **Files & Changes** | Per-directory `workspace.files.ls`/`.find`/`.grep`/`.symbols`/`.watch`, `workspace.file.read`/`save` over read revision (file snapshots, saves and watches require a bound Work); Work diff (`base`/`head`, staged/unstaged/untracked, nullable line counts, raw patch, binary/truncated flags) and `session.turn_diffs`. | `null` line count is unknown, not `0`. Highlight locally; cache per `Machine + Workspace + path`; qualify or refuse ambiguous checkouts rather than showing another Workspace's diff. |
-| **Shell, Pages, Bind, Land** | `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
+| **Shell, Review, Bind, Land** | `work.review` (subtree live scratch pages, synced merged Work, Machine-local follow-ups), `work.create` (`follows`), `work.proof` (optional `machine`); `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | Fan out `work.review` across live Machines for pages and local PR details while any one Machine answers the complete synced landed list; opening a row mutates nothing (zero acknowledge/triage chrome). No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
 
 ---
 
@@ -315,9 +317,10 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
 | `Work/WorkOutlinerTable.swift` | Native All repositories / All Work table renderer | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (**All repositories** / **All Work** outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
-| `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
+| `Work/WorkReview.swift` | Merge Machine replies, checkpoint links and paged landings by Work ID | `non-view` |
+| `Work/WorkReviewView.swift` | Subtree review pages, landed Work detail, and follow-up/revert actions | `framed` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |

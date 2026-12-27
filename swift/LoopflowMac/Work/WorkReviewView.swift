@@ -1,0 +1,172 @@
+import Loopflow
+import LoopflowDesign
+import SwiftUI
+
+struct WorkReviewView: View {
+    let window: WorkWindow
+    let work: WorkId
+    let target: ViewAddress.Target
+    private var store: WorkStore { window.store }
+    @State private var review = ReviewContents()
+    @State private var loading = true
+    @State private var request = Request()
+    @State private var pageAttempt = 0
+
+    private struct Request: Equatable {
+        var after: WorkId?
+        var attempt = 0
+    }
+
+    var body: some View {
+        let reach = store.machines.mapValues { $0.stateReach.isLive }
+        let checkpoints = store.projection.reviewCheckpoints(in: work)
+        VStack(alignment: .leading, spacing: 0) {
+            if !review.unavailableMachines.isEmpty {
+                let names = review.unavailableMachines.map(store.machineName).formatted()
+                InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
+                    Button("Retry") {
+                        store.retryFleet()
+                        reload()
+                    }
+                }
+                .padding(Spacing.sm)
+            }
+            if !review.hasAnswer {
+                if loading { StateView("Loading Review…") }
+                else if review.unavailableMachines.isEmpty {
+                    StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
+                }
+            } else if count == 0 && target == .review {
+                if review.unavailableMachines.isEmpty {
+                    let name = store.projection.title(for: .work(work))
+                    StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
+                }
+            } else {
+                GeometryReader { geometry in
+                    columns(width: geometry.size.width)
+                }
+            }
+        }
+        .onChange(of: reach) { reload() }
+        .onChange(of: store.localMachineId) { reload() }
+        .onChange(of: Set(checkpoints.map(\.id))) { reload() }
+        .task(id: request) { [request] in
+            loading = true
+            let window = await store.review(work, after: request.after, checkpoints: checkpoints)
+            guard !Task.isCancelled else { return }
+            review.apply(window, after: request.after)
+            loading = false
+        }
+    }
+
+    @ViewBuilder private func columns(width: CGFloat) -> some View {
+        let wide = width >= 720
+        let selected = review.selection(target, wide: wide)
+        HStack(spacing: 0) {
+            if wide || selected == nil {
+                ReviewList(pages: review.pages, landed: review.landed, selected: selected,
+                           machineName: store.machineName, select: select,
+                           earlier: showEarlier, loading: loading)
+                    .frame(width: wide ? min(340, max(260, width / 3)) : nil)
+            }
+            if wide { Divider() }
+            if let selected {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    if !wide {
+                        Button { select(.review) } label: {
+                            Label("All \(count)", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                    }
+                    detail(selected)
+                }
+                .padding(Spacing.sm)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if wide {
+                StateView("Choose a page")
+            }
+        }
+    }
+
+    private var count: Int { review.pages.count + review.landed.count }
+
+    private var showEarlier: (() -> Void)? {
+        review.next.map { cursor in { request.after = cursor } }
+    }
+
+    private func reload() {
+        request = Request(attempt: request.attempt + 1)
+        pageAttempt += 1
+    }
+
+    private func select(_ target: ViewAddress.Target) {
+        window.navigate(to: .init(place: window.canvas, target: target))
+    }
+
+    @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
+        if case .page(let machine, let id, let path) = selected {
+            let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
+            let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
+            let listed = review.pages.first { $0.id == selected }
+            if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
+                reader(files, workspace: workspace, path: path, owner: owner).id(selected)
+            } else {
+                unavailable("This page is no longer available")
+            }
+        } else if let item = review.landed.first(where: { $0.target == selected }) {
+            LandedDetail(item: item, proof: {
+                try await store.transport.workProof(item.id, on: item.proofMachine)
+            }, open: { id in
+                window.navigate(to: .init(place: .work(id)))
+            }, file: { submission in
+                let receipt = try await store.transport.fileFollowUp(submission)
+                review.record(submission, receipt: receipt)
+                window.revealChildren(of: submission.parent)
+            })
+            .id(item.id)
+        } else if case .landed = selected, let showEarlier {
+            StateView("This Work may be on an earlier page") {
+                Button("Show earlier", action: showEarlier).disabled(loading)
+            }
+        } else {
+            unavailable("This Work is no longer available")
+        }
+    }
+
+    private func unavailable(_ message: String) -> some View {
+        StateView(message) {
+            Button("Back to Review") { select(.review) }
+        }
+    }
+
+    // Direct links can name files outside the bounded scratch walk.
+    private func linkedOwner(_ workspace: Workspace?, path: String) -> WorkId? {
+        guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,
+              !TaskFileInventory.compiledPages([path]).isEmpty,
+              store.projection.includes(owner, under: work) else { return nil }
+        return owner
+    }
+
+    static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
+        guard machine == local, directory.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: directory).appending(path: path)
+    }
+
+    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String, owner: WorkId) -> some View {
+        let query = window.deck.query
+        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
+            let base = workspace.flatMap {
+                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
+            }
+            let bridge = html.contains(ReviewPageBridge.stamp)
+                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
+                    if base != nil { return nil }
+                    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
+                    return try await query.repositoryPath(workspace.repository.rawValue)
+                }) : nil
+            TaskHTMLView(html: html, baseURL: base, bridge: bridge) { url in
+                window.openDeepLink(url, using: query)
+            }
+        }
+    }
+}

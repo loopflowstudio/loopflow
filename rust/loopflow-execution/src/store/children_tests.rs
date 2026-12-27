@@ -927,6 +927,8 @@ fn local_planning_migration_preserves_released_links() {
 
 #[test]
 fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
+    use loopflow_model::contract::{FollowUpKind, WorkFollows};
+    use loopflow_model::id::WorkId;
     use loopflow_storage::sqlite::creation::{
         CreationIdentity, RecoveryDisposition, TaskAdmission, TaskCreationRecord, WORK_CREATE_KIND,
     };
@@ -934,6 +936,7 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
     let store =
         crate::store::opening::open_ephemeral(&directory.path().join("loopflow.db")).unwrap();
     let repository_id = local_repository(&store);
+    let landed = WorkId::new();
     let admit = |request: &str, graph: &str| {
         let creation = NewTask {
             parent_task_id: None,
@@ -951,11 +954,17 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
         );
         session.interactive = true;
         let record = TaskCreationRecord {
-            identity: CreationIdentity {
-                request_id: request.into(),
-                kind: WORK_CREATE_KIND,
-                fingerprint: "f".into(),
-                run: true,
+            filing: loopflow_storage::sqlite::creation::TaskFiling {
+                follows: Some(WorkFollows {
+                    work_id: landed.clone(),
+                    kind: FollowUpKind::Revert,
+                }),
+                identity: CreationIdentity {
+                    request_id: request.into(),
+                    kind: WORK_CREATE_KIND,
+                    fingerprint: "f".into(),
+                    run: true,
+                },
             },
             admission: Some(TaskAdmission {
                 graph: Some(graph.into()),
@@ -990,6 +999,19 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
     );
     assert!(store.task_claimed_here(&task).unwrap());
     assert_eq!(store.task_primary(&task).unwrap().unwrap().id, session.id);
+    // A duplicate receipt fails after the link insert. Only the first link survives.
+    let (duplicate, _, result) = admit("req", r#"{"name":"code","steps":[]}"#);
+    assert!(result.is_err());
+    assert!(store.task(&duplicate).unwrap().is_none());
+    let db = rusqlite::Connection::open(directory.path().join("loopflow.db")).unwrap();
+    let links: Vec<String> = db
+        .prepare("SELECT work_id FROM work_follow_ups WHERE follows_work_id=?1 AND kind='revert'")
+        .unwrap()
+        .query_map([landed], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(links, [task.as_str()]);
     let admitted = store.creation_receipt("req").unwrap().unwrap();
     assert_eq!(admitted.milestone, "admitted");
     assert_eq!(admitted.disposition, RecoveryDisposition::Complete);

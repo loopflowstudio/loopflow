@@ -70,7 +70,16 @@ fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
             Default::default(),
             None,
             None,
-            crate::engine::creation::identity(WORK_CREATE_KIND, "admit-wave", &repo, true).unwrap(),
+            loopflow_storage::sqlite::creation::TaskFiling {
+                identity: crate::engine::creation::identity(
+                    WORK_CREATE_KIND,
+                    "admit-wave",
+                    &repo,
+                    true,
+                )
+                .unwrap(),
+                follows: None,
+            },
             crate::task_graph::tests::test_merges,
         )
         .unwrap();

@@ -16,6 +16,7 @@ mod time;
 mod usage;
 mod work;
 mod work_proof;
+mod work_review;
 mod workspace;
 
 pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
@@ -65,6 +66,7 @@ pub use work::{
     WorkOwner, WorkSpend,
 };
 pub use work_proof::{ProofAvailability, ProofOutcome, ProofReceipt, WorkProof};
+pub use work_review::{FollowUp, FollowUpKind, LandedRow, ReviewPageRow, WorkFollows, WorkReview};
 pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 
 #[cfg(test)]

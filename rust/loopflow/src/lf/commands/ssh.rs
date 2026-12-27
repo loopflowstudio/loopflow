@@ -102,6 +102,7 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Claim { .. }
                 | crate::lf::TaskCommand::Unassign { .. }
                 | crate::lf::TaskCommand::Diff { .. }
+                | crate::lf::TaskCommand::Review { .. }
                 | crate::lf::TaskCommand::Show { .. }
                 | crate::lf::TaskCommand::Pane { .. }
                 | crate::lf::TaskCommand::Detail { .. }

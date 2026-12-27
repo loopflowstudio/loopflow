@@ -41,6 +41,7 @@ pub mod work_context;
 pub mod work_detail;
 mod work_local;
 mod work_records;
+pub mod work_review;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
 pub use work_records::{LegacyWaveImport, WorkSettings};

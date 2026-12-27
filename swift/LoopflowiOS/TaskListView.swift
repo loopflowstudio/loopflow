@@ -267,6 +267,7 @@ struct TaskListView: View {
     var agentsJump = 0
     let stepIn: (WorkId) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var handledAgentsJump = 0
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -341,9 +342,15 @@ struct TaskListView: View {
                 if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
             }
             .refreshable { await feed.refresh() }
-            .onChange(of: agentsJump) {
+            // A jump can be requested while the root list is covered by a
+            // navigation destination. Run it when this list is mounted again.
+            .task(id: agentsJump) { @MainActor in
+                guard agentsJump > handledAgentsJump, !Task.isCancelled else { return }
+                handledAgentsJump = agentsJump
                 let target = shown.agents.agentJumpTarget(active: active, columns: columns)
-                scroll.scrollTo(target, anchor: .center)
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { scroll.scrollTo(target, anchor: .center) }
             }
         }
         .navigationTitle(title)

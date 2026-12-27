@@ -1545,10 +1545,32 @@ One-shot helper for custom hosts (it works without macOS or Desktop):
 lf --work LOO-12 open --link --json       # target, fallback command, and route
 ```
 
-Programs running in a Desktop shell can also emit OSC 7501 (Rex's Program
-Status protocol) to mark a pane available when waiting for input.
-A live interactive Session that reports a finished turn is Available once
-its last working report clears. Typing dismisses finished and error reports.
+**Program Status (OSC 7501).** Programs running inside a Session's terminal
+can emit Rex's Program Status escape sequence, for example when waiting on a
+prompt:
+
+```bash
+printf '\033]7501;state=blocked:kind=question:msg=%s\033\\' \
+  "$(printf 'Approve migration?' | base64)"
+```
+
+What each surface does with a report:
+
+- **Wire (`lf session ls --json`):** the report reaches the Session that owns
+  the pane and appears under `program_status` (for the example above,
+  `{"seen": true, "records": [{"state": "blocked", "kind": "question", "msg": "Approve migration?", …}]}`).
+  `availability` becomes `"available"` when any record is `blocked`
+  (interactive or not), or — for interactive Sessions only — when a record is
+  `idle`, or `done` with no `working` record. A shell prompt or exit clears
+  `blocked`, `working`, and `idle`; typing dismisses `done` and `error`.
+- **Desktop shell panes:** a shell pane forwards reports only when exactly one
+  live Session is placed in that pane. That updates the Session's
+  `availability` on the wire, not pane chrome. A shell with no Session in it
+  reports nowhere.
+- **Desktop chrome:** only `state=blocked` on a live interactive Session
+  surfaces in the UI, as **Waiting in terminal** with **Open TUI** in that
+  Session's Chat pane. No sidebar badges and no Work row state.
+- **Mobile:** shows nothing for OSC 7501; Work rows reflect Run state only.
 
 ## Reference
 

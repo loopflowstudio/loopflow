@@ -1,8 +1,8 @@
-- file: swift/LoopflowMobile/MobilePanelDeck.swift
-  note: Deck owns a single private agentsLevel; read via agentsExpanded(at:).
-- file: swift/LoopflowiOS/MobileDeckView.swift
-  note: Scope setter folds outside the new scope; bindings read the deck.
-- file: swift/LoopflowTests/MobilePanelDeckTests.swift
-  note: Order independence and level isolation.
-- file: swift/LoopflowiOSTests/SessionChatTests.swift
-  note: Integration tests follow the new API.
+at: ecd128750d60ef72f41b5f0da2df590c0d67f9ba
+first:
+  - path: swift/LoopflowMobile/MobilePanelDeck.swift
+    why: Deck owns the single agentsLevel
+  - path: swift/LoopflowiOS/MobileDeckView.swift
+    why: Scope setter and bindings use it
+  - path: swift/LoopflowTests/MobilePanelDeckTests.swift
+    why: Order independence tests

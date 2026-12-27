@@ -80,6 +80,7 @@ struct WindowFrameInvariantTests {
                             let firstStageY = stage.minY
                             #expect(header.height == OffscreenSnapshot.windowMetrics.topInset, "\(name)")
                             #expect(firstStageY == header.maxY, "\(name)")
+                            #expect(stage.maxX == viewport.size.width - Spacing.gutter, "\(name)")
                             #expect(try frame.guttersMatch(stage: stage, checkLeading: collapsed), "\(name)")
                             if split {
                                 let brief = try #require(stages.max { $0.minX < $1.minX })
@@ -294,7 +295,8 @@ struct FrameCapture {
         let minX = Int(ceil(pixels.minX)), maxX = Int(floor(pixels.maxX))
         let minY = Int(ceil(pixels.minY)), maxY = Int(floor(pixels.maxY))
         try #require(minX >= 0 && minY >= 0 && minX < maxX && minY < maxY
-                     && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh)
+                     && maxX <= bitmap.pixelsWide && maxY <= bitmap.pixelsHigh,
+                     "Gutter \(gutter) outside \(bitmap.size)")
         for y in minY..<maxY {
             for x in minX..<maxX {
                 let actual = try pixel(x: x, y: y)

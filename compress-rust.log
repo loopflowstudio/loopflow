@@ -1,0 +1,12 @@
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.16s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d234f6254ba133b4)
+
+running 4 tests
+test engine::config::theme::tests::choices_match_the_swift_parser ... ok
+test engine::config::theme::tests::sends_default_overrides_once_even_without_a_declaration ... ok
+test engine::config::theme::tests::sends_both_sources_once_for_the_selected_name ... ok
+test engine::config::theme::tests::sends_only_exact_visible_regular_utf8_files_up_to_the_limit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2012 filtered out; finished in 0.01s
+

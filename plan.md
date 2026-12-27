@@ -22,11 +22,11 @@ Includes a parity test that runs both `AppearanceStore` and `MachineThemeAnswer`
 | --- | --- | --- | --- |
 | `Onxy` (unknown single) | Rejects whole declaration; keeps previous theme until relaunch; notice | Loopflow Light/Dark following system | Loopflow's default for each side, following system; Desktop notice |
 | `light:Folio,dark:Onxy` | Rejects whole declaration; ignores valid `Folio`; keeps previous theme | Folio in light, Loopflow Dark in dark | Folio in light, Loopflow Dark in dark; Desktop notice |
-| Unreadable single dark file | Selection adopts name; keeps previous theme; after relaunch draws system-side Loopflow default even in light mode | Loopflow default for phone's current side (follows phone) | Loopflow's dark default in both appearances (`followsSystem == false`); Desktop keeps name in selection for editing + notice |
-| Unreadable single light file | Same history-dependent drift | Follows phone | Loopflow's light default in both appearances (`followsSystem == false`); Desktop keeps name in selection for editing + notice |
+| Unreadable single dark file | Selection adopts name; keeps previous theme; after relaunch draws system-side Loopflow default even in light mode | Loopflow default for phone's current side (follows phone) | Loopflow's dark default in both appearances; Desktop keeps name in selection for editing + notice |
+| Unreadable single light file | Same history-dependent drift | Follows phone | Loopflow's light default in both appearances; Desktop keeps name in selection for editing + notice |
 | Unreadable pair side (`light:Broken,dark:Fig`) | Selection adopts `Broken`; keeps previous theme in light | Loopflow Light in light, Fig in dark | Loopflow Light in light, Fig in dark; Desktop keeps `Broken` on light side for editing + notice |
-| `Fig` (readable single) | Pins Fig in both appearances via `.dark` mode | Pins Fig in both appearances | Pins Fig in both appearances (`followsSystem == false`) |
-| `nil` / blank with personal `Loopflow Light` file | Draws personal override via `AppearanceSelection()` | Draws built-in `Loopflow Light` (server sends no files for `nil`) | Draws the personal override on both: an unstated side is the name `Loopflow Light` / `Loopflow Dark` looked up like any other, and the Machine sends those files (`followsSystem == true`, no problem) |
+| `Fig` (readable single) | Pins Fig in both appearances via `.dark` mode | Pins Fig in both appearances | Pins Fig in both appearances |
+| `nil` / blank with personal `Loopflow Light` file | Draws personal override via `AppearanceSelection()` | Draws built-in `Loopflow Light` (server sends no files for `nil`) | Draws the personal override on both: an unstated side is the name `Loopflow Light` / `Loopflow Dark` looked up like any other, and the Machine sends those files (no problem) |
 
 **Loopflow's default for a side** is one notion everywhere below: the name `Loopflow Light` (or `Loopflow Dark`) resolved through the library like any declared name, so a personal override draws; the bundled built-in draws only when that override is itself unreadable. Unstated sides and failed sides both use it.
 
@@ -35,7 +35,7 @@ Includes a parity test that runs both `AppearanceStore` and `MachineThemeAnswer`
 | Noun | Location | Disposition | Role |
 | --- | --- | --- | --- |
 | `ThemeChoice` | `swift/LoopflowDesign/Tokens/ThemeChoice.swift` | **survives** | Parses Ghostty `theme:` syntax (`single` / `pair`); Rust's `names()` mirrors it via `tests/fixtures/dto/theme_choices.json`. Gains `resolve(_:in:)`. |
-| `ThemeChoice.Resolved` | `swift/LoopflowDesign/Tokens/ThemeChoice.swift` | **survives** (new) | Pure result of resolving a raw `theme:` declaration against a `ThemeLibrary`: drawn `light`/`dark`, `followsSystem`, `declaredLight`/`declaredDark`, `problems`, and `theme(dark:)`. Eliminates `ThemeChoice` switches in both Desktop and Mobile. |
+| `ThemeChoice.Resolved` | `swift/LoopflowDesign/Tokens/ThemeChoice.swift` | **survives** (new) | Pure result of resolving a raw `theme:` declaration against a `ThemeLibrary`: drawn `light`/`dark`, `selection`, `problems`, and `theme(dark:)`. Eliminates `ThemeChoice` switches in both Desktop and Mobile. |
 | `ThemeChoice.Problem` | `swift/LoopflowDesign/Tokens/ThemeChoice.swift` | **survives** (new) | Typed problem list (`.unknown(String)`, `.unreadable(String, [String])`) in light-before-dark deduplicated order. Desktop formats into `notice`; Mobile ignores. |
 | `ThemeLibrary` | `swift/LoopflowDesign/Tokens/ThemeLibrary.swift` | **survives** | Holds `yours`, `ghostty`, and parse `problems`; resolves precedence (`yours` → built-in → `ghostty`) without filtering unreadable themes so Desktop's editor can open and fix them. |
 | `AppearanceSelection` | `swift/LoopflowMac/Design/AppearanceStore.swift` | **survives** | Desktop Settings UI state: `mode`, in-session memory of both sides' names, and `configValue` when saving. |
@@ -44,7 +44,7 @@ Includes a parity test that runs both `AppearanceStore` and `MachineThemeAnswer`
 | `AppearanceStore.notice` (stored string) + `update(_:keepingNotice:)` flag | `swift/LoopflowMac/Design/AppearanceStore.swift` | **collapsed** to derived | `notice` becomes computed: the transient `failure` (import, publish, save, unreadable draft) if any, else declaration problems formatted from `resolved.problems + library.problems`. The `keepingNotice` parameter and every `notice = library.problems…` assignment go. Declaration problems show exactly while they hold. |
 | "Loopflow's default for a side" | `ThemeChoice.resolve` (private helper) | **survives** (one definition) | The default name through the library, built-in only if that override is unreadable. Replaces three spellings: `AppearanceSelection()` names, `?? .light/.dark` in Mobile, and `theme(_:dark:in:)`'s fallback. |
 | `chosen_files(None)` early return | `rust/loopflow-execution/src/engine/config/theme.rs` | **deleted** | The Machine always looks for the two default names next to the declared ones, so Mobile's library can hold the same override Desktop reads from disk. |
-| `AppearanceStore.draft` & `update(_:)` readability guard | `swift/LoopflowMac/Design/AppearanceStore.swift` | **survives** | Live editor preview keeps the last readable appearance and disables Apply while editing an unreadable draft. |
+| `AppearanceStore.draft` & `update()` readability guard | `swift/LoopflowMac/Design/AppearanceStore.swift` | **survives** | Live editor preview keeps the last readable appearance and disables Apply while editing an unreadable draft. |
 | `MachineThemeAnswer.resolved()` local `readable` + `switch` | `swift/LoopflowMobile/MachineThemeAnswer.swift` | **deleted** | Replaced by `ThemeChoice.resolve(file.text, in: library)`. |
 | `MachineConnection.themes` tuple `(light:dark:)` | `swift/LoopflowiOS/MachineConnectionView.swift` | **collapsed** | Replaced by `ThemeChoice.Resolved`. |
 
@@ -52,40 +52,15 @@ Includes a parity test that runs both `AppearanceStore` and `MachineThemeAnswer`
 
 ## Shared resolution rule & data structures
 
-In `swift/LoopflowDesign/Tokens/ThemeChoice.swift`:
-
-```swift
-public extension ThemeChoice {
-    /// A declared name that is not what draws.
-    enum Problem: Equatable, Sendable {
-        case unknown(String)
-        case unreadable(String, [String])
-    }
-
-    /// What a declaration draws. Pure in the declaration and the library.
-    struct Resolved: Equatable, Sendable {
-        public let light: ThemeDefinition
-        public let dark: ThemeDefinition
-        /// False when one name pins both appearances.
-        public let followsSystem: Bool
-        /// Declared names that resolved in the library (unreadable included, so Desktop's editor
-        /// can open and fix them). Nil when absent, unknown, or the unstated side of a single name.
-        public let declaredLight: String?
-        public let declaredDark: String?
-        public let problems: [Problem]
-        public func theme(dark: Bool) -> ThemeDefinition { dark ? self.dark : light }
-    }
-
-    /// The raw `theme:` text, nil or blank included.
-    static func resolve(_ declaration: String?, in library: ThemeLibrary) -> Resolved
-}
-```
+The shared result carries drawn colors, ordered problems, and one editor selection.
+A system selection holds both names. A pinned selection holds the known name and
+its own side, even if the fallback colors have the opposite appearance.
 
 Resolution rules:
 1. A name draws its theme when `library.resolve(name)` finds it (`yours` → built-in → `ghostty`) and `theme.readabilityErrors.isEmpty`.
 2. **Default for a side** is the name `ThemeDefinition.light.name` / `ThemeDefinition.dark.name` under rule 1. If a personal override of that name is unreadable, the bundled `ThemeDefinition.light` / `.dark` draws and `.unreadable(name, errors)` is recorded. There is no other fallback.
-3. Absent, blank, `,`, and every pair (`light:A,dark:B`, partial pairs) resolve each side independently with `followsSystem == true`: a stated name under rule 1; an unstated side is the default for that side; a stated name that is unknown or unreadable draws the default for that side and records its `Problem`. `declaredLight`/`declaredDark` hold a stated name that resolved in `library` (even if unreadable) and are `nil` when unstated or unknown.
-4. A single name found in `library` pins its side (`followsSystem == false`), setting `declaredDark` if `theme.isDark` else `declaredLight`. Readable: it draws in both appearances. Unreadable: the default for its side draws in both and `.unreadable(name, errors)` is recorded.
+3. Absent, blank, `,`, and every pair resolve each side independently. Known files remain selected for repair. Omitted and unknown names select the default.
+4. A single known name pins both appearances to that file or, if unreadable, its side’s default.
 5. An unknown single name has no side: it resolves as absent (rule 3) and records `.unknown(name)`.
 6. `problems` is ordered light before dark and deduplicated (so `light:Onxy,dark:Onxy` or `light:Broken,dark:Broken` reports the name once).
 
@@ -102,14 +77,13 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
   - Stores `private var resolved = ThemeChoice.resolve(nil, in: ThemeLibrary())`.
   - `init`: loads `library`, sets `resolved = ThemeChoice.resolve(nil, in: library)`, `effectiveTheme = resolved.theme(dark: systemDark)`.
   - `reload()`: sets `resolved = ThemeChoice.resolve(answer.file.text, in: library)`. Updates `selection` directly from `resolved` with zero `switch` over `ThemeChoice`:
-    - If `resolved.followsSystem`: `selection = AppearanceSelection(mode: .system, light: resolved.declaredLight ?? ThemeDefinition.light.name, dark: resolved.declaredDark ?? ThemeDefinition.dark.name)`.
-    - Else: `selection.mode = resolved.light.isDark ? .dark : .light`; sets `selection.light` if `declaredLight != nil` and `selection.dark` if `declaredDark != nil` (preserving the other side's in-session memory).
+    - System replaces both names. Pinned updates only its own side and preserves the other in session memory.
   - `notice` is computed, never assigned from declaration state: `failure ?? declarationNotice`, where `private var failure: String?` holds transient errors (import, publish, save, unreadable draft preview) and `declarationNotice` formats `resolved.problems` then `library.problems`:
     - `.unknown(name)` → `No theme named “\(name)”: using Loopflow’s default. Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).`
     - `.unreadable(name, errors)` → `errors.map { "\(name): \($0)" }` (matches `draftErrors`).
   - `choose(_:...)` and `apply()`: set `resolved = ThemeChoice.resolve(selection.configValue, in: library)` after saving `selection.configValue`.
-  - `setSystemDark(_:)`: calls `update(resolved.theme(dark: dark))`.
-  - `update(_:)`: loses `keepingNotice`; a successful update clears `failure`, a failed one sets it. Keeps its readability guard for live draft previews and publishes `retaining: resolved.theme(dark: systemDark).id`. Declaration problems therefore survive mode toggles, appearance switches, and cancel without any call site remembering to keep them.
+  - `setSystemDark(_:)`: calls `update()`.
+  - `update()`: loses `keepingNotice`; a successful update clears `failure`, a failed one sets it. Keeps its readability guard for live draft previews and publishes `retaining: resolved.theme(dark: systemDark).id`. Declaration problems therefore survive mode toggles, appearance switches, and cancel without any call site remembering to keep them.
 - **Absent / error states:**
   - Server read failure (`config.theme` fails): unchanged — Desktop sets `readFailure` and keeps `effectiveTheme`; Mobile keeps its cached `themes`.
   - Unparseable file in `~/.lf/themes` or Ghostty directory: skipped during library load (`ThemeLibrary.load` appends parse error to `library.problems`; Mobile skips malformed personal files so built-in/Ghostty fallback stays available).
@@ -143,6 +117,8 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
 2. `196eb62a5a` moves Desktop and Mobile onto the shared result. Swift reported 51 tests passing, including parity through a local Machine with personal and Ghostty files. The optional native display diagnostic skipped. All 5 MachineThemeTests passed on a disposable iPhone Simulator.
 3. `ebeb784aa3` documents the behavior. Inspected five Settings → Appearance captures in `.lf/scratch/screenshots/` using `OffscreenSnapshot` at 960×620. The Onxy notice wraps with the long fixture paths and remains readable while Customize changes between Folio and Loopflow Dark.
 
+4. Compress verified 4 Rust theme tests and 15 focused Swift tests with the rebuilt fixture CLI. The opposite-appearance override case keeps the original file selected.
+
 ## Visual Intent
 
 - **Chrome budget.** No chrome added, folded, or removed. Settings → Appearance and window header/banner geometry are unchanged.
@@ -154,7 +130,6 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
 
 For `ship-review`; none blocks this work.
 
-- **`Resolved` carries Desktop's selection.** `followsSystem`, `declaredLight`, `declaredDark` are `AppearanceSelection` minus in-session memory; Mobile reads only `theme(dark:)`. Kept because the alternative is Desktop re-parsing the declaration, which is the duplicate switch this work deletes. Revisit if a third reader appears.
 - **Unreadable single name keeps its side** (rule 4) while an unknown one follows the system (rule 5). Deliberate: the file still states a side and Desktop needs a mode to open it in the editor.
 - **Mobile is silent about problems.** `Resolved.problems` makes a notice cheap; none designed. Separate outcome, small.
 - **Dark theme in the light slot** (`light:Fig,dark:Fig`) draws correctly but Settings' light list has no highlighted row. Unchanged from main; note only.

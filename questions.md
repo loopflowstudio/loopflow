@@ -44,4 +44,10 @@ Assumptions taken headless; each is reversible inside `ThemeChoice.resolve` or `
 7. **A pinned theme’s editing side comes from its known declaration.** A personal
    file named Loopflow Dark could itself be light. Deriving the editor mode from
    the fallback’s colors in that case would hide the dark file needing repair.
-   Desktop uses `declaredDark` to keep the right name available in Settings.
+   Desktop uses the pinned side to keep the right name available in Settings.
+
+8. **The shared result carries the editor selection directly.** Only Desktop and
+   the new tests read the branch's three selection fields. A system pair has
+   two usable names, and a pinned choice has one name and its original side.
+   Omitted and unknown names select the default as before. Problems still
+   distinguish unknown names from omitted ones.

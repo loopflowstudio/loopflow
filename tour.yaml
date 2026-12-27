@@ -1,0 +1,11 @@
+at: e04dd029ed4fe1626c4a64ffaaa448c59c9a3faa
+first:
+  - path: docs/workspaces.md
+    why: user-facing behavior of scope overviews
+  - path: rust/loopflow/src/lf/commands/open/workspace.rs
+    why: overview expansion shared by --scope and --workspace
+  - path: rust/loopflow-execution/src/terminal_title.rs
+    why: live Rex tab naming
+hide:
+  - path: release/unreleased/
+    why: release note stub

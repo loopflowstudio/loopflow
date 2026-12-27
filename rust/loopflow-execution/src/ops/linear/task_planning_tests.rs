@@ -881,7 +881,7 @@ esac
 
                 revision: 0,
                 tracker_id: Some(crate::linear::LinearIssueId::new(&item.id).unwrap()),
-                identifier: item.identifier.clone(),
+                identifier: item.identifier.expect("Linear fixture has a ticket key"),
                 title: item.name,
                 description: item.description,
                 tracker_synced_at: Some(1),

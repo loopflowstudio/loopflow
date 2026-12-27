@@ -1522,7 +1522,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                     "Independent same title",
                     "Original notes",
                 );
-                item.identifier = alias.into();
+                item.identifier = Some(alias.into());
                 item.revision = Some("2026-10-08T10:00:00Z".into());
                 item.team_id = Some("fixture-team".into());
                 snapshot.items.push(item);
@@ -2685,7 +2685,7 @@ fn observed_issue(
 ) -> loopflow_storage::planning::TrackerItem {
     loopflow_storage::planning::TrackerItem {
         id: id.into(),
-        identifier: "FIX-1".into(),
+        identifier: Some("FIX-1".into()),
         name: title.into(),
         description: description.into(),
         project_id: Some(project.into()),

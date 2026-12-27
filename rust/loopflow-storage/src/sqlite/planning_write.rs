@@ -748,9 +748,9 @@ fn ensure_record(
             let parent = last!(WaveParent).and_then(Option::as_deref);
             let retired = last!(WaveRetired).copied().flatten();
             conn.execute(
-                "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,
+                "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,
                                    issue_title,issue_description,abandoned_at,planning_state,created_at,updated_at)
-                 VALUES(?1,?2,COALESCE(?4,?2),?3,?1,?3,'',?5,
+                 VALUES(?1,?2,COALESCE(?4,?2),?3,?3,'',?5,
                         CASE WHEN ?5 IS NULL THEN 'planned' ELSE 'canceled' END,unixepoch(),unixepoch())",
                 params![id, repository.as_str(), name, parent, retired],
             )?;
@@ -770,7 +770,7 @@ fn ensure_record(
         }
         "tasks" => {
             let project = last!(TaskProject).ok_or_else(missing)?;
-            let identifier = last!(TaskIdentifier).ok_or_else(missing)?;
+            let identifier = last!(TaskIdentifier).and_then(Option::as_deref);
             let repository = registered_repository_in(conn, repo)?;
             conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),?4)",params![id,project,identifier,repository.as_str()])?;
         }
@@ -1024,7 +1024,7 @@ mod tests {
             &tx,
             &crate::work::edit::WorkEdit::for_target(
                 task.as_str(),
-                &[Edit::TaskIdentifier("ENG-123".into())],
+                &[Edit::TaskIdentifier(Some("ENG-123".into()))],
             ),
         )
         .unwrap();

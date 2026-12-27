@@ -2338,7 +2338,6 @@ async fn stacking_is_idempotent_and_preserves_history() {
     let current = store.get_task(&fixture.task.id).await.unwrap().unwrap();
     let mut next_task = parent_task.clone();
     next_task.id = TaskId::new();
-    next_task.identifier = "STACK-3".into();
     next_task.tracker_id = None;
     next_task.branch = "test/next-parent".into();
     next_task.workspace_slug = "next-parent".into();
@@ -2349,11 +2348,11 @@ async fn stacking_is_idempotent_and_preserves_history() {
     next.branch = next_task.branch.clone();
     next.slug = next_task.workspace_slug.clone();
     store.seed_task(&next_task, &next).await.unwrap();
-    let selected = super::select_stack_parent(store, &current, "STACK-3")
+    let selected = super::select_stack_parent(store, &current, next_task.id.as_str())
         .await
         .unwrap()
         .pr
-        .expect("STACK-3 has a PR record");
+        .expect("the next stack parent has a PR record");
     store
         .stack_task_placement(&current, &selected.id, "new-parent-fork")
         .await
@@ -3525,7 +3524,6 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     let store = &fixture.store;
     let mut parent = fixture.task.clone();
     parent.id = TaskId::new();
-    parent.identifier = "WORK-1".into();
     parent.tracker_id = None;
     store.sqlite.seed_unplaced_task(&parent);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
@@ -3540,7 +3538,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         [fixture.task.id.as_str()],
     )
     .unwrap();
-    let complete = |policy| super::task_complete(repo.path(), "WORK-1", None, policy);
+    let complete = |policy| super::task_complete(repo.path(), parent.id.as_str(), None, policy);
     let abandon = Some(loopflow_storage::sqlite::children::ChildPolicy::Abandon);
     let refusal = |policy| {
         let error = crate::engine::Error::written(&complete(policy).unwrap_err().into());

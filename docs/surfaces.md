@@ -60,7 +60,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | Uploads composite PNGs for marked images to `.lf/scratch/attachments/`, then sends `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server` with the saved image paths ahead of the one-line reply; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** (with embedded `.lf/scratch/` screenshots rendered on both local and remote checkouts) | Notes, choices, answers, and marked-image composite PNG chips from the card or the full page go with your next message |
+| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** (with embedded `.lf/scratch/` screenshots rendered on both local and remote checkouts) | Card answers and full-page notes go with your next Chat message, including one PNG per marked screenshot |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the one-line text reply to the clipboard and notes that marked-up images were not attached |
 
@@ -101,9 +101,12 @@ On the page:
   ```
 
   In Desktop and Mobile (**Companion → Review**), marked images appear
-  immediately as chips in the Chat composer's attachment row and save through
-  the composer when sent (or clear together with their notes if the page is
-  rebuilt). If an embedded image is edited or deleted on disk after
+  as chips above the Chat composer. Delete the last mark on an image to remove
+  its chip. Send saves the PNGs in the Session checkout. If saving fails, Chat
+  keeps your message and marks for another try. Mark numbers continue after
+  Send. Opening a new build clears the old page's marks and chips.
+
+  If an embedded image is edited or deleted on disk after
   `lf page build`, the page shows an inline notice to rebuild rather than
   drawing marks on stale pixels. Offline (`file://` or a disconnected server),
   `⌘↩` copies only the text items and reports

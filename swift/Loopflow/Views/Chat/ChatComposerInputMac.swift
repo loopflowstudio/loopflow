@@ -105,7 +105,10 @@ struct ChatComposerControls: View {
             return
         }
         let delivery = alternate ? busySendMode.alternate : busySendMode
-        Task { await model.submit(delivery: delivery, including: actions.reviewComments, using: actions.steer) }
+        Task {
+            await model.submit(delivery: delivery, including: actions.reviewComments,
+                               attachImage: actions.attachImage, using: actions.steer)
+        }
     }
 
     func dropImages(_ providers: [NSItemProvider]) -> Bool {

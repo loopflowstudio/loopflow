@@ -609,16 +609,43 @@
     return oneLine(message);
   }
 
+  // Only geometry and numbers affect pixels. Typing answers and editing tags
+  // must not encode or transfer the same captures on every keystroke.
+  function imageShapes(groups) {
+    return JSON.stringify(Array.from(groups, ([src, marks]) =>
+      [src, marks.map(({ n, rect }) => [n, rect.x, rect.y, rect.w, rect.h])]));
+  }
+
+  let syncedShapes = "[]";
+  const syncError = el("p", "lf-image-error");
+
   function saveState() {
     if (desktopHandler) {
+      const groups = imageMarks(state.notes);
+      const shapes = imageShapes(groups);
+      const edit = { type: "sync", build_id: buildId, state, items: queueItems() };
+      function failed(error) {
+        syncedShapes = null;
+        syncError.textContent = "Chat did not receive this edit. " + errorMessage(error);
+        document.body.prepend(syncError);
+      }
       try {
-        desktopHandler.postMessage({
-          type: "sync",
-          build_id: buildId,
-          state,
-          items: queueItems(),
-        });
-      } catch (_) {}
+        // WebKit edits must post in order, before the next input or Send.
+        // Mark gestures already require a loaded image.
+        if (shapes !== syncedShapes) {
+          edit.composites = Array.from(groups, ([src, marks]) => {
+            const { name, canvas } = drawComposite(src, marks);
+            const url = canvas.toDataURL("image/png");
+            canvas.width = canvas.height = 0;
+            if (!url.startsWith("data:image/png;base64,")) throw new Error("Cannot render " + src);
+            return { src, name, content_base64: url.split(",")[1] };
+          });
+        }
+        const reply = desktopHandler.postMessage(edit);
+        syncedShapes = shapes;
+        syncError.remove();
+        reply?.then((result) => { if (result?.error) failed(result.error); }, failed);
+      } catch (error) { failed(error); }
       return;
     }
     try {
@@ -663,14 +690,18 @@
         receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
       };
     }
+    if (desktopHandler) syncedShapes = imageShapes(imageMarks(state.notes));
     refresh(false);
   }
 
-  // Desktop calls this with `null` after `ReviewComments.insert(into:)` sends the page's items;
-  // Swift has already updated its stored page state, so don't echo a redundant `sync` back.
+  // Desktop applies the remaining state (receipts and numbering) after Send.
+  // Swift already owns this state, so do not echo it back.
   window.__lfDesktopApplyState = function (loaded) {
     if (loaded) applyState(loaded);
-    else clearDrafts({ markReported: true, persist: false });
+    else {
+      syncedShapes = "[]";
+      clearDrafts({ markReported: true, persist: false });
+    }
   };
 
   // --- Loopback WebSocket carrier ---
@@ -1501,15 +1532,9 @@
     mainEl.addEventListener("toggle", placeElementMarks, true);
   }
 
-  async function renderComposite(src, notes) {
-    const img = captures.get(src)?.find((image) => image.isConnected);
-    const unavailable = "Cannot render " + src + ". Rebuild with lf page build.";
-    if (!img) throw new Error(unavailable);
-    try {
-      await img.decode();
-    } catch (_) {
-      throw new Error(unavailable);
-    }
+  function drawComposite(src, notes) {
+    const img = captures.get(src)?.find((image) => image.isConnected && image.naturalWidth);
+    if (!img) throw new Error("Cannot render " + src + ". Rebuild with lf page build.");
     const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
     const width = Math.max(1, Math.round(img.naturalWidth * scale));
     const height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -1541,16 +1566,23 @@
       ctx.fillStyle = "white";
       ctx.fillText(String(n), x + w / 2, y + size / 2);
     }
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    canvas.width = canvas.height = 0;
-    if (!blob) throw new Error(unavailable);
-    return { src, name: shortPath(src).replace(/\.[^.]+$/, "").slice(0, 57) + "-marked", blob };
+    return { name: shortPath(src).replace(/\.[^.]+$/, "").slice(0, 57) + "-marked", canvas };
   }
 
   async function sendReview(notes, message) {
     const paths = [];
     for (const [src, marks] of imageMarks(notes)) {
-      const { name, blob } = await renderComposite(src, marks);
+      const img = captures.get(src)?.find((image) => image.isConnected);
+      const unavailable = "Cannot render " + src + ". Rebuild with lf page build.";
+      try {
+        await img.decode();
+      } catch (_) {
+        throw new Error(unavailable);
+      }
+      const { name, canvas } = drawComposite(src, marks);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      canvas.width = canvas.height = 0;
+      if (!blob) throw new Error(unavailable);
       const url = loopbackPath() + "/attachments?name=" + encodeURIComponent(name);
       const response = await fetch(url, { method: "POST", body: blob, mode: "same-origin", redirect: "error" });
       if (response.status === 429) throw new Error("64 images saved. Reopen with lf page show " + pagePath);

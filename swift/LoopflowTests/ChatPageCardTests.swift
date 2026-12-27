@@ -49,8 +49,117 @@ struct ChatPageCardTests {
         #expect(comments.savedPageState(path: path)?["receipts"] != .null)
     }
 
+    private let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+    @Test func nativeMarksShareOneAttachmentWithTheCardAndKeepNumberingAfterSend() async throws {
+        let comments = ReviewComments()
+        let manifest = #"{"images":[{"src":"x.png","path":".lf/scratch/x.png","sha256":"digest","mime":"image/png"}]}"#
+        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(manifest).content)) { _ in
+            throw URLError(.fileDoesNotExist)
+        }
+        var edit: [String: Any] = [
+            "type": "sync", "build_id": "build-1", "state": ["nextMark": 3],
+            "items": ["#1 [Like] x.png", "#2 [Cut] x.png"],
+            "composites": [["src": "x.png", "name": "x-marked", "content_base64": png]],
+        ]
+        _ = await bridge.reply(to: edit)
+        edit["composites"] = nil
+        _ = await bridge.reply(to: edit)
+        let page = try #require(ReviewPage.read(snapshot(stamp)))
+        comments.select(["draft-A"], for: try #require(page.controls.first), on: page)
+        #expect(comments.composites.count == 1)
+
+        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: checkout) }
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        var messages = [String]()
+        await model.submit(including: comments, attachImage: { image in
+            #expect(!model.canSubmit(including: comments))
+            return try await image.save(in: checkout.path)
+        }) { body, _, _ in
+            messages.append(body)
+            return ChatSteerReceipt(steerID: "1", sentence: "Saved")
+        }
+        let message = try #require(messages.first)
+        let file = try #require(message.components(separatedBy: "\n\n").first)
+        #expect(file.hasPrefix(".lf/scratch/attachments/x-marked-"))
+        #expect(try Data(contentsOf: checkout.appendingPathComponent(file)) == Data(base64Encoded: png))
+        #expect(message.hasPrefix(file + "\n\n(1) #1 [Like] x.png (2) #2 [Cut] x.png (3)"))
+        #expect(comments.items.isEmpty && comments.composites.isEmpty)
+        #expect(comments.pageReady(path: path, buildID: "build-1") == .object(["nextMark": .integer(3)]))
+        model.draft = "Again"
+        await model.submit(including: comments) { body, _, _ in
+            messages.append(body)
+            return ChatSteerReceipt(steerID: "2", sentence: "Saved")
+        }
+        #expect(messages.last == "Again")
+    }
+
+    @Test func deletingOrRebuildingDropsCompositesButInvalidEditsCannotReplaceThem() async throws {
+        let comments = ReviewComments()
+        let manifest = #"{"images":[{"src":"x.png","path":".lf/scratch/x.png","sha256":"digest","mime":"image/png"}]}"#
+        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(manifest).content)) { _ in
+            throw URLError(.fileDoesNotExist)
+        }
+        func sync(_ images: [[String: String]], _ reference: String) async {
+            _ = await bridge.reply(to: ["type": "sync", "build_id": "a", "state": ["nextMark": 2],
+                                        "items": [reference], "composites": images])
+        }
+        let entry = ["src": "x.png", "name": "x-marked", "content_base64": png]
+        await sync([entry], "#1")
+        await sync([entry, entry], "#2")
+        await sync([["src": "unknown.png", "name": "y", "content_base64": png]], "#3")
+        await sync([["src": "x.png", "name": "x", "content_base64": "invalid"]], "#4")
+        #expect(ReviewComment.message(comments.items) == "#1 ")
+        #expect(comments.composites.count == 1)
+        await sync([], "other note")
+        #expect(comments.composites.isEmpty)
+        await sync([entry], "#1")
+        #expect(comments.pageReady(path: path, buildID: "b") == nil)
+        #expect(comments.composites.isEmpty && comments.items.isEmpty)
+        await sync([entry], "#1")
+        comments.syncPage(path: path, buildID: "b", state: .object([:]), items: ["new"])
+        #expect(comments.composites.isEmpty)
+    }
+
+    @Test func failedOrSupersededUploadsKeepTheLatestReviewAndDraft() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "Keep this"
+        let comments = ReviewComments()
+        let image = PageComposite(name: "x-marked.png", data: try #require(Data(base64Encoded: png)))
+        comments.syncPage(path: path, buildID: "a", state: .object([:]), items: ["#1"], composites: [image])
+        let unexpected: SessionChatModel.Steer = { _, _, _ in
+            Issue.record("Sent a partial review")
+            throw CancellationError()
+        }
+        await model.submit(including: comments, using: unexpected)
+        #expect(model.imageError != nil)
+        await model.submit(including: comments, attachImage: { _ in throw URLError(.notConnectedToInternet) }, using: unexpected)
+        #expect(model.imageError == URLError(.notConnectedToInternet).localizedDescription)
+        #expect(ReviewComment.message(comments.items) == "#1 ")
+        await model.submit(including: comments, attachImage: { _ in
+            comments.syncPage(path: path, buildID: "a", state: .object([:]), items: ["#1 edited"])
+            return .image(path: "old.png", byteCount: 10)
+        }, using: unexpected)
+        #expect(ReviewComment.message(comments.items) == "#1 edited ")
+        #expect(model.composerDraft == ChatDraft(text: "Keep this"))
+        #expect(comments.composites.count == 1)
+        #expect(!model.isAttachingImage)
+
+        model.draft = ""
+        await model.submit(including: comments, attachImage: { _ in
+            model.resetComposer()
+            return .image(path: "old.png", byteCount: 10)
+        }, using: unexpected)
+        #expect(comments.composites.count == 1)
+        #expect(model.imageError == nil)
+    }
+
     @Test func webViewReadsOnlyUnchangedStampedScratchImages() async throws {
-        let encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let encoded = png
         let digest = "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460"
         let manifest = """
         {"images":[

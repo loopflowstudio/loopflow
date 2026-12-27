@@ -43,12 +43,35 @@ public struct ReviewPageBridge {
                let data = try? JSONSerialization.data(withJSONObject: raw),
                let state = try? JSONDecoder().decode(JSONValue.self, from: data) {
                 let references = (payload["items"] as? [String] ?? []).filter { !$0.isEmpty }
-                comments.syncPage(path: path, buildID: buildID, state: state, items: references)
+                var composites: [PageComposite]?
+                if let raw = payload["composites"] {
+                    guard let entries = raw as? [[String: String]],
+                          let decoded = decodeComposites(entries) else {
+                        return ["error": "Cannot attach marked images. Edit the marks and try again."]
+                    }
+                    composites = decoded
+                }
+                comments.syncPage(path: path, buildID: buildID, state: state, items: references, composites: composites)
             }
             return NSNull()
         default:
             return NSNull()
         }
+    }
+
+    // Reject the whole edit if a picture is invalid. Never pair new numbers with old pixels.
+    private func decodeComposites(_ entries: [[String: String]]) -> [PageComposite]? {
+        var seen = Set<String>()
+        var result = [PageComposite]()
+        for entry in entries {
+            guard let src = entry["src"], images[src] != nil, seen.insert(src).inserted,
+                  let name = entry["name"], let encoded = entry["content_base64"],
+                  encoded.utf8.count <= (ChatImagePayload.remoteByteLimit + 2) / 3 * 4,
+                  let data = Data(base64Encoded: encoded), data.count <= ChatImagePayload.remoteByteLimit,
+                  data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return nil }
+            result.append(PageComposite(name: name + ".png", data: data))
+        }
+        return result
     }
 
     @concurrent

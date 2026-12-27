@@ -154,6 +154,11 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
     }
 }
 
+struct PageComposite {
+    let name: String
+    let data: Data
+}
+
 @MainActor @Observable
 public final class ReviewComments {
     private struct PageKey: Hashable, Sendable {
@@ -168,7 +173,15 @@ public final class ReviewComments {
     public var draft = ""
     /// Saved opaque runtime state per rendered review page build. Swift owns this
     /// so Desktop pages never touch `localStorage` and cannot resurrect sent notes.
-    private var pageStates: [PageKey: JSONValue] = [:]
+    private struct PageState {
+        let state: JSONValue
+        let composites: [PageComposite]
+    }
+    private var pageStates: [PageKey: PageState] = [:]
+
+    var composites: [PageComposite] {
+        pageStates.sorted { $0.key.path < $1.key.path }.flatMap { $0.value.composites }
+    }
 
     public func select(path: String, source: ReviewSelection.Source, line: Int, extend: Bool) {
         if extend, let current = selection, current.path == path, current.source == source {
@@ -185,11 +198,11 @@ public final class ReviewComments {
     }
 
     public func savedPageState(path: String) -> JSONValue? {
-        pageStates.first { $0.key.path == path }?.value
+        pageStates.first { $0.key.path == path }?.value.state
     }
 
     func pageState(path: String, buildID: String) -> JSONValue? {
-        pageStates[PageKey(path: path, buildID: buildID)]
+        pageStates[PageKey(path: path, buildID: buildID)]?.state
     }
 
     /// Answer a review page's `ready` handshake. Returns saved state for `(path, buildID)`,
@@ -204,9 +217,12 @@ public final class ReviewComments {
     }
 
     /// Store `state` for `(path, buildID)` and replace `path`'s `.page` entries in `items`.
-    public func syncPage(path: String, buildID: String, state: JSONValue, items references: [String]) {
+    func syncPage(path: String, buildID: String, state: JSONValue, items references: [String],
+                  composites: [PageComposite]? = nil) {
         _ = removeStalePageStates(for: path, keeping: buildID)
-        pageStates[PageKey(path: path, buildID: buildID)] = state
+        let key = PageKey(path: path, buildID: buildID)
+        let images = composites ?? pageStates[key]?.composites ?? []
+        pageStates[key] = PageState(state: state, composites: references.isEmpty ? [] : images)
         let firstIndex = items.firstIndex { $0.isPage(path) }
         items.removeAll { $0.isPage(path) }
         let replacements = references.map { ReviewComment(pagePath: path, reference: $0) }
@@ -252,24 +268,26 @@ public final class ReviewComments {
         pageStates = pageStates.compactMapValues(Self.sentPageState)
     }
 
-    /// What a page keeps once its items are sent: its receipts, marked reported, so a
-    /// remounted page still shows "Filed …" in place of the button.
-    private static func sentPageState(_ state: JSONValue) -> JSONValue? {
-        guard case .object(let fields) = state, case .array(let receipts) = fields["receipts"],
-              !receipts.isEmpty else { return nil }
-        let reported = receipts.map { entry -> JSONValue in
-            guard case .object(var receipt) = entry else { return entry }
-            receipt["reported"] = .bool(true)
-            return .object(receipt)
+    /// Keep numbering across rounds, and show already reported operations on remount.
+    private static func sentPageState(_ page: PageState) -> PageState? {
+        var kept = [String: JSONValue]()
+        if case .integer(let next) = page.state["nextMark"], next > 1 {
+            kept["nextMark"] = .integer(next)
         }
-        return .object(["receipts": .array(reported)])
+        if case .array(let receipts) = page.state["receipts"], !receipts.isEmpty {
+            kept["receipts"] = .array(receipts.map { entry in
+                guard case .object(var receipt) = entry else { return entry }
+                receipt["reported"] = .bool(true)
+                return .object(receipt)
+            })
+        }
+        return kept.isEmpty ? nil : PageState(state: .object(kept), composites: [])
     }
 
     private func pageReceipts() -> [String] {
         var ran: [String] = []
         for key in pageStates.keys.sorted(by: { $0.path < $1.path }) {
-            guard case .object(let fields) = pageStates[key],
-                  case .array(let receipts) = fields["receipts"] else { continue }
+            guard case .array(let receipts) = pageStates[key]?.state["receipts"] else { continue }
             for entry in receipts {
                 guard case .object(let receipt) = entry,
                       case .string(let kind) = receipt["kind"],

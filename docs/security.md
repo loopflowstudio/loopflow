@@ -173,7 +173,9 @@ loopback browser pages receive a per-page scoped capability instead.
   offline for network requests, load only `#lf-page`-stamped `.lf/scratch/`
   images through the native bridge after verifying path containment and
   SHA-256 digest, and ask for approval in a native sheet before a page's
-  `data-lf` operation reaches the Machine server. Treat a printed loopback URL
+  `data-lf` operation reaches the Machine server. The bridge keeps annotated
+  PNGs in memory for Chat. Only sending a message saves them through the
+  Session's image attachment path. Treat a printed loopback URL
   as a capability for that page's declared actions until the server evicts the
   page or restarts.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),

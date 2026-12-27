@@ -1,12 +1,17 @@
 //! Session names projected into their attached terminal. The held terminal
 //! serializes OSC renames between complete provider sequences; direct launches
 //! write OSC only before spawning, while they still own terminal output.
-//! cmux and tmux have separate control channels for their workspace, tab and
+//! Rex, cmux and tmux have separate control channels for their workspace, tab and
 //! window names. A cmux workspace belongs to its Task
 //! and follows only the Task title, unless someone renamed it by hand; tabs and
 //! tmux windows follow the Session.
 
 use crate::store::session_projection;
+use crate::terminal_host::{in_rex, in_tmux, rex_call, RexLocation};
+use anyhow::Context;
+use loopflow_model::contract::WorkExecutionStatus;
+use loopflow_storage::session::PrimaryScope;
+use serde_json::json;
 use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::os::unix::net::UnixStream;
@@ -23,7 +28,7 @@ use crate::store::{sqlite::SqliteStore, StoreResult};
 use loopflow_model::id::TerminalId;
 use loopflow_storage::sqlite::StoreRevisions;
 
-fn display_title(name: &str, task: Option<&str>, standing: Option<&str>) -> String {
+fn display_title(name: &str, task: Option<&str>) -> String {
     let clean: String = name.chars().filter(|ch| !ch.is_control()).collect();
     let Some(task) = task else { return clean };
     let purpose = clean
@@ -39,10 +44,7 @@ fn display_title(name: &str, task: Option<&str>, standing: Option<&str>) -> Stri
     } else {
         &purpose
     };
-    match standing {
-        Some(standing) => format!("{task} {purpose} · {standing}"),
-        None => format!("{task} {purpose}"),
-    }
+    format!("{task} {purpose}")
 }
 
 /// The one name a Task's host workspace carries, at creation and after:
@@ -61,47 +63,104 @@ fn now_unix() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
 
-/// Where a Task stands, for terminal titles: `Available` when its
-/// conversation is, then the breakpoint where its Graph waits, such as
-/// `Available · After-explore`. Both come from their shared readers.
-/// Also returns the earliest Unix timestamp when `Available` can turn true with no write.
-fn standing(
-    store: &SqliteStore,
-    task: &loopflow_model::durable::TaskId,
-    conversation: &str,
-) -> StoreResult<(Option<String>, Option<i64>)> {
-    let (summary, next_deadline) =
-        session_projection::session_summary_with_deadline(store, conversation, now_unix())?;
-    let available = summary.is_some_and(|summary| summary.available);
-    let graph = crate::store::task_work::task_graph(store, task)?;
-    let node = graph.as_ref().and_then(|graph| graph.waiting_step());
-    let mut parts = Vec::new();
-    if available {
-        parts.push("Available".to_string());
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(chars)
+        .collect()
+}
+
+fn rename_rex(
+    bin_dir: Option<&std::path::Path>,
+    server: &str,
+    block: &str,
+    name: &str,
+) -> anyhow::Result<()> {
+    let clean: String = name.chars().filter(|ch| !ch.is_control()).collect();
+    let label: String = clean.trim().chars().take(128).collect();
+    if label.is_empty() {
+        return Ok(());
     }
-    if let Some(node) = node {
-        let mut letters = node.chars();
-        parts.extend(
-            letters
-                .next()
-                .map(|first| first.to_uppercase().chain(letters).collect::<String>()),
-        );
+    // A transferred window keeps its block but changes sessions. Never use
+    // the inherited session ID or fall back to the focused window.
+    let call = |method, args| rex_call(bin_dir, server, "1s", method, args);
+    let resolved = call(
+        "target.resolve",
+        json!({"kinds":["session"],"queries":[block]}),
+    )?;
+    let result = &resolved["results"][0];
+    anyhow::ensure!(
+        result["status"] == "resolved",
+        "Rex block no longer resolves"
+    );
+    let session = result["target"]["session_id"]
+        .as_str()
+        .context("missing Rex session")?;
+    let listing = call("session.list_blocks", json!({"session_id":session}))?;
+    let entry = listing["blocks"]
+        .as_array()
+        .context("missing Rex blocks")?
+        .iter()
+        .find(|entry| entry["block_id"] == block)
+        .context("Rex block disappeared")?;
+    if let Some(window) = entry["window_id"]
+        .as_str()
+        .filter(|_| entry["placement"] == "placed")
+    {
+        call(
+            "session.set_window_label",
+            json!({"session_id":session,"window_id":window,"label":label}),
+        )?;
     }
-    Ok((
-        (!parts.is_empty()).then(|| parts.join(" · ")),
-        next_deadline,
-    ))
+    Ok(())
 }
 
 /// A host whose own names for this terminal Loopflow keeps current.
 #[derive(Debug)]
 enum HostNames {
-    Cmux { workspace: String, surface: String },
-    Tmux { pane: String },
+    Rex {
+        bin_dir: Option<PathBuf>,
+        server: String,
+        block: String,
+    },
+    Cmux {
+        workspace: String,
+        surface: String,
+    },
+    Tmux {
+        pane: String,
+    },
 }
 
 impl HostNames {
+    fn env_present() -> bool {
+        in_rex()
+            || in_tmux()
+            || (std::env::var_os("CMUX_WORKSPACE_ID").is_some()
+                && std::env::var_os("CMUX_SURFACE_ID").is_some())
+    }
+
     fn current() -> Option<Self> {
+        if in_rex() {
+            match RexLocation::current() {
+                Ok(RexLocation {
+                    bin_dir,
+                    server,
+                    block,
+                    ..
+                }) => {
+                    return Some(Self::Rex {
+                        bin_dir,
+                        server,
+                        block,
+                    })
+                }
+                Err(error) => tracing::debug!(%error, "cannot resolve Rex title target"),
+            }
+        }
         let var = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
         if let (Some(workspace), Some(surface)) = (var("CMUX_WORKSPACE_ID"), var("CMUX_SURFACE_ID"))
         {
@@ -131,6 +190,15 @@ impl HostNames {
 
     fn rename(&self, rename: &HostRename) -> std::io::Result<()> {
         match (self, rename) {
+            (Self::Rex { .. }, HostRename::Workspace(_)) => Ok(()),
+            (
+                Self::Rex {
+                    bin_dir,
+                    server,
+                    block,
+                },
+                HostRename::Terminal(name),
+            ) => rename_rex(bin_dir.as_deref(), server, block, name).map_err(std::io::Error::other),
             (Self::Cmux { workspace, .. }, HostRename::Workspace(name)) => host_command(
                 "cmux",
                 &[
@@ -286,7 +354,7 @@ impl TerminalTitle {
             .ok()
             .flatten()?;
         title.publish(None);
-        title.host.is_some().then_some(title)
+        Some(title)
     }
 
     fn from_session(
@@ -327,7 +395,7 @@ impl TerminalTitle {
         }
     }
 
-    fn poll_names(&mut self) -> StoreResult<ViewerPoll> {
+    fn poll_names(&mut self) -> anyhow::Result<ViewerPoll> {
         let store =
             SqliteStore::open_read_only(&self.database, crate::store::token_key::encryption_key)?;
         let current_revisions = TitleRevisions::of(store.revisions()?);
@@ -348,7 +416,7 @@ impl TerminalTitle {
         }
     }
 
-    fn read_title(&self, store: &SqliteStore) -> StoreResult<Option<SessionTitle>> {
+    fn read_title(&self, store: &SqliteStore) -> anyhow::Result<Option<SessionTitle>> {
         if store.session_attachment(&self.session)? != self.attachment {
             return Ok(None);
         }
@@ -406,12 +474,13 @@ pub(crate) struct ViewerTitle {
     checked: Option<Instant>,
 }
 
-/// The three store domains a terminal title reads.
+/// The store domains a terminal title reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TitleRevisions {
     sessions: i64,
     planning: i64,
     graphs: i64,
+    runs: i64,
 }
 
 impl TitleRevisions {
@@ -420,6 +489,7 @@ impl TitleRevisions {
             sessions: revisions.sessions,
             planning: revisions.planning,
             graphs: revisions.graphs,
+            runs: revisions.runs,
         }
     }
 }
@@ -841,7 +911,7 @@ impl ViewerTitle {
         Self {
             held: held.clone(),
             title: None,
-            looking: HostNames::current().map(|_| Instant::now() + Duration::from_secs(10)),
+            looking: HostNames::env_present().then(|| Instant::now() + Duration::from_secs(10)),
             checked: None,
         }
     }
@@ -888,23 +958,92 @@ pub(crate) fn provider_title(store: &SqliteStore, session: &LfSession) -> StoreR
     Ok(display_title(
         &session.title,
         task.as_ref().map(|task| task.identifier.as_str()),
-        None,
     ))
 }
 
-fn session_title(store: &SqliteStore, session: &LfSession) -> StoreResult<SessionTitle> {
-    let task = session_task(store, session)?;
-    let (standing, next_deadline) = match task.as_ref() {
-        Some(task) => standing(store, &task.id, &session.id)?,
-        None => (None, None),
+fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<SessionTitle> {
+    let scope = store.primary_scope(&session.id)?;
+    let folder = |path: &str| {
+        std::path::Path::new(path)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
     };
-    let identifier = task.as_ref().map(|task| task.identifier.as_str());
+    let wave_name = |repo: Option<&str>, wave: &str| match repo.and_then(folder) {
+        Some(repo) => format!("{repo}/{wave}"),
+        None => wave.to_owned(),
+    };
+    let identity = match scope {
+        Some(PrimaryScope::Repository(repo)) => folder(&repo.to_string()),
+        Some(PrimaryScope::Named(id)) => {
+            if let Some(work) = store.work_by_id(&id)? {
+                let repo = store
+                    .work_repository_path(session.task_id.as_ref(), session.wave_id.as_ref())?;
+                Some(wave_name(
+                    repo.as_deref().or(session.repo.as_deref()),
+                    &work.identifier,
+                ))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let identity = match (identity, &session.task_id, &session.wave_id) {
+        (None, None, Some(id)) => store
+            .get_wave(id)?
+            .map(|wave| wave_name(Some(wave.repo()), wave.slug())),
+        (identity, _, _) => identity,
+    };
+    let task = if identity.is_none() {
+        session_task(store, session)?
+    } else {
+        None
+    };
+    let mut parts = Vec::new();
+    let mut next_deadline = None;
+    if task.is_some() || identity.is_some() {
+        let (summary, deadline) =
+            session_projection::session_summary_with_deadline(store, &session.id, now_unix())?;
+        next_deadline = deadline;
+        if summary.is_some_and(|summary| summary.available) {
+            parts.push("Available".to_owned());
+        }
+    }
+    if let Some(task) = &task {
+        let (status, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
+        if status != WorkExecutionStatus::Idle {
+            parts.push(capitalized(status.label()));
+        }
+        if let Some(step) = step {
+            parts.push(capitalized(&step));
+        }
+    }
+    let mut terminal = display_title(
+        &session.title,
+        task.as_ref().map(|task| task.identifier.as_str()),
+    );
+    if let Some(identity) = identity {
+        let purpose = terminal.trim();
+        terminal = if purpose.is_empty()
+            || purpose == identity
+            || identity.ends_with(&format!("/{purpose}"))
+        {
+            identity
+        } else {
+            format!("{identity} {purpose}")
+        };
+    }
+    for part in parts {
+        terminal.push_str(" · ");
+        terminal.push_str(&part);
+    }
+    terminal.retain(|c| !c.is_control());
     Ok(SessionTitle {
         names: Names {
             workspace: task
                 .as_ref()
                 .map(|task| WorkspaceName::new(&task.identifier, &task.title)),
-            terminal: display_title(&session.title, identifier, standing.as_deref()),
+            terminal,
         },
         next_deadline,
     })
@@ -1029,32 +1168,24 @@ mod tests {
 
     #[test]
     fn task_first_and_short_purpose_without_duplicate_identifier() {
-        assert_eq!(display_title("demo", Some("LOO-412"), None), "LOO-412 demo");
+        assert_eq!(display_title("demo", Some("LOO-412")), "LOO-412 demo");
         assert_eq!(
-            display_title(
-                "LOO-412 plan store migration details",
-                Some("LOO-412"),
-                None
-            ),
+            display_title("LOO-412 plan store migration details", Some("LOO-412")),
             "LOO-412 plan store migration"
         );
         assert_eq!(
-            display_title("LOO-4120 demo", Some("LOO-412"), None),
+            display_title("LOO-4120 demo", Some("LOO-412")),
             "LOO-412 LOO-4120 demo"
-        );
-        assert_eq!(
-            display_title("Release notes", Some("LOO-412"), Some("Available · Design")),
-            "LOO-412 Release notes · Available · Design"
         );
     }
 
     #[test]
     fn taskless_name_is_preserved_without_terminal_controls() {
         assert_eq!(
-            display_title("Hérdr and machine work", None, Some("Available")),
+            display_title("Hérdr and machine work", None),
             "Hérdr and machine work"
         );
-        assert_eq!(display_title("demo\x1b\x07\u{009c}", None, None), "demo");
+        assert_eq!(display_title("demo\x1b\x07\u{009c}", None), "demo");
     }
 
     #[test]
@@ -1316,6 +1447,201 @@ mod tests {
     }
 
     #[test]
+    fn rex_follows_the_block_and_stops_on_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = TitleFixture::new();
+        let dir = fixture.home.path();
+        let bin = dir.join("rex");
+        std::fs::write(&bin, r#"#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+test "$1 $2 $3 $4 $5 $6 $7" = "--autostart=false --timeout 1s -S unix:///test api call"
+case "$8" in
+target.resolve)
+    test "$9" = '{"kinds":["session"],"queries":["mine"]}'
+    echo "{\"results\":[{\"status\":\"resolved\",\"target\":{\"session_id\":\"$(cat session)\"}}]}" ;;
+session.list_blocks)
+    echo "{\"blocks\":[{\"block_id\":\"other\",\"placement\":\"placed\",\"window_id\":\"wrong\"},{\"block_id\":\"mine\",\"placement\":\"$(cat placement)\",\"window_id\":\"$(cat window)\"}]}" ;;
+session.set_window_label)
+    echo "$9" >> labels
+    echo '{}' ;;
+*) exit 1 ;;
+esac
+"#).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let write = |key: &str, value: &str| std::fs::write(dir.join(key), value).unwrap();
+        write("session", "one");
+        write("window", "first");
+        write("placement", "placed");
+        let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
+        let mut title =
+            TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
+        title.host = Some(super::HostNames::Rex {
+            bin_dir: Some(dir.into()),
+            server: "unix:///test".into(),
+            block: "mine".into(),
+        });
+        title.publish(None);
+        write("session", "two");
+        write("window", "second");
+        fixture.park_after_explore();
+        title.checked -= Duration::from_secs(1);
+        title.refresh();
+        title.names.terminal = format!(" \x07{}", "é".repeat(130));
+        title.publish(None);
+        title.names.terminal = " \x07 ".into();
+        title.publish(None);
+        write("placement", "detached");
+        title.names.terminal = "detached".into();
+        title.publish(None);
+        assert!(title.host.is_some());
+        std::fs::write(&bin, "#!/bin/sh\nexit 1\n").unwrap();
+        title.publish(None);
+        assert!(title.host.is_none());
+        let labels: Vec<serde_json::Value> = std::fs::read_to_string(dir.join("labels"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let base = format!("{} work session", fixture.task_identifier);
+        assert_eq!(
+            labels,
+            [
+                serde_json::json!({"session_id":"one","window_id":"first","label":base}),
+                serde_json::json!({"session_id":"two","window_id":"second","label":format!("{base} · Waiting · After-explore")}),
+                serde_json::json!({"session_id":"two","window_id":"second","label":"é".repeat(128)}),
+            ]
+        );
+    }
+
+    #[test]
+    fn primary_conversations_name_their_scope_without_renaming_the_workspace() {
+        let fixture = TitleFixture::new();
+        let conn = rusqlite::Connection::open(&fixture.path).unwrap();
+        let title = |id: &str| {
+            let session = fixture.store.session(id).unwrap().unwrap();
+            let names = super::session_title(&fixture.store, &session)
+                .unwrap()
+                .names;
+            assert!(names.workspace.is_none());
+            names.terminal
+        };
+        let repo = fixture
+            .store
+            .test_session("repo-session", &crate::session_record::new_artifact_key());
+        conn.execute("UPDATE agent_sessions SET repo='/repo', primary_scope='repository', title='repo' WHERE id=?1", [repo.id.as_str()]).unwrap();
+        assert_eq!(title(&repo.id), "repo");
+        fixture.record_activity(now_unix(), true);
+        conn.execute(
+            "UPDATE tasks SET short_name='platform' WHERE id=?1",
+            [fixture.task_id.as_str()],
+        )
+        .unwrap();
+        conn.execute("UPDATE agent_sessions SET task_id=?1, primary_scope='wave', title='platform' WHERE id=?2",rusqlite::params![fixture.task_id.as_str(), fixture.session_id]).unwrap();
+        assert_eq!(title(&fixture.session_id), "repo/platform · Available");
+        fixture.rename("Release work");
+        assert_eq!(
+            title(&fixture.session_id),
+            "repo/platform Release work · Available"
+        );
+    }
+
+    #[test]
+    fn reading_a_parked_title_avoids_history_scans() {
+        let fixture = TitleFixture::new();
+        fixture.park_after_explore();
+        let sql = loopflow_storage::query_plans::statements(&fixture.store, || {
+            output_title(&fixture.store, &fixture.terminal)
+                .unwrap()
+                .unwrap();
+        });
+        let scans = loopflow_storage::query_plans::growing_scans(&fixture.store, &sql);
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+
+    #[test]
+    fn live_and_stopped_titles_follow_the_primary_cursor() {
+        use crate::store::task_work::{start_task_graph_run, task_graph_row};
+        use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
+        for code in [0, 1] {
+            let fixture = TitleFixture::new();
+            fixture.park_after_explore();
+            let store = &fixture.store;
+            let task = &fixture.task_id;
+            let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+            let session = store.session(&fixture.session_id).unwrap().unwrap();
+            let row = task_graph_row(store, task).unwrap().unwrap();
+            let carrier = loopflow_model::id::LfProcessId::new();
+            let pid = std::process::id();
+            let start = ExecutionStart {
+                pid: Some(pid),
+                os_started_at: crate::process::os_process::process_started_at(pid).unwrap(),
+                ..ExecutionStart::reserved(now_unix())
+            };
+            let cursor = row.graph.find("explore").unwrap().cursor();
+            assert!(start_task_graph_run(store, task, &row, &cursor, (&carrier, &start)).unwrap());
+            let check = |expected| {
+                let execution = crate::ops::machine_state::execution(store, &work).unwrap();
+                assert_eq!(execution.status, expected);
+                assert_eq!(
+                    super::session_title(store, &session)
+                        .unwrap()
+                        .names
+                        .terminal,
+                    format!(
+                        "{} work session · {expected:?} · Explore",
+                        fixture.task_identifier
+                    )
+                );
+            };
+            check(super::WorkExecutionStatus::Working);
+            store
+                .finish_run(
+                    RunOwner::TaskCarrier,
+                    &carrier,
+                    now_unix(),
+                    Some(code),
+                    None,
+                )
+                .unwrap();
+            check(super::WorkExecutionStatus::Stopped);
+        }
+    }
+
+    #[test]
+    fn viewer_and_reader_follow_primary_run_removal_and_hold() {
+        let fixture = TitleFixture::new();
+        fixture.park_after_explore();
+        let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
+        let mut title =
+            TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
+        title.host = None;
+        let mut reader = fixture.start_reader();
+        reader.output.set_viewed(true);
+        assert_eq!(
+            reader.recv(Duration::from_secs(3)).unwrap(),
+            title.names.terminal
+        );
+        let conn = rusqlite::Connection::open(&fixture.path).unwrap();
+        for sql in [
+            "UPDATE runs SET is_primary=0 WHERE task_id=?1",
+            "INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,'{}') ON CONFLICT(work_id) DO UPDATE SET paused_at=1,paused_by='{}'",
+        ] {
+            conn.execute(sql, [fixture.task_id.as_str()]).unwrap();
+            let work = loopflow_model::id::WorkId::parse(fixture.task_id.as_str()).unwrap();
+            let status = crate::ops::machine_state::execution(&fixture.store, &work).unwrap().status;
+            let mut expected = format!("{} work session", fixture.task_identifier);
+            if status != super::WorkExecutionStatus::Idle {
+                expected.push_str(&format!(" · {status:?}"));
+            }
+            let ViewerPoll::Read(names) = title.poll_names().unwrap() else { panic!("viewer missed {sql}") };
+            assert_eq!(names.terminal, expected);
+            assert_eq!(reader.recv(Duration::from_secs(3)).unwrap(), expected);
+        }
+        reader.finish();
+    }
+
+    #[test]
     fn reader_stays_quiet_when_idle_and_follows_rename_step_and_yield() {
         let fixture = TitleFixture::new();
         let mut reader = fixture.start_reader();
@@ -1344,7 +1670,10 @@ mod tests {
         let stepped = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(
             stepped,
-            format!("{} Fresh title · After-explore", fixture.task_identifier)
+            format!(
+                "{} Fresh title · Waiting · After-explore",
+                fixture.task_identifier
+            )
         );
 
         // The yield and breakpoint appear together.
@@ -1353,7 +1682,7 @@ mod tests {
         assert_eq!(
             yielded,
             format!(
-                "{} Fresh title · Available · After-explore",
+                "{} Fresh title · Available · Waiting · After-explore",
                 fixture.task_identifier
             )
         );

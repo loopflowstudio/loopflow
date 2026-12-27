@@ -122,7 +122,7 @@ each Mac independently.
 
 ```text
 LOO-12 Add tab naming · Working · Implement        # Task with an active Run
-LOO-12 Add tab naming · Available · After-explore  # Task waiting at a breakpoint
+LOO-12 Add tab naming · Available · Waiting · After-explore  # Task waiting at a breakpoint
 LOO-12 Add tab naming · Stopped · Gate             # held, failed, or interrupted Run
 loopflow/platform                                  # Wave conversation
 loopflow · Available                               # repository conversation ready for input

@@ -367,17 +367,19 @@ fn project(
     })
 }
 
-/// The state and sentence of the Work’s primary Run.
+/// The state, sentence and current step of the Work’s primary Run.
 pub(in crate::ops) fn primary_state(
     primary: &loopflow_storage::sqlite::runs::PrimaryPosition,
-) -> Result<(RunState, String)> {
+) -> Result<(RunState, String, Option<String>)> {
     let graph = decode_row(primary.saved.clone())?;
     let latest_attempt = primary.latest_attempt.as_ref();
-    Ok(if let Some((cursor, carrier)) = &graph.run {
+    let mut step = (graph.step != crate::task_graph::END).then(|| graph.step.clone());
+    let (state, sentence) = if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
+        step = Some(at.clone());
         use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
         match crate::process::os_process::run_evidence(latest_attempt, &primary.steps) {
             Dead if !carrier_may_run(carrier) => {
@@ -410,7 +412,8 @@ pub(in crate::ops) fn primary_state(
             RunState::Interrupted,
             format!("{} stopped at {}.", graph.graph.name, graph.step),
         )
-    })
+    };
+    Ok((state, sentence, step))
 }
 
 pub(super) fn validate_agents(

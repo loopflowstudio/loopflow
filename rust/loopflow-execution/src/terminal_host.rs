@@ -169,7 +169,7 @@ fn rex_bin_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
+fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
     let ambient = rex_bin_dir();
     let program = viewer_bin_dir
         .into_iter()
@@ -178,6 +178,20 @@ pub fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
         .find(|path| path.is_file())
         .unwrap_or_else(|| "rex".into());
     Command::new(program)
+}
+
+pub fn rex_call(
+    bin_dir: Option<&Path>,
+    server: &str,
+    timeout: &str,
+    method: &str,
+    args: Value,
+) -> Result<Value> {
+    let mut command = rex_command(bin_dir);
+    command.args(["--autostart=false", "--timeout", timeout, "-S", server]);
+    command.args(["api", "call", method, &serde_json::to_string(&args)?]);
+    let output = run_host(command, "Rex").with_context(|| format!("Rex {method}"))?;
+    serde_json::from_str(&output).context("Rex reply is unreadable; outcome is unknown")
 }
 
 pub fn rex_endpoint(server: Option<&str>, viewer_bin_dir: Option<&Path>) -> Result<String> {

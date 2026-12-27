@@ -64,7 +64,7 @@ pub fn list(
 
 pub fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
     if let RunPosition::Primary(primary) = &header.position {
-        return super::primary_state(primary);
+        return super::primary_state(primary).map(|(state, sentence, _)| (state, sentence));
     }
     #[derive(serde::Deserialize)]
     struct Name {

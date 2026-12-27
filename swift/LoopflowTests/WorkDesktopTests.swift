@@ -383,8 +383,9 @@ struct WorkDesktopTests {
         try await withLiveFixture { workWindow, fixture in
             let work = try #require(workWindow.store.projection.waiting.first?.work)
             let composer = workWindow.composer(for: .work(work))
-            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
-            composer.edit("Check the second case", to: target)
+            try await workWindow.stageDrop(.text("Check the second case"), onto: work)
+            let target = try #require(composer.draftTarget)
+            let staged = try #require(composer.pendingDrop)
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
@@ -399,6 +400,8 @@ struct WorkDesktopTests {
             #expect(!composer.busy && composer.draftTarget == target)
             #expect(composer.draft == "Next, check the third case")
             #expect(composer.pendingDrop?.text == composer.draft)
+            #expect(await fixture.lastSteerRequestID == staged.id)
+            #expect(composer.pendingDrop?.id != staged.id)
         }
     }
 

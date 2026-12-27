@@ -347,7 +347,7 @@ final class SessionTranscriptStore {
                                                 message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
                 .chatReceipt(task: key.task)
         } catch let error as ServerError where error.isDefiniteRefusal {
-            throw SessionChatModel.SteerRejected(error.message)
+            throw SessionChatModel.SteerRejected(error.chatSteerRejection)
         }
     }
 }

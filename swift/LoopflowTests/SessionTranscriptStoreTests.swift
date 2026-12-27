@@ -616,11 +616,15 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.submissions.first?.state == .saved(updated) }
     }
 
-    @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
+    @Test(arguments: [false, true])
+    func knownRejectionRestoresDraftAndDoesNotOfferResend(alreadySent: Bool) async throws {
         let data = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "session": sessionMetadata, "conversation": NSNull(),
         ])
         let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
+            if alreadySent {
+                throw ServerError(code: "invalid", message: "Conflict", data: .object(["reason": .string("idempotency_conflict")]))
+            }
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         })
         let store = makeStore(query)
@@ -632,7 +636,9 @@ struct SessionTranscriptStoreTests {
         store.model.draft = "Please try this"
         await store.model.submit { try await store.steer(body: $0, requestID: $1, delivery: $2) }
         let submission = try #require(store.model.submissions.first)
-        #expect(submission.state == .failed(reason: "The Machine is busy"))
+        let reason = alreadySent ? "This draft was already sent. Sending it again adds a second message." : "The Machine is busy"
+        #expect(submission.state == .failed(reason: reason))
+        #expect(store.model.draftID != submission.id)
         #expect(store.model.draft == "Please try this")
         #expect(!store.model.canResend(submission))
     }

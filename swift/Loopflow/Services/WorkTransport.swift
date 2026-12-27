@@ -20,7 +20,7 @@ public protocol WorkTransport: Sendable {
     func pauseWork(_ work: WorkId, run: RunId) async throws
     func completeWork(_ work: WorkId) async throws
     func reopenWork(_ work: WorkId) async throws
-    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String, draftID: String?) async throws
     func workDetail(_ work: WorkId) async throws -> WorkDetail
     func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage
     func workReviewPr(_ work: WorkId, on machine: String?) async throws -> LandedPr

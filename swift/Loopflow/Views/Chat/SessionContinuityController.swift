@@ -15,7 +15,7 @@ public final class SessionContinuityController {
     }
 
     public var isAvailable: Bool {
-        continuity != nil && model?.reading.current != nil && model?.session?.isEndedHeadless != true
+        continuity != nil && model?.isDraftLoaded() == true && model?.reading.current != nil && model?.session?.isEndedHeadless != true
     }
 
     private weak var model: SessionChatModel?
@@ -29,10 +29,9 @@ public final class SessionContinuityController {
     @ObservationIgnored private var transcriptBeforeWatch: Date?
     @ObservationIgnored private var readingRevision = 0
     @ObservationIgnored private var editRevision = 0
-    @ObservationIgnored private var confirmedDraftRevision: String?
     @ObservationIgnored private var dirty: Bool
-    @ObservationIgnored private var heldDraft = false
-    @ObservationIgnored private var handledDraftRevision: String?
+    // Only an unanswered live claim authorizes pulling text from our own seat.
+    @ObservationIgnored private var recoveringClaim: String?
 
     public convenience init(model: SessionChatModel, query: RegistryQuery, session: String, task: String?, device: String, machine: String? = nil) {
         self.init(model: model, query: query, session: session, task: task, seat: .installation(device: device), machine: machine)
@@ -89,31 +88,40 @@ public final class SessionContinuityController {
         while let saving { try await saving.value }
         guard !isTransferring, dirty, let model else { return }
         try requireAvailable()
-        // An empty local composer doesn't clear the other seat's draft.
-        if remoteDraft != nil, model.draft.isEmpty { return }
+        guard remoteDraft == nil else { return }
 
         let text = model.draft
+        let id = text.isEmpty ? nil : model.draftID
         let edit = editRevision
         let reading = readingRevision
         let owner = continuity?.machineId ?? machine
         let save = Task { [weak self, query, session, task, seat] in
-            defer { self?.saving = nil }
-            let reply = try await query.setSessionDraft(session: session, task: task, seat: seat, text: text, machine: owner)
-            self?.applySavedDraft(reply, edit: edit, reading: reading)
+            defer {
+                self?.saving = nil
+                self?.reconcileTransfer()
+            }
+            do {
+                let reply = try await query.setSessionDraft(session: session, task: task, seat: seat, text: text,
+                                                            draftID: id, machine: owner)
+                self?.applySavedDraft(reply, edit: edit, reading: reading)
+            } catch let error as ServerError where error.draftAlreadySent {
+                self?.draftSent(id)
+            }
         }
         saving = save
         try await save.value
     }
 
     func composerBlurred() {
+        model?.draftFile?.flush()
         guard remoteDraft == nil else { return }
         Task { [weak self] in try? await self?.flushDraft() }
     }
 
     /// Called only after the composer has authorized replacing its local text.
     public func claimDraft() async throws {
-        guard remoteDraft != nil, !isTransferring else { return }
-        try await claim()
+        guard let remoteDraft, !isTransferring else { return }
+        try await claim(recoverOnFailure: remoteDraft.id)
     }
 
     public func handoffReading(at key: ChatItemKey) async throws {
@@ -123,16 +131,24 @@ public final class SessionContinuityController {
         defer { isTransferring = false }
         scheduled?.cancel()
         scheduled = nil
-        if !heldDraft, !model.draft.isEmpty { dirty = true }
+        if continuity?.draft?.holder.id != seat.id, !model.draft.isEmpty { dirty = true }
         while let saving { try await saving.value }
 
         let text = dirty && (remoteDraft == nil || !model.draft.isEmpty) ? model.draft : nil
         let edit = editRevision
         let reading = readingRevision
         let observed = continuity.flatMap { $0.machineId == origin.machineId ? $0 : nil } ?? origin
-        let reply = try await query.handoffSessionReading(
-            session: session, task: task, seat: seat, lastReadKey: key, machine: origin.machineId ?? machine,
-            draft: text, expectedDraftRevision: observed.draft?.revision)
+        let id = text?.isEmpty == false ? model.draftID : nil
+        let reply: SessionContinuity
+        do {
+            reply = try await query.handoffSessionReading(
+                session: session, task: task, seat: seat, lastReadKey: key, machine: origin.machineId ?? machine,
+                draft: text, draftID: id, expectedDraftRevision: observed.draft?.revision)
+        } catch let error as ServerError where error.draftAlreadySent {
+            draftSent(id)
+            endTransfer()
+            throw error
+        }
         if text != nil {
             applySavedDraft(reply, edit: edit, reading: reading)
         } else if readingRevision == reading {
@@ -144,18 +160,15 @@ public final class SessionContinuityController {
     }
 
     private func applySavedDraft(_ reply: SessionContinuity, edit: Int, reading: Int) {
-        if let revision = reply.draft?.revision { handledDraftRevision = revision }
         if editRevision == edit {
-            confirmedDraftRevision = reply.draft?.revision
+            model?.confirmedDraftRevision = reply.draft?.revision
             dirty = false
         }
         if readingRevision == reading { receive(reply) }
-        // The watch can report the transfer before the save reply arrives.
-        clearClaimedDraft()
     }
 
     func composerChanged() {
-        confirmedDraftRevision = nil
+        recoveringClaim = nil
         editRevision += 1
         dirty = true
         scheduleSave()
@@ -177,22 +190,40 @@ public final class SessionContinuityController {
             } ?? false
             model?.applyReadingHandoff(remoteHandoff, follow: shouldFollow)
             transcriptBeforeWatch = nil
-            let ownsDraft = next.draft?.holder.id == seat.id
-            clearClaimedDraft()
-            heldDraft = ownsDraft
         }
         // A handoff or a same-seat metadata echo must not restart a debounce.
         if previous?.draft?.holder.id != next?.draft?.holder.id || (previous == nil) != (next == nil) {
             resumePendingWork()
+        } else {
+            reconcileTransfer()
         }
     }
 
-    private func clearClaimedDraft() {
-        guard let confirmedDraftRevision, confirmedDraftRevision == continuity?.claimedDraftRevision else { return }
-        model?.replaceDraftFromContinuity("")
-        self.confirmedDraftRevision = nil
+    private func reconcileTransfer() {
+        // The watch can report a claim before the save reply confirms which edit moved.
+        guard isAvailable, saving == nil, !isTransferring, let model, !model.draft.isEmpty else { return }
+        if let revision = model.confirmedDraftRevision, revision == continuity?.claimedDraftRevision {
+            relinquishDraft(model)
+        } else if let remoteDraft, remoteDraft.id == model.draftID {
+            relinquishDraft(model)
+        }
+    }
+
+    private func draftSent(_ id: String?) {
+        guard let id, let model, model.draftID == id else { return }
+        model.continuityNotice = model.confirmedDraftRevision == nil
+            ? "An earlier version of this draft was already sent."
+            : "This draft was already sent."
+        relinquishDraft(model)
+        scheduleSave()
+    }
+
+    private func relinquishDraft(_ model: SessionChatModel) {
+        var local = model.composerDraft
+        if model.confirmedDraftRevision != nil { local.text = "" }
+        model.restoreDraft(local, id: nil, revision: nil)
         editRevision += 1
-        dirty = false
+        dirty = !local.text.isEmpty
     }
 
     private func scheduleSave() {
@@ -211,24 +242,29 @@ public final class SessionContinuityController {
     }
 
     func resumePendingWork() {
-        if canRecoverClaim {
+        guard isAvailable, !isTransferring, let model else { return }
+        reconcileTransfer()
+        guard remoteDraft == nil else { return }
+        let shared = continuity?.draft
+        if let id = recoveringClaim, shared?.id == id, model.draft.isEmpty {
+            scheduled?.cancel()
+            recoveringClaim = nil
             Task { [weak self] in
-                guard let self, canRecoverClaim else { return }
-                handledDraftRevision = continuity?.draft?.revision
-                try? await claim()
+                guard let self, continuity?.draft?.id == id, remoteDraft == nil,
+                      self.model?.draft.isEmpty == true, !isTransferring else { return }
+                try? await claim(recoverOnFailure: nil)
             }
-        } else {
-            scheduleSave()
+            return
         }
+        if model.draft.isEmpty {
+            dirty = dirty || shared != nil
+        } else {
+            dirty = shared == nil || shared?.id != model.draftID || shared?.revision != model.confirmedDraftRevision
+        }
+        scheduleSave()
     }
 
-    private var canRecoverClaim: Bool {
-        // A watch can still show a draft we already had after the send's clear reply.
-        isAvailable && heldDraft && model?.draft.isEmpty == true && !dirty && !isTransferring
-            && continuity?.draft?.revision != handledDraftRevision
-    }
-
-    private func claim() async throws {
+    private func claim(recoverOnFailure id: String?) async throws {
         try requireAvailable()
         isTransferring = true
         scheduled?.cancel()
@@ -238,14 +274,22 @@ public final class SessionContinuityController {
         try requireAvailable()
         let edit = editRevision
         let reading = readingRevision
-        let reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: continuity?.machineId ?? machine)
-        handledDraftRevision = reply.continuity.draft?.revision
+        let reply: SessionDraftClaim
+        do {
+            reply = try await query.claimSessionDraft(session: session, task: task, seat: seat, machine: continuity?.machineId ?? machine)
+        } catch {
+            if (error as? ServerError)?.isDefiniteRefusal != true, editRevision == edit, model?.draft.isEmpty == true {
+                recoveringClaim = id
+            }
+            throw error
+        }
         if readingRevision == reading { receive(reply.continuity) }
         // Don't clobber typing that happened after Continue here, or install
         // the reply after a newer observation shows another seat took it.
-        if editRevision == edit, heldDraft {
-            model?.replaceDraftFromContinuity(reply.text)
-            confirmedDraftRevision = reply.continuity.draft?.revision
+        if editRevision == edit, let model, let draft = reply.continuity.draft,
+           continuity?.draft == draft, draft.holder.id == seat.id {
+            model.restoreDraft(ChatDraft(text: reply.text, attachments: model.composerDraft.attachments),
+                               id: draft.id, revision: draft.revision)
             dirty = false
         }
     }

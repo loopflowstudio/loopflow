@@ -1,18 +1,6 @@
 import Foundation
 import Loopflow
 
-struct PendingSessionSteer: Codable, Equatable, Sendable {
-    let id: String
-    let body: String
-    let machineID: String
-    let sessionID: String
-    let task: String?
-    // Pending records from older versions used immediate delivery.
-    var delivery: SteerDeliveryMode?
-    // Absent on older records and on writes still awaiting a receipt.
-    var failed: Bool?
-}
-
 struct SessionTranscriptCache: Sendable {
     let machineID: String
     let tails: ChatTranscriptTailCache

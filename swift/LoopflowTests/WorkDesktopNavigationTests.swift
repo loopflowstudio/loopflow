@@ -706,6 +706,35 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    private func dropPNG() throws -> Data {
+        try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+    }
+
+    @Test func rejectedSidebarDropsLeaveNoImageBehind() async throws {
+        try await withLiveFixture { workWindow, _ in
+            let projection = workWindow.store.projection
+            let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            let invalid = try #require(URL(string: "javascript:alert(1)"))
+            await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
+            }
+            let png = try dropPNG()
+            try await workWindow.stageDrop(.image(png), onto: local)
+            let draft = workWindow.composer(for: .work(local))
+            let savedImage = try #require(URL(string: draft.draft))
+            #expect(savedImage.isFileURL)
+            #expect(try Data(contentsOf: savedImage) == png)
+            let target = try #require(draft.draftTarget)
+            draft.edit(String(repeating: "é", count: 16_384), to: target)
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await workWindow.stageDrop(.image(png), onto: local)
+            }
+            let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
+            #expect(images == [savedImage.lastPathComponent])
+        }
+    }
+
     @Test func sidebarDropsPersistBeforeOpeningTheWork() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -737,33 +766,17 @@ struct WorkDesktopNavigationTests {
         try await workWindow.stageDrop(.url(file), onto: local)
         let draft = workWindow.composer(for: .work(local))
         #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
-        let invalid = try #require(URL(string: "javascript:alert(1)"))
-        await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
-        await #expect(throws: WorkDrop.Failure.tooLarge) {
-            try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
-        }
-        let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+
+        let png = try dropPNG()
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
             reply(png, nil)
             return nil
         }
         let image = try #require(WorkDrop.load(provider))
-        try await workWindow.stageDrop(try await image.value, onto: local)
-        let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
-        #expect(savedImage.isFileURL)
-        #expect(try Data(contentsOf: savedImage) == png)
-        let target = try #require(draft.draftTarget)
-        draft.edit(String(repeating: "é", count: 16_384), to: target)
-        await #expect(throws: WorkDrop.Failure.tooLarge) {
-            try await workWindow.stageDrop(.image(png), onto: local)
-        }
-        let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
-        #expect(images == [savedImage.lastPathComponent])
-
         try await workWindow.stageDrop(.url(link), onto: work)
         try await workWindow.stageDrop(.url(file), onto: work)
-        try await workWindow.stageDrop(.image(png), onto: work)
+        try await workWindow.stageDrop(try await image.value, onto: work)
         #expect(workWindow.canvas == .portfolio)
         #expect(workWindow.notices.current?.text == "Staged in \(projection.title(for: .work(work))) draft")
         let reopened = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()

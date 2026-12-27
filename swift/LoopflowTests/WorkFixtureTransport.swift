@@ -31,7 +31,6 @@ actor WorkFixtureTransport: WorkTransport {
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
-
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"

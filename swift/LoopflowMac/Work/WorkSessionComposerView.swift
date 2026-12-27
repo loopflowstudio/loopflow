@@ -74,25 +74,22 @@ final class WorkComposer {
         draftTarget = nil
     }
 
+    private static func stagedText(_ parts: String...) throws -> String {
+        let text = parts.filter { !$0.isEmpty }.joined(separator: dropSeparator)
+        guard text.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
+        return text
+    }
+
     func stage(_ text: String, to target: WorkSteerTarget) throws {
-        let staged = hasDraft ? draft + Self.dropSeparator + text : text
-        guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
+        draft = try Self.stagedText(hasDraft ? draft : "", text)
         if draftTarget == nil { draftTarget = target }
-        draft = staged
     }
 
     func moveDraft(to transcript: SessionTranscriptStore, appending text: String = "") throws {
         let carry = !busy && hasDraft
-        var incoming = carry ? draft : ""
-        if !incoming.isEmpty && !text.isEmpty { incoming += Self.dropSeparator }
-        incoming += text
-        guard !incoming.isEmpty else { return }
-        let existing = transcript.model.draft
-        let separator = existing.isEmpty ? 0 : Self.dropSeparator.utf8.count
-        guard existing.utf8.count + separator + incoming.utf8.count <= WorkDrop.textLimit else {
-            throw WorkDrop.Failure.tooLarge
-        }
-        transcript.model.stageDraft(incoming)
+        guard carry || !text.isEmpty else { return }
+        let model = transcript.model
+        model.draft = try Self.stagedText(model.draft, carry ? draft : "", text)
         transcript.draftFile.flush()
         if carry { clear() }
     }
@@ -109,12 +106,11 @@ final class WorkComposer {
         guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
         let revision = editRevision
-        let requestID = UUID().uuidString
         let previous = receipt
         receipt = .sending(text)
         do {
             let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
-                                                 delivery: delivery, requestID: requestID)
+                                                         delivery: delivery, requestID: UUID().uuidString)
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
         } catch let error as ServerError where error.isDefiniteRefusal {

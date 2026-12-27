@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 import Testing
@@ -28,6 +29,29 @@ struct WorkWindowBehaviorTests {
         window.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: model))
         window.contentView?.layoutSubtreeIfNeeded()
         return delegate
+    }
+
+    @Test func crossScopeNavigationBringsTheContainingWindowForward() async throws {
+        _ = NSApplication.shared
+        let sample = try PortfolioFixture(largeCatalog: false)
+        try await withPalette(sample.snapshot) { all, _ in
+            let scoped = all.store.window(for: WorkWindowID())
+            scoped.setScope(sample.list.works[2].id)
+            let first = window(), second = window()
+            defer { first.close(); second.close() }
+            first.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: all))
+            second.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: scoped))
+            first.contentView?.layoutSubtreeIfNeeded()
+            second.contentView?.layoutSubtreeIfNeeded()
+            try #require(all.nsWindow === first && scoped.nsWindow === second)
+            first.makeKeyAndOrderFront(nil)
+            second.makeKeyAndOrderFront(nil)
+            try #require(second.orderedIndex < first.orderedIndex)
+            let outside = ViewAddress.Place.work(sample.list.works[1].id)
+            scoped.navigate(to: .init(place: outside))
+            #expect(first.orderedIndex < second.orderedIndex)
+            #expect(all.canvas == outside && scoped.canvas == .portfolio)
+        }
     }
 
     @Test(arguments: [false, true])

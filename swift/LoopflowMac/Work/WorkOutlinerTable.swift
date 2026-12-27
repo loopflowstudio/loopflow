@@ -278,18 +278,30 @@ struct WorkOutlinerTable: NSViewRepresentable {
         }
 
         private func menu(at index: Int) -> NSMenu? {
-            guard content.rows.indices.contains(index) else { return nil }
-            let id = content.rows[index].id
-            let attended = window.store.isAttended(id)
+            guard (0..<content.count).contains(index) else { return nil }
+            let place = content.place(at: index)
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
-                                    action: #selector(changeAttendance(_:)), keyEquivalent: "")
-            item.target = self
-            item.toolTip = window.store.attendanceHelp(id)
-            item.representedObject = (id, !attended)
-            item.isEnabled = !window.triaging && window.store.canSetAttended(id)
+            if case .work(let id) = place {
+                let attended = window.store.isAttended(id)
+                let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
+                                        action: #selector(changeAttendance(_:)), keyEquivalent: "")
+                item.target = self
+                item.toolTip = window.store.attendanceHelp(id)
+                item.representedObject = (id, !attended)
+                item.isEnabled = !window.triaging && window.store.canSetAttended(id)
+                menu.addItem(.separator())
+            }
+            for action in window.windowActions(for: place) {
+                let item = menu.addItem(withTitle: action.title, action: #selector(windowAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = action.perform
+            }
             return menu
+        }
+
+        @objc private func windowAction(_ sender: NSMenuItem) {
+            (sender.representedObject as? @MainActor () -> Void)?()
         }
 
         @objc private func changeAttendance(_ sender: NSMenuItem) {

@@ -84,6 +84,21 @@ struct WorkAction: Identifiable {
     }
 }
 
+extension WorkWindow {
+    func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
+        var actions: [(String, @MainActor () -> Void)] = [
+            ("Open in New Window", { [store] in
+                let scope = store.projection.workID(for: place).flatMap(store.projection.enclosingScope)
+                store.newWindow(scope: scope, selecting: place)
+            })
+        ]
+        if case .work(let id) = place, let work = store.projection.work(id), store.projection.isScope(work) {
+            actions.append(("Scope Window to “\(work.displayName)”", { self.setScope(id) }))
+        }
+        return actions
+    }
+}
+
 struct WorkKeyMonitor: NSViewRepresentable {
     let workWindow: WorkWindow
 

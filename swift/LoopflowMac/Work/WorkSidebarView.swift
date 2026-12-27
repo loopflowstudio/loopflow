@@ -146,6 +146,8 @@ struct WorkSidebarView: View {
                 }
             }
             .pickerStyle(.inline)
+            Divider()
+            Button("Open in New Window") { WorkAction.newWindow.perform(window) }
         }
         .accessibilityIdentifier("work-scope")
     }
@@ -313,6 +315,11 @@ private struct WorkSidebarRow: View {
                     .accessibilityHidden(true)
             } else {
                 attendance(hover)
+            }
+        }
+        .contextMenu {
+            ForEach(window.windowActions(for: .work(entry.id)), id: \.title) { action in
+                Button(action.title, action: action.perform)
             }
         }
         .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in

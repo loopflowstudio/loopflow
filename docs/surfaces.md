@@ -188,20 +188,24 @@ changes, read files and follow the workflow beside your conversation.
   `platform` selected, keeping its own scope, location, Back/Forward history,
   sidebar state, split dividers, and terminal viewers.
 
-  - **Scope picker.** Because a scoped tree starts at the scope's children, the
-    scope header stands in for that Work's row—showing its status dot (silent
-    when idle) and selection fill while that Work is open. Click the scope
-    header to **Open “\<scope\>”** (jump to the Repository's or Wave's own Brief
-    and Sessions in one click), switch to **All repositories** or any
-    non-set-aside Repository and its open Waves, or choose **Open in New
-    Window** at the current scope.
-  - **Spawning windows.** Press **⌘N** (**File → New Window**) to open another
-    window at the focused window's scope. Right-click any sidebar or Portfolio
-    row for **Open in New Window** (scoped to the row if it is a Repository or
-    Wave, or its nearest enclosing scope with the row selected) and, on
-    Repository or Wave rows, **Scope Window to “\<name\>”**. Two windows can
-    view the same Session or Shell simultaneously; focusing or typing in a
-    terminal claims terminal size ownership.
+  - **Scope picker.** The tree starts at the scope's children. The header
+    carries the Repository or Wave's status dot and selection fill. When
+    you're viewing another Place, choose **Open “\<scope\>”** for the scope's
+    own Brief and Sessions. The picker lists **All repositories**, each
+    Repository and its open Waves. It hides set-aside repositories unless
+    you're inside one, in which case it keeps that one in the list.
+  - **Opening windows.** Press **⌘N** (**File → New Window**) or choose
+    **Open in New Window** in the scope picker to open **Portfolio** at
+    the current scope. With all Work windows closed, **⌘N** brings back
+    the last one at its saved Place.
+    - Right-click a sidebar or Portfolio row and choose **Open in New Window**
+      to open that row directly. A Repository or Wave becomes the new scope.
+      A Task opens inside its nearest enclosing scope. Unbound Workspaces
+      and Sessions open at **All repositories**.
+    - On a Repository or Wave, choose **Scope Window to “\<name\>”** to
+      narrow the current window. Press **⌘[** to undo the scope change.
+    - Two windows can view the same Session or Shell simultaneously. Focusing
+      or typing in a terminal claims terminal size ownership.
   - **Cross-scope navigation.** A window's location pairs its scope with its
     open Place, and Back/Forward history records both. Picking a new scope
     keeps the current Work open when the new scope contains it, or switches to
@@ -270,7 +274,7 @@ changes, read files and follow the workflow beside your conversation.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to **Portfolio** with your scroll position
-    and cursor restored. Right-click a row to **Attend** or **Unattend**,
+    and cursor restored. Right-click a Work row to **Attend** or **Unattend**,
     **Open in New Window**, or (on a Repository or Wave) **Scope Window to
     “\<name\>”**.
     At **All repositories**, unbound Workspaces and Sessions appear at the

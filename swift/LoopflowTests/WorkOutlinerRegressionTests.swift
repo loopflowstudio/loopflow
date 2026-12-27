@@ -138,6 +138,80 @@ struct WorkOutlinerRegressionTests {
         #expect(await transport.runReadCount == 0)
     }
 
+    @Test func scopePickerOpensPortfolioWithoutMovingTheOriginalWindow() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        try await withPalette(fixture.snapshot) { source, _ in
+            var opened: [WorkWindowID] = []
+            _ = source.store.sceneAppeared(source.state.id) { opened.append($0) }
+            source.setScope(fixture.list.works[1].id)
+            let task = ViewAddress.Place.work(fixture.list.works[3].id)
+            source.navigate(to: .init(place: task))
+            try WorkSidebarView(window: source).inspect().find(button: "Open in New Window").tap()
+            let copy = source.store.sceneAppeared(try #require(opened.first)) { _ in }
+            #expect(source.canvas == task && copy.canvas == .portfolio)
+            #expect(copy.scope == fixture.list.works[1].id && !copy.canStep(.back))
+        }
+    }
+
+    @Test func rowMenusOpenTheClickedPlaceOrRescopeOnlyThisWindow() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        try await withPalette(fixture.snapshot) { source, _ in
+            let store = source.store
+            var opened: [WorkWindowID] = []
+            _ = store.sceneAppeared(source.state.id) { opened.append($0) }
+            let wave = fixture.list.works[2].id
+            let task = fixture.list.works[3].id
+            source.reveal(task)
+            let (window, host) = mountWindow(WorkOutlinerView(window: source))
+            defer { teardownWindow(window) }
+            flushLayout(window)
+            let table = try #require(host.firstDescendant(ofType: NSTableView.self))
+            @MainActor func menu(for id: WorkId) throws -> NSMenu {
+                let row = try #require(store.projection.portfolioRows(source.portfolioQuery).firstIndex { $0.id == id })
+                return try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: row)))
+            }
+            let taskMenu = try menu(for: task)
+            try #require(taskMenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } == ["Attend", "Open in New Window"])
+            source.toggleBranch(wave)
+            flushLayout(window)
+            taskMenu.performActionForItem(at: taskMenu.indexOfItem(withTitle: "Open in New Window"))
+            let selected = store.sceneAppeared(try #require(opened.first)) { _ in }
+            #expect(selected.scope == wave && selected.canvas == .work(task))
+            #expect(selected.sidebarEntries.contains { $0.id == task })
+            #expect(source.scope == nil && source.canvas == .portfolio)
+
+            let waveMenu = try menu(for: wave)
+            try #require(waveMenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } ==
+                ["Attend", "Open in New Window", "Scope Window to “delivery”"])
+            waveMenu.performActionForItem(at: waveMenu.indexOfItem(withTitle: "Open in New Window"))
+            try #require(opened.count == 2)
+            let popped = store.sceneAppeared(opened[1]) { _ in }
+            #expect(popped.scope == wave && popped.canvas == .work(wave))
+            #expect(source.scope == nil && !source.canStep(.back))
+            waveMenu.performActionForItem(at: waveMenu.indexOfItem(withTitle: "Scope Window to “delivery”"))
+            #expect(source.scope == wave && source.canvas == .portfolio)
+            source.step(.back)
+            #expect(source.scope == nil && popped.scope == wave && selected.canvas == .work(task))
+        }
+    }
+
+    @Test func unboundSessionOpensInANewAllRepositoriesWindow() async throws {
+        try await withSyntheticOutliner(workCount: 8) { source, _, _, host in
+            let store = source.store
+            var opened: [WorkWindowID] = []
+            _ = store.sceneAppeared(source.state.id) { opened.append($0) }
+            let session = try #require(store.projection.unboundSessions.last)
+            let table = try #require(host.firstDescendant(ofType: NSTableView.self))
+            let event = try mouse(.rightMouseDown, on: table, row: table.numberOfRows - 1)
+            let menu = try #require(table.menu(for: event))
+            try #require(menu.items.map(\.title) == ["Open in New Window"])
+            menu.performActionForItem(at: 0)
+            let openedSession = store.sceneAppeared(try #require(opened.first)) { _ in }
+            #expect(openedSession.scope == nil && openedSession.canvas == .session(machineId: session.machine, id: session.value.id))
+            #expect(source.canvas == .portfolio)
+        }
+    }
+
     @Test func outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() async throws {
         try await withSyntheticOutliner(workCount: 300, live: true) { workWindow, fixture, window, host in
             let table = try #require(host.firstDescendant(ofType: NSTableView.self))
@@ -149,26 +223,20 @@ struct WorkOutlinerRegressionTests {
             disclosure.performClick(nil)
             flushLayout(window)
             #expect(workWindow.state.expandedWork == [root.id])
-            @MainActor func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-                let point = table.convert(NSPoint(x: 80, y: table.rect(ofRow: 0).midY), to: nil)
-                return try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                                clickCount: 1, pressure: 1))
-            }
-            let menu = try #require(table.menu(for: mouse(.rightMouseDown)))
-            #expect(menu.items.map(\.title) == ["Attend"])
+            let menu = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+            #expect(menu.items.first?.title == "Attend")
             #expect(menu.items.first?.toolTip == workWindow.store.attendanceHelp(root.id))
-            let staleMenu = try #require(table.menu(for: mouse(.rightMouseDown)))
+            let staleMenu = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
             menu.performActionForItem(at: 0)
             try await awaitWorkChange { workWindow.store.canSetAttended(root.id) && workWindow.store.isAttended(root.id) }
             staleMenu.performActionForItem(at: 0)
             #expect(workWindow.store.isAttended(root.id))
             #expect(workWindow.canvas == .portfolio)
             flushLayout(window)
-            let updated = try #require(table.menu(for: mouse(.rightMouseDown)))
-            #expect(updated.items.map(\.title) == ["Unattend"])
+            let updated = try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: 0)))
+            #expect(updated.items.first?.title == "Unattend")
             #expect(updated.items.first?.toolTip == workWindow.store.attendanceHelp(root.id))
-            let click = try mouse(.leftMouseDown)
+            let click = try mouse(.leftMouseDown, on: table, row: 0)
             let hit = try #require(host.hitTest(click.locationInWindow))
             #expect(hit === table)
             hit.mouseDown(with: click)
@@ -528,6 +596,13 @@ struct WorkOutlinerRegressionTests {
     }
 
     // MARK: - Helpers
+
+    private func mouse(_ type: NSEvent.EventType, on table: NSTableView, row: Int) throws -> NSEvent {
+        let window = try #require(table.window)
+        let point = table.convert(NSPoint(x: 80, y: table.rect(ofRow: row).midY), to: nil)
+        return try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
 
     private func withSyntheticOutliner(
         workCount: Int,

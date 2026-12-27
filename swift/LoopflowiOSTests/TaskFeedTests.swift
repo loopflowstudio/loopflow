@@ -794,8 +794,7 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false),
-                                agentsJump: 0, stepIn: { _ in })
+                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 
@@ -811,7 +810,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(parent.context, "Waiting for approval.")
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, scope: WorkId("project_flow"), active: nil,
-                                agentsExpanded: .constant(false), agentsJump: 0, stepIn: { _ in })
+                                agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
         XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
     }

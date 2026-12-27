@@ -247,12 +247,11 @@ and a parent shows its children.
 - **Filter or search.** `TaskFeed` lists matching descendants. All results open
   directly, without counts or chevrons.
 - **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` at every level.
-  Expand it by hand to see live descendants in place, most pressing first,
+  Tap the heading to show live descendants in place, most pressing first,
   including live repositories at the root. Changing scope or opening Work folds
-  the grid. Jumping through the switcher expands it at the root with the active
-  tile selected and centered in view (or scrolls to `AgentsHeading` when the
-  open Work has no tile). Hide **Agents** during search or when empty. Status
-  filters keep it visible.
+  the grid. The switcher opens it at the root and centers the selected tile
+  or shows `AgentsHeading` if there’s no tile. Hide **Agents** during search
+  or when empty. Status filters keep it visible.
 
 Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
 with a neutral selection underline. The scrollable Companion `ModeStrip` sits

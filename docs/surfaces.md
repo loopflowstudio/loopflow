@@ -1362,10 +1362,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   status sentence and opens **Companion**.
 
   To jump to the grid at **All repositories**, tap the grid button or the open
-  Work’s title, pinch inward in **Chat**, or press **⌘O**. The list unfolds
-  directly to the open Work’s highlighted tile centered in view, or to the
-  **Agents** row when that Work has no tile (**Idle** Work or a set-aside
-  repository). Tap **Chat** or press **⌘O** again to return to Chat.
+  Work’s title, pinch inward in **Chat**, or press **⌘O**. The grid opens
+  with the highlighted tile in view. If the open Work is **Idle** or in a
+  set-aside repository, you land on the **Agents** row instead. Tap **Chat**
+  or press **⌘O** again to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
   scope. Inside a repository or nested scope, a fresh draft pre-selects that
   repository. Write or dictate a request, choose a repository if needed, and

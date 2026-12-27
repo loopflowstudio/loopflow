@@ -6,12 +6,12 @@ import SwiftUI
 /// Keep tile pairs as separate List rows so only visible tiles read the transcript cache.
 struct AgentsGrid: View {
     let agents: [MobileTaskRow]
+    let columns: Int
     let feed: TaskFeed
     @Binding var expanded: Bool
     let active: String?
     let open: (MobileTask) -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Section {
@@ -27,13 +27,8 @@ struct AgentsGrid: View {
         }
     }
 
-    static func columns(_ size: DynamicTypeSize) -> Int {
-        size.isAccessibilitySize ? 1 : 2
-    }
-
     private var tileRows: some View {
-        let columns = Self.columns(typeSize)
-        return ForEach(Array(stride(from: 0, to: agents.count, by: columns)), id: \.agentGridRow) { start in
+        ForEach(Array(stride(from: 0, to: agents.count, by: columns)), id: \.agentGridRow) { start in
             let pair = agents[start...].prefix(columns)
             HStack(alignment: .top, spacing: Spacing.sm) {
                 ForEach(pair) { row in

@@ -264,7 +264,7 @@ struct TaskListView: View {
     let scope: WorkId?
     let active: String?
     @Binding var agentsExpanded: Bool
-    let agentsJump: Int
+    var agentsJump = 0
     let stepIn: (WorkId) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var creation: MobileTaskCreation?
@@ -305,10 +305,12 @@ struct TaskListView: View {
         let (visible, quiet) = grouped(shown.rows)
         let current = self.current
         let title = current?.displayName ?? "All repositories"
+        let columns = typeSize.isAccessibilitySize ? 1 : 2
         return ScrollViewReader { scroll in
             List {
                 if !shown.agents.isEmpty {
-                    AgentsGrid(agents: shown.agents, feed: feed, expanded: $agentsExpanded, active: active, open: open)
+                    AgentsGrid(agents: shown.agents, columns: columns, feed: feed,
+                               expanded: $agentsExpanded, active: active, open: open)
                 }
                 if !pending.isEmpty {
                     Section {
@@ -340,7 +342,7 @@ struct TaskListView: View {
             }
             .refreshable { await feed.refresh() }
             .onChange(of: agentsJump) {
-                let target = shown.agents.agentJumpTarget(active: active, columns: AgentsGrid.columns(typeSize))
+                let target = shown.agents.agentJumpTarget(active: active, columns: columns)
                 scroll.scrollTo(target, anchor: .center)
             }
         }

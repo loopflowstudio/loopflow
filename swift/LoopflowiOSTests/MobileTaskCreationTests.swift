@@ -173,8 +173,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(feed.submissions.rows.count, 2)
         let send = try feed.submissions.start(client.request("Review the new sidebar"))
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in },
-                                scope: nil, active: nil, agentsExpanded: .constant(false),
-                                agentsJump: 0, stepIn: { _ in })
+                                scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         let row = try XCTUnwrap(feed.row(task))
         XCTAssertEqual(try list.link(row).inspect().find(text: client.explanation).string(), client.explanation)
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })

@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 1056)
+            case .controls: CGSize(width: 720, height: 1152)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -204,6 +204,37 @@ struct DesignCatalogView: View {
                     .toggleStyle(LoopflowToggleStyle())
                     .labelsHidden()
                     .fixedSize()
+            }
+            VStack(spacing: Spacing.xs) {
+                HStack(spacing: Spacing.md) {
+                    RowChrome(select: {}) {
+                        RowLabel("Appearance", leading: {
+                            Image(systemName: SettingsPane.appearance.symbol).frame(width: HitTarget.minimum)
+                                .accessibilityHidden(true)
+                        })
+                    }
+                    RowChrome(select: {}) {
+                        RowLabel("All Work", trailing: { Keycap(WorkAction.portfolio.defaultKey.display) })
+                    }
+                }
+                HStack(spacing: Spacing.md) {
+                    RowChrome(selected: true, select: {}) {
+                        RowLabel("Mobile access", subtitle: "This Mac")
+                    } actions: { _ in
+                        Toggle("Mobile access", isOn: .constant(true))
+                            .toggleStyle(LoopflowToggleStyle())
+                            .labelsHidden()
+                            .fixedSize()
+                    }
+                    RowChrome(select: {}) {
+                        RowLabel("Release notes", subtitle: "Studio Mac", trailing: {
+                            StatusDot(.filled(.warning)).accessibilityLabel("Waiting")
+                        })
+                        .accessibilityValue("Waiting · Studio Mac")
+                    } actions: { _ in
+                        RexIconButton("checkmark", "Complete") {}
+                    }
+                }
             }
             HStack(spacing: Spacing.md) {
                 RowChrome(raised: true, select: {}) {

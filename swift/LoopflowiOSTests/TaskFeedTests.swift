@@ -706,7 +706,7 @@ final class TaskFeedTests: XCTestCase {
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.repository)])
         XCTAssertTrue(feed.shown(in: WorkId("other-repository")).rows.isEmpty)
-        try root.inspect().find(button: row.title).tap()
+        root.deck.select(MobileTask(row))
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
@@ -783,7 +783,7 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: nil, active: nil, stepIn: { _ in })
+                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 
@@ -798,7 +798,8 @@ final class TaskFeedTests: XCTestCase {
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: WorkId("project_flow"), active: nil, stepIn: { _ in })
+                                open: { _ in }, scope: WorkId("project_flow"), active: nil,
+                                agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
         XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
     }

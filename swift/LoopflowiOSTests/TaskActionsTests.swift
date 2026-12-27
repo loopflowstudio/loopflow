@@ -30,7 +30,7 @@ final class TaskActionsTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        try root.inspect().find(button: row.title).tap()
+        root.deck.select(MobileTask(row))
         try root.inspect().find(TaskWorkspaceView.self).find(button: button).tap()
         try await until { await !server.commands.isEmpty }
         let commands = await server.commands

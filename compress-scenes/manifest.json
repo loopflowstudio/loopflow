@@ -1,0 +1,101 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-pinned-diff-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-pinned-diff",
+    "theme" : "Loopflow Dark",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-pinned-diff-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-pinned-diff",
+    "theme" : "Loopflow Light",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-pinned-diff-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-pinned-diff",
+    "theme" : "Terracotta",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-pinned-diff-compact-loopflow-dark.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-pinned-diff",
+    "theme" : "Loopflow Dark",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 780
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-pinned-diff-compact-loopflow-light.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-pinned-diff",
+    "theme" : "Loopflow Light",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 780
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-pinned-diff-compact-terracotta.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-pinned-diff",
+    "theme" : "Terracotta",
+    "view" : "Loopflow.SessionChatView · Pinned range note",
+    "width" : 780
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-4-mid-task-checkpoint-diff",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Checkpoint and Changes",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-4-mid-task-checkpoint-diff",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Checkpoint and Changes",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-stage-4-mid-task-checkpoint-diff",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Checkpoint and Changes",
+    "width" : 2880
+  }
+]

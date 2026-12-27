@@ -117,6 +117,8 @@ No storage or SQLite migration pieces.
 
 ## Passes
 
+Compression supersedes the implementation sketches above. `ReviewComments.pin(in:)` captures the excerpt for both editors. `ReviewComment.anchored(in:)` returns a range or nil. Only message formatting falls back to the original reference and adds “lines since changed”. Eight focused Swift tests passed. The Changes and pinned Chat scenes in `.lf/scratch/compress-scenes/` matched all nine prior PNGs byte for byte.
+
 Built in `43531cb599`. All 23 WorkCompanion and ChatTurnDiff tests passed, plus the focused old-side revision check. Review the sent tint on Transport.swift L4–5 in `.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-*.png`.
 
 ## Docs

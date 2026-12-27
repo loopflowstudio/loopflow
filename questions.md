@@ -9,3 +9,5 @@ Assumptions taken headless; each is reversible.
 3. **No note text in Changes.** Chat shows the sent note's text and time under the range; Changes shows tint only, matching how it treats pinned notes. Unasked, so left out.
 
 4. **Lone-`}` detach in `ReviewComment.anchored(in:)`** is now fixed in this Task (original position wins), because the paint rule reads it. Read from code, pinned by a new test rather than reproduced in the app. Its only production caller is `WorkChangesView.load`; the change only keeps unmoved notes attached.
+
+5. Compression keeps the separate whole-file cleanup deferred. All in-repo consumers of line anchoring can use an optional range for the current position. Only message formatting falls back to the original range for detached notes.

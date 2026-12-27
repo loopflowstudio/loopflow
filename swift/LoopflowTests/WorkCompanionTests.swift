@@ -320,6 +320,38 @@ struct WorkCompanionTests {
         #expect(host.axElement("Show more") == nil)
     }
 
+    @Test func changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() async throws {
+        let prefix = String(repeating: "x", count: 1_200)
+        let snapshot = try JSONDecoder().decode(TaskDiffSnapshot.self, from: Data("""
+        {"identifier":"Review","work_id":"work_review","path":"data","base_commit":"abc","head_commit":"def",
+         "binary":false,"truncated":false,
+         "patch":"diff --git a/data b/data\\n--- a/data\\n+++ b/data\\n@@ -1 +1 @@\\n-\(prefix) old\\n+\(prefix) new\\n"}
+        """.utf8))
+        let patch = CompanionPatch(snapshot)
+        #expect(patch.rows.dropFirst().map(\.text) == ["\(prefix) old", "\(prefix) new"])
+        let palette = LoopflowPalette.dark
+        let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: nil, selected: []) { _ in }
+            .environment(\.palette, palette)
+        let view = try surface.inspect()
+        for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
+            let text = try view.find(text: "\(prefix) \(word)").attributedString()
+            let changed = text.runs.filter { $0.backgroundColor == fill }
+            #expect(changed.map { String(text.characters[$0.range]) } == [word])
+        }
+
+        var width: CGFloat = 0
+        let measured = surface.onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.width } action: { _, value in
+            width = value
+        }
+        let (window, host) = Fixture.mount(measured, width: 600, height: 108)
+        defer { window.contentView = nil }
+        try await host.waitForAX("\(prefix) new")
+        try await eventually {
+            window.layoutIfNeeded()
+            return width > host.bounds.width
+        }
+    }
+
     @Test func notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() async throws {
         let snapshot = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "abc",
                                                          head: "def", machine: files.machine)

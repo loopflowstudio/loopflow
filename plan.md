@@ -133,17 +133,9 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
 
 ## Passes
 
-Pass 1 built in b49eaeaec. Model, Hub exchange, bootstrap, retries, frozen v5 upgrades, epoch and migration checks passed. The migration checker rejected UNIQUE(work_id) as non-additive, so the transactional writer replaces other targets after upgrade deduplication. Pass 2 must replace the temporary merged_at: None in workspaces.rs with the stored time for merged PRs.
+Pass 1 built in b49eaeaec. Model, Hub exchange, bootstrap, retries, frozen v5 upgrades, epoch and migration checks passed. The migration checker rejected UNIQUE(work_id) as non-additive, so the transactional writer replaces other targets after upgrade deduplication.
 
-### Pass 2: PR settlement propagation & Review ordering/reads
-- Update `rust/loopflow-storage/src/sqlite/workspaces.rs`: make `published_pr` read `pull_requests.merged_at` itself and re-project after `settle_task_pr_merged_in` writes it (including late `Accepted` arrival on an already-settled PR).
-- Update `rust/loopflow-storage/src/sqlite/work_review.rs`:
-  - Order `landed_sql()` by `(is_open DESC, rank DESC, id DESC)` using synced `planning_pull_request.merged_at` (falling back to `planning_completed_at` for closed Work, then `0`).
-  - Use the one `MERGED_AT` expression in `LandedRow.landed_at` and `LandedPr.merged_at`.
-  - Keep read-only readers (`work_review.rs`, `work_tree.rs`, `task_details.rs`) tolerant of unmigrated v5 `planning_pull_request` JSON.
-- **Tests:**
-  - `workspaces` tests: `settle_task_pr_merged` writes `merged_at` into `planning_pull_request` on initial merge and on late `merged_at` backfill, and preserves first-accepted `merged_at` on conflict; tracker `queue_pr_link` is not duplicated when only `merged_at` arrives.
-  - `work_review` / `served_reads` tests: open landings sort newest `merged_at` first regardless of Work ID; open landings still stay above completed landings; local-only `pull_requests.merged_at` still does not change synced order; cross-Machine synced follow-ups and `landed_pr` `merged_at` appear without a local `pull_requests` row.
+Pass 2 built in a04aa466c. Initial and late merge propagation, conflict preservation, replaced PR protection, v5 read tolerance, tracker links, two-spoke Review exchange and served CLI tests passed. SQLite pages before indexed local PR lookups. Pass 3 owns the remaining wire and fixture checks.
 
 ### Pass 3: Server/CLI/Swift wire contract rev 41, fixtures & docs
 - Bump server protocol `REVISION = 41`, `MIN_REVISION = 41` in `rust/loopflow-execution/src/machine/wire.rs` and `swift/Loopflow/Services/ServerProtocol.swift`.

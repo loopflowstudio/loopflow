@@ -1,9 +1,9 @@
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 
-#if os(iOS)
 /// Keep discovery and the selected page on the same Machine and Workspace.
-public struct CompanionPages<Content: View>: View {
+struct CompanionPages<Content: View>: View {
     private let query: RegistryQuery
     private let address: WorkspaceAddress
     private let checkpoints: [Checkpoint]
@@ -13,10 +13,10 @@ public struct CompanionPages<Content: View>: View {
     @State private var discovery: Reading<[String]> = .loading
     @State private var attempt = 0
 
-    public init(query: RegistryQuery, address: WorkspaceAddress, checkpoints: [Checkpoint],
-                requested: Binding<String?>,
-                message: @escaping (any Error) -> String = { $0.localizedDescription },
-                @ViewBuilder content: @escaping (_ path: String, _ html: String) -> Content) {
+    init(query: RegistryQuery, address: WorkspaceAddress, checkpoints: [Checkpoint],
+         requested: Binding<String?>,
+         message: @escaping (any Error) -> String = { $0.localizedDescription },
+         @ViewBuilder content: @escaping (_ path: String, _ html: String) -> Content) {
         self.query = query
         self.address = address
         self.checkpoints = checkpoints
@@ -25,7 +25,7 @@ public struct CompanionPages<Content: View>: View {
         self.content = content
     }
 
-    public var body: some View {
+    var body: some View {
         let pointers = checkpoints.filter { $0.answer == nil }.compactMap(\.pagePath)
         let paths = TaskFileInventory.compiledPages([requested].compactMap { $0 } + pointers + (discovery.value ?? []))
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -60,53 +60,6 @@ public struct CompanionPages<Content: View>: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 discovery = .loading.failed(message(error))
-            }
-        }
-    }
-}
-
-#endif
-
-public struct PageReader<Content: View>: View {
-    let query: RegistryQuery
-    let address: WorkspaceAddress
-    let path: String
-    let message: (any Error) -> String
-    let content: (String, String) -> Content
-    @State private var page: Reading<String> = .loading
-    @Binding var attempt: Int
-    let listFailure: String?
-
-    public init(query: RegistryQuery, address: WorkspaceAddress, path: String, attempt: Binding<Int>,
-                listFailure: String? = nil, message: @escaping (any Error) -> String = { $0.localizedDescription },
-                @ViewBuilder content: @escaping (String, String) -> Content) {
-        self.query = query
-        self.address = address
-        self.path = path
-        self.message = message
-        self.content = content
-        _attempt = attempt
-        self.listFailure = listFailure
-    }
-
-    public var body: some View {
-        let reading = listFailure.map { page.failed($0) } ?? page
-        ReadingView(reading, loading: "Reading page…",
-                    unavailable: listFailure == nil || page.failure != nil ? "Page unavailable" : "Page list unavailable",
-                    retry: { attempt += 1 }) { html in
-            content(path, html)
-        }
-        .task(id: attempt) {
-            do {
-                let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
-                try Task.checkCancellation()
-                guard file.state == .text, let html = file.content, !html.isEmpty else {
-                    page = .loading.failed(file.state == .text ? "Empty page" : file.state.title)
-                    return
-                }
-                page = .available(html)
-            } catch {
-                if !Task.isCancelled { page = page.failed(message(error)) }
             }
         }
     }

@@ -131,13 +131,14 @@ public struct ReviewList: View {
                         let filename = (page.path as NSString).lastPathComponent
                         let title = page.title ?? filename
                         let metadata = [page.title == nil ? nil : filename, page.workTitle, machine, page.branch]
-                        SidebarRow(title: title, subtitle: MetaLine.plainText(metadata),
-                                   selected: page.id == selected, action: { select(page.id) }, trailing: {
-                            if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
-                        })
-                        .accessibilityLabel(title)
-                        .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil] + metadata))
-                        .help(MetaLine.plainText([machine, page.branch, page.path]))
+                        RowChrome(selected: page.id == selected, select: { select(page.id) }) {
+                            RowLabel(title, subtitle: MetaLine.plainText(metadata), trailing: {
+                                if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
+                            })
+                            .accessibilityLabel(title)
+                            .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil] + metadata))
+                            .help(MetaLine.plainText([machine, page.branch, page.path]))
+                        }
                     }
                 }
                 if !groups.openMerged.isEmpty {
@@ -149,7 +150,6 @@ public struct ReviewList: View {
                         landing(item) {
                             RexIconButton("checkmark", "Complete") { action?() }
                                 .disabled(action == nil)
-                                .padding(.trailing, Spacing.xs)
                         }
                     }
                 }
@@ -170,8 +170,11 @@ public struct ReviewList: View {
     }
 
     private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
-        SidebarRow(title: item.row.title, subtitle: MetaLine.plainText(item.metadata),
-                   selected: item.target == selected || item.retainedPages.contains { $0.id == selected },
-                   action: { select(item.target) }, actions: actions)
+        RowChrome(selected: item.target == selected || item.retainedPages.contains { $0.id == selected },
+                  select: { select(item.target) }) {
+            RowLabel(item.row.title, subtitle: MetaLine.plainText(item.metadata))
+        } actions: { _ in
+            actions()
+        }
     }
 }

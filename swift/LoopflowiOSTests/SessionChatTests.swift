@@ -536,10 +536,22 @@ final class SessionChatTests: XCTestCase {
                 let workspace = try root.inspect().find(TaskWorkspaceView.self)
                 try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
                 try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
-                let list = try XCTUnwrap(window.firstView(UICollectionView.self))
-                let target = IndexPath(item: 1 + (size.isAccessibilitySize ? index : index / 2), section: 0)
-                try await Self.until { list.indexPathsForVisibleItems.contains(target) }
-                XCTAssertGreaterThan(list.contentOffset.y, 0)
+                XCTAssertTrue(root.deck.agentsExpanded, name)
+                let columns = size.isAccessibilitySize ? 1 : 2
+                let rows = 1 + (agents.count + columns - 1) / columns
+                let target = IndexPath(item: 1 + index / columns, section: 0)
+                func expandedList() -> UICollectionView? {
+                    window.firstView(UICollectionView.self) {
+                        $0.numberOfSections > 0 && $0.numberOfItems(inSection: 0) == rows
+                    }
+                }
+                try await Self.until {
+                    guard let presented = expandedList()?.layer.presentation() else { return false }
+                    let frame = presented.convert(presented.bounds, to: window.layer.presentation())
+                    return abs(frame.midX - window.bounds.midX) < 1
+                }
+                let list = try XCTUnwrap(expandedList(), name)
+                XCTAssertGreaterThan(list.contentOffset.y, 0, name)
                 let row = try XCTUnwrap(list.cellForItem(at: target))
                 let viewport = list.bounds.inset(by: list.adjustedContentInset)
                 XCTAssertTrue(viewport.contains(row.center))

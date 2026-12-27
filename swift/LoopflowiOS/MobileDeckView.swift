@@ -57,7 +57,9 @@ struct MobileDeckView: View {
     }
 
     private var path: Binding<[WorkId]> {
-        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { scope = $0.last })
+        Binding(get: { feed.tree?.scopes.scopePath(scope) ?? [] }, set: { path in
+            if path.last != scope { scope = path.last }
+        })
     }
 
     private var followsReady: Bool {
@@ -300,7 +302,8 @@ struct MobileDeckView: View {
             } else if target.session == nil, target.path == nil {
                 let id = try await target.workID(using: client.query)
                 guard !Task.isCancelled else { return }
-                show(scope: id)
+                prepareWorkList(scope: id)
+                rest(.list)
             } else {
                 throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
@@ -313,16 +316,21 @@ struct MobileDeckView: View {
     }
 
     private func showAgents() {
-        show(scope: nil)
-        deck.jumpToAgents()
+        // Settle the root list in one update so a navigation transition cannot replace its scroll position.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            prepareWorkList(scope: nil)
+            deck.jumpToAgents()
+        }
+        rest(.list)
     }
 
-    private func show(scope: WorkId?) {
+    private func prepareWorkList(scope: WorkId?) {
         terminal.close()
         sheet.dismissAll()
         deck.homePage = .work
         self.scope = scope
-        rest(.list)
     }
 
     private func open(_ task: MobileTask) {

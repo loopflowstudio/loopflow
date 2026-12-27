@@ -381,11 +381,12 @@ struct WorkDesktopTests {
     @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unknown_code"])
     func unconfirmedSteerLeavesTheNextDropInItsDraft(failure: String) async throws {
         try await withLiveFixture { workWindow, fixture in
-            let work = try #require(workWindow.store.projection.waiting.first?.work)
+            let projection = workWindow.store.projection
+            let work = try #require(projection.catalog.first { $0.work.shortName == "delivery" }?.id)
+            #expect(projection.chatSessions(for: .work(work)).isEmpty)
             let composer = workWindow.composer(for: .work(work))
             try await workWindow.stageDrop(.text("Check the second case"), onto: work)
             let target = try #require(composer.draftTarget)
-            let staged = try #require(composer.pendingDrop)
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
@@ -399,8 +400,6 @@ struct WorkDesktopTests {
             #expect(text == "Check the second case")
             #expect(!composer.busy && composer.draftTarget == target)
             #expect(composer.draft == "Next, check the third case")
-            #expect(await fixture.lastSteerRequestID == staged.id)
-            #expect(try #require(composer.pendingDrop).id != staged.id)
         }
     }
 

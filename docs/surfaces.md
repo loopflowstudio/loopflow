@@ -1307,7 +1307,8 @@ time. You can reply again when a live report arrives. In **Work**, choose
 **Stopped** and **Idle** use live Run status. Cached and unreachable Work
 stays under **All** and never appears under **Idle** or in **Agents**.
 
-At **All repositories**, live **Agents** appear above the repository list.
+At **All repositories**, live **Agents** start folded into one summary row
+(`› Agents  2 waiting · 1 failed · 3 working`) above the repository list.
 Direct links still open Work in repositories you’ve set aside. Tap a repository
 to see its open children. A semibold row with a chevron shows the number of
 open descendants and the most urgent live status in that branch. Tap the row
@@ -1317,9 +1318,9 @@ from the left edge to go up one level. Hold Back to jump to any ancestor.
 
 Search or choose a filter other than **All** to see matches at every depth
 below you. Each result opens directly, including parents. Filters keep
-**Agents** visible. Search hides the tiles until you clear the query, open Work
-or jump to **Agents**. Expand **N without a conversation** to see quiet leaves.
-Parents and live rows stay visible.
+**Agents** visible. Search hides **Agents** until you clear the query, open
+Work or jump to **Agents**. Expand **N without a conversation** to see quiet
+leaves. Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,
@@ -1337,18 +1338,25 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Review** displays compiled review pages for the Work’s Workspace.
   Returning to a Work restores its last reading mode. Open **Shell**
   explicitly to connect.
-- **Agents.** The grid shows **Waiting**, **Working** and **Stopped** Work
-  below you, most pressing first. At the root it also includes live repositories.
-  When no Work qualifies, the grid and heading disappear. Each tile shows
-  status, title and, for remote Work, the Machine. A conversation shows a live
-  snippet or a saved one with its time today or date on earlier days. Tap it
-  to open **Chat**. Work without a conversation shows its status sentence
-  and opens **Companion**.
+- **Agents.** At every level (**All repositories**, a repository, or any parent
+  scope), **Agents** starts folded to one summary row—such as
+  `› Agents  2 waiting · 1 failed · 3 working`—above that level’s rows. Tap the
+  row to unfold the tile grid beneath it; tap again to fold. The grid lists
+  live **Waiting**, **Working** and **Stopped** Work below you, most pressing
+  first (at **All repositories** it also includes live repositories). When no
+  Work qualifies, the row and grid disappear.
 
-  To jump to **All repositories**, tap the grid button or the Work title,
-  pinch inward in **Chat**, or press **⌘O**. The open Work’s tile is highlighted
-  if it has one. **Idle** Work has no tile. Tap **Chat** or press **⌘O** again
-  to return to Chat.
+  Each tile sits in a hairline card showing status, title and, for remote Work,
+  the Machine. A conversation shows a live snippet or a saved one with its time
+  today or date on earlier days; tap it to open **Chat**. Work without a
+  conversation shows its status sentence and opens **Companion**. Stepping to
+  another level or opening any Work folds **Agents** again for the next visit.
+
+  To jump straight to the unfolded grid at **All repositories**, tap the grid
+  button or the open Work’s title, pinch inward in **Chat**, or press **⌘O**.
+  The open Work’s tile is selected if it has one; **Idle** Work has no tile.
+  When a Work is open, **⌘O** at a folded root unfolds **Agents**, and **⌘O**
+  at an unfolded root (or tapping **Chat**) returns to **Chat**.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
   scope. Inside a repository or nested scope, a fresh draft pre-selects that
   repository. Write or dictate a request, choose a repository if needed, and
@@ -1552,7 +1560,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   |---|---|
   | `1`–`9` | Answer an open Flow Checkpoint option in served order |
   | **⌘[** / **⌘]** | Move left or right across the three panels (Work · Chat · Companion) |
-  | **⌘O** | Toggle between **All repositories** (with live **Agents**) and **Chat** when a Work is open |
+  | **⌘O** | Jump to **All repositories** with **Agents** unfolded, unfold **Agents** at a folded root, or return to **Chat** from an unfolded root (when a Work is open) |
   | **⌘F** | Find in the loaded transcript |
   | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
   | **⌘S** | Stash or restore the current draft |

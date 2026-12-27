@@ -52,8 +52,24 @@ struct CompanionPatch: Sendable {
         DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
     }
 
-    @MainActor func selected(by comments: ReviewComments) -> Set<Int> {
-        let ranges = comments.noteRanges
+    func side(of range: ReviewSelection) -> ReviewSelection.Side? {
+        switch range.source {
+        case .diff(.new, after) where range.path == path: .new
+        case .diff(.old, snapshot.baseCommit) where range.path == (file?.oldPath ?? path): .old
+        default: nil
+        }
+    }
+
+    @MainActor func selected(by comments: ReviewComments, sent: [ReviewComment]) -> Set<Int> {
+        var numbered: [ReviewSelection.Side: [Int: String]] = [:]
+        var ranges = (comments.items + sent).compactMap { note -> ReviewSelection? in
+            guard let range = note.original, let side = side(of: range), let file else { return nil }
+            let lines = numbered[side] ?? range.numbered(in: file)
+            numbered[side] = lines
+            let placed = note.anchored(in: lines)
+            return placed.detached ? nil : placed.selection
+        }
+        if let selection = comments.selection, side(of: selection) != nil { ranges.append(selection) }
         guard !ranges.isEmpty else { return [] }
         return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })
     }
@@ -96,7 +112,7 @@ struct WorkChangesView: View {
                 else {
                     toolbar(snapshot.files)
                     if let path = companion.diff.path {
-                        preview(path)
+                        preview()
                             .task(id: attempt) { await load(path) }
                             .id(path)
                     }
@@ -153,7 +169,7 @@ struct WorkChangesView: View {
         .buttonStyle(LoopflowButtonStyle(.quiet))
     }
 
-    @ViewBuilder private func preview(_ path: String) -> some View {
+    @ViewBuilder private func preview() -> some View {
         ReadingView(selectedPatch, loading: "Reading diff…", unavailable: "Diff unavailable",
                     retry: { attempt += 1 }) { value in
             if companion.diff.whole {
@@ -166,8 +182,9 @@ struct WorkChangesView: View {
                 if value.snapshot.binary || value.file?.status == .binary { StateView("Binary file") }
                 else if value.rows.isEmpty { StateView("No text changes") }
                 else {
+                    let sent = window.deck.transcripts.sentLineNotes(for: work)
                     DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
-                                selected: value.selected(by: comments)) { index in
+                                selected: value.selected(by: comments, sent: sent)) { index in
                         navigating = true
                         companion.diff.row = index
                         value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))
@@ -177,9 +194,7 @@ struct WorkChangesView: View {
                     .focused($navigating)
                     .onChange(of: focused, initial: true) { _, value in navigating = value }
                     .help("Previous or next hunk (p / n). Shift-click to extend a note.")
-                    if let selection = comments.selection, let file = value.file,
-                       selection.path == path || selection.path == file.oldPath,
-                       selection.source.revision == value.after || selection.source.revision == value.snapshot.baseCommit {
+                    if let selection = comments.selection, value.side(of: selection) != nil, let file = value.file {
                         @Bindable var comments = comments
                         HStack {
                             InputField("Note on \(selection.range)", text: $comments.draft)

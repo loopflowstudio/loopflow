@@ -119,11 +119,16 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
         var next = self
         next.start = nil
         guard let first = anchor.first, anchor.count == original.last - original.first + 1 else { return next }
-        for (number, text) in lines where text == first {
-            if anchor.enumerated().allSatisfy({ lines[number + $0.offset] == $0.element }) {
-                guard next.start == nil else { next.start = nil; return next }
-                next.start = number
-            }
+        func matches(at number: Int) -> Bool {
+            anchor.enumerated().allSatisfy { lines[number + $0.offset] == $0.element }
+        }
+        if matches(at: original.first) {
+            next.start = original.first
+            return next
+        }
+        for (number, text) in lines where text == first && matches(at: number) {
+            guard next.start == nil else { next.start = nil; return next }
+            next.start = number
         }
         return next
     }

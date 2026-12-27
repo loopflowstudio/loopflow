@@ -308,6 +308,8 @@ struct OffscreenSnapshotHarnessTests {
             case .indexAll:
                 try await fixture.seedSidebarUsage()
                 fixture.page?.navigate(to: .init(place: .portfolio))
+            case .changes:
+                try await fixture.seedSentNote()
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
             case .repoScope, .workScope, .nestedScope, .collapsedScope:
@@ -1145,6 +1147,25 @@ final class WorkWindowSnapshotFixture {
         page = workWindow
         _ = deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
         await seedTranscripts(in: workWindow)
+    }
+
+    func seedSentNote() async throws {
+        let window = try #require(page)
+        await seedTranscripts(in: window)
+        let projection = window.store.projection
+        let work = try #require(projection.workID(for: window.canvas))
+        let session = try #require(projection.chatSessions(for: window.canvas).first)
+        let presentation = deck.presentation(for: session, reading: nil, in: projection)
+        let chat = try #require(presentation?.transcript?.model)
+        let comments = deck.reviewComments(for: work)
+        let selection = ReviewSelection(path: CompanionFixture.path, source: .diff(side: .new, revision: "working tree"),
+                                        first: 4, last: 5)
+        comments.selection = selection
+        comments.draft = "Keep the handshake on reconnect."
+        let lines = CompanionFixture.source.components(separatedBy: "\n")
+        comments.add(anchor: Array(lines[(selection.first - 1)..<selection.last]))
+        await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
+        try #require(deck.transcripts.sentLineNotes(for: work).count == 1)
     }
 
     // Unmounting the last host marks cached transcripts stale. Each capture

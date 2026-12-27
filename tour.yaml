@@ -1,0 +1,13 @@
+at: 5c90414e6ecdc4f780cca45445e16f8a1539889a
+first:
+  - path: docs/surfaces.md
+    why: reconnect behavior as users see it
+  - path: swift/Loopflow/Services/SubscriptionFrame.swift
+    why: single typed outage frame construction
+  - path: swift/Loopflow/Services/ServerLink.swift
+    why: shared persistent watch policy
+  - path: swift/LoopflowMobile/SessionTranscriptStream.swift
+    why: Mobile transcript on persistent watch
+hide:
+  - path: swift/LoopflowTests/DesktopLatencyMeasurement.swift
+    why: callsite fallout

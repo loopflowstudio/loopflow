@@ -75,20 +75,72 @@ Task here, such as one started on a rental.
 ## Open a workspace overview
 
 ```bash
-lf open product --workspace               # open every started, unfinished Task in `product`
-lf open --workspace                       # open every started, unfinished Task in this repo
-lf open --available                       # open conversations ready for your next turn
-lf work diff ENG-123 --base parent --difftool  # inspect one Task's changes in your diff tool
+lf open --host rex --scope all                      # one Rex session (`all`) with a tab per active repo
+lf open --host rex --scope loopflow                 # one Rex session (`loopflow`): repo tab, top-level Waves, and wave-less started Tasks
+lf open --host rex --scope loopflow/platform        # one Rex session (`loopflow/platform`): Wave tab plus its started Tasks
+lf open --workspace                                 # same overview for this repo
+lf open platform --workspace                        # same overview for a Wave in this repo
+lf open --scope loopflow/platform --explain --json  # preview the tabs without opening anything
+lf open --available                                 # open conversations ready for your next turn
+lf work diff ENG-123 --base parent --difftool       # inspect one Task's changes in your diff tool
 ```
 
-`--workspace` opens an overview of started, unfinished Tasks: Desktop opens its
-backlog, while Rex, Herdr, and cmux open native Task tabs (one per Task
-conversation, in a new Rex session, Herdr workspace, or cmux group). Pass
+`--scope <all|repo|repo/wave>` opens a one-level-down overview from any
+directory, and `--workspace` opens the same overview for the current repository
+or a positional Wave target. Inside Rex, cmux, or Herdr, `--host` defaults to
+that host; pass `--host rex|cmux|herdr` explicitly from another terminal.
+
+| Scope | Container | Tabs opened |
+|---|---|---|
+| `all` | `all` | One tab per active registered repository on disk (missing directories appear in `unknown`) |
+| `<repo>` | `<repo>` | The repository conversation, open top-level Waves, and started unfinished Tasks outside any Wave |
+| `<repo>/<wave>` | `<repo>/<wave>` | The Wave conversation and its started unfinished Tasks (nested Waves use `<repo>/<parent>/<child>`) |
+
+The first segment of `--scope` is always a repository folder name, whereas a
+positional target with `--workspace` (`lf open platform/sync --workspace`) is
+relative to the current repository. If two registered repositories share a
+folder name, `--scope <repo>` fails and prints `lf --cwd <path> open --workspace`
+for each.
+
+Rex, cmux, and Herdr open a fresh named container (Rex session, cmux group, or
+Herdr workspace) and leave existing sessions untouched. Overview tabs always
+open on this Machine: a started Task owned by another Machine gets a local tab
+attached through this Machine's server rather than opening a session on the
+peer. Loopflow Desktop opens its backlog for a repository or Wave and rejects
+`--scope all`; tmux and plain terminals have no workspace overview. Pass
 `--no-focus` to keep your current tab selected.
+
+`--scope` cannot be combined with a positional target, `--work`/`--task`/`--wave`,
+`--session`, `--machine`, or another mode (`--here`, `--tab`, `--focus`,
+`--workspace`, `--available`).
 
 External hosts own their own layouts: add splits, shells, and editors with
 your terminal's normal controls. Desktop remembers your per-Task pane layout on
 each Mac independently.
+
+## Live tab titles
+
+```text
+LOO-12 Add tab naming · Working · Implement        # Task with an active Run
+LOO-12 Add tab naming · Available · After-explore  # Task waiting at a breakpoint
+LOO-12 Add tab naming · Stopped · Gate             # held, failed, or interrupted Run
+loopflow/platform                                  # Wave conversation
+loopflow · Available                               # repository conversation ready for input
+Resume repair                                      # unbound chat Session
+```
+
+Interactive Sessions update their terminal title live as the Session title,
+availability, or Run state changes. Task tabs pair the Task identifier and
+short Session purpose with `Available` (when the conversation is ready for
+input), the Work execution status (`Working`, `Waiting`, `Stopped` — matching
+the Work list and Desktop; `Idle` is silent), and the current step or
+breakpoint when one is known.
+
+In Rex, cmux, and tmux, Loopflow updates the host's native tab or window label
+alongside standard OSC sequences. Inside Rex, `lf` updates the tab's window
+label over the local Unix socket without touching the enclosing Rex session
+label, and tracks the block if it detaches or moves between sessions. Headless
+runs (`lf -b` and Flow workers) never rename the caller's tab.
 
 ## Split in the right directory
 

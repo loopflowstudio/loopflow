@@ -14,7 +14,8 @@ lf open loopflow://loopflow/task/LOO-12       # attach LOO-12's conversation her
 lf open --work LOO-12 --tab                   # attach in a sibling tab
 lf open --work LOO-12 --focus                 # reveal its existing view
 lf open --work product                        # open the Wave's conversation
-lf open --work product --workspace            # open the Wave's Task overview
+lf open --work product --workspace            # open the Wave's overview (Wave tab + started Tasks)
+lf open --host rex --scope loopflow/product   # same Wave overview from any directory
 lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
 ```
 
@@ -37,10 +38,11 @@ lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
   handler on Mac, and Loopflow Mobile registers `loopflow:` and resolves
   links through the paired Machine).
 
-`lf session rename SESSION 'Resume repair'` updates the
-terminal title via standard OSC sequences, plus native cmux tabs/workspaces and
-tmux windows. Rex and Herdr users can configure title display in those apps'
-own settings.
+`lf session rename SESSION 'Resume repair'` updates the terminal title via
+standard OSC sequences, plus native Rex window labels, cmux tabs/workspaces,
+and tmux windows; Repository, Wave, and Task Run status update live
+([Live tab titles](workspaces.md#live-tab-titles)). Herdr users can configure
+title display in Herdr's own settings.
 
 ## Review pages
 

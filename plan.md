@@ -64,11 +64,9 @@ The `! rg` clause fails on today's `DESIGN.md`, so the check cannot pass before 
 
 ## Passes
 
-### Pass 1: Reconcile `DESIGN.md` line 92 with `readabilityErrors`
+Pass 1 complete in `830d7559b`. Verified the exact DESIGN.md bullet against readabilityErrors, both repository checks and the 24-theme probe (21 selected and 10 hovered below 4.5 for tertiary, minimum selected secondary 5.28).
 
-1. Replace the `≥ 4.5:1 for all readable text.` bullet in `DESIGN.md` (`### Colour invariants`) with the sentence quoted under **Outcome & demo**, verbatim.
-2. Run `uv run python scripts/check_repo_rules.py` and `uv run python scripts/check_architecture.py` to confirm all repo and architecture checks pass.
-3. Run the demo command; all five clauses pass.
+Concept review (built pass 1): advance. Each clause of the bullet maps to a `check(…)` line in `readabilityErrors`; the acceptance check passes at `830d7559b`; the diff is one line of `DESIGN.md`. No review targets. `WorkPaletteTests` not run (no Swift changed), left to CI.
 
 ## Deferred findings
 

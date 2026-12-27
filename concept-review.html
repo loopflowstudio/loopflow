@@ -1143,8 +1143,8 @@ button.lf-mark-number {
 <body>
 <main class="lf-page">
 <h1>Concept review: the <code>textTertiary</code> contrast claim in <code>DESIGN.md</code></h1>
-<p><strong>Area:</strong> the theme contrast contract, as read by someone building a row in Loopflow Desktop or Mobile and by someone writing a personal theme in <code>~/.lf/themes/</code>. <strong>Stage:</strong> plan review. No code or doc has changed yet (<code>HEAD</code> is the base commit).</p>
-<p><strong>Verdict:</strong> the plan's choice holds: correct the doc, leave the gate alone. The sentence it planned to write still claimed more than the gate enforces, and its acceptance check passed before any edit. Both are fixed in <code>.lf/scratch/plan.md</code>. Nothing here needs a decision before <code>implement</code>.</p>
+<p><strong>Area:</strong> the theme contrast contract, as read by someone building a row in Loopflow Desktop or Mobile and by someone writing a personal theme in <code>~/.lf/themes/</code>. <strong>Stage:</strong> built review of the one-line <code>DESIGN.md</code> edit on this branch.</p>
+<p><strong>Verdict:</strong> advance. Each clause of the new bullet maps to a <code>check(…)</code> line in <code>PaletteDefinition.readabilityErrors</code>, the false phrase is gone, and the probe reproduces the measurements. Nothing below blocks; four findings wait for <code>ship-review</code>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
@@ -1152,9 +1152,9 @@ button.lf-mark-number {
 <thead><tr><th>Domain concept</th><th>In code</th><th>Match</th></tr></thead>
 <tbody>
 <tr><td>Three ink tiers hold 4.5:1 on resting grounds</td><td><code>readabilityErrors</code> checks <code>text</code>, <code>textSecondary</code>, <code>textTertiary</code> on seven surfaces</td><td>Matches. <code>DESIGN.md</code> is right here.</td></tr>
-<tr><td>Quiet ink holds on inset wells</td><td><code>textTertiary</code> checked on the 5% and 8.5% tints over <code>stage</code></td><td>Matches the code. <code>DESIGN.md</code> never mentions it.</td></tr>
-<tr><td>Selected row keeps its words readable</td><td>Only <code>text</code> and <code>textSecondary</code> checked on <code>selectionFill</code> over <code>desk</code>, <code>stage</code>, <code>stageUnfocused</code></td><td><strong>Mismatch.</strong> <code>DESIGN.md</code> claims <code>textTertiary</code> too, and omits <code>desk</code>.</td></tr>
-<tr><td>Hovered row</td><td><code>hoverFill</code> is <code>selectionFill</code> at half strength; no audit of its own</td><td>Fine as derived state. Neither doc nor plan named it; the new usage rule does.</td></tr>
+<tr><td>Quiet ink holds on inset wells</td><td><code>textTertiary</code> checked on the 5% and 8.5% tints over <code>stage</code></td><td>Matches. The bullet now names <code>codeWell</code>, <code>commandBarBase</code>, <code>requestTint</code>.</td></tr>
+<tr><td>Selected row keeps its words readable</td><td>Only <code>text</code> and <code>textSecondary</code> checked on <code>selectionFill</code> over <code>desk</code>, <code>stage</code>, <code>stageUnfocused</code></td><td>Matches now. The bullet names all three grounds and drops <code>textTertiary</code>.</td></tr>
+<tr><td>Hovered row</td><td><code>hoverFill</code> is <code>selectionFill</code> at half strength; no audit of its own</td><td>Fine as derived state. The usage rule covers it.</td></tr>
 <tr><td>Status glyph on a selected row</td><td>Gate audits six tone inks at 3:1, including <code>stoppedTone.ink</code>. The Stopped dot draws <code>textTertiary</code>.</td><td><strong>Mismatch</strong>, outside this Task. See finding 1.</td></tr>
 </tbody>
 </table>
@@ -1173,33 +1173,58 @@ button.lf-mark-number {
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p><code>plan.md</code> has no <code>## Review targets</code> section; this is the first review and nothing is built. None added: every fix was a plan edit.</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section and this pass adds none. The plan's acceptance check, run at <code>HEAD</code>:</p>
+<table>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>"selected rows on both" absent from <code>DESIGN.md</code></td><td>Met</td></tr>
+<tr><td>Usage rule present at <code>DESIGN.md</code> line 92</td><td>Met</td></tr>
+<tr><td><code>scripts/check_repo_rules.py</code></td><td>Met</td></tr>
+<tr><td>Probe: <code>textTertiary</code> under 4.5:1 on 21 selected and 10 hovered themes</td><td>Met (minimums 3.65 and 4.14)</td></tr>
+<tr><td>Diff touches only <code>DESIGN.md</code></td><td>Met (1 line)</td></tr>
+<tr><td><code>WorkPaletteTests</code></td><td>Not run; no Swift changed. Left to CI.</td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="mismatch">
 <h2>Biggest mismatch and recommendation</h2>
-<p>The doc is the fifth copy of one contrast matrix (gate, test, two theme generators, doc) and the only copy nothing checks. It drifted. The first draft of the fix rewrote the copy more carefully. The revised plan has the doc name <code>PaletteDefinition.readabilityErrors</code> as the contract and spend its remaining words on what a view author does with it.</p>
+<p>The doc was the fifth copy of one contrast matrix (gate, test, two theme generators, doc) and the only copy nothing checks. It drifted. The edit has the doc name <code>PaletteDefinition.readabilityErrors</code> as the contract and spend its remaining words on what a view author does with it. Recommendation: ship it as is.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong><code>DESIGN.md</code> today</strong></p>
-<div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>- **≥ 4.5:1 for all readable text.** `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every audited ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and selected rows on both `stage` and `stageUnfocused` — across all 24 themes.</td></tr>
+<p><strong>Base</strong></p>
+<div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:92 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-single">92</td><td>- **≥ 4.5:1 for all readable text.** `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every audited ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and selected rows on both `stage` and `stageUnfocused` — across all 24 themes.</td></tr>
 </tbody></table></div></div>
-<p>Claims <code>textTertiary</code> on selected rows (false in 21 themes), lists two of the three selected grounds, and says nothing about inset tints.</p>
+<p>Claimed <code>textTertiary</code> on selected rows (false in 21 themes), listed two of the three selected grounds, and said nothing about inset tints.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Planned bullet</strong></p>
-<blockquote><p><strong>≥ 4.5:1 for all readable text.</strong> <code>PaletteDefinition.readabilityErrors</code> is the contract for every built-in and personal theme. <code>text</code>, <code>textSecondary</code>, and <code>textTertiary</code> (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every static ground — <code>desk</code>, <code>background</code>, <code>surface</code>, <code>surfaceMuted</code>, <code>surfaceElement</code>, <code>stage</code>, <code>stageUnfocused</code> — and <code>textTertiary</code> also holds it on the inset tints (<code>codeWell</code>, <code>commandBarBase</code>, <code>requestTint</code>). On a selected row (<code>selectionFill</code> over <code>desk</code>, <code>stage</code>, or <code>stageUnfocused</code>) only <code>text</code> and <code>textSecondary</code> hold 4.5:1; tone inks hold 3:1. Words on a row that can be hovered or selected use <code>text</code> or <code>textSecondary</code>; <code>textTertiary</code> there is for separators and glyphs only.</p></blockquote>
+<p><strong><code>HEAD</code></strong></p>
+<div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range">:92</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>- **≥ 4.5:1 for all readable text.** `PaletteDefinition.readabilityErrors` is the contract for every built-in and personal theme. `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every static ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused` — and `textTertiary` also holds it on the inset tints (`codeWell`, `commandBarBase`, `requestTint`). On a selected row (`selectionFill` over `desk`, `stage`, or `stageUnfocused`) only `text` and `textSecondary` hold 4.5:1; tone inks hold 3:1. Words on a row that can be hovered or selected use `text` or `textSecondary`; `textTertiary` there is for separators and glyphs only.</td></tr>
+</tbody></table></div></div>
+<p>Every ratio in it has a gate line below. The last sentence is a usage rule with no ratio, on purpose: the gate sets no floor for <code>textTertiary</code> on a selected row.</p>
 
   </div>
 </div>
 
-<p>The gate the sentence now points at:</p>
+<div class="lf-codeblock" data-path="DESIGN.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">DESIGN.md</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -89,7 +89,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="89" data-line="89"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="90" data-line="90"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign"> </td><td>### Colour invariants</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="91" data-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>- **≥ 4.5:1 for all readable text.** `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every audited ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`, and selected rows on both `stage` and `stageUnfocused` — across all 24 themes.</td></tr>
+<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>- **≥ 4.5:1 for all readable text.** `PaletteDefinition.readabilityErrors` is the contract for every built-in and personal theme. `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every static ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused` — and `textTertiary` also holds it on the inset tints (`codeWell`, `commandBarBase`, `requestTint`). On a selected row (`selectionFill` over `desk`, `stage`, or `stageUnfocused`) only `text` and `textSecondary` hold 4.5:1; tone inks hold 3:1. Words on a row that can be hovered or selected use `text` or `textSecondary`; `textTertiary` there is for separators and glyphs only.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="93"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>- **Diff fills.** `LoopflowPalette.diffLine` tints additions and removals at 45%. The keyboard cursor uses `selectionFill`. A note takes precedence with 24% `keyboardFocus` and raises gutter ink from `textSecondary` to `text`. Changed words keep their opaque fill throughout. Both inks must reach 4.5:1 on each diff fill (7:1 in Contrast themes). Check `text` on the note tint over both stages and the code well at 4.5:1. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>- **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="95" data-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>- **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.</td></tr>
+</tbody></table></div></div>
+<p>The gate the sentence points at:</p>
 <div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/BrandColors.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/BrandColors.swift</span><span class="lf-codeblock-range">:152-170</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>        let opacity = min(1, max(0, selectionFill.opacity))</td></tr>
 <tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>        for base in Set(surfaces).sorted(by: { $0.hex &lt; $1.hex }) {</td></tr>
@@ -1221,12 +1246,15 @@ button.lf-mark-number {
 <tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>            check(&quot;inset text&quot;, textTertiary, on: stage.mixed(with: text, amount: opacity))</td></tr>
 <tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        }</td></tr>
 </tbody></table></div></div>
-<h3>What changed in the plan</h3>
-<ul>
-<li><strong>"Tone inks", not "status glyphs".</strong> The first draft said status glyphs hold 3:1 on selected rows. The gate checks tone inks. The Stopped dot is a status glyph drawn in <code>textTertiary</code>, which has no gated floor there, so the draft would have replaced one unenforced claim with another.</li>
-<li><strong>Hover joins the usage rule.</strong> A row that selects also hovers, and <code>textTertiary</code> words fail on the hover tint in 10 light themes.</li>
-<li><strong>The acceptance check can now fail.</strong> The old one grepped for the bullet's heading, which is already in the file. The new one requires the false phrase to be gone and the usage rule to be present, then re-runs the probe.</li>
-</ul>
+<table>
+<thead><tr><th>Clause in the bullet</th><th>Gate line</th></tr></thead>
+<tbody>
+<tr><td>Three inks at 4.5:1 on seven static grounds</td><td><code>check("text", ink, on: base)</code> over <code>surfaces</code></td></tr>
+<tr><td><code>textTertiary</code> on inset tints</td><td><code>check("inset text", textTertiary, …)</code> at <code>wellOpacity</code> and <code>requestOpacity</code>; <code>codeWell</code> is <code>commandBarBase</code></td></tr>
+<tr><td><code>text</code> and <code>textSecondary</code> on selected rows</td><td><code>check("selected row text" / "selected row secondary text", …)</code> over <code>desk</code>, <code>stage</code>, <code>stageUnfocused</code></td></tr>
+<tr><td>Tone inks at 3:1 on selected rows</td><td><code>check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)</code></td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="findings">
@@ -1301,10 +1329,10 @@ button.lf-mark-number {
   </div>
 </div>
 
-<p>No irreversible question is open. Assumptions are recorded in <code>.lf/scratch/questions.md</code>.</p>
+<p>All four are deferred to <code>ship-review</code>. No irreversible question is open. Assumptions are recorded in <code>.lf/scratch/questions.md</code>.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/76e568-reconcile-design-md","work":{"kind":"task","issue":"76e568"},"steer":{"kind":"work","work_id":"76e56841-7b19-885d-9851-d3906c667700"},"operations":[],"images":[],"base":"d21564d96471461c97aeff6f544a719ae388569f","head":"d21564d96","path":".lf/scratch/concept-review.html","build_id":"b365f46a2d2828df","controls":[{"kind":"choice","id":"f1","label":"The Stopped dot is drawn in an ink the gate does not audit","reference":"`.lf/scratch/concept-review.html` § The Stopped dot is drawn in an ink the gate does not audit: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Selection over popover grounds is ungated","reference":"`.lf/scratch/concept-review.html` § Selection over popover grounds is ungated: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Five copies of one contrast matrix","reference":"`.lf/scratch/concept-review.html` § Five copies of one contrast matrix: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Enforce textTertiary at 4.5:1 on selected rows","reference":"`.lf/scratch/concept-review.html` § Enforce textTertiary at 4.5:1 on selected rows: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":45,"min_revision":45}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/76e568-reconcile-design-md","work":{"kind":"task","issue":"76e568"},"steer":{"kind":"work","work_id":"76e56841-7b19-885d-9851-d3906c667700"},"operations":[],"images":[],"base":"d21564d96471461c97aeff6f544a719ae388569f","head":"830d7559b","path":".lf/scratch/concept-review.html","build_id":"7a4c3f25c1007684","controls":[{"kind":"choice","id":"f1","label":"The Stopped dot is drawn in an ink the gate does not audit","reference":"`.lf/scratch/concept-review.html` § The Stopped dot is drawn in an ink the gate does not audit: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Selection over popover grounds is ungated","reference":"`.lf/scratch/concept-review.html` § Selection over popover grounds is ungated: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Five copies of one contrast matrix","reference":"`.lf/scratch/concept-review.html` § Five copies of one contrast matrix: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Enforce textTertiary at 4.5:1 on selected rows","reference":"`.lf/scratch/concept-review.html` § Enforce textTertiary at 4.5:1 on selected rows: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":45,"min_revision":45}}</script>
 <script>
 (function () {
   "use strict";

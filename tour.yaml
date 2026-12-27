@@ -1,0 +1,8 @@
+- path: rust/loopflow-execution/src/transport/registry.rs
+  note: Held starts default PI_CLIPBOARD_OSC52=1 (explicit values win); no SSH_* forged.
+- path: rust/loopflow-execution/src/transport/registry_tests.rs
+  note: Pins the default/override and live OSC 52 passthrough to a viewer.
+- path: docs/surfaces.md
+  note: Which agents copy across Machines.
+- path: docs/dev/environment.md
+  note: Same, developer view.

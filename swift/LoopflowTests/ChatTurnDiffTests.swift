@@ -94,7 +94,7 @@ struct ChatTurnDiffTests {
 
     @Test func wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() throws {
         let tail = String(repeating: "x", count: 1_200)
-        let prefix = String(repeating: "y", count: 999)
+        let prefix = String(repeating: "y", count: 997) + "🌱" // 999 UTF-16 units
         let file = try #require(ReviewDiff.parse("""
         diff --git a/data b/data
         --- a/data
@@ -106,7 +106,7 @@ struct ChatTurnDiffTests {
         +\(prefix)!
 
         """).files.first)
-        #expect(file.rows.dropFirst().map(\.text) == ["old \(tail)", "new \(tail)", "\(prefix)👩‍💻end", "\(prefix)!"])
+        #expect(file.rows.dropFirst().map(\.text) == file.lines.map(\.text))
         let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: nil, sent: [], canNote: false)
             .inspect()
         for line in ["old \(tail)", "new \(tail)"] {

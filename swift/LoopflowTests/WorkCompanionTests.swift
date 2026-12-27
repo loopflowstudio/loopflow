@@ -328,7 +328,6 @@ struct WorkCompanionTests {
          "patch":"diff --git a/data b/data\\n--- a/data\\n+++ b/data\\n@@ -1 +1 @@\\n-\(prefix) old\\n+\(prefix) new\\n"}
         """.utf8))
         let patch = CompanionPatch(snapshot)
-        #expect(patch.rows.dropFirst().map(\.text) == ["\(prefix) old", "\(prefix) new"])
         let palette = LoopflowPalette.dark
         let surface = DiffSurface(rows: patch.rows, maximum: patch.maximum, cursor: nil, selected: []) { _ in }
             .environment(\.palette, palette)

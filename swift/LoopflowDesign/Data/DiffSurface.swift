@@ -60,11 +60,12 @@ public struct DiffSurface: View {
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
         GeometryReader { viewport in
+            let width = max(viewport.size.width, contentWidth)
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows.indices, id: \.self) { index in
-                            line(at: index, metrics: metrics, width: max(viewport.size.width, contentWidth))
+                            line(at: index, metrics: metrics, width: width)
                                 .contentShape(Rectangle())
                                 .onTapGesture { select(index) }
                         }

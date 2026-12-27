@@ -2,6 +2,12 @@ import SwiftUI
 
 /// Two quantities share a baseline. One scale applies across the entire series.
 public struct UsageButterfly: View {
+    public enum Size: CGFloat {
+        case full = 176
+        case card = 40
+        case spark = 16
+    }
+
     public struct Bar: Equatable, Sendable {
         public let above: Double
         public let below: Double
@@ -23,22 +29,22 @@ public struct UsageButterfly: View {
     }
 
     public let magnification: Double
-    private let peak: Double
+    let peak: Double
     private let bars: [Bar?]
     private let ticks: [Tick]
-    private let compact: Bool
+    private let size: Size
     private let label: String
     private let onHover: ((Int?) -> Void)?
     @Environment(\.palette) private var palette
     @State private var hovered: Int?
 
-    public init(bars: [Bar?], ticks: [Tick] = [], compact: Bool = false,
+    public init(bars: [Bar?], ticks: [Tick] = [], size: Size = .full,
                 label: String, onHover: ((Int?) -> Void)? = nil) {
         self.bars = bars
-        self.ticks = ticks
-        self.compact = compact
+        self.ticks = size == .spark ? [] : ticks
+        self.size = size
         self.label = label
-        self.onHover = onHover
+        self.onHover = size == .spark ? nil : onHover
 
         // Reserve 64% of the plot for the peak total and 34% for the lower wing.
         var total = 0.0
@@ -75,7 +81,7 @@ public struct UsageButterfly: View {
                     plot
                 }
             }
-            .frame(height: compact ? 40 : 176)
+            .frame(height: size.rawValue)
             if !ticks.isEmpty {
                 GeometryReader { proxy in
                     ForEach(ticks, id: \.index) { tick in
@@ -102,7 +108,7 @@ public struct UsageButterfly: View {
         let baseline = (size.height * 0.66).rounded(.down)
         let scale = peak > 0 ? (size.height - Mark.hairline) * 0.64 / peak : 0
         let step = size.width / CGFloat(max(1, bars.count))
-        let gap = min(step * 0.2, compact ? Spacing.xxs : Spacing.xs)
+        let gap = min(step * 0.2, self.size == .full ? Spacing.xs : Spacing.xxs)
         for (index, bar) in bars.enumerated() {
             let x = CGFloat(index) * step
             if index == hovered {
@@ -138,7 +144,7 @@ public struct UsageBrush: View {
     }
 
     public var body: some View {
-        UsageButterfly(bars: bars, compact: true, label: label)
+        UsageButterfly(bars: bars, size: .card, label: label)
             .background {
                 GeometryReader { proxy in
                     let start = max(0, shaded.lowerBound)

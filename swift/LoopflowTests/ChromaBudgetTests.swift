@@ -33,6 +33,8 @@ struct ChromaBudgetTests {
                 let task = try #require(tree.workID(for: workWindow.canvas))
                 let wave = try #require(tree.scopeParent(of: task))
                 workWindow.setScope(wave)
+            } else {
+                try await fixture.seedSidebarUsage()
             }
             let view = WorkWindowView(window: workWindow)
             let size = WorkWindowViewport.narrow.size

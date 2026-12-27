@@ -20,6 +20,11 @@ final class WorkStore {
     private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
+    private(set) var repositoryUsage = Reading<RepositoryUsageSeries>.loading
+    private(set) var usageByRepository: [WorkId: RepositoryUsage] = [:]
+    @ObservationIgnored private var usageRequest: Task<Void, Never>?
+    @ObservationIgnored private var nextUsageRefresh: ContinuousClock.Instant?
+
     private var workList: WorkList?
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
@@ -220,6 +225,33 @@ final class WorkStore {
         setAside = snapshot?.setAside
         projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines,
                                         setAside: snapshot?.setAside)
+    }
+
+    // Each unscoped sidebar owns its sleep. All windows share one deadline and
+    // one read, which can finish even if the requesting sidebar goes away.
+    func observeRepositoryUsage() async {
+        while !Task.isCancelled {
+            if let nextUsageRefresh, nextUsageRefresh > .now {
+                try? await Task.sleep(until: nextUsageRefresh, clock: .continuous)
+            } else {
+                await refreshRepositoryUsage()
+            }
+        }
+    }
+
+    func refreshRepositoryUsage() async {
+        if let usageRequest { return await usageRequest.value }
+        let request = Task { [transport] in
+            let now = UnixSeconds(rawValue: Int64(Date().timeIntervalSince1970))
+            repositoryUsage = await repositoryUsage.refreshed { try await transport.repositoryUsage(asOf: now) }
+            usageByRepository = Dictionary(uniqueKeysWithValues: (repositoryUsage.current?.repositories ?? []).map {
+                ($0.repositoryId, $0)
+            })
+            nextUsageRefresh = .now + .seconds(600)
+            usageRequest = nil
+        }
+        usageRequest = request
+        await request.value
     }
 
     /// One app observation feeds all windows after init publishes the cache.

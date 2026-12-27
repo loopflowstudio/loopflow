@@ -77,13 +77,16 @@ struct DesignCatalogView: View {
         let bars: [UsageButterfly.Bar?]
     }
 
-    private var repositories: some View {
-        let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
-                                 30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
-        let month: [UsageButterfly.Bar?] = samples.map { value in
+    private let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
+                                     30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
+    private var month: [UsageButterfly.Bar?] {
+        samples.map { value in
             value == 0 ? nil
                 : UsageButterfly.Bar(above: value, below: value * 0.05)
         }
+    }
+
+    private var repositories: some View {
         let others = [
             SampleRepository(id: "manabot", status: [.init("1 waiting", tone: .warning), .init("2 working")],
                              total: "178M tokens", bars: month),
@@ -204,7 +207,8 @@ struct DesignCatalogView: View {
             }
             HStack(spacing: Spacing.md) {
                 RowChrome(raised: true, selected: false, select: {}) {
-                    PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")])
+                    PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")],
+                             bars: Array(month.prefix(24)))
                 } actions: { _ in EmptyView() }
                 RowChrome(selected: false, select: {}) {
                     InitiativeRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {

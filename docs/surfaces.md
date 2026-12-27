@@ -297,13 +297,13 @@ to review changes, read files and follow the workflow alongside it.
     ○ billing
       1 working · 7 open
   [A] api (north/api)      ▂▁▅▃
-      Last turn 14m ago
+      Last turn Dec 4 at 3 PM
   ```
 
   - **All repositories** lists visible Repositories as **place rows**—a
     monogram tile, serif Repository name (with any project disambiguator such
-    as `api (north/api)`), an optional 24-hour momentum sparkline (omitted when
-    there are no metered turns in the last 24 hours), and a one-line status
+    as `api (north/api)`), a 24-hour sparkline when usage is available and
+    at least one hour has measured tokens, and a one-line status
     summary (`1 waiting · 1 failed · 3 working`, `Last known activity` when
     reporting Machines are cached/offline, or `Last turn …`) on a subtle raised
     surface—followed by each Repository's direct Waves as **initiative rows**.
@@ -1039,7 +1039,9 @@ Unmetered turns count toward the summary but contribute no bar. The footer
 reports missing hourly detail, Machines that haven't reported, sync errors,
 and turns from set-aside or unknown repositories. Usage and membership
 refresh when you open or focus the window, press **⌘R**, or edit membership.
-Work counts update live.
+While a sidebar shows **All repositories**, Desktop also refreshes usage
+every ten minutes. The sidebar and this window share that reading. Work
+counts update live.
 
 #### Act on Work
 

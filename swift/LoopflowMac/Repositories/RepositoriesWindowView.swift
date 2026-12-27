@@ -37,7 +37,7 @@ struct RepositoriesWindowView: View {
         .onDisappear { Perf.finish(.repositoriesReady, id: "repositories", owner: interval, outcome: .cancelled) }
         .task(id: refresh) { await store.refresh() }
         .onChange(of: active) { _, focused in
-            if focused && !store.usage.isLoading { refresh += 1 }
+            if focused && !work.repositoryUsage.isLoading { refresh += 1 }
         }
     }
 
@@ -108,7 +108,7 @@ struct RepositoriesWindowView: View {
                 Button("Retry") { work.retryFleet() }
             }
         }
-        if let failure = store.usage.failure {
+        if let failure = work.repositoryUsage.failure {
             InlineCallout("Couldn’t refresh usage", machine: failure) {
                 Button("Retry") { refresh += 1 }
             }
@@ -126,7 +126,7 @@ struct RepositoriesWindowView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let usage = store.usage.value, work.publishedWorkTree {
+        if let usage = work.repositoryUsage.value, work.publishedWorkTree {
             let stage = store.stage(usage)
             Group {
                 if let seat = stage.seats.first {
@@ -142,7 +142,7 @@ struct RepositoriesWindowView: View {
                 }
             }
             .onChange(of: stage.seats.map(\.id), initial: true) { _, ids in store.settle(ids) }
-        } else if store.usage.failure == nil && work.workListError == nil {
+        } else if work.repositoryUsage.failure == nil && work.workListError == nil {
             ZStack {
                 if showLoading { StateView("Loading repositories", compact: true) }
             }

@@ -122,6 +122,9 @@ struct WorkSidebarView: View {
             .padding(.vertical, Spacing.xs)
         }
         .background(palette.desk)
+        .task(id: window.scope == nil) {
+            if window.scope == nil { await window.store.observeRepositoryUsage() }
+        }
     }
 
     private var scopeHeader: some View {
@@ -335,7 +338,9 @@ private struct WorkSidebarRow: View {
             RowChrome(raised: entry.work.isRepository, selected: selected || marked,
                       highlighted: dropTargeted || entry.hidesActive, keyboardCursor: keyboardCursor, select: select) {
                 if entry.work.isRepository {
-                    PlaceRow(entry.title, facts: entry.activity.repositoryStatus(usage: nil))
+                    let usage = window.store.usageByRepository[entry.id]
+                    PlaceRow(entry.title, facts: entry.activity.repositoryStatus(usage: usage),
+                             bars: usage?.series.hours24.bars ?? [])
                         .help(entry.title)
                 } else {
                     InitiativeRow(entry.title, facts: initiativeFacts) { sidebarStatus(entry.execution) }

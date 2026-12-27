@@ -251,6 +251,8 @@ struct OffscreenSnapshotHarnessTests {
                     try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
                 case .portfolio, .allRecords, .unread, .children, .disambiguated:
                     try await fixture.seedPortfolio(surface.scene)
+                case .indexAll:
+                    try await fixture.seedSidebarUsage()
                 case .repoScope, .waveScope, .collapsedScope:
                     let workWindow = try #require(fixture.page)
                     let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
@@ -856,6 +858,14 @@ final class WorkWindowSnapshotFixture {
         try #require(seat.id == studio.id)
         store.settings = RepositorySettings(seat, transport: transport)
         await store.settings?.load()
+    }
+
+    func seedSidebarUsage() async throws {
+        let window = try #require(page)
+        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+        let ids = window.sidebarEntries.filter(\.work.isRepository).map(\.id.rawValue)
+        await transport.reportUsage(try Self.repositoryUsage(ids))
+        await window.store.refreshRepositoryUsage()
     }
 
     fileprivate func seedRepositories(empty: Bool) async throws {

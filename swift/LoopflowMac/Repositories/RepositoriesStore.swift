@@ -127,7 +127,6 @@ struct RepositoryStage {
 final class RepositoriesStore {
     let work: WorkStore
     let notices = NoticeCenter()
-    private(set) var usage = Reading<RepositoryUsageSeries>.loading
     private(set) var portfolio = Reading<Portfolio>.loading
     private(set) var harnesses = Reading<HarnessCatalog>.loading
     var settings: RepositorySettings?
@@ -162,15 +161,14 @@ final class RepositoriesStore {
         guard !changing else { return }
         generation += 1
         let request = generation
-        let now = UnixSeconds(rawValue: Int64(Date().timeIntervalSince1970))
         let transport = work.transport
-        async let series = usage.refreshed { try await transport.repositoryUsage(asOf: now) }
         async let membership = portfolio.refreshed { try await transport.portfolio() }
         async let catalog = harnesses.refreshed { try await transport.harnessCatalog() }
-        let next = await series
+        await work.refreshRepositoryUsage()
         guard request == generation, !Task.isCancelled else { return }
-        if let current = next.current { settle(stage(current, resettle: true).seats.map(\.id)) }
-        usage = next
+        if let current = work.repositoryUsage.current {
+            settle(stage(current, resettle: true).seats.map(\.id))
+        }
 
         let selection = await membership
         guard request == generation, !Task.isCancelled else { return }

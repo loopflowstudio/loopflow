@@ -47,7 +47,7 @@ func withThemeServer(_ run: @MainActor (ServerLocation, ThemePaths) async throws
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("theme-server-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let lf = try BuiltLf(home: root)
+    let lf = try BuiltLf(home: root, overriding: ["XDG_CONFIG_HOME": root.path])
     _ = try await lf.run(["work", "ls", "--all", "--json"])
     let server = LocalServerFixture(lf)
     do {
@@ -308,7 +308,7 @@ struct ThemeTests {
         }
     }
 
-    @Test func outsideEditsReloadAndUnknownNamesKeepTheLastGoodTheme() async throws {
+    @Test func outsideEditsFallBackForUnknownNamesAndRecoverOnTheNextEdit() async throws {
         try await withThemeServer { location, paths in
             try paths.writeConfig("theme: light:Folio,dark:Signal\n")
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: true, location: location)
@@ -319,7 +319,7 @@ struct ThemeTests {
             #expect(store.notice == nil)
             try paths.writeConfig("theme: Onxy\n")
             await store.reload()
-            #expect(store.effectiveTheme.name == "Contrast")
+            #expect(store.effectiveTheme == .dark)
             #expect(store.notice?.contains("No theme named “Onxy”") == true)
             #expect(store.notice?.contains(store.configPath ?? "-") == true)
             try paths.writeConfig("theme: Sorbet Day\n")
@@ -327,6 +327,67 @@ struct ThemeTests {
             #expect(store.effectiveTheme.name == "Sorbet Day")
             #expect(store.selection.mode == .light)
             #expect(store.notice == nil)
+        }
+    }
+
+    @Test func desktopAndMobileDrawTheSameMachineThemesInBothAppearances() async throws {
+        try await withThemeServer { location, paths in
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: true, location: location)
+            let dark = "background=101010\nforeground=EEEEEE\nloopflow-text=101010"
+            let light = "background=FFFFFF\nforeground=000000\nloopflow-text=FFFFFF"
+            try paths.write(dark, theme: "Broken")
+            try paths.write(light, theme: "Pale")
+            try paths.write(dark, theme: "Night", ghostty: true)
+
+            @MainActor func check(_ text: String?, problem: String? = nil) async throws {
+                try paths.writeConfig(text.map { "theme: \($0)\n" } ?? "")
+                await store.reload()
+                try #require(store.readFailure == nil)
+                let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
+                    .decode(MachineThemeAnswer.self).resolved()
+                for systemDark in [false, true] {
+                    store.setSystemDark(systemDark)
+                    #expect(store.effectiveTheme == mobile.theme(dark: systemDark), "\(text ?? "unset")")
+                    if let problem {
+                        #expect(store.notice?.contains(problem) == true)
+                    } else {
+                        #expect(store.notice == nil)
+                    }
+                }
+            }
+
+            try await check("Fig")
+            try await check("Onxy", problem: "Onxy")
+            try await check("light:Folio,dark:Onxy", problem: "Onxy")
+            #expect(store.selection == AppearanceSelection(light: "Folio"))
+            store.customize()
+            store.cancel()
+            #expect(store.notice?.contains("Onxy") == true)
+            try await check("Broken", problem: "Broken")
+            #expect(store.selection.mode == .dark)
+            #expect(store.selectedTheme.name == "Broken")
+            store.customize()
+            #expect(!store.canApply)
+            store.cancel()
+            let notice = try #require(store.notice)
+            await store.applyMode(.system)
+            #expect(store.selection.mode == .system)
+            #expect(store.notice == notice)
+            try await check("Pale", problem: "Pale")
+            #expect(store.selection.mode == .light)
+            #expect(store.selectedTheme.name == "Pale")
+            try await check("light:Broken,dark:Fig", problem: "Broken")
+            try await check("Night", problem: "Night")
+            #expect(store.selectedSource == .ghostty)
+            #expect(store.selectedTheme.name == "Night")
+
+            try paths.write("background=fff4df\nforeground=34291f", theme: "Loopflow Light")
+            try paths.write("background=171924\nforeground=cad2ef", theme: "Loopflow Dark")
+            try await check(nil)
+            store.setSystemDark(false)
+            #expect(store.effectiveTheme.terminal.background.hex == 0xFFF4DF)
+            try await check("light:Folio,dark:Onxy", problem: "Onxy")
+            #expect(store.effectiveTheme.terminal.background.hex == 0x171924)
         }
     }
 

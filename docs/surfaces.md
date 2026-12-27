@@ -1577,7 +1577,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   saves the theme for offline launches and checks for changes when you return
   to the app. If the Machine sends only theme names, Mobile keeps its cached
   theme until you update `lf` on the Machine. See the
-  [theme file rules](../swift/LoopflowDesign/Themes/README.md#loopflow-mobile)
+  [theme resolution rules](../swift/LoopflowDesign/Themes/README.md#theme-resolution)
   if a color or theme is missing.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the

@@ -2,6 +2,7 @@ use crate::observe;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+const DEFAULT_NAMES: [&str; 2] = ["Loopflow Light", "Loopflow Dark"];
 const MAX_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
@@ -20,16 +21,13 @@ pub struct ChosenThemeFile {
 }
 
 pub(super) fn chosen_files(value: Option<&str>) -> Vec<ChosenThemeFile> {
-    let Some(value) = value else {
-        return Vec::new();
-    };
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".config")));
     let ghostty = config.map(|dir| dir.join("ghostty/themes"));
     files(
-        value,
+        value.unwrap_or_default(),
         &crate::store::lf_home_dir().join("themes"),
         ghostty.as_deref(),
     )
@@ -65,8 +63,11 @@ fn names(text: &str) -> Vec<&str> {
 fn files(value: &str, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
     let mut names = names(value);
     names.retain(|name| !name.is_empty() && !name.starts_with('.'));
-    if names.is_empty() {
-        return Vec::new();
+    // Unset and failed sides can both draw a personal override of a default.
+    for name in DEFAULT_NAMES {
+        if !names.contains(&name) {
+            names.push(name);
+        }
     }
 
     // Only open exact directory entries. Send both sources so a malformed
@@ -112,6 +113,24 @@ mod tests {
         .unwrap();
         for case in cases {
             assert_eq!(names(&case.text), case.names, "{}", case.text);
+        }
+    }
+
+    #[test]
+    fn sends_default_overrides_once_even_without_a_declaration() {
+        let catalogue = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../swift/LoopflowDesign/Themes/Catalogue");
+        let personal = tempfile::tempdir().unwrap();
+        for name in DEFAULT_NAMES {
+            assert!(catalogue.join(name).is_file(), "{name}");
+            fs::write(personal.path().join(name), "custom").unwrap();
+        }
+        for value in ["", "Loopflow Light", "light:Folio,dark:Onxy"] {
+            let sent = files(value, personal.path(), None);
+            assert_eq!(
+                sent.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+                DEFAULT_NAMES
+            );
         }
     }
 

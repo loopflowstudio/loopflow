@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 41 requires an exact match
-(`x-revision: 41`, `x-min-revision: 41`). Older clients receive `incompatible`.
+servers together. Protocol revision 42 requires an exact match
+(`x-revision: 42`, `x-min-revision: 42`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -377,9 +377,10 @@ use `steer.get` with the original Machine's ID in `machine`. A Work lookup
 alone follows the current owner.
 
 Retry through the same gateway. Both Machines must have been upgraded
-before the original send and still have their receipts. Changing any
-`steer.send` field under the same key returns `invalid` with `data.reason` set
-to `"idempotency_conflict"`. Wrapping the same
+before the original send and still have their receipts. Once the Machine has
+saved the steer, changing any `steer.send` field under the same key returns
+`invalid` with `data.reason` set to `"idempotency_conflict"`. A cached refusal
+or pending gateway dispatch alone does not prove a send. Wrapping the same
 saved steer in `performance.write` adds work counts to the reply. A fresh
 key sends a second instruction, even with identical text.
 

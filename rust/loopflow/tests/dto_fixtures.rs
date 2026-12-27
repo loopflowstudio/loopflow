@@ -129,6 +129,27 @@ fn session_live_tail_requires_nullable_lines() {
 }
 
 #[test]
+fn session_draft_writes_require_a_nullable_id() {
+    use loopflow::server::wire::ServerOperation;
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    for fixture in [
+        include_str!("../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
+        include_str!(
+            "../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"
+        ),
+    ] {
+        let mut operation = from_str::<Value>(fixture).unwrap()["operation"].take();
+        let parsed = from_value::<ServerOperation>(operation.clone()).unwrap();
+        assert_eq!(to_value(parsed).unwrap(), operation);
+        operation["draft_id"] = Value::Null;
+        assert!(from_value::<ServerOperation>(operation.clone()).is_ok());
+        operation.as_object_mut().unwrap().remove("draft_id");
+        assert!(from_value::<ServerOperation>(operation).is_err());
+    }
+}
+
+#[test]
 fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
     use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
     use serde_json::{from_str, from_value, to_value, Value};
@@ -146,6 +167,9 @@ fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() 
         to_value(from_value::<SessionContinuity>(wire.clone()).unwrap()).unwrap(),
         wire
     );
+    let mut missing_id = wire.clone();
+    missing_id["draft"].as_object_mut().unwrap().remove("id");
+    assert!(from_value::<SessionContinuity>(missing_id).is_err());
     for field in ["machine_id", "draft", "handoff", "claimed_draft_revision"] {
         let mut missing = wire.clone();
         missing[field] = Value::Null;

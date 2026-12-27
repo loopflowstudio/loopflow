@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 41 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 42 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -244,6 +244,12 @@ operations return `not_found` for an unknown Session.
 | `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
 | `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
 | `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work (`session.draft.set` and `session.draft.claim` take the same pin). A conflict saves neither change. |
+
+Send `draft_id` on both saves and handoffs. It is a stable 1–128 byte ID
+for nonempty text and null when clearing or omitting the draft. A claim
+preserves the ID. Use it as the `steer.send` idempotency key. A successful
+send clears the matching live draft. Subsequent saves under that ID return
+`conflict` with reason `draft_sent`, even after restart.
 
 On transfer, the Machine publishes the outgoing revision as
 `claimed_draft_revision` and assigns the new holder a fresh revision. The marker

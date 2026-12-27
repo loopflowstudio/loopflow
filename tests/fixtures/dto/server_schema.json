@@ -6922,6 +6922,7 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -12172,6 +12173,7 @@
           "description": "Save or clear the draft held by this install. No text in the answer.",
           "examples": [
             {
+              "draft_id": "019a0000-0000-7000-8000-000000000001",
               "kind": "session.draft.set",
               "machine": null,
               "seat": {
@@ -12184,6 +12186,12 @@
             }
           ],
           "properties": {
+            "draft_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "session.draft.set",
               "type": "string"
@@ -12220,6 +12228,7 @@
             "work_id",
             "seat",
             "text",
+            "draft_id",
             "machine"
           ],
           "type": "object",
@@ -12240,6 +12249,7 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -12319,6 +12329,7 @@
                   "device": "iPhone",
                   "id": "seat_iphone_1"
                 },
+                "id": "019a0000-0000-7000-8000-000000000001",
                 "revision": "8cb6221f-b8f1-4592-8641-06d956cad713",
                 "updated_at": 1796507012000
               },
@@ -12348,6 +12359,7 @@
           "examples": [
             {
               "draft": "Check the retry budget before landing.",
+              "draft_id": "019a0000-0000-7000-8000-000000000001",
               "expected_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "kind": "session.reading.handoff",
               "last_read_key": {
@@ -12373,6 +12385,12 @@
                 {
                   "type": "null"
                 }
+              ]
+            },
+            "draft_id": {
+              "type": [
+                "string",
+                "null"
               ]
             },
             "expected_draft_revision": {
@@ -12418,6 +12436,7 @@
             "seat",
             "last_read_key",
             "draft",
+            "draft_id",
             "expected_draft_revision",
             "machine"
           ],
@@ -12439,6 +12458,7 @@
                 "device": "Mac",
                 "id": "seat_mac_1"
               },
+              "id": "019a0000-0000-7000-8000-000000000001",
               "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
               "updated_at": 1796507003000
             },
@@ -13492,6 +13512,10 @@
         "holder": {
           "$ref": "#/$defs/ContinuitySeat"
         },
+        "id": {
+          "description": "Stable across edits and claims. The sending seat uses this as its steer key.",
+          "type": "string"
+        },
         "revision": {
           "description": "Opaque identity of this saved draft at this holder.",
           "type": "string"
@@ -13503,6 +13527,7 @@
         }
       },
       "required": [
+        "id",
         "holder",
         "char_count",
         "updated_at",
@@ -22025,8 +22050,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 41,
-  "x-revision": 41,
+  "x-min-revision": 42,
+  "x-revision": 42,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

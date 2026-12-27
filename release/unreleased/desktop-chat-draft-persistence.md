@@ -1,7 +1,7 @@
 ### Update clients together for persistent Chat drafts
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and connected Machine
-servers together to protocol revision 41. `SessionDraft` now carries a required
+servers together to protocol revision 42. `SessionDraft` now carries a required
 `id`, and `session.draft.set` and `session.reading.handoff` carry a required
 nullable `draft_id` (non-null whenever draft text is non-empty, `null` when
 clearing or omitting a draft).

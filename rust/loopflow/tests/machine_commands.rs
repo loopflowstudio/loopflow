@@ -8929,6 +8929,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
             session_id: session.clone(),
             work_id: None,
             seat: mac.clone(),
+            draft_id: Some("draft".into()),
             text: DraftText("Keep this on the owning Machine".into()),
             machine: Some(mini_id.clone()),
         })
@@ -8949,6 +8950,7 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
                 record_locator: "line:1".into(),
                 part_ordinal: 0,
             },
+            draft_id: Some("draft".into()),
             draft: Some(DraftText("Save both on the owning Machine".into())),
             expected_draft_revision: Some(saved["draft"]["revision"].as_str().unwrap().into()),
             machine: Some(mini_id.clone()),
@@ -8974,21 +8976,32 @@ fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
     assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
     assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
+    let draft_id = claimed["continuity"]["draft"]["id"].as_str().unwrap();
+    assert_eq!(draft_id, "draft");
     let steer: SteerReceipt = serde_json::from_value(
         laptop
-            .request(Write::SteerSend {
-                target: loopflow_model::contract::SteerTarget::Session {
-                    session_id: session.to_string().into(),
+            .request_with_key(
+                Write::SteerSend {
+                    target: loopflow_model::contract::SteerTarget::Session {
+                        session_id: session.to_string().into(),
+                    },
+                    body: "Pin this steer to mini".into(),
+                    delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                    work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                    machine: Some(mini_id.clone()),
                 },
-                body: "Pin this steer to mini".into(),
-                delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
-                work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
-                machine: Some(mini_id.clone()),
-            })
+                draft_id,
+            )
             .unwrap()
             .result,
     )
     .unwrap();
+    assert!(plan.remote.is_steer_admitted(draft_id).unwrap());
+    let cleared = reading(&mut mini, &local);
+    assert!(cleared["draft"].is_null());
+    assert_eq!(cleared["handoff"], claimed["continuity"]["handoff"]);
+    assert_eq!(reading(&mut laptop, &followed), cleared);
+    assert_eq!(reading(&mut laptop, &pinned), cleared);
     let read_steer = Read::SteerGet {
         steer_id: steer.steer_id.clone(),
         work_id: None,

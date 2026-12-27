@@ -159,15 +159,10 @@ Pass 1 built in `3ded35373` — scoped sidebar, Portfolio, window title and hist
 
 Pass 2 built in `7dce8aa6f` — WorkWindow owns local UI, visits and deck, WorkStore shares observation, replies and shell tab identities. Pulled WorkWindowID, flat-file migration, weak window registry, key-window notification focus and Done isolation forward. Focused headless run passed (144 tests in 15 suites, two optional display diagnostics skipped). Scenes must retain their windows and explicitly unregister on close to update observation.
 
-### Pass 3 — Independent Work windows (`WindowGroup`, routing, restore, lifecycle)
-- Replace the retained singleton `DesktopAppDelegate.workWindow` and `openWorkWindow` in `swift/LoopflowMac/LoopflowApp.swift` with a typed WindowGroup and app-owned restore. Retain each `WorkWindow` in scene state. Extend `Work/WorkStore.swift`'s existing `window(for:deck:)`, weak registry and saved windows with open, key ordering, close, last-window retention and quit handling.
-- Implement `route(_:from:)` and wire `Work/WorkWindow.swift` navigation, checkpoint focus/selection, All-records searches, Repositories, deep links, notifications and --repo. Keep history local. Wire `Work/WorkActions.swift`'s WindowReader for AppKit lifecycle events. Handle multi-window Dock reopen and quit relay draining.
-- Test routing, restoration order and close/reopen in WorkScopeTests, DesktopAppDelegateReopenTests and WorkWindowBehaviorTests. Two-window model, shared tabs, Done isolation, migration and held answer tests already exist.
-- **Verify:** `scripts/test_desktop.sh --filter 'WorkScopeTests|DesktopAppDelegateReopenTests|WorkWindowBehaviorTests|WorkStoreTests|WorkPortfolioTests' < /dev/null`
+Pass 3 built in `ba2f53a89` — typed WindowGroup, key order and restoration, cross-scope routing, close, Dock reopen, quit and ⌘N (moved forward to override WindowGroup’s automatic command). Two focused runs passed (50 and 22 tests, overlapping, three optional display diagnostics skipped). Offscreen ⌘N/key/close passed. Verify actual frontmost order and Dock behavior during visual review.
 
-### Pass 4 — Spawning actions, docs, and visual verification
-- Add `WorkAction.newWindow` (`⌘N`) + `File ▸ New Window` (`CommandGroup(replacing: .newItem)`).
-- Add `Scope Window to “<name>”` and `Open in New Window` to sidebar row and Portfolio outliner context menus, and `Open in New Window` / `Open “<scope>”` to `ScopeHeader`'s menu.
+### Pass 4 — Spawning menus, docs, and visual verification
+- Add `Scope Window to “<name>”` and `Open in New Window` to sidebar row and Portfolio outliner context menus in `swift/LoopflowMac/Work/WorkSidebarView.swift`, `WorkOutlinerView.swift` and `WorkOutlinerTable.swift`. Use `store.newWindow(scope: projection.enclosingScope(of: id), selecting: .work(id))`. Add `Open in New Window` via `WorkAction.newWindow` to the scope picker. `Open “<scope>”` already exists.
 - Verify docs (`docs/surfaces.md`, `docs/view-ontology.md`, `DESIGN.md`) match shipped details (e.g., monogram tile decision, final `WorkWindow`/`LaunchArguments` file paths in the `docs/view-ontology.md` ledger).
 - Render and inspect screenshots across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`), verifying `ScopeHeader`, monogram neutrality, back link truncation at Compact 244 pt, and crumb folding.
 - **Verify:** `scripts/test_desktop.sh < /dev/null` and `uv run python scripts/check_swift_multiplatform_boundaries.py`.

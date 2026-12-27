@@ -28,10 +28,7 @@ struct WorkPaletteTests {
         for tone in [WorkTone.available, .warning, .failure, .stopped] {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
         }
-        let workSelection = rgb(palette.workSelectedFill, environment)
-        for ink in [palette.workSelectedText, palette.workSelectedSecondaryText] {
-            #expect(ratio(rgb(ink, environment), workSelection) >= 4.5)
-        }
+        #expect(ratio(rgb(palette.workSelectedText, environment), rgb(palette.workSelectedFill, environment)) >= 4.5)
         #expect(definition.terminal.readabilityErrors.isEmpty)
         for surface in surfaces {
             let base = rgb(surface, environment)

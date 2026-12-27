@@ -188,34 +188,27 @@ workflow alongside it.
     level. The sidebar cursor returns to the scope you left. The current Work
     stays open if it belongs to the new scope. Otherwise the window shows
     **All repositories** at the root or **All Work** inside a scope.
-  - At the root, the **All repositories** header is selected when the table
-    is open. Choose **Open “All repositories”** from its menu or press `M`
-    to return to the table from a conversation. Inside a scope, choose
-    **Open “loopflow”** (or the scope's name) from the header menu to see
-    its own Brief, Sessions, and **Agents**. The picker
-    lists visible repositories and their immediate children that have open
-    children of their own. It also keeps the current scope's path visible,
-    even if you go deeper or the repository is set aside.
-  - Right-click any repository or parent Work with open children and choose
-    **Scope Window to “\<name\>”** to change scope from a context menu. **⌘[**
-    undoes the change.
+  - The picker shows the same branches as the root sidebar, plus the
+    current scope's path, even in a set-aside repository. When scoped to
+    `loopflow`, choose **Open “loopflow”** for its Brief, Sessions and **Agents**.
+    At the root, **Open “All repositories”** returns to the table and selects
+    the header.
+  - You can also right-click a repository or parent and choose **Scope Window
+    to “\<name\>”**. Press **⌘[** to undo a scope change.
 - **Open another window.** Press **⌘N** or choose **Open in New Window** in
-  the scope picker for a fresh **All repositories** or **All Work** table at
-  the same scope. Each window keeps its own history, sidebar, split dividers
-  and terminal viewers. Two windows can show the same Session or Shell.
-  Focusing or typing in a terminal sets its size.
+  the scope picker to open the table at the same scope. Each window keeps
+  its own history, sidebar, split dividers and terminal viewers. Two windows
+  can show the same Session or Shell. Focusing or typing in a terminal sets
+  its size.
   - Right-click a sidebar or table row and choose **Open in New Window** to
-    open that row directly. Any parent Work with open children—such as
-    `platform` or `LOO-1270`—opens in its own window titled with its full path
-    (`loopflow › platform`, `loopflow › flow › LOO-1270`). Repositories open at
-    their own scope. Leaf Work opens in its nearest parent Work with open
-    children (or its repository). Unbound Workspaces and Sessions open at
+    open it directly. Repositories and parents open at their own scope,
+    with the full path in the window title. Leaves open under their nearest
+    eligible parent or repository. Unbound Workspaces and Sessions open at
     **All repositories**.
-  - Closing a window removes it from the saved set. Desktop keeps the last
-    window so **⌘N**, the Dock icon or a relaunch can bring it back. If a
-    scope's last child ends while a window sits in it, the window keeps that
-    scope while the Work remains open; if the scope itself ends or disappears,
-    Desktop falls back to the nearest live enclosing scope.
+  - Desktop forgets closed windows except the last one, which **⌘N**, the
+    Dock icon or a relaunch can restore. A scope stays open when its last
+    child ends. If the scope ends or disappears, Desktop falls back to the
+    nearest live enclosing scope.
 - **Navigate across scopes.** **⌘K**, breadcrumbs and Waiting entries stay
   in the current window when it contains the destination. Otherwise Desktop
   brings forward the narrowest window that contains it, preferring the most
@@ -225,17 +218,16 @@ workflow alongside it.
     last active window just enough to include it. Going from `loopflow › platform`
     to `loopflow › billing` widens to `loopflow`. Going to another repository
     widens to **All repositories**. **⌘[** restores the previous scope and Place.
-- **All repositories and All Work (`M`).** At the root, `M` opens **All
-  repositories**; inside any repository or parent Work scope, `M` opens **All
-  Work** (also listed directly beneath Search). Search the current subtree or
+- **All repositories and All Work.** Press `M` to open the current scope's
+  table. Inside a scope, **All Work** sits beneath Search. Search the subtree or
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**).
-  At **All repositories** you can also switch between **Repositories** and
-  **All records**. **All repositories** / **All Work**, **⌘K**, and Work
-  pickers match any part of a title, short name, or tracker identifier and only
-  the start of a Work ID, just like
+  When space is tight, the filters share one menu. At the root you can also
+  switch between **Repositories** and **All records**.
+
+  The table, **⌘K**, and Work pickers match any part of a title, short name,
+  or tracker identifier and only the start of a Work ID, just like
   [`lf work ls`](work.md#see-where-everything-stands). In the table and
-  pickers, a title or short name match also includes descendants. When space is
-  tight, the filters share one menu.
+  pickers, matching a title or short name also includes descendants.
 
   ```text
   [ Repositories | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -303,8 +295,8 @@ workflow alongside it.
     records match. Desktop saves your **Repositories │ All records** choice in
     that window's preferences without adding a Back/Forward history entry.
 - **Sidebar index.** At **All repositories**, below **Search** (**⌘K**) and
-  the filters, the sidebar shows each visible repository and one level of
-  branches beneath it.
+  the filters, the sidebar shows each visible repository and its immediate
+  children that have open children of their own.
 
   ```text
   [L] loopflow             ▁▄▂▆
@@ -353,23 +345,21 @@ workflow alongside it.
   filters. If nothing is set aside, the footer names any Machine that hasn't
   reported.
 - **Agents drawer.** Open a repository or parent Work's conversation. If any
-  descendant is **Waiting**, **Working**, or **Stopped**, the active Session
-  shows a strip such as **› Agents  1 waiting · 2 working** below the composer
-  or TUI. Click **Agents** to see up to five rows at a time and scroll for
-  more. Each row shows a Work title, status sentence, and Machine if remote.
-  Click a row to open that Work in this window. **Back** (**⌘[**) returns
-  to the parent's conversation.
+  descendant is **Waiting**, **Working** or **Stopped**, a strip such as
+  **› Agents  1 waiting · 2 working** appears below the composer or TUI. Click
+  **Agents** to see up to five rows at a time and scroll for more. Each row
+  shows a Work title, status sentence and remote Machine, if any. Click a
+  row to open that Work. **Back** (**⌘[**) returns to the parent.
 
-  **Agents** counts each open descendant once at any depth using its most
-  urgent live report (cached or unreachable Machines are excluded). **Waiting**
-  comes first, then **Failed**, **Working**, and other **Stopped** Runs;
-  **Idle** Work stays out of the drawer. The open Work’s own Run stays in its
-  Session pane.
+  Each open descendant appears once, using its most urgent live report.
+  **Waiting** comes first, then **Failed**, **Working** and other **Stopped**
+  Runs. The drawer omits **Idle** Work and cached reports. The parent's own
+  Run stays in its Session pane.
 
-  Each window remembers whether you expanded **Agents**. It starts collapsed
-  and stays available when you hide the sidebar (**⌘\\**). With **Open beside**,
-  only the active Session shows **Agents**. Without a Session or active
-  descendants, find children in **Brief**.
+  Each window remembers whether you expanded **Agents**. The drawer starts
+  collapsed and stays available with the sidebar hidden (**⌘\\**). With
+  **Open beside**, only the active Session shows **Agents**. When the drawer
+  is absent, find children in **Brief**.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
   header (**Attend** / **Attended**) or on a hovered or focused sidebar row.

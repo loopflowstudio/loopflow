@@ -99,8 +99,7 @@ extension WorkWindow {
     func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
         var actions: [(String, @MainActor () -> Void)] = [
             ("Open in New Window", { [store] in
-                let scope = store.projection.scopePath(for: place).first(where: store.projection.canScope)
-                store.newWindow(scope: scope, selecting: place)
+                store.newWindow(scope: store.projection.nearestScope(for: place), selecting: place)
             })
         ]
         if case .work(let id) = place, let work = store.projection.work(id), store.projection.canScope(id) {
@@ -226,9 +225,9 @@ struct WorkKeyMonitor: NSViewRepresentable {
             for action in actions {
                 let binding = action.key
                 guard binding.matches(event) else { continue }
-                if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
+                let unmodifiedTableShortcut = action.id == WorkAction.portfolio.id && binding.modifiers.isEmpty
+                if unmodifiedTableShortcut || action.id == WorkAction.undo.id || action.id == WorkAction.scopeUp.id,
                    Self.acceptsTyping(responder) { continue }
-                if action.id == WorkAction.undo.id || action.id == WorkAction.scopeUp.id, Self.acceptsTyping(responder) { continue }
                 guard action.perform(workWindow) else { continue }
                 if workWindow.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
                    let modifier = [NSEvent.ModifierFlags.control, .command, .option].first(where: binding.modifiers.contains) {

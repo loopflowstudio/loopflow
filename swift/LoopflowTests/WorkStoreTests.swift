@@ -90,6 +90,7 @@ struct WorkStoreTests {
         let order = window.sidebarEntries.map(\.id)
         #expect(order.contains(parent) && order.last == child.id)
         let walks = store.projection.entryWalks
+        #expect(store.projection.portfolioRows(window.portfolioQuery).map(\.id) == order)
         window.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
         #expect(window.canvas == .work(parent))
         #expect(window.sidebarEntries.map(\.id) == order)

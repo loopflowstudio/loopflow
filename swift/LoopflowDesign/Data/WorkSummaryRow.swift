@@ -32,13 +32,12 @@ public struct WorkSummaryRow<Status: View>: View {
 }
 
 public struct SidebarSeparator: View {
-    let inset: Bool
     @Environment(\.palette) private var palette
 
-    public init(inset: Bool) { self.inset = inset }
+    public init() {}
 
     public var body: some View {
         palette.border.frame(height: Mark.hairline)
-            .padding(.leading, inset ? Spacing.xs + Spacing.sm + Spacing.lg : 0)
+            .padding(.leading, Spacing.xs + Spacing.sm + Spacing.lg)
     }
 }

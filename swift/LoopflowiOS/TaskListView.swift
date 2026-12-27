@@ -98,8 +98,7 @@ final class TaskFeed {
     }
 
     /// The nearest destination offered by the Under picker.
-    func wave(of work: WorkId) -> MobileWave? {
-        guard let row = content(for: work) else { return nil }
+    func wave(of row: MobileTaskRow) -> MobileWave? {
         for id in row.lineage {
             if let wave = waves.first(where: { $0.id == id.rawValue }) { return wave }
         }

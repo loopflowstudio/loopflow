@@ -681,7 +681,7 @@ struct WorkOutlinerRegressionTests {
     private func findFilterField(in root: NSView) -> NSTextField? {
         root.firstDescendant(ofType: NSTextField.self) {
             $0.isEditable && !$0.isHiddenOrHasHiddenAncestor &&
-                ($0.accessibilityIdentifier() == "work-tree-filter" || $0.placeholderString == "Filter by title, ID, or parent")
+                ($0.accessibilityIdentifier() == "work-tree-filter" || $0.placeholderString == WorkSearchIndex.placeholder)
         }
     }
 

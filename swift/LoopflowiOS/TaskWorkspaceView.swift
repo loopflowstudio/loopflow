@@ -372,7 +372,7 @@ struct TaskWorkspaceView: View {
             }
             Divider()
         }
-        if let wave = feed.wave(of: work) {
+        if let wave = feed.wave(of: row) {
             Button("Open “\(wave.name)”") { openList(wave.repository, wave.id) }
         }
         Button("Copy Work ID") { UIPasteboard.general.string = row.identifier ?? row.id.rawValue }

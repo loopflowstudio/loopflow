@@ -171,6 +171,8 @@ struct ASCIISearchBuffer: Sendable {
 }
 
 struct WorkSearchIndex: Sendable {
+    static let placeholder = "Filter by title, ID, or parent"
+
     fileprivate struct Slot: Sendable {
         let titleRange: Range<Int>?
         let shortNameRange: Range<Int>?
@@ -412,10 +414,8 @@ struct WorkTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private enum Layout { case portfolio, sidebar }
-
     private struct CachedRows: Sendable {
-        let layout: Layout
+        let indexOnly: Bool
         let query: PortfolioQuery
         let rows: [PortfolioRow]
         let visible: Set<WorkId>
@@ -692,7 +692,11 @@ struct WorkTreeProjection: Sendable {
     func resolvedScope(_ recorded: WorkId?, at place: ViewAddress.Place) -> WorkId? {
         guard let recorded else { return nil }
         if let work = works[recorded], isOpenWork(work) { return recorded }
-        return scopePath(for: place).first(where: canScope)
+        return nearestScope(for: place)
+    }
+
+    func nearestScope(for place: ViewAddress.Place) -> WorkId? {
+        scopePath(for: place).first(where: canScope)
     }
 
     func windowTitle(for scope: WorkId?) -> String {
@@ -730,7 +734,7 @@ struct WorkTreeProjection: Sendable {
         }
         let labels = disambiguators(for: visible.map(\.id))
         return visible.map { entry in
-            let label = title(for: .work(entry.id)) + (labels[entry.id].map { " (\($0))" } ?? "")
+            let label = entry.work.displayName + (labels[entry.id].map { " (\($0))" } ?? "")
             return (entry.id, entry.depth, label)
         }
     }
@@ -974,34 +978,33 @@ struct WorkTreeProjection: Sendable {
     }
 
     func portfolioRows(_ query: PortfolioQuery) -> [PortfolioRow] {
-        cachedRows(.portfolio, query).rows
+        cachedRows(query, sidebar: false).rows
     }
 
     func sidebarEntries(_ query: PortfolioQuery) -> [PortfolioRow] {
-        cachedRows(.sidebar, query).rows
+        cachedRows(query, sidebar: true).rows
     }
 
     func sidebarAncestor(of active: WorkId, in query: PortfolioQuery) -> WorkId? {
-        let visible = cachedRows(.sidebar, query).visible
+        let visible = cachedRows(query, sidebar: true).visible
         guard !visible.contains(active) else { return nil }
         return ancestors(of: active).first { visible.contains($0.id) }?.id
     }
 
-    private func cachedRows(_ layout: Layout, _ query: PortfolioQuery) -> CachedRows {
-        memo.withLock { cache in
-            if let index = cache.lists.firstIndex(where: { $0.layout == layout && $0.query == query }) {
+    private func cachedRows(_ query: PortfolioQuery, sidebar: Bool) -> CachedRows {
+        // Only the root sidebar differs from the table. Scoped windows share one outline.
+        let indexOnly = sidebar && query.root == nil
+        return memo.withLock { cache in
+            if let index = cache.lists.firstIndex(where: { $0.indexOnly == indexOnly && $0.query == query }) {
                 let hit = cache.lists.remove(at: index)
                 cache.lists.append(hit)
                 return hit
             }
             let rows = cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                switch layout {
-                case .portfolio: portfolioRows(query, matcher: matcher)
-                case .sidebar: sidebarRows(query, matcher: matcher)
-                }
+                indexOnly ? repositoryRows(query, matcher: matcher) : outlineRows(query, matcher: matcher)
             }
-            let list = CachedRows(layout: layout, query: query, rows: rows,
-                                  visible: layout == .sidebar ? Set(rows.lazy.map(\.id)) : [])
+            let visible = sidebar || query.root != nil ? Set(rows.lazy.map(\.id)) : []
+            let list = CachedRows(indexOnly: indexOnly, query: query, rows: rows, visible: visible)
             if cache.lists.count == 8 { cache.lists.removeFirst() }
             cache.lists.append(list)
             cache.walks += 1
@@ -1009,7 +1012,7 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    private func portfolioRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
+    private func outlineRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
         let hidden = setAsideIDs(attended: query.attended)
         let roots = query.root.map { childIds[$0] ?? [] }
             ?? topLevelIds.filter { query.records == .allRecords || !hidden.contains($0) }
@@ -1020,13 +1023,7 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    private func sidebarRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
-        if let root = query.root {
-            return entries(roots: childIds[root] ?? [], matcher: matcher, portfolio: query).map {
-                row($0, query: query)
-            }
-        }
-
+    private func repositoryRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
         let index = repositoryIndex(hiding: setAsideIDs(attended: query.attended))
         let roots = index.filter { $0.depth == 0 }.map(\.id)
         let labels = disambiguators(for: roots)

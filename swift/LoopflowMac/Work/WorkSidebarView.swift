@@ -158,6 +158,7 @@ struct WorkSidebarView: View {
 
     private func tree(_ entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> some View {
         let ancestor = window.sidebarAncestor
+        let atRoot = window.scope == nil
         return ScrollViewReader { scroll in
             ScrollView {
                 if entries.isEmpty {
@@ -176,10 +177,9 @@ struct WorkSidebarView: View {
                 } else {
                     LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
                         ForEach(entries.enumerated(), id: \.element.id) { index, entry in
-                            let atRoot = window.scope == nil
                             VStack(spacing: 0) {
                                 if atRoot, entry.depth == 1, index > 0, entries[index - 1].depth == 1 {
-                                    SidebarSeparator(inset: true)
+                                    SidebarSeparator()
                                 }
                                 WorkSidebarRow(window: window, entry: entry, atRoot: atRoot,
                                                containsSelection: entry.id == ancestor,
@@ -296,8 +296,9 @@ struct WorkSidebarHeader: View {
             }
             .frameAnchor(.sidebarToggle)
             if let scope = window.scope {
-                let parent = window.store.projection.scopeParent(of: scope)
-                let name = parent.flatMap(window.store.projection.work)?.displayName ?? "All repositories"
+                let tree = window.store.projection
+                let parent = tree.scopeParent(of: scope)
+                let name = tree.title(for: parent.map(ViewAddress.Place.work) ?? .portfolio)
                 Button { WorkAction.scopeUp.perform(window) } label: {
                     HStack(spacing: Spacing.xxs) {
                         Image(systemName: "chevron.left")
@@ -352,9 +353,7 @@ private struct WorkSidebarRow: View {
                     WorkSummaryRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
                         .help(entry.work.displayHelp)
                 }
-            } actions: { hover in
-                actions(hover)
-            }
+            } actions: { actions($0) }
         } else {
             WorkRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth,
                     parent: window.store.projection.hasOpenChildren(entry.id), expanded: entry.expanded,
@@ -368,9 +367,7 @@ private struct WorkSidebarRow: View {
                         Color.clear.frame(width: 0, height: 0)
                     }
                 }
-            } actions: { hover in
-                actions(hover)
-            }
+            } actions: { actions($0) }
         }
     }
 

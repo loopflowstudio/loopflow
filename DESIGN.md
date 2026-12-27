@@ -152,7 +152,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
-- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
+- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Review` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).

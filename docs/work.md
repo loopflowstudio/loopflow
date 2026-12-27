@@ -235,6 +235,7 @@ custom branch stays on `origin`.
 lf work ls                                     # open Work in this repository
 lf work ls --all                               # saved My Work tree across repositories (also works outside Git)
 lf work show LOO-12                            # saved brief and live execution here (with active run_id and session_id)
+lf work review flow                            # compiled review pages and landed PRs across the flow subtree
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf usage LOO-12                                # rollup tokens and cost across LOO-12 and its descendants
 lf attend LOO-12                               # attend LOO-12 on its Machine (`lf work attend`; routes checkpoints to you; --json returns WorkExecution)
@@ -304,6 +305,57 @@ channel, keeping `usage` (`input_tokens` including cache reads and cache writes,
 (`complete`, `partial`, or `unavailable`) per Machine. When no turn under a Work
 or its descendants recorded a cost, cost stays omitted (`null` in JSON), never
 `$0.00`.
+
+### Review pages and landed work
+
+```bash
+lf work review flow                            # pages in live Workspaces and merged PRs under flow
+lf work review flow --limit 20 --json          # structured pages, landed rows, cursor, and follow-ups
+lf --machine mini work review flow --json      # inspect mini's live scratch pages and local PR details
+```
+
+```json
+{
+  "pages": [
+    {
+      "work_id": "task_6e32be…",
+      "work_title": "Unify lf page and landed review",
+      "workspace_id": "ws_…",
+      "workspace_branch": "jack-heart/6e32be-unify-lf-page",
+      "path": ".lf/scratch/ship-review.html",
+      "modified_at": 1766774400
+    }
+  ],
+  "landed": [
+    {
+      "work_id": "task_…",
+      "repository_id": "repo_…",
+      "parent_id": "task_flow…",
+      "number": 2272,
+      "url": "https://github.com/loopflowstudio/loopflow/pull/2272",
+      "title": "Tighten checkpoint retry backoff",
+      "brief": "Keep retry backoff bounded across reconnects.",
+      "body": "## Summary\n…",
+      "merge_commit": "a1b2c3d4…",
+      "landed_at": 1766770680
+    }
+  ],
+  "landed_next": "task_…",
+  "follow_ups": []
+}
+```
+
+`lf work review <WORK>` works on a Task, area (Wave), or repository. On the
+answering Machine, `pages` scans `.lf/scratch/` in live Workspaces under
+`<WORK>` for compiled `.html` pages (excluding `.page.html` sources). `landed`
+returns every Work in the subtree whose synced PR merged—including PRs merged on
+other Machines—newest first, capped by `--limit N` (default `50`, clamped
+`1..=200`) with `landed_next` set when older landings remain. When the answering
+Machine did not run a landed PR locally, `body` and `merge_commit` are `null`
+while `number`, `url`, `title`, and `brief` still travel from the synced plan.
+`follow_ups` lists follow-up and revert Work filed against those landed items on
+the answering Machine. In Loopflow Desktop, **Companion → Review** (**⌥⌘5**)
+combines `work.review` across every live Machine ([Surfaces](surfaces.md#loopflow-desktop)).
 
 Planning reads query this Machine's local store, so they answer instantly and
 work offline. `lf machine state` and `lf ready` add live registered

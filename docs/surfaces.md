@@ -58,7 +58,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | `lf page show` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server`; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Pages** | Notes, choices, and answers from the card or the full page go with your next message |
+| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** | Notes, choices, and answers from the card or the full page go with your next message |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
@@ -119,7 +119,7 @@ page referenced by a turn's `lf page build` or `lf page show` (or historical
 inline card built from the page's `#lf-page` stamp (`controls`) without parsing
 HTML. Picking an option in the card writes to the same saved selection state as
 the full page—so choices made inline appear selected when you click **Open full
-page** (opening **Companion → Pages**), and the reverse—and adds the note to
+page** (opening **Companion → Review**), and the reverse—and adds the note to
 your next message. Pages built
 without `controls` in their stamp, missing files, or files larger than 256 KiB
 appear as plain links. If `lf server` stops or restarts while a
@@ -384,10 +384,37 @@ beside your conversation.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
-  - **Pages (⌥⌘5)** displays compiled HTML from `.lf/scratch`, including
-    pages linked from Chat and checkpoints. Source fragments ending in
-    `.page.html` stay out of the list. Pages load offline and ask for
-    confirmation before running an action.
+  - **Review (⌥⌘5)** brings compiled review pages and landed PRs together for
+    the selected Work and its entire subtree across every reporting Machine.
+    On a Task, it lists that Task's compiled pages and its own merged PR; on a
+    Wave, every live child Workspace's pages above every landed Work under the
+    Wave, right beside the Wave's Chat (**⇧⌘↩** zooms Review to the full
+    canvas); on a Repository, every Wave's pages and landed Work. **Review
+    pages** lists compiled `.html` pages from `.lf/scratch` newest first
+    (source fragments ending in `.page.html` stay out of the list; a filled
+    amber dot marks a page linked from an unanswered checkpoint). **Landed**
+    lists every Work in the subtree whose PR merged, newest first, including
+    PRs merged on other Machines (**Show earlier** loads older landings).
+    Opening a row changes no state—there are no checkboxes, unread badges, or
+    acknowledge buttons. At `720 pt` or wider, the list sits beside the detail;
+    narrower panes open the detail with a `‹ All N` back button.
+    - Selecting a **page** opens the interactive `lf page` offline in place,
+      routing comments, choices, and confirmed action buttons to that Task's
+      conversation.
+    - Selecting a **landed** item shows the PR title, metadata (number, merge
+      time, Wave), rendered PR summary (or the Work's brief and PR link when no
+      reachable Machine holds the PR body), **Proof-of-work receipts** from the
+      Machine that ran it, any filed links (**Follow-up filed**, **Revert
+      opened**, **Reverted by #N**), and inline actions. **File follow-up**
+      opens a note field and files a new Work under the landed Work's parent
+      (falling back to the repository). **Revert…** expands an inline
+      confirmation explaining that a revert PR goes through normal checks,
+      takes an optional reason, and starts a new Work carrying the PR URL and
+      merge commit when known. Follow-up and revert links stay on the Machine
+      where they were filed.
+    - If a reporting Machine is unreachable, an inline notice above the list
+      names it (`<name> is unreachable; its pages are not shown`) with
+      **Retry**; landed rows from the synced plan still appear.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
   Workspace, even when unbound. If several are available, choose one when
   prompted or switch using the Machine and branch in the Shell header.
@@ -440,7 +467,7 @@ beside your conversation.
 | **⌘K** | Open the Command Palette (Work, Conversations, Companion modes, Files, and Commands) |
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
-| **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
+| **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Review**) |
 | `M` | Switch to **Portfolio** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
@@ -596,7 +623,7 @@ Checkpoint · ship-review                         Steer instead
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
   beside **Open full page** (opening the compiled page inline in
-  **Companion → Pages** on Desktop and Mobile). Picking an
+  **Companion → Review** on Desktop and Mobile). Picking an
   option adds the same pending note to your next message and syncs selection
   state with the full page.
 - **Per-turn checkout diff cards.** After turns where tracked or untracked
@@ -872,7 +899,7 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
   selection.
 - **Chat** keeps your transcript visible. You can edit your draft, including
   quotes and file references, while you wait to send it.
-- **Changes**, **Files**, **Workflow**, and **Pages** keep the last content
+- **Changes**, **Files**, **Workflow**, and **Review** keep the last content
   they loaded. If a refresh fails, use **Retry** above the content.
 
 If automatic retries stop or the process exits, see
@@ -1134,10 +1161,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   trailing edge to return to the selected Work. Swiping a row keeps its
   usual actions. Panels keep their scroll positions through rotation.
 - **Switch Companion modes.** Swipe the strip above the tabs to reach
-  **Brief**, **Changes**, **Files**, **Workflow**, **Pages** and **Shell**.
-  **Brief** and **Workflow** work before a Workspace exists. The other modes
-  show **No Workspace yet**. Returning to a Work restores its last reading
-  mode. Open **Shell** explicitly to connect.
+  **Brief**, **Changes**, **Files**, **Workflow**, **Review** and **Shell**.
+  **Brief** and **Workflow** work before a Workspace exists; on Mobile,
+  **Review** displays compiled review pages for the Work's Workspace. The other
+  modes show **No Workspace yet**. Returning to a Work restores its last
+  reading mode. Open **Shell** explicitly to connect.
 - **Switch Work.** Tap the top-leading **Overview** grid button or the active
   Work title in the header, pinch inward on the transcript, or press **⌘O** to
   open **Session Overview**. It shows conversations under the list’s current
@@ -1216,7 +1244,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Waiting** share the same checkpoint receipt, even for Work without a
   Session. Tap a live option or press `1`–`9` with a hardware keyboard.
   **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
-  with **Open full page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
+  with **Open full page** opening **Companion → Review**, collapsed per-turn **Checkout changes
   observed between snapshots** diff cards with intraline highlights and
   line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
@@ -1314,7 +1342,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   Pending Work requests stay on the phone until you re-pair the original
   Machine and Mobile checks their status.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
-  Files, Workflow, Pages, and Shell to the Machine running the Work. When the
+  Files, Workflow, Review, and Shell to the Machine running the Work. When the
   Work moves, the transcript and live tail follow it. While the link is up
   and Chat awaits its first live reading, **Waking Machine…** appears above
   the cached tail.

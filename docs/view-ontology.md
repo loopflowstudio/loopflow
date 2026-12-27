@@ -2,7 +2,7 @@
 
 UI architecture for **Loopflow Desktop** (macOS 26) and **Loopflow Mobile** (iOS 18).
 
-The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold` with an identity-preserving flat canvas (`WorkCanvasHost`) pairing Conversation panes with a five-mode **Companion** (`Brief · Changes · Files · Workflow · Pages`) and an on-demand **Shell** dock (`⌘J`). Loopflow Mobile uses `MobileDeckView` to host **Work**, **Chat**, and **Companion** on one shared vocabulary.
+The design assigns every surface to one of five roles. Place, Pane, Mode, Layer and Signal describe what a surface owns. The Desktop Work window uses `WindowScaffold` with an identity-preserving flat canvas (`WorkCanvasHost`) pairing Conversation panes with a five-mode **Companion** (`Brief · Changes · Files · Workflow · Review`) and an on-demand **Shell** dock (`⌘J`). Loopflow Mobile uses `MobileDeckView` to host **Work**, **Chat**, and **Companion** on one shared vocabulary.
 
 ## A Work window with two low-disk Machines
 
@@ -18,7 +18,7 @@ The design assigns every surface to one of five roles. Place, Pane, Mode, Layer 
                     └──────────────────────────────┘  └─────────────────────────────┘
 ```
 
-The **Place** is the selected Work (`ViewAddress.Place.work`). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI—or Companion's **Mode** across `Brief`, `Changes`, `Files`, `Workflow`, and `Pages`—keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar search trigger and top-row panes share their top edge in both healthy and degraded windows.
+The **Place** is the selected Work (`ViewAddress.Place.work`). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI—or Companion's **Mode** across `Brief`, `Changes`, `Files`, `Workflow`, and `Review`—keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar search trigger and top-row panes share their top edge in both healthy and degraded windows.
 
 ## 1. The five typed kinds and fixed frame parts
 
@@ -28,7 +28,7 @@ Each surface has one role.
 |---|---|---|---|
 | **Place** | Where a window or scene is. Holds a `ViewAddress.Place` and joins Back/Forward history when navigable. | One active Place per primary window. `lf open` or a `loopflow://` URL can name it. | Portfolio, a selected Work, an unbound Workspace or Session, Mobile pairing setup |
 | **Pane** | A framed region inside a Place that can hold keyboard focus. | Always framed (`stage` + `1 pt paneFocusedBorder` focused; `stageUnfocused` + `1 pt border` unfocused) with at most one `PaneHeader`. Parked offscreen panes stay mounted with `isVisible: false` so they publish no ghost stage anchors. Desktop presents panes inline; Mobile may host nested readers in a detented sheet. | Session, Companion, Shell |
-| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Pages in Companion (plus Shell in Mobile Companion) |
+| **Mode** | Local view state inside a Pane. | Remembered per Work. Switching modes updates in place and never appends to Back/Forward history. | Chat and TUI in Session; Brief, Changes, Files, Workflow, and Review in Companion (plus Shell in Mobile Companion) |
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
@@ -54,7 +54,7 @@ Use **Run** and **Session** in code, CLI commands, and wire contracts. Desktop a
 | Entry Place | **Portfolio** | ~~All Work~~, ~~Ready~~ |
 | Checkpoint routing / Attendance | **Attend** / **Unattend** | ~~Pin~~, ~~Watch~~, ~~Follow~~, ~~Started~~ |
 | Session modes | **Chat · TUI** | ~~Terminal~~ (collides with Shell) |
-| Companion modes | **Brief · Changes · Files · Workflow · Pages** | ~~Page~~ (collides with Place and `lf page`), ~~Review~~ (collides with diff review) |
+| Companion modes | **Brief · Changes · Files · Workflow · Review** | ~~Pages~~ (replaced by unified Review), ~~Page~~ (collides with Place and `lf page`) |
 | On-demand workspace shell | **Shell** | ~~Console~~, ~~Terminal drawer~~ |
 | Open action | **Open** | ~~Page~~ (as row button) |
 
@@ -136,8 +136,9 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
 
 `ViewAddress` pairs a Desktop
 Place (Portfolio, Work, Workspace or Session) with an optional Companion
-target. A file target identifies its Machine and Workspace. A turn comparison
-keeps the original before and after revisions.
+target. A file target identifies its Machine and Workspace. A review target
+addresses either a compiled page (`machine`, `workspace`, `path`) or a landed
+Work (`work`). A turn comparison keeps the original before and after revisions.
 
 - Back and Forward restore the visit’s focus, scroll position, and (on
   Portfolio) keyboard cursor. Selecting the current Place again keeps focus.
@@ -147,7 +148,7 @@ keeps the original before and after revisions.
 - The window remembers each Place’s last selection per mode. Preferences
   save visit targets, expanded tree branches, Portfolio scope, split ratios,
   sidebar visibility and filters, zoom and Shell tab IDs. Restoring a visit never starts a
-  shell. Legacy `allWork`, `ready`, and `page` entries still decode.
+  shell. Legacy `allWork`, `ready`, `page`, and `pages` entries still decode.
 - `lf open` and `loopflow://<repo>/task/<ID>?path=<path>&line=<n>` open
   checkout files in Companion when the link identifies a single Workspace.
 
@@ -168,7 +169,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
 | **Files & Changes** | Per-directory `workspace.files.ls`/`.find`/`.grep`/`.symbols`/`.watch`, `workspace.file.read`/`save` over read revision (file snapshots, saves and watches require a bound Work); Work diff (`base`/`head`, staged/unstaged/untracked, nullable line counts, raw patch, binary/truncated flags) and `session.turn_diffs`. | `null` line count is unknown, not `0`. Highlight locally; cache per `Machine + Workspace + path`; qualify or refuse ambiguous checkouts rather than showing another Workspace's diff. |
-| **Shell, Pages, Bind, Land** | `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
+| **Shell, Review, Bind, Land** | `work.review` (subtree live scratch pages, synced merged Work, Machine-local follow-ups), `work.create` (`follows`), `work.proof` (optional `machine`); `workspace.shell.start`/`attach`/`close`; embedded HTML bridge (`TaskHTMLView`, `MobileReviewPage`). | Fan out `work.review` across live Machines for pages and local PR details while any one Machine answers the complete synced landed list; opening a row mutates nothing (zero acknowledge/triage chrome). No server shell-tab inventory (persist tab IDs client-side and reconcile attach failures). Never substitute a Machine-local `file://` URL for a remote page. Gate unsupported write paths (such as confirmed-head landing or remote session bind) until routed operations exist. |
 
 ---
 
@@ -176,7 +177,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 
 **Strictly shared across platforms:**
 - Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
-- Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Pages`, and `Shell`).
+- Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
 - Content typography rule (`Old Standard TT` reserved strictly for standalone full-canvas editorial views; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
@@ -280,9 +281,9 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
 | `Work/WorkOutlinerTable.swift` | Native Portfolio table renderer | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (`Portfolio` outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
-| `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
 | `Work/WorkPanes.swift` | Retained Session pair and window occlusion adapter | `not yet` |
+| `Work/WorkReviewView.swift` | Subtree review pages, landed Work detail, and follow-up/revert actions | `framed` |
 | `Work/WorkRoutingMatrixView.swift` | Expandable Brief section for Skill-to-Agent routing and editing | `not yet` |
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |

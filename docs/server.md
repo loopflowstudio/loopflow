@@ -914,7 +914,7 @@ lf server mobile --off      # close phone connections
 ```
 
 A phone signed into the same Tailscale account can open **Chat** and
-**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**, and
+**Companion** (**Brief**, **Changes**, **Files**, **Workflow**, **Review**, and
 **Shell**) for each Work.
 The paired server routes them to the Machine running the Work. **Chat**
 streams a reflowed transcript for interactive and headless Sessions and saves

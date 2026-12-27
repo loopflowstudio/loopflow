@@ -1,0 +1,160 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 22.73s
+[0/1] Planning build
+Building for debugging...
+[0/5] Write swift-version--58304C5D6DBC2206.txt
+[1/4] Linking LoopflowMac
+[2/4] Applying LoopflowMac
+[4/5] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:928:24: warning: no calls to throwing functions occur within 'try' expression
+ 926 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+ 927 |             }
+ 928 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+ 929 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+ 930 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+Build complete! (5.07s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 19:03:39.678.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 19:03:39.679.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 19:03:39.679.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 19:03:39.679.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChromaBudgetTests started.
+◇ Test repositoryHeaderStaysNeutralInEveryTheme() started.
+✔ Test repositoryHeaderStaysNeutralInEveryTheme() passed after 0.303 seconds.
+◇ Test workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+✔ Test workChromeKeepsColorInsideSemanticMarks(theme:) with 3 test cases passed after 4.510 seconds.
+✔ Suite ChromaBudgetTests passed after 4.814 seconds.
+◇ Suite "Design discipline" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.052 seconds.
+◇ Test "No view draws a leading-edge stripe" started.
+✔ Test "No view draws a leading-edge stripe" passed after 0.724 seconds.
+◇ Test "Shared and app views set every font from the ramp" started.
+✔ Test "Shared and app views set every font from the ramp" passed after 0.585 seconds.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.067 seconds.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 1.388 seconds.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.320 seconds.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.245 seconds.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 4.266 seconds.
+◇ Test "Workspace views use Atkinson and Spline" started.
+✔ Test "Workspace views use Atkinson and Spline" passed after 0.279 seconds.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.061 seconds.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.057 seconds.
+✔ Suite "Design discipline" passed after 8.051 seconds.
+◇ Suite DesignRatchetTests started.
+◇ Test countsMatchReviewedBaselines() started.
+✔ Test countsMatchReviewedBaselines() passed after 0.100 seconds.
+✔ Suite DesignRatchetTests passed after 0.100 seconds.
+◇ Suite DesktopAppDelegateReopenTests started.
+◇ Test beforeFirstAppearanceAppKitHandlesReopen() started.
+✔ Test beforeFirstAppearanceAppKitHandlesReopen() passed after 0.063 seconds.
+◇ Test newWindowShortcutAndNativeKeyAndCloseEventsUseTheSameRegistry() started.
+✔ Test newWindowShortcutAndNativeKeyAndCloseEventsUseTheSameRegistry() passed after 0.074 seconds.
+◇ Test detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → false to detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+◇ Test case passing 1 argument secondaryVisible → true to detachedWorkReopensOnTheSameSelection(secondaryVisible:) started.
+✔ Test detachedWorkReopensOnTheSameSelection(secondaryVisible:) with 2 test cases passed after 0.295 seconds.
+✔ Suite DesktopAppDelegateReopenTests passed after 0.434 seconds.
+◇ Suite "Work window frame invariants" started.
+◇ Test repositoriesClearTheTitleBarWithOnlyOneStage() started.
+✔ Test repositoriesClearTheTitleBarWithOnlyOneStage() passed after 1.004 seconds.
+◇ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() started.
+✔ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() passed after 0.011 seconds.
+◇ Test workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → false to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → true to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+✔ Test workWindowKeepsItsFrameInEveryState(lowDisk:) with 2 test cases passed after 27.911 seconds.
+◇ Test scopeHeaderMeetsTheStageAtBothDensities() started.
+✔ Test scopeHeaderMeetsTheStageAtBothDensities() passed after 0.778 seconds.
+◇ Test shellSpansBothPanesAndParksWithoutLeavingAStage() started.
+✔ Test shellSpansBothPanesAndParksWithoutLeavingAStage() passed after 1.001 seconds.
+◇ Test openBesideSharesTheSessionStageAndKeepsItsGutter() started.
+✔ Test openBesideSharesTheSessionStageAndKeepsItsGutter() passed after 0.892 seconds.
+◇ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+✔ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) with 3 test cases passed after 0.279 seconds.
+✔ Suite "Work window frame invariants" passed after 31.882 seconds.
+◇ Suite WorkScopeTests started.
+◇ Test twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates() started.
+✔ Test twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates() passed after 0.023 seconds.
+◇ Test originWinsThenNarrowestScopeThenMostRecentlyKey() started.
+✔ Test originWinsThenNarrowestScopeThenMostRecentlyKey() passed after 0.023 seconds.
+◇ Test restoreBackToFrontAndCloseWithoutLosingTheLastWindow() started.
+✔ Test restoreBackToFrontAndCloseWithoutLosingTheLastWindow() passed after 0.025 seconds.
+◇ Test pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() started.
+✔ Test pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() passed after 0.001 seconds.
+◇ Test scopeFollowsWorkspaceAndSessionBindings() started.
+✔ Test scopeFollowsWorkspaceAndSessionBindings() passed after 0.001 seconds.
+◇ Test scopedRowsShortcutsAndCrumbsStartBelowTheRoot() started.
+✔ Test scopedRowsShortcutsAndCrumbsStartBelowTheRoot() passed after 0.095 seconds.
+◇ Test scopeAndPlaceTravelTogetherThroughHistoryAndRecentVisits() started.
+✔ Test scopeAndPlaceTravelTogetherThroughHistoryAndRecentVisits() passed after 0.025 seconds.
+◇ Test crossingBetweenWavesWidensToTheirRepository() started.
+✔ Test crossingBetweenWavesWidensToTheirRepository() passed after 0.005 seconds.
+◇ Test missingAndEndedScopesResolveWithoutRewritingVisits() started.
+✔ Test missingAndEndedScopesResolveWithoutRewritingVisits() passed after 0.001 seconds.
+◇ Test chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops() started.
+✔ Test chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops() passed after 0.002 seconds.
+✔ Suite WorkScopeTests passed after 0.207 seconds.
+➜ Suite WorkWindowBehaviorTests skipped: "Optional display-session diagnostic"
+➜ Test crossScopeNavigationBringsTheContainingWindowForward() skipped: "Optional display-session diagnostic"
+➜ Test dockReopenRestoresMinimizedWork(secondaryVisible:) skipped: "Optional display-session diagnostic"
+➜ Test dockReopenPreservesWindowOrderUnlessWorkIsClosed() skipped: "Optional display-session diagnostic"
+➜ Test windowAndDividerDragsKeepTerminalPixelsAligned() skipped: "Optional display-session diagnostic"
+✔ Test run with 38 tests in 7 suites passed after 45.490 seconds.
+exit=0

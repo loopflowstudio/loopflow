@@ -1078,312 +1078,129 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review — scoped left pane and independent Work windows</h1>
 
-<p>Area: the Loopflow Desktop Work window and everything it shares with other windows (<code>WorkStore</code>, <code>WorkTreeProjection</code>, <code>WorkVisitLog</code>, <code>DesktopPreferences</code>, app scenes). Setup served: one Mac running Desktop against a few repositories, used either as one window per Repository or as one unified window, sometimes both at once across Spaces.</p>
+<p>Area: the Loopflow Desktop Work window and everything windows share (<code>WorkStore</code>, <code>WorkWindow</code>, <code>WorkTreeProjection</code>, <code>WorkVisitLog</code>, <code>DesktopPreferences</code>, app scenes). Setup served: one Mac running Desktop against a few repositories, used as one window per Repository, as one unified window, or both at once across Spaces.</p>
 
-<p>This is a plan review: the branch has no code yet (<code>HEAD</code> is the base). Every excerpt below is code as it stands today; proposed shapes are marked <em>proposed</em>. The fixes are already written into <code>.lf/scratch/plan.md</code>; nothing here blocks the build.</p>
+<p>Built review at <code>deab52235</code>, four passes plus a compress. The code carries the model the plan review settled on: a window's location is scope + Place on one visit, Work truth is one app-wide store, and a window is its own object. Nothing found blocks the outcome. One concept still lives in the wrong place (what a Wave is), and it is a separate outcome.</p>
 
-<h2>Where the plan's concepts match the domain, and where they did not</h2>
+<h2>Domain concepts against the code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In the code</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Where a window is</td><td><code>scope</code> on the window, <code>canvas</code> in history, kept in step by a containment invariant and a routing rule</td><td><strong>Split concept.</strong> Now one: each visit records scope and Place. See below.</td></tr>
-<tr><td>A Wave</td><td><code>isScope</code>, an inline heuristic on <code>tracker.kind</code> and <code>shortName</code></td><td>Rule is right; it is Rust's Task rule inverted. Renamed <code>isWave</code> and pinned to that rule. A wire <code>kind</code> is a separate outcome.</td></tr>
-<tr><td>App-wide Work truth vs one window</td><td><code>WorkLibrary</code> (new) and <code>WorkStore</code> (now per window)</td><td><strong>Name flipped.</strong> Now <code>WorkStore</code> stays app-wide; the window half is <code>WorkWindow</code>.</td></tr>
-<tr><td>How many are Waiting here</td><td><code>rollup(in:)</code> read from <code>Rollup</code></td><td><strong>Wrong number.</strong> <code>Rollup.waiting</code> and the Waiting filter count different things. Now counted by the filter's own predicate.</td></tr>
-<tr><td>The scope Work itself</td><td>No row; reachable from the third item of the picker menu</td><td><strong>Invisible state.</strong> The header now carries its status dot and selected state; Open is the first menu item.</td></tr>
-<tr><td>Scope that went away</td><td><code>hasLiveWorkTree</code> flag gating a fallback that rewrites scope</td><td>Derived on read instead; flag and mutation deleted.</td></tr>
-<tr><td>Independent windows over one tree</td><td>One observation, one immutable projection, per-window deck and viewers</td><td>Matches. Server already arbitrates terminal size per viewer (<code>rust/loopflow-execution/src/transport.rs</code>, "Input or focus makes this view the owner").</td></tr>
-<tr><td>Persisted windows</td><td><code>windows: [WorkWindowState]</code>, most recently key first, shared <code>shellTabs</code></td><td>Matches.</td></tr>
+<tr><td>Where a window is</td><td><code>WorkVisit.scope</code> beside <code>canvas</code>; <code>WorkWindow.scope</code> is computed from the current visit. No second field.</td><td>Matches.</td></tr>
+<tr><td>Back and Forward</td><td><code>WorkVisitLog.record</code> treats a changed scope as a new visit; <code>step</code> restores scope with Place and never calls <code>route</code>.</td><td>Matches. Tested: widen, then Back returns the narrower scope in the same window.</td></tr>
+<tr><td>A scope that went away</td><td><code>resolvedScope</code> reads the recorded scope while it is live, else the nearest live scope around the Place. Visits are not rewritten.</td><td>Matches. No lifecycle, no flag.</td></tr>
+<tr><td>App-wide Work truth</td><td><code>WorkStore</code>: one observation, one projection, checkpoint replies, Shell tab identities, window registry, <code>route</code>.</td><td>Matches. The name did not flip.</td></tr>
+<tr><td>One window</td><td><code>WorkWindow</code>: visits, sidebar and Portfolio state, deck, composers, notices, triage selection.</td><td>Matches. Two windows on one Session hold separate surface pools.</td></tr>
+<tr><td>Going somewhere outside the scope</td><td><code>WorkStore.destination</code>: origin if it contains the target, else the narrowest containing open window in key order, else widen the origin up its own scope chain.</td><td>Matches the recorded default. Whether step two should move focus is still a judgment for the Dev build.</td></tr>
+<tr><td>How many are Waiting here</td><td><code>activity(in:)</code> counts Work with a visible stop below the scope, and falls back to the filter's own rows when other filters are on.</td><td>Matches. The chip and the list cannot disagree.</td></tr>
+<tr><td>Done in one window</td><td>A Portfolio or sidebar walk skips ended Work unless its own query filters Done.</td><td>Matches. Tested with two windows.</td></tr>
+<tr><td>Saved windows</td><td><code>DesktopPreferences.windows</code>, most recently key first; the last closed window's state is kept; the flat one-window file upgrades on read.</td><td>Matches.</td></tr>
+<tr><td>A Wave</td><td><code>WorkTreeProjection.isScope</code>, a Swift copy of the Rust rule.</td><td><strong>Mismatch.</strong> Third definition of the same question. See below.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section, so there is nothing to mark met or unmet. Because no code exists, the findings went straight into the plan rather than becoming targets.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section, and this pass adds none. The plan's headless acceptance list was checked item by item against tests at <code>HEAD</code>:</p>
+<table>
+<thead><tr><th>Behavior</th><th>Where it is held</th></tr></thead>
+<tbody>
+<tr><td>Scope filtering, crumbs, numbered rows</td><td><code>WorkScopeTests.scopedRowsShortcutsAndCrumbsStartBelowTheRoot</code></td></tr>
+<tr><td>Chip counts equal filtered rows</td><td><code>chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops</code></td></tr>
+<tr><td>Two windows over one store, preferences round trip</td><td><code>twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates</code></td></tr>
+<tr><td>Three-step routing, common-ancestor widening, Back restoring scope</td><td><code>originWinsThenNarrowestScopeThenMostRecentlyKey</code>, <code>crossingBetweenWavesWidensToTheirRepository</code></td></tr>
+<tr><td>Missing or ended scope</td><td><code>missingAndEndedScopesResolveWithoutRewritingVisits</code></td></tr>
+<tr><td>Flat-file upgrade</td><td><code>WorkDesktopNavigationTests.flatPreferencesMigrateToOneWindowWithSharedShellTabs</code></td></tr>
+<tr><td>No ended rows while another window filters Done</td><td><code>WorkDesktopNavigationTests</code>, the second window after <code>sidebarFilter.run = .done</code></td></tr>
+<tr><td>Restore order, close, Dock reopen, ⌘N</td><td><code>restoreBackToFrontAndCloseWithoutLosingTheLastWindow</code>, <code>WorkWindowBehaviorTests</code>, <code>DesktopAppDelegateReopenTests</code></td></tr>
+</tbody>
+</table>
+<p>The acceptance command from the plan was run again at <code>HEAD</code> for this review: 38 tests in 7 suites passed, no failures (<code>.lf/scratch/concept-review-check.log</code>). The four <code>WorkWindowBehaviorTests</code> are display-session diagnostics and were skipped headless; they passed with a display in Pass 4, before compress. The full Desktop suite is the gate's.</p>
 
-<h2>Biggest mismatch: scope lived beside history instead of in it</h2>
-
-<p>The plan gave each window a <code>scope</code> field and separately a visit log, then held them together with a rule: the selected Place is always inside the scope, and anything else "routes" — including Back and Forward. Follow one real case through it.</p>
-
-<p>A window is scoped to <code>loopflow › flow</code>. <code>⌘K</code>, pick a Task in <code>manabot</code>, no other window open: the window widens to All repositories. Press <code>⌘[</code>. The previous visit is inside All repositories, so the canvas goes back — and the window stays at All repositories. The scope that was just lost can only be re-picked by hand. The reverse case is worse: narrow a window to <code>loopflow</code> and step Back to an earlier <code>manabot</code> visit, and the routing rule either widens the window again or brings a different window forward. Back should never change which window is in front.</p>
-
-<p>The visit is already the record of where a window was:</p>
+<h2>What the build got right: scope travels on the visit</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today</strong> — a visit is a Place plus how it was left.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkVisitLog.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkVisitLog.swift</span><span class="lf-codeblock-range">:17-24</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>struct WorkVisit: Codable, Equatable, Identifiable {</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    var id = UUID()</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    let canvas: ViewAddress.Place</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    var target: ViewAddress.Target?</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    var focus: PaneFocus?</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    var scrollOffsetY: Double = 0</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    var portfolioCursor: ViewAddress.Place?</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>}</td></tr>
+<p><strong>Base</strong> — a visit is a Place and how it was left. One window, so no scope.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkVisitLog.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkVisitLog.swift</span><span class="lf-codeblock-range">:17-24 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td>struct WorkVisit: Codable, Equatable, Identifiable {</td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    var id = UUID()</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>    let canvas: ViewAddress.Place</td></tr>
+<tr class="lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-single">20</td><td>    var target: ViewAddress.Target?</td></tr>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>    var focus: PaneFocus?</td></tr>
+<tr class="lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-single">22</td><td>    var scrollOffsetY: Double = 0</td></tr>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>    var portfolioCursor: ViewAddress.Place?</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td>}</td></tr>
 </tbody></table></div></div>
-<p>Plan as written added <code>scope: WorkId?</code> on <code>WorkWindowState</code>, a containment invariant, a <code>hasLiveWorkTree</code> gate, and a fallback that rewrites scope when its Work disappears.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed</strong> — a window's location is scope + Place, and history holds both.</p>
-<pre><code>struct WorkVisit: Codable, Equatable, Identifiable {
-    var id = UUID()
-    var scope: WorkId?          // nil = All repositories
-    let canvas: ViewAddress.Place
-    var target: ViewAddress.Target?
-    var focus: PaneFocus?
-    var scrollOffsetY: Double = 0
-    var portfolioCursor: ViewAddress.Place?
-}
-
-// the only scope a window has
-var scope: WorkId? {
-    projection.resolvedScope(visits.current.scope, at: canvas)
-}</code></pre>
-<p>Back after a widen returns the narrower scope. Back after picking <code>loopflow</code> returns All repositories. Neither leaves the window. Old visit logs decode with <code>scope</code> absent, which is All repositories.</p>
-
-  </div>
-</div>
-
-
-<p>Three things fall out of it.</p>
-<ul>
-<li><strong>The invariant holds by construction.</strong> Every visit was inside its scope when recorded, so nothing has to police history.</li>
-<li><strong>A vanished scope needs no lifecycle.</strong> If the recorded scope is missing or ended, the window reads as the nearest live scope enclosing its current Place, else All repositories. Nothing is rewritten, so a cold cache that lacks the Work cannot destroy the scope, and the <code>hasLiveWorkTree</code> flag has no job.</li>
-<li><strong>One line in <code>record</code> has to change.</strong> Today a visit with the same canvas is folded into the current one, which would swallow "Portfolio at All → Portfolio at <code>loopflow</code>":</li>
-</ul>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkVisitLog.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkVisitLog.swift</span><span class="lf-codeblock-range">:64-70</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td></td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    mutating func record(_ visit: WorkVisit) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Proposed: compare scope as well as canvas, so picking a scope is a history step even when the Place does not move.</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        guard current.canvas != visit.canvas else {</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            visits[0].target = visit.target</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            visits[0].focus = visit.focus</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        }</td></tr>
+<p><strong>HEAD</strong> — one optional key on the visit. Old logs decode as All repositories.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkVisitLog.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkVisitLog.swift</span><span class="lf-codeblock-range">:17-25</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>struct WorkVisit: Codable, Equatable, Identifiable {</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    var id = UUID()</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    let canvas: ViewAddress.Place</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    var scope: WorkId?</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    var target: ViewAddress.Target?</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    var focus: PaneFocus?</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    var scrollOffsetY: Double = 0</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    var portfolioCursor: ViewAddress.Place?</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>}</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:32-34</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    var canvas: ViewAddress.Place { restoringVisit.canvas }</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    var scope: WorkId? { store.projection.resolvedScope(restoringVisit.scope, at: canvas) }</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    var restoringVisit: WorkVisit { state.visits.current }</td></tr>
 </tbody></table></div></div>
 
-<p>The plan also said "widen to the nearest scope containing the target", which read literally sends a <code>loopflow</code> window to the <code>manabot</code> scope — a sideways jump, not a widening. Pinned in the plan: walk up the window's own scope chain to the first scope that contains the target. <code>flow</code> to a Task in <code>platform</code> becomes <code>loopflow</code>; to another repository becomes All repositories.</p>
-
-<h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Scope travels on the visit</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan (experience, noun inventory, Pass 1, acceptance check). Reversible until the preference format ships; the only persisted change is one optional key on a visit.</p>
-</div>
-  <div data-choice="f1" data-label="1. Scope travels on the visit">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. WorkStore keeps meaning app-wide; the window half is WorkWindow</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan kept the name <code>WorkStore</code> for the per-window object "so views keep <code>let store</code>" and introduced <code>WorkLibrary</code> for what <code>WorkStore</code> means everywhere else today: <code>DesktopAppDelegate.workStore</code>, <code>RepositoriesStore(work:)</code>, and the ontology ledger.</p>
-<div class="lf-codeblock" data-path="docs/view-ontology.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/view-ontology.md</span><span class="lf-codeblock-range">:291</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>| `Work/WorkStore.swift` | Primary Work tree, Machine reports, `CheckpointReply` &amp; action store | `non-view` |</td></tr>
+<p>Routing reads as the three steps people will meet, in order:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:173-188</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    private func destination(in path: [WorkId], from origin: WorkWindow?) -&gt; (WorkWindow, WorkId?) {</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>        if let origin, origin.scope.map(path.contains) ?? true { return (origin, origin.scope) }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Stay: the origin's scope contains the target.</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td></td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        // Search nearest scope first, breaking ties in key order.</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        let candidates = openWindows</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>        for id in path {</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>            if let match = candidates.first(where: { $0.scope == id }) { return (match, id) }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Switch: narrowest containing open window; <code>openWindows</code> is already in key order.</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        if let all = candidates.first(where: { $0.scope == nil }) { return (all, nil) }</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td></td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>        let target = origin ?? window()</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>        let common = target.scope.flatMap { scope in</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            projection.scopePath(for: .work(scope)).first(where: path.contains)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Widen: first scope on the window's own chain that also holds the target, else All repositories. Never sideways.</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        return (target, common)</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>View references split almost evenly (71 <code>store.projection</code> and about 80 other app-wide reads against about 170 window reads such as <code>canvas</code>, <code>navigate</code>, <code>preferences</code>, <code>switcher</code>), so neither naming is free. Honest names cost roughly twice the view-line churn in Pass 2 and leave the attendance, projection and transport tests constructing the type they construct now. Recorded in <code>questions.md</code> §9; reversible until Pass 2 starts.</p>
-</div>
-  <div data-choice="f2" data-label="2. WorkStore keeps meaning app-wide; the window half is WorkWindow">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
 
+<h2>Biggest remaining mismatch: Desktop decides what a Wave is</h2>
 
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Chip counts must use the filter&#39;s predicate, not Rollup</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan promised a chip never says 1 when clicking it lists nothing, then sourced the number from <code>Rollup</code>. A Work whose status is Waiting but has no person-addressed stop is counted by the rollup and not listed by the filter:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:707-729</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="707"><td class="lf-ln lf-ln-single">707</td><td>        func includeReports(_ entry: Entry, in branch: inout Rollup) {</td></tr>
-<tr class="lf-code-row" data-line="708"><td class="lf-ln lf-ln-single">708</td><td>            guard entry.work.ended == nil, let reports = states[entry.id] else { return }</td></tr>
-<tr class="lf-code-row" data-line="709"><td class="lf-ln lf-ln-single">709</td><td>            guard let best = strongestLive(reports) else {</td></tr>
-<tr class="lf-code-row" data-line="710"><td class="lf-ln lf-ln-single">710</td><td>                for report in reports { branch.staleMachines[report.machine] = report.cachedAt }</td></tr>
-<tr class="lf-code-row" data-line="711"><td class="lf-ln lf-ln-single">711</td><td>                return</td></tr>
-<tr class="lf-code-row" data-line="712"><td class="lf-ln lf-ln-single">712</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="713"><td class="lf-ln lf-ln-single">713</td><td>            branch.include(best)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The rollup counts the Work as waiting here.</td></tr>
-<tr class="lf-code-row" data-line="714"><td class="lf-ln lf-ln-single">714</td><td>            guard best.value.status == .waiting else { return }</td></tr>
-<tr class="lf-code-row" data-line="715"><td class="lf-ln lf-ln-single">715</td><td>            let start = waiting.count</td></tr>
-<tr class="lf-code-row" data-line="716"><td class="lf-ln lf-ln-single">716</td><td>            for report in reports where report.cachedAt == nil &amp;&amp; report.value.status == .waiting {</td></tr>
-<tr class="lf-code-row" data-line="717"><td class="lf-ln lf-ln-single">717</td><td>                for stop in report.value.waitingStops(on: report.machine) {</td></tr>
-<tr class="lf-code-row" data-line="718"><td class="lf-ln lf-ln-single">718</td><td>                    let item = WaitingItem.stop(stop)</td></tr>
-<tr class="lf-code-row" data-line="719"><td class="lf-ln lf-ln-single">719</td><td>                    if seen.insert(item.id).inserted { waiting.append(item) }</td></tr>
-<tr class="lf-code-row" data-line="720"><td class="lf-ln lf-ln-single">720</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="721"><td class="lf-ln lf-ln-single">721</td><td>                for workspace in report.value.workspaces where workspace.endedAt == nil {</td></tr>
-<tr class="lf-code-row" data-line="722"><td class="lf-ln lf-ln-single">722</td><td>                    guard let landing = workspace.landing, landing.state == .blocked else { continue }</td></tr>
-<tr class="lf-code-row" data-line="723"><td class="lf-ln lf-ln-single">723</td><td>                    let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,</td></tr>
-<tr class="lf-code-row" data-line="724"><td class="lf-ln lf-ln-single">724</td><td>                                                  sentence: landing.sentence)</td></tr>
-<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>                    if seen.insert(item.id).inserted { waiting.append(item) }</td></tr>
-<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>            if start &lt; waiting.count { waitingRanges[entry.id] = start..&lt;waiting.count }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The filter (<code>waitingItems(for:)</code>) only lists it if this range was set.</td></tr>
-<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td>        }</td></tr>
+<p>The scope picker, "Scope Window to", window titles and routing all rest on one predicate, and it is written in Swift:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:651-656</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="651"><td class="lf-ln lf-ln-single">651</td><td>    func isScope(_ work: Work) -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="652"><td class="lf-ln lf-ln-single">652</td><td>        guard work.ended == nil, work.id != personalRoot else { return false }</td></tr>
+<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>        if work.isRepository { return true }</td></tr>
+<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>        // A Wave can be a tracker project or a local name. Issues can also have short names.</td></tr>
+<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>        return work.tracker?.kind == &quot;project&quot; || (work.shortName != nil &amp;&amp; work.tracker?.kind != &quot;issue&quot;)</td></tr>
+<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>Plan now names <code>activity(in:)</code> as the count of Work the filter would list below the scope, with a test for exactly that Work.</p>
-</div>
-  <div data-choice="f3" data-label="3. Chip counts must use the filter&#39;s predicate, not Rollup">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The scope Work&#39;s own state must show in its window</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The tree starts at the scope's children and chips count rows, so a checkpoint on the Wave itself — its own conversation asking a question — shows nowhere in the Wave's window except the app-wide header count. The header is that Work's only row, so it carries the same status dot a tree row would (silent when idle) and the selected fill when the canvas is that Work; <code>Open “flow”</code> moves to the top of the menu. No new chrome.</p>
-</div>
-  <div data-choice="f4" data-label="4. The scope Work&#39;s own state must show in its window">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. One window filtering Done puts ended Work in every other window</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work,</em> because sharing the observation creates it. The list is fetched with ended Work when any window filters Done, and an unfiltered walk lists whatever the list carries:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:677-700</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="677"><td class="lf-ln lf-ln-single">677</td><td>    private func entries(roots: [WorkId], matcher: WorkSearchIndex.Matcher? = nil,</td></tr>
-<tr class="lf-code-row" data-line="678"><td class="lf-ln lf-ln-single">678</td><td>                         portfolio: PortfolioQuery? = nil) -&gt; [Entry] {</td></tr>
-<tr class="lf-code-row" data-line="679"><td class="lf-ln lf-ln-single">679</td><td>        let filter = portfolio.flatMap { $0.filtered ? $0 : nil }</td></tr>
-<tr class="lf-code-row" data-line="680"><td class="lf-ln lf-ln-single">680</td><td>        let expanded = filter == nil ? portfolio?.expanded : nil</td></tr>
-<tr class="lf-code-row" data-line="681"><td class="lf-ln lf-ln-single">681</td><td>        var result: [Entry] = []</td></tr>
-<tr class="lf-code-row" data-line="682"><td class="lf-ln lf-ln-single">682</td><td>        result.reserveCapacity(portfolio == nil &amp;&amp; matcher == nil ? works.count : roots.count)</td></tr>
-<tr class="lf-code-row" data-line="683"><td class="lf-ln lf-ln-single">683</td><td>        func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {</td></tr>
-<tr class="lf-code-row" data-line="684"><td class="lf-ln lf-ln-single">684</td><td>            guard let work = works[id] else { return }</td></tr>
-<tr class="lf-code-row" data-line="685"><td class="lf-ln lf-ln-single">685</td><td>            let inBranch = inBranch || filter?.focusBranch == id</td></tr>
-<tr class="lf-code-row" data-line="686"><td class="lf-ln lf-ln-single">686</td><td>            let match = ancestorMatches ? .name : matcher?.match(work)</td></tr>
-<tr class="lf-code-row" data-line="687"><td class="lf-ln lf-ln-single">687</td><td>            let matches = inBranch &amp;&amp; match != nil</td></tr>
-<tr class="lf-code-row" data-line="688"><td class="lf-ln lf-ln-single">688</td><td>                &amp;&amp; (filter.map { matchesFilter(work, $0) } ?? true)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Ended Work is excluded only inside <code>matchesFilter</code>, which an unfiltered query never reaches.</td></tr>
-<tr class="lf-code-row" data-line="689"><td class="lf-ln lf-ln-single">689</td><td>            let position = result.count</td></tr>
-<tr class="lf-code-row" data-line="690"><td class="lf-ln lf-ln-single">690</td><td>            result.append(Entry(work: work, depth: depth, isMatch: matches))</td></tr>
-<tr class="lf-code-row" data-line="691"><td class="lf-ln lf-ln-single">691</td><td>            if let children = childIds[id], expanded?.contains(id) != false {</td></tr>
-<tr class="lf-code-row" data-line="692"><td class="lf-ln lf-ln-single">692</td><td>                for child in children {</td></tr>
-<tr class="lf-code-row" data-line="693"><td class="lf-ln lf-ln-single">693</td><td>                    visit(child, depth: depth + 1, inBranch: inBranch, ancestorMatches: match == .name)</td></tr>
-<tr class="lf-code-row" data-line="694"><td class="lf-ln lf-ln-single">694</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>            if !matches &amp;&amp; result.count == position + 1 { result.removeLast() }</td></tr>
-<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        for root in roots { visit(root, depth: 0, inBranch: filter?.focusBranch == nil, ancestorMatches: matcher == nil) }</td></tr>
-<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>        return result</td></tr>
-<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>Today that leak stays inside the one window that asked. Plan now has Portfolio and sidebar walks skip ended Work unless the query filters Done, with a two-window test.</p>
-</div>
-  <div data-choice="f5" data-label="5. One window filtering Done puts ended Work in every other window">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Store failures had no window to report in</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Notices become per window, but the store resends held checkpoint answers on its own when a Machine returns:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:927-933</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>        for reply in checkpointReplies.values.joined() {</td></tr>
-<tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>            guard case .held = reply.state, isLive(reply.target.machine) else { continue }</td></tr>
-<tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>            Task {</td></tr>
-<tr class="lf-code-row" data-line="930"><td class="lf-ln lf-ln-single">930</td><td>                guard isLive(reply.target.machine) else { return }</td></tr>
-<tr class="lf-code-row" data-line="931"><td class="lf-ln lf-ln-single">931</td><td>                await reply.sendHeldAnswer(notices: notices, reply: transport.reply)</td></tr>
-<tr class="lf-code-row" data-line="932"><td class="lf-ln lf-ln-single">932</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="933"><td class="lf-ln lf-ln-single">933</td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>Plan now says a store operation reports to the <code>NoticeCenter</code> its caller passes, and a reply keeps the one it was submitted with.</p>
-</div>
-  <div data-choice="f6" data-label="6. Store failures had no window to report in">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">7. A window has one thing called scope</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work,</em> about 25 references. <code>PortfolioScope</code> (Repositories | All records) is hidden in scoped windows, so the code would read "<code>portfolioScope</code> applies only when <code>scope</code> is nil". Renamed <code>PortfolioRecords</code>; the saved key stays. <code>observeWorkTreeScope</code> becomes <code>observeWorkTree</code>.</p>
-</div>
-  <div data-choice="f7" data-label="7. A window has one thing called scope">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f8">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">8. --repo routes; it does not scope</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan scoped "the launch window" to the repository. With several restored windows there is no such window, and a Dev launch from a checkout would narrow an All-repositories window on every start. It now routes like a deep link, which is what it does today.</p>
-</div>
-  <div data-choice="f8" data-label="8. --repo routes; it does not scope">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f9">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">9. What a Wave is has three definitions</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome,</em> about half a day: a kind on the <code>Work</code> contract (Rust, Swift mirror, <code>tests/fixtures/dto/</code>), read by both Desktop pickers. Rust storage tells Tasks from Waves one way:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:88-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td></td></tr>
+<p>Rust storage answers the same question as the inverse of its Task rule:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_order.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_order.rs</span><span class="lf-codeblock-range">:89-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>const ORDER_MEMBER: &amp;str = &quot;t.planning_deleted_at IS NULL AND t.id&lt;&gt;t.repository_id</td></tr>
 <tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)&quot;;</td></tr>
 </tbody></table></div></div>
-<p>and the Settings target picker another:</p>
+<p>and the Settings target picker answers it a third way:</p>
 <div class="lf-codeblock" data-path="swift/LoopflowMac/Services/SettingsProjects.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/SettingsProjects.swift</span><span class="lf-codeblock-range">:25-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    /// Open Work that groups other Work: a tracker project, or anything with children.</td></tr>
 <tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    static func waves(under root: WorkId, in works: [Work]) -&gt; [Wave] {</td></tr>
@@ -1394,9 +1211,83 @@ var scope: WorkId? {
 <tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                let nested = collect(work.id, path: path)</td></tr>
 <tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                guard work.tracker?.kind == &quot;project&quot; || children[work.id] != nil else { return nested }</td></tr>
 </tbody></table></div></div>
-<p>The plan's rule is the first one inverted, which is the right one to copy. Until the wire carries it, a parent Task with children is a Settings target and not a window scope.</p>
+<p>What someone sees: a parent Task with children is offered as a Settings target and is not offered as a window scope. The repository rule is that a predicate shared by CLI and Desktop lives once in Rust and travels on the wire.</p>
+
+<div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">1. Put the Work kind on the wire</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome,</em> about half a day: a kind on the <code>Work</code> contract (Rust, Swift mirror, <code>tests/fixtures/dto/</code>), read by <code>isScope</code> and <code>SettingsProjects.waves</code>. Not this work: it changes a wire shape, and the Swift rule is the correct one to copy until then. Already under Deferred findings.</p>
 </div>
-  <div data-choice="f9" data-label="9. What a Wave is has three definitions">
+  <div data-choice="f1" data-label="1. Put the Work kind on the wire">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Findings</h2>
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. The plan names helpers the code folded away</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, plan only.</em> The plan's <code>isWave</code> and <code>enclosingScope</code> became <code>isScope</code> and <code>scopePath(for:)</code> during compress; one path query now serves resolution, routing, titles and row menus. The noun inventory and the projection-helper list in <code>plan.md</code> are updated to the names in the code. No code change.</p>
+</div>
+  <div data-choice="f2" data-label="2. The plan names helpers the code folded away">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Deep links arrive at a WindowGroup now</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, as a check at the demo step, not a code target.</em> The Work scene changed from a single <code>Window</code> to a <code>WindowGroup</code> with <code>onOpenURL</code> on every scene. macOS may hand an incoming URL to a new or the default scene before <code>route</code> picks the right window. With two windows open, open a <code>loopflow://</code> link to Work in the window that is behind: expect that window to come forward, no third window, one navigation. <code>handleDeepLink</code> already lets the last request win, so a duplicate delivery routes once. Recorded under Deferred findings.</p>
+</div>
+  <div data-choice="f3" data-label="3. Deep links arrive at a WindowGroup now">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. ⌘⇧U walks the app-wide waiting list from a scoped window</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note.</em> In a <code>flow</code> window the Waiting chip counts Work below <code>flow</code>, while <code>⌘⇧U</code> cycles every waiting item on the Mac and so can bring another window forward or widen this one. That follows the recorded choice that the header count stays app-wide, and <code>docs/surfaces.md</code> says so. If it feels wrong with one window per Repository, the change is one line: walk the scope's items first. Listed under Deferred findings.</p>
+</div>
+  <div data-choice="f4" data-label="4. ⌘⇧U walks the app-wide waiting list from a scoped window">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. Window state exists twice while a window is open</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note.</em> <code>WorkWindow.state</code> and its entry in <code>preferences.windows</code> are kept in step by <code>didSet</code>. Making the window read through to preferences would remove the copy and make every window re-render on any window's scroll save. The copy has a reason; leave it.</p>
+</div>
+  <div data-choice="f5" data-label="5. Window state exists twice while a window is open">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1405,34 +1296,34 @@ var scope: WorkId? {
 
 
 <h2>Open questions</h2>
-<p>None blocks. Each has a recorded default in <code>questions.md</code> and can be changed after the Dev build exists.</p>
+<p>None blocks. All three have a recorded default in <code>questions.md</code> and are answered best with the Dev build and two windows on two Spaces.</p>
 
 <div data-choice="q1" data-label="1. Out-of-scope pick from inside a window">
-<p>1. In the <code>loopflow</code> window, <code>⌘K</code> picks a <code>manabot</code> Task while a <code>manabot</code> window is open on another Space. Should that window come forward (the plan), or should the window you are in widen to All repositories and Back restore it?</p>
-<button data-value="a">a. Other window comes forward</button>
+<p>1. In the <code>loopflow</code> window, <code>⌘K</code> picks a <code>manabot</code> Task while a <code>manabot</code> window is open on another Space. That window comes forward today. Should the window you are in widen instead, with Back restoring it?</p>
+<button data-value="a">a. Other window comes forward (built)</button>
 <button data-value="b">b. This window widens</button>
 </div>
 
 <div data-choice="q2" data-label="2. Nothing contains the target">
-<p>2. Same pick with no <code>manabot</code> window open. The <code>loopflow</code> window becomes All repositories (the plan), or a new <code>manabot</code> window opens and <code>loopflow</code> stays put?</p>
-<button data-value="a">a. Widen this window</button>
+<p>2. Same pick with no <code>manabot</code> window open. The <code>loopflow</code> window becomes All repositories today. Should a new <code>manabot</code> window open and <code>loopflow</code> stay put?</p>
+<button data-value="a">a. Widen this window (built)</button>
 <button data-value="b">b. Open a new window</button>
 </div>
 
 <div data-choice="q3" data-label="3. Clicking the scope header title">
-<p>3. The brief makes the header the picker. Should clicking the title open the picker (the plan, with Open first in the menu), or open the scope Work with the chevron alone opening the picker?</p>
-<button data-value="a">a. Whole header opens the picker</button>
+<p>3. The whole header opens the picker, with <code>Open “flow”</code> first in the menu. Should the title open the scope Work and the chevron alone open the picker?</p>
+<button data-value="a">a. Whole header opens the picker (built)</button>
 <button data-value="b">b. Title opens the Work, chevron picks</button>
 </div>
 
-<h2>Notes</h2>
+<h2>Still to see with a display</h2>
 <ul>
-<li>Composer drafts are per window; closing a non-last window discards an unsent Work-level draft the way quitting does today. Session drafts already sync to the server.</li>
-<li><code>LoopflowState</code> has no caller outside its own file and test; deleting it is safe. <code>⌘N</code> is unbound in <code>WorkActions.swift</code> today.</li>
-<li><code>lf work ls --json</code> returns Task rows, not the tree Desktop reads, so it does not check the Wave rule. Check the picker against the live Dev build.</li>
+<li>Full quit and relaunch with two windows: both return at their scopes, most recently key in front.</li>
+<li>Cross-Space routing and Dock reopen with the last window closed.</li>
+<li>The deep link case in finding 3.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left","work":{"kind":"task","issue":"f1349a"},"steer":{"kind":"work","work_id":"f1349afc-53b4-8484-a908-75a96c667700"},"operations":[],"base":"51f78d502de8daefb19969a9ec43919eaea91ccb","head":"51f78d502","path":".lf/scratch/concept-review.html","build_id":"c569b8827c68c96b","controls":[{"kind":"choice","id":"f1","label":"1. Scope travels on the visit","reference":"`.lf/scratch/concept-review.html` § 1. Scope travels on the visit: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. WorkStore keeps meaning app-wide; the window half is WorkWindow","reference":"`.lf/scratch/concept-review.html` § 2. WorkStore keeps meaning app-wide; the window half is WorkWindow: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Chip counts must use the filter's predicate, not Rollup","reference":"`.lf/scratch/concept-review.html` § 3. Chip counts must use the filter's predicate, not Rollup: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The scope Work's own state must show in its window","reference":"`.lf/scratch/concept-review.html` § 4. The scope Work's own state must show in its window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. One window filtering Done puts ended Work in every other window","reference":"`.lf/scratch/concept-review.html` § 5. One window filtering Done puts ended Work in every other window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Store failures had no window to report in","reference":"`.lf/scratch/concept-review.html` § 6. Store failures had no window to report in: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. A window has one thing called scope","reference":"`.lf/scratch/concept-review.html` § 7. A window has one thing called scope: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"8. --repo routes; it does not scope","reference":"`.lf/scratch/concept-review.html` § 8. --repo routes; it does not scope: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f9","label":"9. What a Wave is has three definitions","reference":"`.lf/scratch/concept-review.html` § 9. What a Wave is has three definitions: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Out-of-scope pick from inside a window","reference":"`.lf/scratch/concept-review.html` § 1. Out-of-scope pick from inside a window: ","options":[{"value":"a","label":"a. Other window comes forward","reply":"a"},{"value":"b","label":"b. This window widens","reply":"b"}]},{"kind":"choice","id":"q2","label":"2. Nothing contains the target","reference":"`.lf/scratch/concept-review.html` § 2. Nothing contains the target: ","options":[{"value":"a","label":"a. Widen this window","reply":"a"},{"value":"b","label":"b. Open a new window","reply":"b"}]},{"kind":"choice","id":"q3","label":"3. Clicking the scope header title","reference":"`.lf/scratch/concept-review.html` § 3. Clicking the scope header title: ","options":[{"value":"a","label":"a. Whole header opens the picker","reply":"a"},{"value":"b","label":"b. Title opens the Work, chevron picks","reply":"b"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left","work":{"kind":"task","issue":"f1349a"},"steer":{"kind":"work","work_id":"f1349afc-53b4-8484-a908-75a96c667700"},"operations":[],"base":"12a89269b300c3fb6c8a88d113ba9881d547343d","head":"deab52235","path":".lf/scratch/concept-review.html","build_id":"10a619808aa76684","controls":[{"kind":"choice","id":"f1","label":"1. Put the Work kind on the wire","reference":"`.lf/scratch/concept-review.html` § 1. Put the Work kind on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The plan names helpers the code folded away","reference":"`.lf/scratch/concept-review.html` § 2. The plan names helpers the code folded away: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Deep links arrive at a WindowGroup now","reference":"`.lf/scratch/concept-review.html` § 3. Deep links arrive at a WindowGroup now: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. ⌘⇧U walks the app-wide waiting list from a scoped window","reference":"`.lf/scratch/concept-review.html` § 4. ⌘⇧U walks the app-wide waiting list from a scoped window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Window state exists twice while a window is open","reference":"`.lf/scratch/concept-review.html` § 5. Window state exists twice while a window is open: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Out-of-scope pick from inside a window","reference":"`.lf/scratch/concept-review.html` § 1. Out-of-scope pick from inside a window: ","options":[{"value":"a","label":"a. Other window comes forward (built)","reply":"a"},{"value":"b","label":"b. This window widens","reply":"b"}]},{"kind":"choice","id":"q2","label":"2. Nothing contains the target","reference":"`.lf/scratch/concept-review.html` § 2. Nothing contains the target: ","options":[{"value":"a","label":"a. Widen this window (built)","reply":"a"},{"value":"b","label":"b. Open a new window","reply":"b"}]},{"kind":"choice","id":"q3","label":"3. Clicking the scope header title","reference":"`.lf/scratch/concept-review.html` § 3. Clicking the scope header title: ","options":[{"value":"a","label":"a. Whole header opens the picker (built)","reply":"a"},{"value":"b","label":"b. Title opens the Work, chevron picks","reply":"b"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
 <script>
 (function () {
   "use strict";

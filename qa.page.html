@@ -1,0 +1,16 @@
+<h1>QA: scoped left pane and Work windows</h1>
+<p>Hard gate: ran the offscreen screenshot harness once per theme (Dark, Light, Terracotta) on HEAD and inspected the scope captures. Output is in <code>.lf/scratch/screenshots/qa-*/</code>.</p>
+<h2>Inspected</h2>
+<ul>
+<li>Repository scope, narrow (Dark, Light): back link <code>‹ All repositories</code> sits beside the sidebar toggle. The header shows the <code>L</code> monogram tile and <code>loopflow ⌄</code>. Rows start at the Repository's children. Chips read <code>Working 1</code>, matching the rows. Crumbs drop the repository, leaving <code>connections / Resume after sleep</code>.</li>
+<li>Wave scope, wide (Terracotta): <code>‹ loopflow</code> back link, <code>connections ⌄</code> header with no status dot (the Wave is idle), and only the Wave's three Tasks listed. Crumbs hold only the Task title.</li>
+<li>Collapsed sidebar, narrow (Terracotta): full crumbs return (<code>Portfolio / loopflow / connections / Resume after sleep</code>).</li>
+<li>No leaked IDs or raw paths, no stock bezels, no accent bars, and the monogram tile does not read as badge clutter in any of the three themes.</li>
+</ul>
+<h2>Fixed</h2><p>Nothing needed fixing.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live multi-window behaviour (⌘N, relaunch restore, second-window history). Running the Dev app would replace the live <code>~/Applications/Loopflow Dev.app</code> from a headless session. Covered only by the Swift tests from earlier passes.</li>
+<li>Long repository names and disambiguators in the scope picker at Compact. The picker popover is not in the screenshot fixtures; <code>ScopeLongPreview.swift</code> in scratch is the earlier probe.</li>
+</ul>
+<h2>Still broken</h2><p>Nothing observed.</p>

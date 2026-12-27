@@ -78,7 +78,8 @@ accept UUIDs and decimal Asana story IDs.
 Parent and memory owner fields carry Work IDs, including the root ID for
 repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new
-one. Work carries the planned branch and last published pull request. Checkout
+one. Work carries the planned branch, last published pull request (including
+`merged_at` when merged), and optional follow-up or revert link (`follows`). Checkout
 paths, checked-out branches, pins, and pending completion requests stay on the
 Machine that holds them.
 

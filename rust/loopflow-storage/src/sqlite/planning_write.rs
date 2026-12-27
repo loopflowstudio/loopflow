@@ -221,11 +221,17 @@ fn write_record(
     created: bool,
 ) -> StoreResult<bool> {
     let before = read(conn, table, id)?;
+    let publication = before.iter().find_map(|field| match field {
+        WorkValue::TaskPullRequest(pr) => Some(pr),
+        _ => None,
+    });
     let mut columns = BTreeMap::new();
     let mut changes = Vec::new();
     for &edit in fields {
         crate::work::edit::validate(edit)?;
-        if before.contains(edit) {
+        if before.contains(edit)
+            || matches!(edit, WorkValue::TaskPullRequest(pr) if pr.loses_merge_time_from(publication))
+        {
             continue;
         }
         if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
@@ -370,13 +376,13 @@ fn write_record(
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
                 if origin == WriteOrigin::Local
                     || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
-                    || before.iter().any(|field| matches!(field, WorkValue::TaskPullRequest(old) if old.url == pr.url)) =>
+                    || publication.is_some_and(|old| old.url == pr.url) =>
             {
                 let tracker = match origin {
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
             }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
                 super::tracker_actions::enqueue_change(conn, table, id, change)?;

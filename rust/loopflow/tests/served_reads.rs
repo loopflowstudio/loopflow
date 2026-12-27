@@ -4226,7 +4226,8 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         (abandoned.as_str(), 48, Some("started"), None),
     ] {
         let pr = serde_json::json!({
-            "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}")
+            "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}"),
+            "merged_at": match number { 44 => Some(100), 45 => Some(200), _ => None },
         });
         db.execute(
             "UPDATE tasks SET planning_pull_request=?2,planning_state=?3,planning_completed_at=?4 WHERE id=?1",
@@ -4264,8 +4265,8 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     assert_eq!(first.pages.len(), 1);
     assert_eq!(first.pages[0].path, ".lf/scratch/check/review.html");
     let second = review(first.landed_next);
-    assert_eq!(first.landed[0].work_id.as_str(), open[0].as_str());
-    assert_eq!(second.landed[0].work_id.as_str(), open[1].as_str());
+    assert_eq!(first.landed[0].work_id.as_str(), open[1].as_str());
+    assert_eq!(second.landed[0].work_id.as_str(), open[0].as_str());
 
     let latest = review(second.landed_next.clone());
     assert_eq!(latest.landed.len(), 1);
@@ -4478,7 +4479,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
         .id;
     let remote = WorkId::parse(remote.as_str()).unwrap();
     let sync = |number: u32, url: &str| {
-        let pull = serde_json::json!({"number":number,"url":url,"phase":"merged"});
+        let pull = serde_json::json!({"number":number,"url":url,"phase":"merged","merged_at":null});
         db.execute(
             "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
             rusqlite::params![&remote, pull.to_string()],

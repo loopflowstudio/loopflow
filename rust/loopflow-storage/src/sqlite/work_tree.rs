@@ -17,6 +17,10 @@ use crate::planning_sync::TrackerKind;
 use crate::work::ancestry::{select_in, select_in_scope, select_personal_name};
 use crate::{StoreError, StoreResult};
 
+// Read-only commands can open v5 stores before the first migrated write.
+// Supply the required nullable key here so wire decoding stays strict.
+pub(super) const PUBLICATION: &str = "json_insert(w.planning_pull_request,'$.merged_at',NULL)";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkRow {
     pub id: WorkId,
@@ -321,7 +325,7 @@ impl SqliteStore {
                     NOT {parent_open} AS ended_parent,
                     COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
                     COALESCE(parent.issue_title,parent.short_name,parent.issue_identifier) AS parent_title,
-                    w.planning_pull_request,
+                    {PUBLICATION} AS planning_pull_request,
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
              LEFT JOIN tasks parent ON parent.id=w.parent_task_id

@@ -1230,7 +1230,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
         rusqlite::params![
             parent_id,
-            r#"{"number":42,"url":"https://example.test/pull/42","phase":"open"}"#
+            r#"{"number":42,"url":"https://example.test/pull/42","phase":"open","merged_at":null}"#
         ],
     )
     .unwrap();

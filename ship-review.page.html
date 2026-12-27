@@ -1,0 +1,213 @@
+<h1>Ship review: unify <code>ThemeChoice</code> fallback and single-name rules</h1>
+
+<p>Task <code>638dab</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2307">#2307</a> ·
+<code>0d6108ba20</code> on <code>96b6abc7b2</code>. One resolver in <code>LoopflowDesign</code> now decides what a
+<code>theme:</code> declaration draws on both Loopflow Desktop and Loopflow Mobile, and the Machine sends personal
+<code>Loopflow Light</code> and <code>Loopflow Dark</code> files even when <code>theme:</code> is unset.</p>
+
+<section data-region="user-impact">
+<h2>What changes for the person</h2>
+
+<p>Desktop and Mobile now draw the exact same colors across every <code>theme:</code> edge case — unknown single names,
+unknown pair sides, unreadable personal or Ghostty files, readable single names, and absent declarations with personal
+default overrides:</p>
+
+<table>
+<thead>
+<tr><th><code>theme:</code> in <code>~/.lf/config.yaml</code></th><th>Before (Desktop / Mobile)</th><th>Now (both surfaces)</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><code>light:Folio,dark:Onxy</code></td>
+<td>Desktop rejected both sides and kept the previous theme until relaunch; Mobile drew Folio in light and Loopflow Dark in dark.</td>
+<td>Draws Folio in light and Loopflow’s dark default in dark. Desktop names <code>Onxy</code> in the window banner and Settings → Appearance across mode/appearance switches; Mobile stays silent.</td>
+</tr>
+<tr>
+<td><code>Onxy</code> (unknown single)</td>
+<td>Desktop kept the last good theme until relaunch; Mobile followed system with built-in defaults.</td>
+<td>Both follow system using Loopflow’s defaults immediately; Desktop names <code>Onxy</code>.</td>
+</tr>
+<tr>
+<td><code>Broken</code> (unreadable single dark file)</td>
+<td>Desktop kept the previous theme and drifted after relaunch; Mobile followed the phone’s appearance.</td>
+<td>Both draw Loopflow’s dark default in light and dark appearances; Desktop keeps <code>Broken</code> selected in Dark mode so the editor can repair it.</td>
+</tr>
+<tr>
+<td>Unset / blank with personal <code>Loopflow Light</code></td>
+<td>Desktop drew the personal override; Mobile drew the bundled built-in because the Machine sent no files.</td>
+<td>Both draw the personal override. The Machine sends personal/Ghostty files named <code>Loopflow Light</code> and <code>Loopflow Dark</code> alongside declared names.</td>
+</tr>
+</tbody>
+</table>
+
+<p>Try it live by putting a one-sided typo in <code>~/.lf/config.yaml</code> and toggling macOS Light/Dark appearance:</p>
+<pre><code>lf config set theme light:Folio,dark:Onxy</code></pre>
+
+<p>Or run the headless parity check across a local Machine:</p>
+<pre><code>swift test --package-path swift --filter 'ThemeChoiceTests|MachineThemeAnswerTests|ThemeTests'</code></pre>
+
+<h3>Visual verification (Settings → Appearance)</h3>
+
+<p>Inspected all five 960×620 renders from <code>.lf/scratch/screenshots/</code> across dark default
+(<code>Loopflow Dark</code>), light default (<code>Loopflow Light</code>), a non-default bundled theme
+(<code>Terracotta</code>), and the <code>light:Folio,dark:Onxy</code> fallback in both system appearances:</p>
+<ul>
+<li><strong>Pane alignment &amp; hierarchy:</strong> sidebar, header, notice text, Appearance mode / Interface density segmented controls, Customize button, Typography pickers, and 3-column theme card grid stay aligned with no overlap or clipping.</li>
+<li><strong>Control styling from <code>LoopflowDesign</code>:</strong> all controls and selected-card borders adopt each theme’s tokens cleanly in dark, light, and Terracotta; no new chrome or custom views were added.</li>
+<li><strong>No leaked internal IDs or raw paths:</strong> no internal IDs appear anywhere; the temporary <code>/private/var/folders/...</code> paths in the typo notice captures come from the offscreen <code>withThemeServer</code> fixture (in normal use, the notice prints <code>~/.lf/config.yaml</code> and <code>~/.lf/themes</code>).</li>
+</ul>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong><code>light:Folio,dark:Onxy</code> — System Dark.</strong> Draws Loopflow Dark (<code>Customize Loopflow Dark</code>), shows the <code>Onxy</code> notice, and keeps <code>Folio</code> selected on the light side.</p>
+<img src="screenshots/typo-dark.png" alt="Settings Appearance with light:Folio,dark:Onxy in dark appearance showing Loopflow Dark and Onxy notice">
+</div>
+<div slot="after">
+<p><strong><code>light:Folio,dark:Onxy</code> — System Light.</strong> Draws Folio (<code>Customize Folio</code>) while keeping the same <code>Onxy</code> notice visible above Appearance mode.</p>
+<img src="screenshots/typo-light.png" alt="Settings Appearance with light:Folio,dark:Onxy in light appearance showing Folio and Onxy notice">
+</div>
+</lf-component>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Loopflow Dark (default dark).</strong> Clean dark palette, balanced spacing, Loopflow Dark card highlighted.</p>
+<img src="screenshots/loopflow-dark.png" alt="Settings Appearance in Loopflow Dark theme">
+</div>
+<div slot="after">
+<p><strong>Loopflow Light (default light).</strong> Clean light palette, readable card contrast, Loopflow Light card highlighted.</p>
+<img src="screenshots/loopflow-light.png" alt="Settings Appearance in Loopflow Light theme">
+</div>
+</lf-component>
+
+<p><strong>Terracotta (non-default bundled theme).</strong> Warm dark surface, crisp token contrast across sidebar, segmented controls, and theme cards.</p>
+<img src="screenshots/terracotta.png" alt="Settings Appearance in Terracotta theme">
+</section>
+
+<section data-region="how-it-works">
+<h2>How it works</h2>
+
+<p>Click a node to inspect its diff and contract. The wire shape of <code>config.theme</code> is unchanged; the only
+wire behavior change is sending up to two extra files (<code>Loopflow Light</code> and <code>Loopflow Dark</code>)
+when present on disk.</p>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="part">
+  <lf-node key="machine" title="Machine config.theme" kicker="Rust" delta="+2 default names" diff="changed">Always includes Loopflow Light &amp; Dark files when present.</lf-node>
+  <lf-node key="resolver" title="ThemeChoice.resolve" kicker="LoopflowDesign" delta="new shared rule" diff="added">Single source for drawn themes, editor selection, and problems.</lf-node>
+  <lf-node key="desktop" title="AppearanceStore" kicker="LoopflowMac" delta="derived notice" diff="changed">Reads Resolved directly; drops selection(from:) &amp; keepingNotice.</lf-node>
+  <lf-node key="mobile" title="MachineThemeAnswer" kicker="LoopflowMobile &amp; iOS" delta="uses Resolved" diff="changed">Drops local switch; MachineConnection stores Resolved.</lf-node>
+  <lf-tier label="Machine">machine</lf-tier>
+  <lf-tier label="Shared">resolver</lf-tier>
+  <lf-tier label="Surfaces">desktop mobile</lf-tier>
+  <lf-edge from="machine" to="resolver" diff="changed"/>
+  <lf-edge from="resolver" to="desktop" diff="changed"/>
+  <lf-edge from="resolver" to="mobile" diff="changed"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="part:machine">
+<h3>Machine: always send default-named overrides</h3>
+<p><code>chosen_files</code> no longer exits early when <code>theme:</code> is unset, and <code>files()</code> appends
+<code>Loopflow Light</code> and <code>Loopflow Dark</code> (deduplicated) under the existing 256 KiB regular-UTF-8
+exact-filename bounds. A test pins <code>DEFAULT_NAMES</code> against <code>swift/LoopflowDesign/Themes/Catalogue/</code>.</p>
+<lf-diff path="rust/loopflow-execution/src/engine/config/theme.rs" lines="1-75">
+  <lf-note line="5">Pinned against Catalogue filenames in sends_default_overrides_once_even_without_a_declaration.</lf-note>
+  <lf-note line="67">Ensures Mobile’s ThemeLibrary sees the same personal default overrides Desktop reads from disk.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="part:resolver">
+<h3>LoopflowDesign: one resolver and one default rule</h3>
+<p>Key public types built on by both surfaces: <code>ThemeChoice.Resolved</code> (<code>light</code>, <code>dark</code>,
+<code>selection</code>, <code>problems</code>, <code>theme(dark:)</code>), <code>ThemeChoice.Selection</code>
+(<code>.system(light:dark:)</code> / <code>.pinned(name:dark:)</code>), and <code>ThemeChoice.Problem</code>
+(<code>.unknown(String)</code> / <code>.unreadable(String, [String])</code>).</p>
+<lf-file path="swift/LoopflowDesign/Tokens/ThemeChoice.swift" lines="25-93" changes="inline">
+  <lf-note line="65">One definition of “default for a side”: personal override if readable, else bundled preset.</lf-note>
+  <lf-note line="83">Unknown single name has no side, so it falls back to following the system.</lf-note>
+  <lf-note line="85">Unreadable single name pins both appearances to its own side’s default and stays selected for repair.</lf-note>
+</lf-file>
+</section>
+
+<section data-panel="part:desktop">
+<h3>Desktop: derived notice, no local <code>ThemeChoice</code> switch</h3>
+<p><code>AppearanceStore</code> stores <code>resolved: ThemeChoice.Resolved</code> and computes <code>notice</code>
+from <code>failure ?? declarationNotice</code>. Declaration problems survive appearance switches, Customize → Cancel,
+and mode toggles without <code>keepingNotice</code>.</p>
+<lf-diff path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="55-185">
+  <lf-note line="67">Computed notice keeps transient errors (save/publish/unreadable draft) separate from declaration problems.</lf-note>
+  <lf-note line="169">Replaces selection(from:): Desktop no longer parses theme: or holds stale colors on typo.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="part:mobile">
+<h3>Mobile &amp; iOS: same resolver, same <code>Resolved</code></h3>
+<p><code>MachineThemeAnswer.resolved()</code> populates a <code>ThemeLibrary</code> from the server’s files and
+delegates straight to <code>ThemeChoice.resolve(file.text, in: library)</code>. <code>MachineConnection</code>
+stores <code>ThemeChoice.Resolved</code> directly instead of a <code>(light:dark:)</code> tuple.</p>
+<lf-diff path="swift/LoopflowMobile/MachineThemeAnswer.swift" lines="22-36">
+  <lf-note line="34">Deletes the Mobile-only readable closure and switch; problems are preserved on Resolved for future Mobile UI.</lf-note>
+</lf-diff>
+<lf-diff path="swift/LoopflowiOS/MachineConnectionView.swift" lines="8-42"></lf-diff>
+</section>
+</div>
+</div>
+</section>
+
+<section data-region="tradeoffs-security">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Immediate default on hand typo (intentional behavior change):</strong> Desktop previously held the last good
+theme in memory until relaunch when <code>theme:</code> had a typo. Because Mobile has no session history, keeping
+previous colors would leave Desktop and Mobile permanently out of sync unless both observed identical edit histories.
+Desktop now switches to Loopflow’s default immediately, names the typo in the banner/Settings, and recovers on the next
+valid save.</li>
+<li><strong>Personal default overrides on unset <code>theme:</code>:</strong> Adding two fixed filenames to
+<code>config.theme</code> in Rust was chosen over drawing the bundled built-in for unset sides, because the bundled-only
+alternative caused Desktop to draw a theme that no row in Settings named.</li>
+<li><strong>Unreadable single theme keeps its side:</strong> An unreadable single file (e.g. dark <code>Broken</code>)
+draws Loopflow Dark in both appearances and stays pinned in Dark mode so Settings can open and fix it; an unknown single
+name has no side and follows the system.</li>
+<li><strong>Security:</strong> Pure in-memory resolution in Swift plus two fixed exact filenames in Rust under the
+existing regular-file, non-symlink, UTF-8, ≤ 256 KiB guards. No auth, credentials, telemetry, outbound data, or wire
+schema changes. <code>lf security-review</code> and <code>lf tech-review</code> are not needed.</li>
+</ul>
+</section>
+
+<section data-region="outside-findings">
+<h2>Outside findings &amp; open questions</h2>
+
+<lf-component name="decision" id="f1" title="Show theme declaration problems in Loopflow Mobile" recommendation="File Task">
+<p><code>ThemeChoice.Resolved.problems</code> already reaches <code>MachineConnection</code>, so Mobile has the exact
+unknown-name and unreadable-file details Desktop displays, but currently stays silent. Surfacing a small notice needs its
+own design pass on the <code>mobile</code> flow.</p>
+<button data-lf='{"kind":"work.create","title":"Show theme declaration problems in Loopflow Mobile"}'>File Task</button>
+</lf-component>
+
+<h3>Clear drops</h3>
+<ul>
+<li><strong><code>Resolved.selection</code> is read only by Desktop</strong> — Drop: keeping it on the shared result avoids a second <code>ThemeChoice</code> parser in <code>AppearanceStore</code>.</li>
+<li><strong>Dark theme in the light slot (<code>light:Fig,dark:Fig</code>)</strong> — Drop: draws correctly; Settings’ light grid not highlighting a dark theme is unchanged from <code>main</code>.</li>
+<li><strong>Rust and Swift each spell <code>Loopflow Light</code> / <code>Loopflow Dark</code></strong> — Drop: pinned against <code>Catalogue/</code> filenames by a Rust unit test; a cross-language fixture adds indirection for two fixed names.</li>
+<li><strong>Older Machine servers send no default-named files</strong> — Drop: Mobile draws the bundled default until <code>lf</code> updates on the Machine; no compatibility shim or upgrade note needed.</li>
+<li><strong>Hand typo redraws the default immediately</strong> — Drop: required for stateless parity with Mobile; notice names the typo and the next save recovers.</li>
+</ul>
+
+<h3>Open questions (reversible defaults taken headless)</h3>
+
+<div data-choice="q1" data-label="Unknown-name notice wording">
+<p><strong>1. Unknown-name notice wording.</strong> Today the notice reads:
+<em>No theme named “Onxy”. Using Loopflow’s default. Fix theme: in &lt;config&gt; with a built-in name or a file in &lt;themes&gt;.</em></p>
+<button data-value="1a">1a. Keep “Using Loopflow’s default.” (built)</button>
+<button data-value="1b">1b. Name the side that fell back, e.g. “Using Loopflow Dark.”</button>
+</div>
+
+<div data-choice="q2" data-label="Unreadable single theme in opposite system appearance">
+<p><strong>2. Unreadable single theme in opposite system appearance.</strong> With <code>theme: Broken</code> where <code>Broken</code> is an unreadable dark file, what should draw when macOS/iOS is in light appearance?</p>
+<button data-value="2a">2a. Loopflow Dark in both appearances, keeping Broken selected in Dark mode for repair (built)</button>
+<button data-value="2b">2b. Loopflow Light in light mode (follow system like an unknown name)</button>
+</div>
+</section>

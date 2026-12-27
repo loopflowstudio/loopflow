@@ -44,7 +44,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 
 Editorial warmth and developer minimalism share one instrument by owning distinct layers:
 
-1. **Materials are warm.** Cream paper (`#faf8f5`), warm charcoal (`#2b2d30`), fired terracotta (`#391e16`), and warm ink (`#2a2624` / `#f5f1ea`). Warmth lives in the substrate and costs zero decoration.
+1. **Materials are warm.** In Loopflow Light, an alabaster desk and burgundy accents (`#8b1e2d`) frame charcoal ink (`#171615`) on white paper. Loopflow Dark uses warm ink (`#f5f1ea`) on charcoal (`#2b2d30`). Terracotta uses fired clay (`#391e16`).
 2. **Geometry is cold.** Radii `2 / 3 / 4 / 6 / 8`, `1 pt` hairlines, strict alignment, one `20 pt` control height per `PaneHeader` row, and zero decorative gradients or frosted glass blurs over reading surfaces.
 3. **Typography follows the content kind.**
 
@@ -56,7 +56,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 ## Surfaces, borders, radii & lift
 
-In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and `surfaceMuted` (`#f3eee7`). Surfaces are defined by **role and direction from the stage**, never a fake monotonic shade ladder:
+Choose surfaces by **role and direction from the stage**. In light themes, `stage` is lighter than both `desk` and `surfaceMuted`. Loopflow Light uses white (`#ffffff`) for both `stage` and `background` so panes, terminals and sheets match. The desk is `#f6f6f4` and `surfaceMuted` is `#f3f3f1`.
 
 | Role | Token | Direction & Usage |
 |---|---|---|
@@ -66,7 +66,7 @@ In Light themes, `stage` (`#fffdf9`) is lighter than both `desk` (`#efebe3`) and
 | **Well** | `surfaceMuted` (quiet), `surfaceElement` (hover/pressed), `codeWell` (5% ink) | Recessed into the stage: inputs, code blocks, sticky diff file headers, machine output. |
 | **Float** | `surface` (dark) / `stage` (light) | Popovers, sheets, and `NoticeView` sit above the stage. |
 
-- **No shadows on panes.** Elevation between `desk`, `stageUnfocused`, and `stage` comes from ground contrast and a `1 pt` hairline.
+- **No shadows on panes.** Most themes target `1.17:1` contrast between `stage` and `desk`. Loopflow Light uses `1.08:1` and relies on the `1 pt` hairline (`#e8e8e5`) and stronger focus border to distinguish panes.
 - **One tight recipe for floats.** Floating layers use `1 pt borderStrong` plus a tight shadow (`y: 2, blur: 8`, `0.12` light / `0.22` dark). Wide ambient shadows are forbidden everywhere.
 - **Shape scale (`CornerRadius`):** `row: 2`, `control: 3`, `container: 4` (including notices and callouts), `pane: 6` (interior pane seams and iOS 18 fallback; outer pane corners use macOS 26 / iOS 26 system concentric styling against `containerCornerInsets`), `floating: 8` for sheets and popovers. Never `Capsule()` in chrome.
 - **Marks (`Mark`):** `hairline: 1`, `spine: 2`, `keycapBase: 2`.

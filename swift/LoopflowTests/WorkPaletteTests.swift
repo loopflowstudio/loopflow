@@ -104,16 +104,21 @@ struct WorkPaletteTests {
             > ratio(rgb(palette.border, environment), base.channels))
     }
 
-    @Test("Folio reference themes retain the measured lift and neutral spine",
-          arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
+    @Test("Loopflow Dark and Terracotta retain the measured pane lift", arguments: ["Loopflow Dark", "Terracotta"])
     func referenceElevation(name: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette.definition
+        #expect((1.169...1.181).contains(palette.stage.contrast(palette.desk)))
+    }
+
+    @Test("Reference themes retain selection contrast and link ink",
+          arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
+    func referenceSelection(name: String) throws {
         let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette
         let environment = EnvironmentValues()
         let desk = rgb(palette.desk, environment)
         // The measured prototype reports the composited eight-bit swatches.
         let selected = composite(rgb(palette.selectionFill, environment), over: desk)
             .map { ($0 * 255).rounded() / 255 }
-        #expect((1.169...1.181).contains(ratio(rgb(palette.stage, environment), desk)))
         #expect((1.279...1.415).contains(ratio(selected, desk)))
         #expect(ratio(rgb(palette.selectionEdge, environment), selected) >= 9.8)
         #expect(palette.linkInk == (name == "Terracotta" ? palette.accentInk : palette.text))

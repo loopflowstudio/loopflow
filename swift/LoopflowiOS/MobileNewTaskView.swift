@@ -29,8 +29,7 @@ struct MobileNewTaskView: View {
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 170)
                             .padding(Spacing.sm)
-                            .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
-                            .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
+                            .modifier(BorderedSurface())
                             .focused($editing)
                             .disabled(model.starting || model.storageUnavailable)
                             .accessibilityLabel("Work instructions")
@@ -131,7 +130,7 @@ struct MobileNewTaskView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.lg)
-        .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
+        .modifier(BorderedSurface())
     }
 
     private func submit(defaultAgent: String? = nil) {

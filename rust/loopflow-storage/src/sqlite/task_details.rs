@@ -49,8 +49,6 @@ pub struct TaskDetailFacts {
     pub steps: HashMap<TaskId, String>,
     /// Each Task parked at a breakpoint: its breakpoint name and saved arrival JSON.
     pub breakpoints: HashMap<TaskId, (String, String)>,
-    /// Auto marks set on these Tasks.
-    pub auto: HashMap<TaskId, Auto>,
     pub tracker_actions: HashMap<TaskId, TrackerActions>,
     pub repository_paths: HashMap<RepositoryId, String>,
 }
@@ -217,7 +215,6 @@ impl SqliteStore {
             graph_names,
             steps,
             breakpoints,
-            auto,
             tracker_actions: super::planning_sync::task_tracker_actions_in(&snapshot, &ids)?,
             repository_paths: repository_paths_in(&snapshot)?,
         };

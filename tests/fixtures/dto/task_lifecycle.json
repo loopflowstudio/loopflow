@@ -285,9 +285,6 @@
       },
       "lifecycle": "done",
       "working_group": null,
-      "selection_states": [
-        "done"
-      ],
       "breakpoint_arrival": null
     },
     "status": {
@@ -883,9 +880,6 @@
         },
         "lifecycle": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "breakpoint_arrival": null
       },
       "sync": {
@@ -1274,9 +1268,6 @@
       },
       "lifecycle": "done",
       "working_group": null,
-      "selection_states": [
-        "done"
-      ],
       "breakpoint_arrival": null
     },
     "status": {
@@ -1840,9 +1831,6 @@
         },
         "lifecycle": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "breakpoint_arrival": null
       },
       "sync": {
@@ -2195,11 +2183,6 @@
       },
       "lifecycle": "moving",
       "working_group": "active",
-      "selection_states": [
-        "open",
-        "moving",
-        "working"
-      ],
       "breakpoint_arrival": null
     },
     "status": {
@@ -2771,11 +2754,6 @@
         },
         "lifecycle": "moving",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "moving",
-          "working"
-        ],
         "breakpoint_arrival": null
       },
       "sync": {

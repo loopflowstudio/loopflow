@@ -354,11 +354,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "active",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -466,11 +461,6 @@
         },
         "section": "backlog",
         "working_group": null,
-        "selection_states": [
-          "open",
-          "unstarted",
-          "backlog"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -570,9 +560,6 @@
         },
         "section": "abandoned",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -680,9 +667,6 @@
         },
         "section": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1082,11 +1066,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "idle",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1213,12 +1192,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "available",
-          "active",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1318,9 +1291,6 @@
         },
         "section": "abandoned",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1428,9 +1398,6 @@
         },
         "section": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1839,11 +1806,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "idle",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -1970,12 +1932,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "busy",
-          "active",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2075,9 +2031,6 @@
         },
         "section": "abandoned",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2185,9 +2138,6 @@
         },
         "section": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2231,7 +2181,7 @@
     ]
   },
   {
-    "name": "owned_available_and_busy",
+    "name": "owned_blocked_and_working",
     "sessions": [
       {
         "account": null,
@@ -2596,11 +2546,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "idle",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2727,14 +2672,6 @@
         },
         "section": "working",
         "working_group": "active",
-        "selection_states": [
-          "open",
-          "available",
-          "busy",
-          "blocked",
-          "active",
-          "working"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2834,9 +2771,6 @@
         },
         "section": "abandoned",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",
@@ -2944,9 +2878,6 @@
         },
         "section": "done",
         "working_group": null,
-        "selection_states": [
-          "done"
-        ],
         "task": {
           "assignee": null,
           "description": "",

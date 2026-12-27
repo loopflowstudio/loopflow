@@ -1554,23 +1554,18 @@ printf '\033]7501;state=blocked:kind=question:msg=%s\033\\' \
   "$(printf 'Approve migration?' | base64)"
 ```
 
-What each surface does with a report:
+The Session's terminal records reports even when no viewer is attached.
+In `lf session ls --json`, look for the question in `program_status.records`.
+A `blocked` record makes `availability` read `"available"` even if another
+record says `working`. For interactive Sessions, `idle` also makes the Session
+available, as does `done` when no record says `working`. A shell prompt or
+exit clears `blocked`, `working`, and `idle`. Typing dismisses `done` and `error`.
 
-- **Wire (`lf session ls --json`):** the report reaches the Session that owns
-  the pane and appears under `program_status` (for the example above,
-  `{"seen": true, "records": [{"state": "blocked", "kind": "question", "msg": "Approve migration?", …}]}`).
-  `availability` becomes `"available"` when any record is `blocked`
-  (interactive or not), or — for interactive Sessions only — when a record is
-  `idle`, or `done` with no `working` record. A shell prompt or exit clears
-  `blocked`, `working`, and `idle`; typing dismisses `done` and `error`.
-- **Desktop shell panes:** a shell pane forwards reports only when exactly one
-  live Session is placed in that pane. That updates the Session's
-  `availability` on the wire, not pane chrome. A shell with no Session in it
-  reports nowhere.
-- **Desktop chrome:** only `state=blocked` on a live interactive Session
-  surfaces in the UI, as **Waiting in terminal** with **Open TUI** in that
-  Session's Chat pane. No sidebar badges and no Work row state.
-- **Mobile:** shows nothing for OSC 7501; Work rows reflect Run state only.
+- **Desktop** shows **Waiting in terminal** with **Open TUI** in Chat when
+  a live interactive Session's terminal reports `blocked`. Other states
+  have no banner. A standalone Shell pane has no Session to update.
+- **Mobile** displays no Program Status reports. On both platforms, Work
+  rows reflect Run state.
 
 ## Reference
 

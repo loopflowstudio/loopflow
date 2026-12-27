@@ -34,9 +34,9 @@ struct RepositoriesTests {
         #expect(TokenCount.usedSentence(usage.unattributed.days30.totals) == "No tokens used")
     }
 
-    @MainActor @Test func placeRowOnlyPlotsHoursWithMeasuredTokens() throws {
+    @MainActor @Test func repositoryRowOnlyPlotsHoursWithMeasuredTokens() throws {
         func charts(_ bars: [UsageButterfly.Bar?]) throws -> Int {
-            try PlaceRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count
+            try RepositoryRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count
         }
         #expect(try charts([]) == 0)
         #expect(try charts([nil]) == 0)

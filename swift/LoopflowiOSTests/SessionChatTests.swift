@@ -436,7 +436,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertFalse(ChatTranscriptSelection.isActive(in: window))
     }
 
-    func testChatTitleOpensOverviewAndACardOpensItsTranscriptWithoutATerminal() async throws {
+    func testChatTitleOpensAgentsAndACardOpensItsTranscriptWithoutATerminal() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let other = try XCTUnwrap(fixture.feed.shownRepositories().first?.tasks.dropFirst().first)
@@ -453,6 +453,7 @@ final class SessionChatTests: XCTestCase {
             let subscriptions = await fixture.server.transcriptSubscriptions
             try root.inspect().find(button: fixture.task.title).tap()
             let grid = try root.inspect().find(SessionOverviewGridView.self)
+            XCTAssertNoThrow(try grid.find(text: "Agents"))
             XCTAssertEqual(try grid.actualView().cards.map(\.sessionID), [fixture.sessionID, otherSession])
             XCTAssertNoThrow(try grid.find(text: "First live reply"))
             XCTAssertTrue(try root.inspect().find(SessionChatView.self).isDisabled())
@@ -471,6 +472,36 @@ final class SessionChatTests: XCTestCase {
         }
         let operations = await fixture.server.terminalOperations
         XCTAssertEqual(operations, [])
+    }
+
+    func testOpenNamedGroupShowsTheFilteredWorkList() async throws {
+        let previous = UserDefaults.standard.string(forKey: "repository")
+        defer { UserDefaults.standard.set(previous, forKey: "repository") }
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                    leadingRepository: ("studio", ["Release notes"]))
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        root.deck.select(MobileTask(task))
+        try await ViewHosting.host(root) {
+            let workspace = try root.inspect().find(TaskWorkspaceView.self)
+            try workspace.find(button: "Open “Delivery”").tap()
+            XCTAssertEqual(root.deck.resting, .list)
+            XCTAssertEqual(root.deck.homePage, .work)
+            let list = try root.inspect().find(TaskListView.self).actualView()
+            XCTAssertEqual(list.repository, "repo_leading")
+            XCTAssertNoThrow(try list.inspect().find(text: "Under"))
+            XCTAssertNoThrow(try list.inspect().find(text: "All Work"))
+            XCTAssertEqual(feed.wave, "project_delivery")
+            XCTAssertEqual(feed.shownRepositories(in: list.repository).flatMap(\.tasks).map(\.id), [task.id])
+        }
+        try await capture(root.scene(.light), name: "work-under")
+        root.deck.select(MobileTask(task))
+        root.deck.showingOverview = true
+        try await capture(root.scene(.light), name: "agents")
     }
 
     func testWorkListScrollsRepositoryHeaderOffScreenAtLargeText() async throws {

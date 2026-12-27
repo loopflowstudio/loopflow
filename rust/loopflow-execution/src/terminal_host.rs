@@ -224,21 +224,67 @@ pub struct RexLocation {
     pub block: String,
 }
 
-impl RexLocation {
+/// A Rex terminal belongs to its block even when the window moves.
+/// Native windows can omit REX_SESSION entirely.
+#[derive(Debug)]
+pub(crate) struct RexBlock {
+    pub bin_dir: Option<PathBuf>,
+    pub server: String,
+    pub block: String,
+}
+
+impl RexBlock {
     pub fn current() -> Result<Self> {
+        let block = std::env::var("REX_BLOCK").context("Rex caller block is missing")?;
         let server = match std::env::var("REX_SERVER").ok() {
             Some(server) => server,
             None => caller_server()?.context(
                 "Rex caller server is unavailable from its process ancestry; select it with --server",
             )?,
         };
-        Self {
-            bin_dir: rex_bin_dir(),
+        let bin_dir = rex_bin_dir();
+        let server = rex_endpoint(Some(&server), bin_dir.as_deref())?;
+        Ok(Self {
+            bin_dir,
             server,
-            session: std::env::var("REX_SESSION").context("Rex caller session is missing")?,
-            block: std::env::var("REX_BLOCK").context("Rex caller block is missing")?,
-        }
-        .resolve()
+            block,
+        })
+    }
+
+    pub fn call(&self, method: &str, args: Value) -> Result<Value> {
+        rex_call(self.bin_dir.as_deref(), &self.server, "1s", method, args)
+    }
+
+    pub fn session(&self) -> Result<String> {
+        let resolved = self.call(
+            "target.resolve",
+            serde_json::json!({"kinds":["session"],"queries":[self.block]}),
+        )?;
+        let result = &resolved["results"][0];
+        anyhow::ensure!(
+            result["status"] == "resolved",
+            "Rex block no longer resolves"
+        );
+        Ok(result["target"]["session_id"]
+            .as_str()
+            .context("missing Rex session")?
+            .to_owned())
+    }
+}
+
+impl RexLocation {
+    pub fn current() -> Result<Self> {
+        let block = RexBlock::current()?;
+        let session = match std::env::var("REX_SESSION") {
+            Ok(session) => session,
+            Err(_) => block.session()?,
+        };
+        Ok(Self {
+            bin_dir: block.bin_dir,
+            server: block.server,
+            session,
+            block: block.block,
+        })
     }
 
     pub fn resolve(mut self) -> Result<Self> {

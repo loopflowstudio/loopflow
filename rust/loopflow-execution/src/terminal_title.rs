@@ -7,7 +7,7 @@
 //! tmux windows follow the Session.
 
 use crate::store::session_projection;
-use crate::terminal_host::{in_rex, in_tmux, rex_call, RexLocation};
+use crate::terminal_host::{in_rex, in_tmux, RexBlock};
 use anyhow::Context;
 use loopflow_model::contract::WorkExecutionStatus;
 use loopflow_storage::session::PrimaryScope;
@@ -73,12 +73,7 @@ fn capitalized(text: &str) -> String {
         .collect()
 }
 
-fn rename_rex(
-    bin_dir: Option<&std::path::Path>,
-    server: &str,
-    block: &str,
-    name: &str,
-) -> anyhow::Result<()> {
+fn rename_rex(block: &RexBlock, name: &str) -> anyhow::Result<()> {
     let clean: String = name.chars().filter(|ch| !ch.is_control()).collect();
     let label: String = clean.trim().chars().take(128).collect();
     if label.is_empty() {
@@ -86,31 +81,19 @@ fn rename_rex(
     }
     // A transferred window keeps its block but changes sessions. Never use
     // the inherited session ID or fall back to the focused window.
-    let call = |method, args| rex_call(bin_dir, server, "1s", method, args);
-    let resolved = call(
-        "target.resolve",
-        json!({"kinds":["session"],"queries":[block]}),
-    )?;
-    let result = &resolved["results"][0];
-    anyhow::ensure!(
-        result["status"] == "resolved",
-        "Rex block no longer resolves"
-    );
-    let session = result["target"]["session_id"]
-        .as_str()
-        .context("missing Rex session")?;
-    let listing = call("session.list_blocks", json!({"session_id":session}))?;
+    let session = block.session()?;
+    let listing = block.call("session.list_blocks", json!({"session_id":session}))?;
     let entry = listing["blocks"]
         .as_array()
         .context("missing Rex blocks")?
         .iter()
-        .find(|entry| entry["block_id"] == block)
+        .find(|entry| entry["block_id"] == block.block)
         .context("Rex block disappeared")?;
     if let Some(window) = entry["window_id"]
         .as_str()
         .filter(|_| entry["placement"] == "placed")
     {
-        call(
+        block.call(
             "session.set_window_label",
             json!({"session_id":session,"window_id":window,"label":label}),
         )?;
@@ -121,18 +104,9 @@ fn rename_rex(
 /// A host whose own names for this terminal Loopflow keeps current.
 #[derive(Debug)]
 enum HostNames {
-    Rex {
-        bin_dir: Option<PathBuf>,
-        server: String,
-        block: String,
-    },
-    Cmux {
-        workspace: String,
-        surface: String,
-    },
-    Tmux {
-        pane: String,
-    },
+    Rex(RexBlock),
+    Cmux { workspace: String, surface: String },
+    Tmux { pane: String },
 }
 
 impl HostNames {
@@ -145,19 +119,8 @@ impl HostNames {
 
     fn current() -> Option<Self> {
         if in_rex() {
-            match RexLocation::current() {
-                Ok(RexLocation {
-                    bin_dir,
-                    server,
-                    block,
-                    ..
-                }) => {
-                    return Some(Self::Rex {
-                        bin_dir,
-                        server,
-                        block,
-                    })
-                }
+            match RexBlock::current() {
+                Ok(block) => return Some(Self::Rex(block)),
                 Err(error) => tracing::debug!(%error, "cannot resolve Rex title target"),
             }
         }
@@ -190,15 +153,10 @@ impl HostNames {
 
     fn rename(&self, rename: &HostRename) -> std::io::Result<()> {
         match (self, rename) {
-            (Self::Rex { .. }, HostRename::Workspace(_)) => Ok(()),
-            (
-                Self::Rex {
-                    bin_dir,
-                    server,
-                    block,
-                },
-                HostRename::Terminal(name),
-            ) => rename_rex(bin_dir.as_deref(), server, block, name).map_err(std::io::Error::other),
+            (Self::Rex(_), HostRename::Workspace(_)) => Ok(()),
+            (Self::Rex(block), HostRename::Terminal(name)) => {
+                rename_rex(block, name).map_err(std::io::Error::other)
+            }
             (Self::Cmux { workspace, .. }, HostRename::Workspace(name)) => host_command(
                 "cmux",
                 &[
@@ -1476,11 +1434,11 @@ esac
         let session = fixture.store.session(&fixture.session_id).unwrap().unwrap();
         let mut title =
             TerminalTitle::from_session(fixture.path.clone(), &fixture.store, &session).unwrap();
-        title.host = Some(super::HostNames::Rex {
+        title.host = Some(super::HostNames::Rex(super::RexBlock {
             bin_dir: Some(dir.into()),
             server: "unix:///test".into(),
             block: "mine".into(),
-        });
+        }));
         title.publish(None);
         write("session", "two");
         write("window", "second");

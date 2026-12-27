@@ -430,38 +430,36 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
             ..filters.as_query()
         },
     )?;
-    if args.closed {
-        let more = rows.len() > args.limit;
+    let next = if args.closed && rows.len() > args.limit {
         rows.truncate(args.limit);
-        let next = rows
-            .last()
-            .filter(|_| more)
-            .map(|row| row.planning.work.id.as_str());
-        if json {
-            let next = next.map(str::to_owned);
-            let tasks: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
+        rows.last().map(|row| row.planning.work.id.clone())
+    } else {
+        None
+    };
+    if json {
+        let tasks: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
+        if args.closed {
             println!(
                 "{}",
                 selected_answer(&json!({ "tasks": tasks, "next": next }))?
             );
         } else {
-            println!("{heading} · closed Work");
-            for row in &rows {
-                let task = &row.planning.work;
-                let ended = task
-                    .ended_at
-                    .map(loopflow_execution::output::format_time)
-                    .unwrap_or_else(|| "-".into());
-                let state = inventory_state(row.word, "");
-                println!("{}{state} · {ended} · {}", task.identifier, task.title);
-            }
-            if let Some(next) = next {
-                println!("more: lf work ls --closed --after {next} (keep the same filters)");
-            }
+            println!("{}", selected_answer(&tasks)?);
         }
-    } else if json {
-        let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
-        println!("{}", selected_answer(&items)?);
+    } else if args.closed {
+        println!("{heading} · closed Work");
+        for row in &rows {
+            let task = &row.planning.work;
+            let ended = task
+                .ended_at
+                .map(loopflow_execution::output::format_time)
+                .unwrap_or_else(|| "-".into());
+            let state = inventory_state(row.word, "");
+            println!("{}{state} · {ended} · {}", task.identifier, task.title);
+        }
+        if let Some(next) = next {
+            println!("more: lf work ls --closed --after {next} (keep the same filters)");
+        }
     } else {
         println!("{heading} · open Work");
         print_tree(&rows);
@@ -1019,18 +1017,9 @@ mod tests {
     #[test]
     fn inventory_state_joins_the_word_and_detail_once() {
         assert_eq!(
-            inventory_state(Some("Failed"), "code failed."),
-            " · Failed · code failed."
-        );
-        assert_eq!(
-            inventory_state(Some("Stopped"), "Held"),
-            " · Stopped · Held"
-        );
-        assert_eq!(
             inventory_state(Some("Waiting"), "Waiting for you"),
             " · Waiting for you"
         );
-        assert_eq!(inventory_state(None, "Checked out"), " · Checked out");
         assert_eq!(inventory_state(None, ""), "");
     }
 

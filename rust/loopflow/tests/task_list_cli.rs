@@ -444,24 +444,15 @@ fn inventory_filters_print_and_serialize_the_same_state() {
     let text = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
     let all = text(&["work", "ls"]);
     let check = |state: &str, expected: &[&str]| {
-        let mut args = vec!["work", "ls", "--state", state];
-        if state == "done" {
-            args.push("--closed");
-        }
-        let output = text(&args);
+        let output = text(&["work", "ls", "--state", state]);
         for line in expected {
             assert!(output.contains(line), "{output}");
-            if state != "done" {
-                assert!(all.contains(line), "{all}");
-            }
+            assert!(all.contains(line), "{all}");
         }
-        args.push("--json");
-        let mut rows = tasks.read(&args);
-        if state == "done" {
-            rows = rows["tasks"].take();
-        }
-        assert_eq!(rows.as_array().unwrap().len(), expected.len());
-        for row in rows.as_array().unwrap() {
+        let rows = tasks.read(&["work", "ls", "--state", state, "--json"]);
+        let items = rows.as_array().unwrap();
+        assert_eq!(items.len(), expected.len());
+        for row in items {
             assert_eq!(row["lifecycle"], state);
         }
         rows
@@ -486,8 +477,13 @@ fn inventory_filters_print_and_serialize_the_same_state() {
     assert!(!all.contains(" · Idle · "), "{all}");
     assert_eq!(idle[0]["execution"].get("status_word"), Some(&Value::Null));
     check("unstarted", &[" · Unstarted · New change"]);
-    let done = check("done", &[" · Done · "]);
-    assert_eq!(names(&done), ["Finished change"]);
+
+    let closed = text(&["work", "ls", "--closed", "--state", "done"]);
+    assert!(closed.contains(" · Done · "), "{closed}");
+    let page = tasks.read(&["work", "ls", "--closed", "--state", "done", "--json"]);
+    assert_eq!(names(&page["tasks"]), ["Finished change"]);
+    assert_eq!(page["tasks"][0]["lifecycle"], "done");
+
     for retired in ["active", "moving"] {
         let output = isolated_lf(
             tasks.repo.path(),

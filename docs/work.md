@@ -270,20 +270,20 @@ LOO-14 · Failed · code failed at gate. · Sync backoff
 
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
-closed page). `--state` filters by the canonical state words shared with
-Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
-local Work, plus `done` and `abandoned` with `--closed`. `--json` reports that
-filter word in `lifecycle` (`null` for open Work owned by another Machine,
-whose local execution is unobserved here and does not match local open
-`--state` filters) and carries the display word in `execution.status_word`.
-Plain text rows show the same status word as Desktop, Mobile, and terminal
-tabs: `Failed` for a failed Run or active CI incident (still matched by
-`--state stopped`), `Stopped` for a hold or interrupted Run, `Waiting` or
-`Working` while active, no status word while `idle` (keeping its detail
-sentence such as `Checked out at …`), and `Unstarted`, `Done`, or `Abandoned`
-for planning states. Script against `--state` or `--json` (`lifecycle` and
-`execution.status_word`) rather than grepping plain text labels. With `--all`,
-or from any directory outside Git, `lf work ls` prints a plain indented
+closed page). `--state` filters local open Work by `waiting`, `working`,
+`stopped`, `idle`, or `unstarted`. With `--closed`, it accepts `done` and
+`abandoned`. Open Work owned by another Machine matches no local state filter.
+
+`--state stopped` includes both `Failed` (a failed Run or active CI incident)
+and `Stopped` (a hold or interrupted Run). Idle rows omit the label and can
+still show details such as `Checked out at …`. Planning labels are
+`Unstarted`, `Done`, and `Abandoned`.
+
+For scripts, use `--state` or read `lifecycle` in `--json` for the filter value
+(`null` for remote open Work). When `execution` is present, `execution.status_word`
+gives the Run label.
+
+With `--all`, or from outside Git, `lf work ls` prints a plain indented
 `My Work · saved plan` tree (`--json` returns `WorkList`). Repo-only filters
 (`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
 a repository checkout.

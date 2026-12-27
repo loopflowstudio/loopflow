@@ -409,7 +409,7 @@ enum CompanionFixture {
         """
 
     static func query(stage: WorkflowStage? = nil, willRead: @escaping @Sendable (ServedRead) async throws -> Void = { _ in },
-                      subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil) -> RegistryQuery {
+                      subscribeRead: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await willRead(read)
             switch read {

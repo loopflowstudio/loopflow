@@ -36,7 +36,7 @@ public final class RemoteTaskObservation {
             readers.append(Task { [weak self] in
                 do {
                     for try await update in watch.updates {
-                        guard case .reading(let frame) = update else {
+                        guard case .reading(let frame, let ifUnreadable) = update else {
                             // The control link reports the outage. Wait for this part to
                             // return before treating another joined reading as live.
                             self?.latest[part] = nil
@@ -44,7 +44,9 @@ public final class RemoteTaskObservation {
                         }
                         // A reading is tens to hundreds of kilobytes; decoding it here
                         // would stall a scroll for each one.
-                        let decoded = try await Task.detached { try Self.decode(part, frame: frame) }.value
+                        let decoded = try await Task.detached {
+                            try Self.decode(part, frame: frame, ifUnreadable: ifUnreadable)
+                        }.value
                         guard let self, !self.closed else { return }
                         self.receive(part, decoded.content, answers: decoded.answers, wire: frame.bytes)
                     }
@@ -115,13 +117,17 @@ public final class RemoteTaskObservation {
         return join(latest, machine: saved.machine)
     }
 
-    private nonisolated static func decode(_ part: Part, frame: RawJSON) throws -> (answers: UInt64?, content: Content) {
+    private nonisolated static func decode(_ part: Part, frame raw: RawJSON,
+                                           ifUnreadable: String? = nil) throws -> (answers: UInt64?, content: Content) {
         func read<Body: Decodable>(_: Body.Type, _ content: (Body) -> Content) throws -> (UInt64?, Content) {
-            let frame = try frame.decode(SubscriptionFrame<Body>.self)
-            let answers = frame.answers.map(UInt64.init)
-            if let reason = frame.unavailable { return (answers, .unavailable(reason)) }
+            let frame = if let ifUnreadable {
+                try SubscriptionFrame<Body>(.reading(raw, ifUnreadable: ifUnreadable))
+            } else {
+                try raw.decode(SubscriptionFrame<Body>.self)
+            }
+            if let reason = frame.unavailable { return (frame.answers, .unavailable(reason)) }
             guard let body = frame.body else { throw RegistryQueryError("Work reading is missing its contents") }
-            return (answers, content(body))
+            return (frame.answers, content(body))
         }
         return switch part {
         case .works: try read(WorkList.self, Content.works)

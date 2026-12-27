@@ -1307,8 +1307,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   transcript and live tail follow it. While waiting for the first live reading
   over a connected link, Chat shows its cached tail under **Waking Machine…**.
   **Hold** queues one message to send when the live reading arrives. **Cancel**
-  returns it to the composer. After 30 seconds, **Machine is still waking** offers
-  **Try again** and keeps the message held. If the read fails, Chat keeps its
+  returns it to the composer. Reconnecting keeps the message held and the
+  30-second timer running. When **Machine is still waking** appears, **Try again**
+  keeps the message held too. If the server reports a read failure, Chat keeps its
   cached rows, returns the message to the composer, and offers **Retry**.
   Relaunching the app before the Machine answers restores the text as a draft.
   If the Machine

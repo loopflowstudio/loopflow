@@ -10,21 +10,21 @@ import Testing
 struct SessionTranscriptStoreTests {
     @Test(arguments: [false, true])
     func sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst: Bool) async throws {
-        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
-        let (preview, frames) = AsyncStream<Data>.makeStream()
+        let (transcript, pages) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        let (preview, frames) = AsyncStream<ServerSubscriptionUpdate>.makeStream()
         let pulls = Mutex(0)
         let cancellations = Mutex(0)
         let query = registry(subscribe: { _ in
-            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            ServerWatch(updates: transcript, checkpoint: { _ in }, cancel: {})
         }, liveTail: { read in
             #expect(read == .sessionLiveTail(session: Self.session, task: Self.task))
-            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+            let lines = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>(unfolding: {
                 pulls.withLock { $0 += 1 }
                 return await preview.first { _ in true }
             })
-            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {
                 cancellations.withLock { $0 += 1 }
-            }, unreadable: { nil })
+            })
         })
         let store = makeStore(query)
         let host = UUID()
@@ -33,7 +33,7 @@ struct SessionTranscriptStoreTests {
 
         let before = try page(items: [message(1, "Ready")])
         let after = try page(items: [message(1, "Ready"), message(2, "Committed block")])
-        func previewFrame(_ lines: [String], after page: Data) throws -> Data {
+        func previewFrame(_ lines: [String], after page: Data) throws -> ServerSubscriptionUpdate {
             let anchor = try #require(JSONDecoder().decode(SessionTranscriptPage.self, from: page).liveTailAnchor)
             return frame(try JSONSerialization.data(withJSONObject: [
                 "session_id": Self.session, "lines": lines, "transcript_anchor": anchor,
@@ -59,7 +59,7 @@ struct SessionTranscriptStoreTests {
             frames.yield(try previewFrame(["Next block"], after: after))
         }
         try await eventually { store.model.latestKey == key(2) && store.model.liveTail == ["Next block"] }
-        frames.yield(try previewFrame([], after: after))
+        frames.yield(.unavailable("Machine unreachable"))
         try await eventually { store.model.liveTail == nil }
         #expect(store.model.latestKey == key(2))
         frames.yield(try previewFrame(["Fresh screen output"], after: after))
@@ -71,12 +71,12 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func terminalFollowsModelChangesWithoutOpeningTheLiveTail() async throws {
-        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (transcript, pages) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let store = makeStore(registry(subscribe: { _ in
-            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            ServerWatch(updates: transcript, checkpoint: { _ in }, cancel: {})
         }, liveTail: { _ in
             Issue.record("TUI requested a second terminal stream for live Chat output")
-            return LineSubscription(lines: .init { $0.finish() }, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            return ServerWatch(updates: .init { $0.finish() }, checkpoint: { _ in }, cancel: {})
         }))
         let host = UUID()
         store.model.draft = "Keep this draft"
@@ -100,10 +100,10 @@ struct SessionTranscriptStoreTests {
         let first = SessionTranscriptRegistry(directory: directory)
         #expect(first.mode(for: identity) == nil)
         first.setMode(.chat, for: identity)
-        let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (lines, frames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         defer { frames.finish() }
         let query = registry(subscribe: { _ in
-            LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {})
         })
         let store = await first.open(identity, query: query)
         let host = UUID()
@@ -131,16 +131,16 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() async throws {
-        let (first, initialFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
-        let (second, retryFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (first, initialFrames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        let (second, retryFrames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         defer { initialFrames.finish(); retryFrames.finish() }
         let reads = Mutex([first, second])
         let writes = Mutex<[String]>([])
         let receipt = try loadFixtureData("task_steer_receipt.json")
         let store = makeStore(registry(subscribe: { read in
             let frames = if case .sessionTranscript = read { reads.withLock { $0.removeFirst() } }
-            else { AsyncThrowingStream<Data, any Error> { $0.finish() } }
-            return LineSubscription(lines: frames, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            else { AsyncThrowingStream<ServerSubscriptionUpdate, any Error> { $0.finish() } }
+            return ServerWatch(updates: frames, checkpoint: { _ in }, cancel: {})
         }, change: { write, id in
             #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "After the Machine wakes",
                                            delivery: .afterTurn, work: Self.task))
@@ -170,9 +170,9 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() async throws {
-        let (transcript, pages) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (transcript, pages) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let store = makeStore(registry(subscribe: { _ in
-            LineSubscription(lines: transcript, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            ServerWatch(updates: transcript, checkpoint: { _ in }, cancel: {})
         }))
         let host = UUID()
         store.activate(host, remote: true)
@@ -223,13 +223,12 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func onlyUnavailableChatCatchesUpAfterReconnectOrSleep() async throws {
-        let (live, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
-        let (waking, afterWake) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (live, frames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        let (waking, afterWake) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let subscriptions = Mutex(0)
         let store = makeStore(registry(subscribe: { _ in
             let index = subscriptions.withLock { $0 += 1; return $0 }
-            return LineSubscription(lines: index == 1 ? live : waking,
-                                    checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            return ServerWatch(updates: index == 1 ? live : waking, checkpoint: { _ in }, cancel: {})
         }))
         let host = UUID()
         store.activate(host)
@@ -261,16 +260,16 @@ struct SessionTranscriptStoreTests {
 
     @Test(arguments: [false, true])
     func coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost: Bool) async throws {
-        let (wire, frames) = AsyncStream<Data>.makeStream()
+        let (wire, frames) = AsyncStream<ServerSubscriptionUpdate>.makeStream()
         let pulls = Mutex(0)
         let subscriptions = Mutex(0)
         let store = makeStore(registry(subscribe: { _ in
             subscriptions.withLock { $0 += 1 }
-            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+            let lines = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>(unfolding: {
                 pulls.withLock { $0 += 1 }
                 return await wire.first { _ in true }
             })
-            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {})
         }))
         let primary = UUID(), second = UUID()
         store.activate(primary)
@@ -305,13 +304,13 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() async throws {
-        let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (stream, frames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let cancellations = Mutex(0)
         let query = registry(subscribe: { read in
             #expect(read == .sessionTranscript(id: Self.session, task: Self.task, before: nil))
-            return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {
+            return ServerWatch(updates: stream, checkpoint: { _ in }, cancel: {
                 cancellations.withLock { $0 += 1 }
-            }, unreadable: { nil })
+            })
         })
         let store = makeStore(query)
         let host = UUID()
@@ -447,8 +446,8 @@ struct SessionTranscriptStoreTests {
 
     @Test(arguments: ["outcome_unknown", "unknown_code", "link_lost", "undecodable"])
     func ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure: String) async throws {
-        let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
-        let (delivery, deliveryFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (stream, frames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        let (delivery, deliveryFrames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
         let receipt = try JSONDecoder().decode(SteerReceipt.self, from: answer)
         let reading = try loadSteerReading()
@@ -457,12 +456,12 @@ struct SessionTranscriptStoreTests {
         let deliveryClosed = Mutex(false)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
-                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+                return ServerWatch(updates: stream, checkpoint: { _ in }, cancel: {})
             }
             #expect(read == .steerGet(steer: receipt.steerID, task: Self.task))
-            return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
+            return ServerWatch(updates: delivery, checkpoint: { _ in }, cancel: {
                 deliveryClosed.withLock { $0 = true }
-            }, unreadable: { nil })
+            })
         }, change: { write, id in
             #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "Check the second case",
                                            delivery: .afterTurn, work: Self.task))
@@ -521,9 +520,9 @@ struct SessionTranscriptStoreTests {
         var stale = try reading.decode([String: JSONValue].self)
         stale["sentence"] = .string(receipt.delivery.sentence)
         let staleBytes = try JSONEncoder().encode(stale)
-        deliveryFrames.yield(Data("""
+        deliveryFrames.yield(.fixture(Data("""
             {"answers":null,"unavailable":"Machine unreachable","body":\(String(decoding: staleBytes, as: UTF8.self)),"read_at":null}
-            """.utf8))
+            """.utf8)))
         deliveryFrames.yield(frame(Data("null".utf8)))
         deliveryFrames.yield(frame(Data("{}".utf8)))
         deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
@@ -535,16 +534,16 @@ struct SessionTranscriptStoreTests {
     @Test func onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() async throws {
         let watched = Mutex<Set<String>>([])
         let query = registry(subscribe: { read in
-            let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
+            let (lines, output) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
             guard case .steerGet(let id, let task, _) = read else {
-                return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
+                return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { output.finish() })
             }
             #expect(task == Self.task)
             _ = watched.withLock { $0.insert(id) }
-            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {
+            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: {
                 _ = watched.withLock { $0.remove(id) }
                 output.finish()
-            }, unreadable: { nil })
+            })
         })
         let store = makeStore(query)
         let host = UUID()
@@ -573,18 +572,18 @@ struct SessionTranscriptStoreTests {
 
     @Test(arguments: [nil, "peer"] as [String?])
     func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine: String?) async throws {
-        let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
-        let (delivery, receipts) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (stream, frames) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        let (delivery, receipts) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
         let saved = try JSONDecoder().decode(SteerReceipt.self, from: answer)
         let reading = try loadSteerReading()
         let delivered = try reading.decode(Steer.self)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil, machine: machine) {
-                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: { frames.finish() }, unreadable: { nil })
+                return ServerWatch(updates: stream, checkpoint: { _ in }, cancel: { frames.finish() })
             }
             #expect(read == .steerGet(steer: saved.steerID, task: Self.task, machine: machine))
-            return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
+            return ServerWatch(updates: delivery, checkpoint: { _ in }, cancel: { receipts.finish() })
         }, change: { write, _ in
             #expect(write == .steerSend(target: .session(sessionId: Self.session), body: "Check the fixture",
                                            delivery: .immediate, work: Self.task, machine: machine))
@@ -648,16 +647,15 @@ struct SessionTranscriptStoreTests {
     }
 
     private func registry(serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in throw RegistryQueryError("Unexpected read") },
-                          subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
-                          liveTail: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+                          subscribe: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil,
+                          liveTail: (@Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>)? = nil,
                           change: @escaping @Sendable (ServedWrite, String) async throws -> ServerAnswer = { _, _ in throw RegistryQueryError("Unexpected write") }) -> RegistryQuery {
         let transcriptReads = subscribe.map { subscribe in
-            let read: @Sendable (ServedRead) -> LineSubscription = { read in
+            let read: @Sendable (ServedRead) -> ServerWatch<ServerSubscriptionUpdate> = { read in
                 if case .sessionLiveTail = read, let liveTail { return liveTail(read) }
                 switch read {
                 case .sessionContinuity, .sessionLiveTail:
-                    return LineSubscription(lines: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in },
-                                            cancel: {}, unreadable: { nil })
+                    return ServerWatch(updates: AsyncThrowingStream { $0.finish() }, checkpoint: { _ in }, cancel: {})
                 default:
                     return subscribe(read)
                 }
@@ -667,12 +665,10 @@ struct SessionTranscriptStoreTests {
         return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads)
     }
 
-    private var outage: Data {
-        Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8)
-    }
+    private var outage: ServerSubscriptionUpdate { .unavailable("Machine unreachable") }
 
-    private func frame(_ body: Data) -> Data {
-        Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
+    private func frame(_ body: Data) -> ServerSubscriptionUpdate {
+        .fixture(Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8))
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

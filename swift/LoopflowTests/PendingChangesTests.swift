@@ -172,9 +172,9 @@ struct PendingChangesTests {
     }
 
     private func frame(_ body: Any) throws -> ServerSubscriptionUpdate {
-        .reading(RawJSON(try JSONSerialization.data(withJSONObject: [
+        .fixture(try JSONSerialization.data(withJSONObject: [
             "answers": NSNull(), "unavailable": NSNull(), "read_at": NSNull(), "body": body,
-        ])))
+        ]))
     }
 
     private func fleetFrame(_ machines: [[String: Any]]) throws -> ServerSubscriptionUpdate {

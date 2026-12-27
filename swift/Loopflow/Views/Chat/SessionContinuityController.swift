@@ -61,9 +61,8 @@ public final class SessionContinuityController {
         transcriptBeforeWatch = model?.receivedAt
         reader = Task { [weak self] in
             do {
-                for try await bytes in stream.lines {
+                for try await frame in stream.updates {
                     guard !Task.isCancelled else { break }
-                    let frame = try JSONDecoder().decode(SubscriptionFrame<SessionContinuity>.self, from: bytes)
                     self?.receive(frame.unavailable == nil ? frame.body : nil)
                 }
             } catch {
@@ -74,7 +73,7 @@ public final class SessionContinuityController {
                 self?.receive(nil)
                 self?.reader = nil
             }
-            await stream.cancel()
+            stream.cancel()
         }
     }
 

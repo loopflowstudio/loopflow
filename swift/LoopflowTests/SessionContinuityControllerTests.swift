@@ -233,7 +233,7 @@ struct SessionContinuityControllerTests {
 final class ContinuityMachine {
     private let session = "session_00000000000000000000000000000001"
     private let route = "LOO-12"
-    private var streams: [AsyncThrowingStream<Data, any Error>.Continuation] = []
+    private var streams: [AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.Continuation] = []
     private var holder: ContinuitySeat?
     private var draft = ""
     private var draftRevision = ""
@@ -256,13 +256,12 @@ final class ContinuityMachine {
             try await self.operate(operation)
         }, subscribeRead: { operation in
             #expect(operation == read)
-            let stream = AsyncThrowingStream<Data, any Error>.makeStream()
+            let stream = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
             Task { @MainActor in
                 self.streams.append(stream.continuation)
                 do { stream.continuation.yield(try self.frame()) } catch { Issue.record(error) }
             }
-            return LineSubscription(lines: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() },
-                                    unreadable: { nil })
+            return ServerWatch(updates: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() })
         })
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
@@ -273,8 +272,7 @@ final class ContinuityMachine {
     }
 
     func disconnect() {
-        let frame = Data(#"{"answers":null,"unavailable":"offline","body":null,"read_at":null}"#.utf8)
-        for stream in streams { stream.yield(frame) }
+        for stream in streams { stream.yield(.unavailable("offline")) }
     }
 
     func restart() throws {
@@ -355,10 +353,10 @@ final class ContinuityMachine {
                 "machine_id": owner, "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
     }
 
-    private func frame() throws -> Data {
-        try JSONSerialization.data(withJSONObject: [
+    private func frame() throws -> ServerSubscriptionUpdate {
+        .fixture(try JSONSerialization.data(withJSONObject: [
             "answers": NSNull(), "unavailable": NSNull(), "body": body(), "read_at": NSNull(),
-        ])
+        ]))
     }
 
     private func publish() throws {

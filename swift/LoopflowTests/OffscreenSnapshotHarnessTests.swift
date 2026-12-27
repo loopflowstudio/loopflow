@@ -229,6 +229,8 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(surface, in: directory, themes: themes, density: density, previous: previous)
     }
 
+    private static let runningAgent = "Implement is running. · Codex · gpt-6.2-sol · Studio Mac"
+
     @Test func agentsDrawerOpensWaitingWorkWithoutChangingScope() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use(includePage: false) { fixture in
@@ -238,13 +240,13 @@ struct OffscreenSnapshotHarnessTests {
             let waiting = try #require(window.store.projection.waiting.first)
             let parent = window.canvas
             _ = try await renderMounted(WorkWindowView(window: window), press: "Agents",
-                visible: "Implement is running. · Studio Mac", size: WorkWindowViewport.wide.size,
+                visible: Self.runningAgent, size: WorkWindowViewport.wide.size,
                 theme: .dark, density: .compact, alsoVisible: "No verification commands recorded", capture: { host in
                 #expect(window.state.agentsExpanded)
                 try await host.pressAX("Waiting for review.")
                 try await eventually("Agents opens the waiting Work") { window.canvas == .work(waiting.work) }
                 let nested = try #require(window.store.projection.agents(under: waiting.work).first)
-                try await host.pressAX("Implement is running. · Studio Mac")
+                try await host.pressAX(Self.runningAgent)
                 try await eventually("Open the working child from its parent's Agents drawer") {
                     window.canvas == .work(nested.value.workId)
                 }
@@ -363,7 +365,7 @@ struct OffscreenSnapshotHarnessTests {
                         await fixture.seedTranscripts(in: workWindow)
                         let visible = switch surface.scene {
                         case .agents: "Agents"
-                        case .agentsExpanded: "Implement is running. · Studio Mac"
+                        case .agentsExpanded: Self.runningAgent
                         default: "All children"
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),

@@ -10,6 +10,7 @@
       "auto": false,
       "failed": false,
       "status": "idle",
+      "agent": null,
       "primary_run": null,
       "checkpoints": [],
       "workspaces": [],

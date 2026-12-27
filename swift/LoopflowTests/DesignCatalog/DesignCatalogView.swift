@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 928)
+            case .controls: CGSize(width: 720, height: 1056)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -236,14 +236,22 @@ struct DesignCatalogView: View {
                 }
                 .padding(Spacing.sm)
             }
-            AgentsDrawer(["Release notes", "Build Desktop"], id: \.self,
-                       facts: [.init("1 waiting", tone: .warning), .init("1 working")], expanded: .constant(true)) { title in
-                if title == "Release notes" {
-                    AgentRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
-                } else {
-                    AgentRow(title, mark: .hollow, sentence: "Running tests.", machine: "Studio Mac") {}
+            AgentsDrawer(["Release notes", "Publish docs", "Build Desktop"], id: \.self,
+                         facts: [.init("1 waiting", tone: .warning), .init("2 working")],
+                         expanded: .constant(true)) { title in
+                switch title {
+                case "Release notes": AgentRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
+                case "Publish docs": AgentRow(title, mark: .hollow, sentence: "Running design on desktop.", harness: "Claude") {}
+                default: AgentRow(title, mark: .hollow, sentence: "Running implement on code.",
+                                  harness: "Codex · gpt-6.2-sol", machine: "Studio Mac") {}
                 }
             }
+            AgentsDrawer(["Check release artifacts"], id: \.self, facts: [.init("1 working")],
+                         expanded: .constant(true)) { title in
+                AgentRow(title, mark: .hollow, sentence: "Running verify on release-candidate.",
+                         harness: "Antigravity · gemini-4-neon-high", machine: "Studio Mac") {}
+            }
+            .frame(width: 400)
             CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}
             InlineCallout("Connection unavailable", machine: "Stream closed.") {
                 Button("Retry") {}

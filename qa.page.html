@@ -1,0 +1,6 @@
+<h1>QA: derive Mobile Agents fold state</h1>
+<p><b>Not run:</b> Swift unit tests, iOS Simulator and screenshots. This Machine has Xcode 16.4 / Swift 6.1.2, and the package needs Swift 6.2 / Xcode 26.2. QA is incomplete for the <code>swift/</code> UI gate. CI's <code>MobilePanelDeckTests</code> and the iOS captures are the check.</p>
+<h2>Ran</h2>
+<ul><li><code>check_swift_multiplatform_boundaries.py</code>: passed</li><li><code>check_repo_rules.py</code>: passed</li><li>Read the diff for <code>MobilePanelDeck</code> and <code>MobileDeckView</code>. The fold logic matches the plan: root → repo → Back folds, and <code>showAgents()</code> no longer depends on call order.</li></ul>
+<h2>Fixes</h2><p>None.</p>
+<h2>Open risk</h2><p><code>level == scope</code> was dropped from the <code>workList</code> binding getter. If CI captures show stale expansion, restore that condition.</p>

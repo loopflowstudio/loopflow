@@ -1,74 +1,73 @@
 <h1>Concept review: copy from held terminals across Machines</h1>
 
-<p>Area: the environment and byte stream of a held terminal, for one laptop running Loopflow Desktop and one always-on Machine (<code>mini</code>) holding the Sessions. Plan review at <code data-no-check>c54dfe0bd</code>; no code exists on the branch yet.</p>
+<p>Area: the environment and byte stream of a held terminal, for one laptop running Loopflow Desktop and one always-on Machine (<code>mini</code>) holding the Sessions. Built review at <code>846b62cd7</code>: one default in <code>held_environment()</code>, two tests, two doc sections.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
 <thead><tr><th>Domain concept</th><th>Code owner</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A held terminal's screen is somewhere other than the program</td><td><code>held_environment()</code> in <code>transport/registry.rs</code>, applied by both <code>machine_environment()</code> and <code>held_start()</code></td><td><b>Match.</b> One function already speaks for the terminal: it scrubs the launching pane's identity and claims <code>TERM_PROGRAM=ghostty</code>.</td></tr>
-<tr><td>"Copy here must travel by OSC 52"</td><td>Plan puts it in <code>Pi::open()</code>, gated on <code>LF_HELD_TERMINAL</code> being in the launch env</td><td><b>Mismatch.</b> A terminal fact stored on one harness's launch path. See below.</td></tr>
-<tr><td>Live copy reaches the viewer; old copies never replay</td><td><code>Tag::Out</code> passes bytes through; <code>replay::history</code> keeps only OSC 4, 8, 10–12, 104, 110–112, 133</td><td><b>Match.</b> The snapshot filter is an allowlist, so OSC 52 is dropped without being named. Already asserted in <code>registry_tests.rs</code> (<code>!view.seen… == b"\x1b]52"</code>).</td></tr>
-<tr><td>Never lie about where the program runs</td><td>No <code>SSH_*</code>, <code>HERDR_ENV</code>, <code>HC_TERMINAL_ID</code> written anywhere</td><td><b>Match</b>, and the plan keeps it. <code>PI_CLIPBOARD_OSC52</code> is a capability switch, the same kind of claim as <code>TERM_PROGRAM=ghostty</code>, not a location claim.</td></tr>
-<tr><td>Programs with no OSC 52 switch (Codex, Claude Code, Antigravity on a Mac)</td><td>None; documented limit</td><td><b>Match.</b> Nothing to own until upstream ships a switch.</td></tr>
+<tr><td>A held terminal's screen is somewhere other than the program</td><td><code>held_environment()</code> in <code>transport/registry.rs</code>, its only two callers being <code>machine_environment()</code> and <code>held_start()</code></td><td><b>Match.</b> The function that already claimed <code>TERM_PROGRAM=ghostty</code> now also says "copy by OSC 52" to the one program that listens. Sessions and Shell panes share it; no gate is read.</td></tr>
+<tr><td>A person's own setting wins</td><td><code>entry().or_insert_with()</code>, run a second time over the final launch env</td><td><b>Match.</b> <code>0</code> and empty both survive; the test pins all three cases.</td></tr>
+<tr><td>Never lie about where the program runs</td><td>No <code>SSH_*</code>, <code>HERDR_ENV</code>, <code>HC_TERMINAL_ID</code> written anywhere</td><td><b>Match.</b> The same test asserts the three <code>SSH_*</code> names stay absent.</td></tr>
+<tr><td>A live copy reaches the viewer</td><td><code>Tag::Out</code> in <code>transport/hosted.rs</code></td><td><b>Match.</b> <code>live_viewer_receives_osc52_unchanged</code> compares the exact bytes.</td></tr>
+<tr><td>An old copy never lands on the clipboard later</td><td><code>replay::history</code> for fresh snapshots; nothing for <code>catch_up</code></td><td><b>Partial.</b> The one place domain and code differ. See below.</td></tr>
+<tr><td>Programs with no OSC 52 switch (Codex, Claude Code, Antigravity on a Mac)</td><td>None; documented limit with Shift-drag then ⌘C</td><td><b>Match.</b> Nothing to own until upstream ships a switch.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the switch belongs to the terminal, not to Pi's Session launch</h2>
+<h2>What landed</h2>
 
-<p>The plan sets <code>PI_CLIPBOARD_OSC52=1</code> inside <code>Pi::open()</code> when the launch env carries <code>LF_HELD_TERMINAL</code>. That reaches exactly one path: a Pi work Session opened through <code>prepare_held_provider</code>. The same held terminal on <code>mini</code> also hosts a Desktop Shell pane (<code>desktop/shells.rs</code> calls <code>machine_environment()</code> then <code>held_start()</code>). Typing <code>pi</code> there never passes through <code>Pi::open()</code>, so its copy lands on <code>mini</code> — the exact failure this Task exists to remove, one pane over.</p>
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs"></lf-diff>
 
-<p>Both paths already funnel through <code>held_environment()</code>. Defaulting the variable there covers the Session, the Shell pane, and anything a held program spawns, with one line and no gate to read.</p>
+<p>The plan-pass recommendation (default in the terminal, not in <code>Pi::open()</code>) is what shipped. <code>pi.rs</code> is untouched.</p>
+
+<h2>Biggest mismatch: "old copies never replay" is true for snapshots only</h2>
+
+<p>Two paths bring a viewer up to date. A fresh attach paints a snapshot, and the snapshot's OSC allowlist drops OSC 52. A viewer that reconnects with a position still inside the ring gets the missed bytes raw, on the live tag.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><b>Plan as written</b> — harness reads a marker to infer a terminal fact.</p>
-<pre><code>// harness/pi.rs, Pi::open()
-if client.launch.env.contains_key(crate::transport::WITHIN_ENV) {
-    client.launch.env
-        .entry("PI_CLIPBOARD_OSC52".into())
-        .or_insert_with(|| "1".into());
-}</code></pre>
-<p>Covers: Pi work Session. Misses: <code>pi</code> in a Desktop Shell pane on <code>mini</code>.</p>
+<p><b>Fresh attach</b> — filtered.</p>
+<lf-file path="rust/loopflow-terminal/src/replay.rs" lines="28-49"></lf-file>
 </div>
 <div slot="after">
-<p><b>Recommended (proposed, not written)</b> — the terminal states it once.</p>
-<pre><code>// transport/registry.rs, held_environment()
-env.insert("TERM_PROGRAM".into(), "ghostty".into());
-// Pi copies to the Machine's clipboard unless told its screen is elsewhere.
-env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pre>
-<p>Covers every Pi on a held terminal. An explicit <code>PI_CLIPBOARD_OSC52=0</code> from the login shell or <code>lf</code> config survives, because <code>held_start()</code> runs this over the final launch env.</p>
+<p><b>Reconnect with a position</b> — missed bytes sent as <code>Tag::Out</code>, OSC 52 included.</p>
+<lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="808-820"></lf-file>
 </div>
 </lf-component>
 
-<lf-file path="rust/loopflow-execution/src/transport/registry.rs" lines="1344-1385"></lf-file>
+<p>What a person would see: the laptop sleeps with a Pi Session on <code>mini</code> open; a copy is made in that Session from the phone; the laptop wakes, resumes the stream, and its clipboard becomes that text. With one person and Universal Clipboard that is close to what they would expect anyway. It predates this branch for OpenCode; the branch adds Pi to it and, to its credit, says so in <code>docs/surfaces.md</code>.</p>
 
-<p>The tension this leaves open: <code>transport</code> now names one provider's variable, and AGENTS.md keeps single-harness options in harness config. That rule is written about shared CLI flags; here there is no option for a person to set, only a default a terminal offers. If a second provider grows its own switch (<code>openai/codex#53208</code>), it joins the same two lines. If the list reaches three, move it to a harness-supplied table then.</p>
+<lf-diff path="docs/surfaces.md"></lf-diff>
+
+<p>Recommendation: leave it. Stripping OSC 52 from the continuation means the transport parses program output it currently only carries, to prevent a case nobody has hit. If it is ever reported, the fix is in <code>catch_up</code>, not in the environment this Task owns.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Default PI_CLIPBOARD_OSC52 in held_environment(), not Pi::open()" recommendation="Fix here">
-<p><i>This work.</i> Applied to <code>plan.md</code>. <code>pi.rs</code> and <code>pi_tests.rs</code> stay untouched; the test moves to <code>registry_tests.rs</code> beside the existing held-environment assertions. Reversible: one line either way.</p>
+<lf-component name="decision" id="f1" title="Reconnect can deliver a copy made during the gap" recommendation="Drop">
+<p><i>Separate outcome, note only.</i> Cost if taken up: an OSC scanner on the continuation path in <code>hosted.rs</code> plus a test. No real report. The doc sentence already describes the behavior.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Planned transport test half-repeats an existing one" recommendation="Fix here">
-<p><i>This work.</i> The snapshot half of <code>live_viewer_receives_osc52_while_fresh_snapshot_strips_it</code> is already pinned in <code>registry_tests.rs</code> and follows from the allowlist in <code>replay::history</code>. Only the live half is new: an attached viewer gets <code>\x1b]52;c;…\x07</code> unchanged on <code>Tag::Out</code>. Plan now asks for that alone, renamed <code>live_viewer_receives_osc52_unchanged</code>.</p>
+<lf-component name="decision" id="f2" title="The clipboard changing on the laptop is unobserved" recommendation="Drop">
+<p><i>Note for ship-review.</i> The tests prove the variable is set and the bytes pass. That Pi then emits OSC 52, and that OpenCode already does, rests on reading upstream source. Manual check: from Desktop on the laptop open a Pi Session on <code>mini</code>, copy a reply inside Pi, paste on the laptop; repeat with OpenCode and with <code>pi</code> in a Shell pane. Cannot run headless.</p>
 </lf-component>
 
-<lf-file path="rust/loopflow-terminal/src/replay.rs" lines="28-49"></lf-file>
-
-<lf-component name="decision" id="f3" title="No test can show the clipboard changing on the laptop" recommendation="Drop">
-<p><i>Note for ship-review.</i> The headless checks prove the variable is set and the bytes pass. They do not prove Pi's emit path or OpenCode's "already works" on a real <code>mini</code> Session; those rest on reading upstream source. One manual check closes it: open a Pi Session on <code>mini</code> from Desktop, copy a reply inside Pi, paste on the laptop. Repeat with OpenCode. Recorded under Deferred findings.</p>
+<lf-component name="decision" id="f3" title="Same-Mac Sessions write the clipboard twice" recommendation="Drop">
+<p><i>Note.</i> Pi writes natively, then emits OSC 52 with the same text. Desktop accepts silently; a plain Ghostty viewer with <code>clipboard-write = ask</code> would prompt per copy. The holder cannot know where its viewers are, so there is no honest locality gate to add.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Same-Mac Sessions now write the clipboard twice" recommendation="Drop">
-<p><i>Note.</i> On the laptop's own Machine, Pi writes natively and then emits OSC 52 with the same text. Desktop accepts it silently. A person attached from a plain Ghostty window with <code>clipboard-write = ask</code> would see a prompt per copy. No real case reported; not gating on locality keeps the code free of a "is the viewer remote" guess that the holder cannot know.</p>
+<lf-component name="decision" id="f4" title="transport names one provider's variable" recommendation="Drop">
+<p><i>Held tension, reversible.</i> AGENTS.md keeps single-harness options in harness config; that rule is about options a person sets, and this is a default a terminal offers. A second provider switch (<code>openai/codex#53208</code>) joins beside it; at three, move to a harness-supplied table.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="User docs name five providers' clipboard internals" recommendation="Fix here">
-<p><i>This work, wording only.</i> <code>docs/surfaces.md</code> should say what a person sees: Pi and OpenCode copies arrive on this Mac; for Codex, Claude Code and Antigravity on another Mac use Shift-drag then ⌘C. Version numbers, upstream file paths and the headless-Linux Codex fallback belong in <code>docs/dev/environment.md</code> if anywhere. Applied to <code>plan.md</code>.</p>
+<lf-component name="decision" id="f5" title="Dev doc carries one user-facing sentence about Codex" recommendation="Drop">
+<p><i>Note, wording.</i> <code>docs/dev/environment.md</code> says "Codex falls back to OSC 52 only on Machines with no native clipboard", which is provider behavior rather than environment assembly. Harmless; <code>docs/surfaces.md</code> says the same thing where a person looks for it.</p>
 </lf-component>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> recorded none. The two plan-pass fixes are met: the default lives in <code>held_environment()</code>, and the transport test covers only the live half.</p>
 
 <h2>Open questions</h2>
 

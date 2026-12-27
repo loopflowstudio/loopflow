@@ -1081,136 +1081,48 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review: copy from held terminals across Machines</h1>
 
-<p>Area: the environment and byte stream of a held terminal, for one laptop running Loopflow Desktop and one always-on Machine (<code>mini</code>) holding the Sessions. Plan review at <code data-no-check>c54dfe0bd</code>; no code exists on the branch yet.</p>
+<p>Area: the environment and byte stream of a held terminal, for one laptop running Loopflow Desktop and one always-on Machine (<code>mini</code>) holding the Sessions. Built review at <code>846b62cd7</code>: one default in <code>held_environment()</code>, two tests, two doc sections.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
 <thead><tr><th>Domain concept</th><th>Code owner</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A held terminal's screen is somewhere other than the program</td><td><code>held_environment()</code> in <code>transport/registry.rs</code>, applied by both <code>machine_environment()</code> and <code>held_start()</code></td><td><b>Match.</b> One function already speaks for the terminal: it scrubs the launching pane's identity and claims <code>TERM_PROGRAM=ghostty</code>.</td></tr>
-<tr><td>"Copy here must travel by OSC 52"</td><td>Plan puts it in <code>Pi::open()</code>, gated on <code>LF_HELD_TERMINAL</code> being in the launch env</td><td><b>Mismatch.</b> A terminal fact stored on one harness's launch path. See below.</td></tr>
-<tr><td>Live copy reaches the viewer; old copies never replay</td><td><code>Tag::Out</code> passes bytes through; <code>replay::history</code> keeps only OSC 4, 8, 10–12, 104, 110–112, 133</td><td><b>Match.</b> The snapshot filter is an allowlist, so OSC 52 is dropped without being named. Already asserted in <code>registry_tests.rs</code> (<code>!view.seen… == b"\x1b]52"</code>).</td></tr>
-<tr><td>Never lie about where the program runs</td><td>No <code>SSH_*</code>, <code>HERDR_ENV</code>, <code>HC_TERMINAL_ID</code> written anywhere</td><td><b>Match</b>, and the plan keeps it. <code>PI_CLIPBOARD_OSC52</code> is a capability switch, the same kind of claim as <code>TERM_PROGRAM=ghostty</code>, not a location claim.</td></tr>
-<tr><td>Programs with no OSC 52 switch (Codex, Claude Code, Antigravity on a Mac)</td><td>None; documented limit</td><td><b>Match.</b> Nothing to own until upstream ships a switch.</td></tr>
+<tr><td>A held terminal's screen is somewhere other than the program</td><td><code>held_environment()</code> in <code>transport/registry.rs</code>, its only two callers being <code>machine_environment()</code> and <code>held_start()</code></td><td><b>Match.</b> The function that already claimed <code>TERM_PROGRAM=ghostty</code> now also says "copy by OSC 52" to the one program that listens. Sessions and Shell panes share it; no gate is read.</td></tr>
+<tr><td>A person's own setting wins</td><td><code>entry().or_insert_with()</code>, run a second time over the final launch env</td><td><b>Match.</b> <code>0</code> and empty both survive; the test pins all three cases.</td></tr>
+<tr><td>Never lie about where the program runs</td><td>No <code>SSH_*</code>, <code>HERDR_ENV</code>, <code>HC_TERMINAL_ID</code> written anywhere</td><td><b>Match.</b> The same test asserts the three <code>SSH_*</code> names stay absent.</td></tr>
+<tr><td>A live copy reaches the viewer</td><td><code>Tag::Out</code> in <code>transport/hosted.rs</code></td><td><b>Match.</b> <code>live_viewer_receives_osc52_unchanged</code> compares the exact bytes.</td></tr>
+<tr><td>An old copy never lands on the clipboard later</td><td><code>replay::history</code> for fresh snapshots; nothing for <code>catch_up</code></td><td><b>Partial.</b> The one place domain and code differ. See below.</td></tr>
+<tr><td>Programs with no OSC 52 switch (Codex, Claude Code, Antigravity on a Mac)</td><td>None; documented limit with Shift-drag then ⌘C</td><td><b>Match.</b> Nothing to own until upstream ships a switch.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the switch belongs to the terminal, not to Pi's Session launch</h2>
+<h2>What landed</h2>
 
-<p>The plan sets <code>PI_CLIPBOARD_OSC52=1</code> inside <code>Pi::open()</code> when the launch env carries <code>LF_HELD_TERMINAL</code>. That reaches exactly one path: a Pi work Session opened through <code>prepare_held_provider</code>. The same held terminal on <code>mini</code> also hosts a Desktop Shell pane (<code>desktop/shells.rs</code> calls <code>machine_environment()</code> then <code>held_start()</code>). Typing <code>pi</code> there never passes through <code>Pi::open()</code>, so its copy lands on <code>mini</code> — the exact failure this Task exists to remove, one pane over.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1361,6 +1361,9 @@ fn held_environment(env: &amp;mut BTreeMap&lt;String, String&gt;) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1361" data-line="1361"><td class="lf-ln lf-ln-old">1361</td><td class="lf-ln lf-ln-new">1361</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1362" data-line="1362"><td class="lf-ln lf-ln-old">1362</td><td class="lf-ln lf-ln-new">1362</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1363" data-line="1363"><td class="lf-ln lf-ln-old">1363</td><td class="lf-ln lf-ln-new">1363</td><td class="lf-sign"> </td><td>    env.insert(&quot;TERM_PROGRAM&quot;.into(), &quot;ghostty&quot;.into());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1364</td><td class="lf-sign">+</td><td>    // Pi in a Session or Shell can have a remote viewer even without SSH.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1365"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1365</td><td class="lf-sign">+</td><td>    env.entry(&quot;PI_CLIPBOARD_OSC52&quot;.into())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1366</td><td class="lf-sign">+</td><td>        .or_insert_with(|| &quot;1&quot;.into());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1364" data-line="1367"><td class="lf-ln lf-ln-old">1364</td><td class="lf-ln lf-ln-new">1367</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1365" data-line="1368"><td class="lf-ln lf-ln-old">1365</td><td class="lf-ln lf-ln-new">1368</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1366" data-line="1369"><td class="lf-ln lf-ln-old">1366</td><td class="lf-ln lf-ln-new">1369</td><td class="lf-sign"> </td><td>fn held_start(</td></tr>
+</tbody></table></div></div>
 
-<p>Both paths already funnel through <code>held_environment()</code>. Defaulting the variable there covers the Session, the Shell pane, and anything a held program spawns, with one line and no gate to read.</p>
+<p>The plan-pass recommendation (default in the terminal, not in <code>Pi::open()</code>) is what shipped. <code>pi.rs</code> is untouched.</p>
+
+<h2>Biggest mismatch: "old copies never replay" is true for snapshots only</h2>
+
+<p>Two paths bring a viewer up to date. A fresh attach paints a snapshot, and the snapshot's OSC allowlist drops OSC 52. A viewer that reconnects with a position still inside the ring gets the missed bytes raw, on the live tag.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><b>Plan as written</b> — harness reads a marker to infer a terminal fact.</p>
-<pre><code>// harness/pi.rs, Pi::open()
-if client.launch.env.contains_key(crate::transport::WITHIN_ENV) {
-    client.launch.env
-        .entry("PI_CLIPBOARD_OSC52".into())
-        .or_insert_with(|| "1".into());
-}</code></pre>
-<p>Covers: Pi work Session. Misses: <code>pi</code> in a Desktop Shell pane on <code>mini</code>.</p>
-
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<p><b>Recommended (proposed, not written)</b> — the terminal states it once.</p>
-<pre><code>// transport/registry.rs, held_environment()
-env.insert("TERM_PROGRAM".into(), "ghostty".into());
-// Pi copies to the Machine's clipboard unless told its screen is elsewhere.
-env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pre>
-<p>Covers every Pi on a held terminal. An explicit <code>PI_CLIPBOARD_OSC52=0</code> from the login shell or <code>lf</code> config survives, because <code>held_start()</code> runs this over the final launch env.</p>
-
-  </div>
-</div>
-
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs</span><span class="lf-codeblock-range">:1344-1385</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1344"><td class="lf-ln lf-ln-single">1344</td><td></td></tr>
-<tr class="lf-code-row" data-line="1345"><td class="lf-ln lf-ln-single">1345</td><td>fn held_environment(env: &amp;mut BTreeMap&lt;String, String&gt;) {</td></tr>
-<tr class="lf-code-row" data-line="1346"><td class="lf-ln lf-ln-single">1346</td><td>    for name in crate::terminal_host::HOST_CONTEXT.iter().copied().chain([</td></tr>
-<tr class="lf-code-row" data-line="1347"><td class="lf-ln lf-ln-single">1347</td><td>        WITHIN_ENV,</td></tr>
-<tr class="lf-code-row" data-line="1348"><td class="lf-ln lf-ln-single">1348</td><td>        STREAM_ENV,</td></tr>
-<tr class="lf-code-row" data-line="1349"><td class="lf-ln lf-ln-single">1349</td><td>        &quot;LF_TERMINAL_ID&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1350"><td class="lf-ln lf-ln-single">1350</td><td>        &quot;LF_TERMINAL_TTY&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1351"><td class="lf-ln lf-ln-single">1351</td><td>        &quot;LF_SERVER&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1352"><td class="lf-ln lf-ln-single">1352</td><td>        &quot;LF_SERVER_STATUS&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1353"><td class="lf-ln lf-ln-single">1353</td><td>        super::RELAY_FOCUSED_ENV,</td></tr>
-<tr class="lf-code-row" data-line="1354"><td class="lf-ln lf-ln-single">1354</td><td>    ]) {</td></tr>
-<tr class="lf-code-row" data-line="1355"><td class="lf-ln lf-ln-single">1355</td><td>        env.remove(name);</td></tr>
-<tr class="lf-code-row" data-line="1356"><td class="lf-ln lf-ln-single">1356</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1357"><td class="lf-ln lf-ln-single">1357</td><td>    for (name, default) in [(&quot;TERM&quot;, &quot;xterm-256color&quot;), (&quot;COLORTERM&quot;, &quot;truecolor&quot;)] {</td></tr>
-<tr class="lf-code-row" data-line="1358"><td class="lf-ln lf-ln-single">1358</td><td>        let value = env.entry(name.into()).or_default();</td></tr>
-<tr class="lf-code-row" data-line="1359"><td class="lf-ln lf-ln-single">1359</td><td>        if value.is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="1360"><td class="lf-ln lf-ln-single">1360</td><td>            *value = default.into();</td></tr>
-<tr class="lf-code-row" data-line="1361"><td class="lf-ln lf-ln-single">1361</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1362"><td class="lf-ln lf-ln-single">1362</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1363"><td class="lf-ln lf-ln-single">1363</td><td>    env.insert(&quot;TERM_PROGRAM&quot;.into(), &quot;ghostty&quot;.into());</td></tr>
-<tr class="lf-code-row" data-line="1364"><td class="lf-ln lf-ln-single">1364</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="1365"><td class="lf-ln lf-ln-single">1365</td><td></td></tr>
-<tr class="lf-code-row" data-line="1366"><td class="lf-ln lf-ln-single">1366</td><td>fn held_start(</td></tr>
-<tr class="lf-code-row" data-line="1367"><td class="lf-ln lf-ln-single">1367</td><td>    terminal: &amp;TerminalId,</td></tr>
-<tr class="lf-code-row" data-line="1368"><td class="lf-ln lf-ln-single">1368</td><td>    request: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="1369"><td class="lf-ln lf-ln-single">1369</td><td>    mut launch: wire::Launch,</td></tr>
-<tr class="lf-code-row" data-line="1370"><td class="lf-ln lf-ln-single">1370</td><td>    rows: u16,</td></tr>
-<tr class="lf-code-row" data-line="1371"><td class="lf-ln lf-ln-single">1371</td><td>    cols: u16,</td></tr>
-<tr class="lf-code-row" data-line="1372"><td class="lf-ln lf-ln-single">1372</td><td>) -&gt; wire::Start {</td></tr>
-<tr class="lf-code-row" data-line="1373"><td class="lf-ln lf-ln-single">1373</td><td>    held_environment(&amp;mut launch.command.env);</td></tr>
-<tr class="lf-code-row" data-line="1374"><td class="lf-ln lf-ln-single">1374</td><td>    launch</td></tr>
-<tr class="lf-code-row" data-line="1375"><td class="lf-ln lf-ln-single">1375</td><td>        .command</td></tr>
-<tr class="lf-code-row" data-line="1376"><td class="lf-ln lf-ln-single">1376</td><td>        .env</td></tr>
-<tr class="lf-code-row" data-line="1377"><td class="lf-ln lf-ln-single">1377</td><td>        .insert(WITHIN_ENV.into(), terminal.to_string());</td></tr>
-<tr class="lf-code-row" data-line="1378"><td class="lf-ln lf-ln-single">1378</td><td>    let (rows, cols) = dimensions(rows, cols);</td></tr>
-<tr class="lf-code-row" data-line="1379"><td class="lf-ln lf-ln-single">1379</td><td>    wire::Start {</td></tr>
-<tr class="lf-code-row" data-line="1380"><td class="lf-ln lf-ln-single">1380</td><td>        terminal: terminal.to_string(),</td></tr>
-<tr class="lf-code-row" data-line="1381"><td class="lf-ln lf-ln-single">1381</td><td>        request: request.to_owned(),</td></tr>
-<tr class="lf-code-row" data-line="1382"><td class="lf-ln lf-ln-single">1382</td><td>        launch,</td></tr>
-<tr class="lf-code-row" data-line="1383"><td class="lf-ln lf-ln-single">1383</td><td>        rows,</td></tr>
-<tr class="lf-code-row" data-line="1384"><td class="lf-ln lf-ln-single">1384</td><td>        cols,</td></tr>
-<tr class="lf-code-row" data-line="1385"><td class="lf-ln lf-ln-single">1385</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>The tension this leaves open: <code>transport</code> now names one provider's variable, and AGENTS.md keeps single-harness options in harness config. That rule is written about shared CLI flags; here there is no option for a person to set, only a default a terminal offers. If a second provider grows its own switch (<code>openai/codex#53208</code>), it joins the same two lines. If the list reaches three, move it to a harness-supplied table then.</p>
-
-<h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Default PI_CLIPBOARD_OSC52 in held_environment(), not Pi::open()</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><i>This work.</i> Applied to <code>plan.md</code>. <code>pi.rs</code> and <code>pi_tests.rs</code> stay untouched; the test moves to <code>registry_tests.rs</code> beside the existing held-environment assertions. Reversible: one line either way.</p>
-</div>
-  <div data-choice="f1" data-label="Default PI_CLIPBOARD_OSC52 in held_environment(), not Pi::open()">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Planned transport test half-repeats an existing one</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><i>This work.</i> The snapshot half of <code>live_viewer_receives_osc52_while_fresh_snapshot_strips_it</code> is already pinned in <code>registry_tests.rs</code> and follows from the allowlist in <code>replay::history</code>. Only the live half is new: an attached viewer gets <code>\x1b]52;c;…\x07</code> unchanged on <code>Tag::Out</code>. Plan now asks for that alone, renamed <code>live_viewer_receives_osc52_unchanged</code>.</p>
-</div>
-  <div data-choice="f2" data-label="Planned transport test half-repeats an existing one">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
+<p><b>Fresh attach</b> — filtered.</p>
 <div class="lf-codeblock" data-path="rust/loopflow-terminal/src/replay.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-terminal/src/replay.rs</span><span class="lf-codeblock-range">:28-49</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>pub(crate) fn history(ring: &amp;VecDeque&lt;u8&gt;, range: Range&lt;usize&gt;, out: &amp;mut Vec&lt;u8&gt;) {</td></tr>
 <tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    let mut scanner = Scanner::&lt;4096&gt;::default();</td></tr>
@@ -1236,15 +1148,104 @@ env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pr
 <tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        };</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-decision" data-decision-id="f3">
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+<p><b>Reconnect with a position</b> — missed bytes sent as <code>Tag::Out</code>, OSC 52 included.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:808-820</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>            if at &lt; live {</td></tr>
+<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>                if viewer.catch_up.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>                    viewer.catch_up = child.catch_up(at);</td></tr>
+<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>                let caught = match &amp;mut viewer.catch_up {</td></tr>
+<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>                    Some(catch_up) =&gt; catch_up.read(live),</td></tr>
+<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>                    None =&gt; Err(io::ErrorKind::NotFound.into()),</td></tr>
+<tr class="lf-code-row" data-line="815"><td class="lf-ln lf-ln-single">815</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="816"><td class="lf-ln lf-ln-single">816</td><td>                match caught {</td></tr>
+<tr class="lf-code-row" data-line="817"><td class="lf-ln lf-ln-single">817</td><td>                    Ok(bytes) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="818"><td class="lf-ln lf-ln-single">818</td><td>                        viewer.stream(Tag::Out, &amp;bytes)?;</td></tr>
+<tr class="lf-code-row" data-line="819"><td class="lf-ln lf-ln-single">819</td><td>                        viewer.position = at + bytes.len() as u64;</td></tr>
+<tr class="lf-code-row" data-line="820"><td class="lf-ln lf-ln-single">820</td><td>                    }</td></tr>
+</tbody></table></div></div>
+
+  </div>
+</div>
+
+
+<p>What a person would see: the laptop sleeps with a Pi Session on <code>mini</code> open; a copy is made in that Session from the phone; the laptop wakes, resumes the stream, and its clipboard becomes that text. With one person and Universal Clipboard that is close to what they would expect anyway. It predates this branch for OpenCode; the branch adds Pi to it and, to its credit, says so in <code>docs/surfaces.md</code>.</p>
+
+<div class="lf-codeblock" data-path="docs/surfaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/surfaces.md</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -948,9 +948,19 @@ a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="948" data-line="948"><td class="lf-ln lf-ln-old">948</td><td class="lf-ln lf-ln-new">948</td><td class="lf-sign"> </td><td>Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="949" data-line="949"><td class="lf-ln lf-ln-old">949</td><td class="lf-ln lf-ln-new">949</td><td class="lf-sign"> </td><td>a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="950" data-line="950"><td class="lf-ln lf-ln-old">950</td><td class="lf-ln lf-ln-new">950</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="951"><td class="lf-ln lf-ln-old">951</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>**For Sessions on another Machine**, programs that don&#39;t send OSC 52 can</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="952"><td class="lf-ln lf-ln-old">952</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>confirm a copy without updating this Mac&#39;s clipboard. Use **Shift-drag**</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="953"><td class="lf-ln lf-ln-old">953</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>then **⌘C** to copy directly to this Mac.</td></tr>
+<tr class="lf-add lf-code-row" data-line="951"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">951</td><td class="lf-sign">+</td><td>In a Session or Shell on another Machine, copy a reply inside **Pi** or</td></tr>
+<tr class="lf-add lf-code-row" data-line="952"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">952</td><td class="lf-sign">+</td><td>**OpenCode** and press **⌘V** on this Mac. Both programs use OSC 52 by default.</td></tr>
+<tr class="lf-add lf-code-row" data-line="953"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">953</td><td class="lf-sign">+</td><td>If your Ghostty config sets `clipboard-write = deny`, Desktop ignores those</td></tr>
+<tr class="lf-add lf-code-row" data-line="954"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">954</td><td class="lf-sign">+</td><td>copies.</td></tr>
+<tr class="lf-add lf-code-row" data-line="955"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">955</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="956"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">956</td><td class="lf-sign">+</td><td>A fresh terminal view skips earlier copies. A reconnect that resumes</td></tr>
+<tr class="lf-add lf-code-row" data-line="957"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">957</td><td class="lf-sign">+</td><td>the live stream can deliver copies made during the interruption.</td></tr>
+<tr class="lf-add lf-code-row" data-line="958"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">958</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="959"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">959</td><td class="lf-sign">+</td><td>On another Mac or a Machine with a desktop clipboard, **Codex**, **Claude Code**,</td></tr>
+<tr class="lf-add lf-code-row" data-line="960"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">960</td><td class="lf-sign">+</td><td>and **Antigravity** can confirm a copy that stays on that Machine. Use</td></tr>
+<tr class="lf-add lf-code-row" data-line="961"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">961</td><td class="lf-sign">+</td><td>**Shift-drag** then **⌘C** to copy directly to this Mac. This also works when OSC 52</td></tr>
+<tr class="lf-add lf-code-row" data-line="962"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">962</td><td class="lf-sign">+</td><td>is disabled. On headless Linux without a display server, Codex falls back</td></tr>
+<tr class="lf-add lf-code-row" data-line="963"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">963</td><td class="lf-sign">+</td><td>to OSC 52.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="954" data-line="964"><td class="lf-ln lf-ln-old">954</td><td class="lf-ln lf-ln-new">964</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="955" data-line="965"><td class="lf-ln lf-ln-old">955</td><td class="lf-ln lf-ln-new">965</td><td class="lf-sign"> </td><td>### Keep reading through a reconnect</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="956" data-line="966"><td class="lf-ln lf-ln-old">956</td><td class="lf-ln lf-ln-new">966</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+
+<p>Recommendation: leave it. Stripping OSC 52 from the continuation means the transport parses program output it currently only carries, to prevent a case nobody has hit. If it is ever reported, the fix is in <code>catch_up</code>, not in the environment this Task owns.</p>
+
+<h2>Findings</h2>
+
+<div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">No test can show the clipboard changing on the laptop</span>
+    <span class="lf-decision-title">Reconnect can deliver a copy made during the gap</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><i>Note for ship-review.</i> The headless checks prove the variable is set and the bytes pass. They do not prove Pi's emit path or OpenCode's "already works" on a real <code>mini</code> Session; those rest on reading upstream source. One manual check closes it: open a Pi Session on <code>mini</code> from Desktop, copy a reply inside Pi, paste on the laptop. Repeat with OpenCode. Recorded under Deferred findings.</p>
+<p><i>Separate outcome, note only.</i> Cost if taken up: an OSC scanner on the continuation path in <code>hosted.rs</code> plus a test. No real report. The doc sentence already describes the behavior.</p>
 </div>
-  <div data-choice="f3" data-label="No test can show the clipboard changing on the laptop">
+  <div data-choice="f1" data-label="Reconnect can deliver a copy made during the gap">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">The clipboard changing on the laptop is unobserved</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><i>Note for ship-review.</i> The tests prove the variable is set and the bytes pass. That Pi then emits OSC 52, and that OpenCode already does, rests on reading upstream source. Manual check: from Desktop on the laptop open a Pi Session on <code>mini</code>, copy a reply inside Pi, paste on the laptop; repeat with OpenCode and with <code>pi</code> in a Shell pane. Cannot run headless.</p>
+</div>
+  <div data-choice="f2" data-label="The clipboard changing on the laptop is unobserved">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Same-Mac Sessions write the clipboard twice</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><i>Note.</i> Pi writes natively, then emits OSC 52 with the same text. Desktop accepts silently; a plain Ghostty viewer with <code>clipboard-write = ask</code> would prompt per copy. The holder cannot know where its viewers are, so there is no honest locality gate to add.</p>
+</div>
+  <div data-choice="f3" data-label="Same-Mac Sessions write the clipboard twice">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1254,13 +1255,13 @@ env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pr
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Same-Mac Sessions now write the clipboard twice</span>
+    <span class="lf-decision-title">transport names one provider&#39;s variable</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><i>Note.</i> On the laptop's own Machine, Pi writes natively and then emits OSC 52 with the same text. Desktop accepts it silently. A person attached from a plain Ghostty window with <code>clipboard-write = ask</code> would see a prompt per copy. No real case reported; not gating on locality keeps the code free of a "is the viewer remote" guess that the holder cannot know.</p>
+<p><i>Held tension, reversible.</i> AGENTS.md keeps single-harness options in harness config; that rule is about options a person sets, and this is a default a terminal offers. A second provider switch (<code>openai/codex#53208</code>) joins beside it; at three, move to a harness-supplied table.</p>
 </div>
-  <div data-choice="f4" data-label="Same-Mac Sessions now write the clipboard twice">
+  <div data-choice="f4" data-label="transport names one provider&#39;s variable">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1270,13 +1271,13 @@ env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pr
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">User docs name five providers&#39; clipboard internals</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Dev doc carries one user-facing sentence about Codex</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><i>This work, wording only.</i> <code>docs/surfaces.md</code> should say what a person sees: Pi and OpenCode copies arrive on this Mac; for Codex, Claude Code and Antigravity on another Mac use Shift-drag then ⌘C. Version numbers, upstream file paths and the headless-Linux Codex fallback belong in <code>docs/dev/environment.md</code> if anywhere. Applied to <code>plan.md</code>.</p>
+<p><i>Note, wording.</i> <code>docs/dev/environment.md</code> says "Codex falls back to OSC 52 only on Machines with no native clipboard", which is provider behavior rather than environment assembly. Harmless; <code>docs/surfaces.md</code> says the same thing where a person looks for it.</p>
 </div>
-  <div data-choice="f5" data-label="User docs name five providers&#39; clipboard internals">
+  <div data-choice="f5" data-label="Dev doc carries one user-facing sentence about Codex">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1284,11 +1285,15 @@ env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());</code></pr
 </div>
 
 
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> recorded none. The two plan-pass fixes are met: the default lives in <code>held_environment()</code>, and the transport test covers only the live half.</p>
+
 <h2>Open questions</h2>
 
 <p>None that cannot be undone. No schema, wire shape or stored state changes.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/acd7e6-copy-program-drawn","work":{"kind":"task","issue":"acd7e6"},"steer":{"kind":"work","work_id":"acd7e665-440d-8752-9711-e23a6c667700"},"operations":[],"base":"c54dfe0bdab8857f55dada640785764e0981b646","head":"c54dfe0bd","path":".lf/scratch/concept-review.html","build_id":"29ab2f173a244ff7","controls":[{"kind":"choice","id":"f1","label":"Default PI_CLIPBOARD_OSC52 in held_environment(), not Pi::open()","reference":"`.lf/scratch/concept-review.html` § Default PI_CLIPBOARD_OSC52 in held_environment(), not Pi::open(): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Planned transport test half-repeats an existing one","reference":"`.lf/scratch/concept-review.html` § Planned transport test half-repeats an existing one: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"No test can show the clipboard changing on the laptop","reference":"`.lf/scratch/concept-review.html` § No test can show the clipboard changing on the laptop: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Same-Mac Sessions now write the clipboard twice","reference":"`.lf/scratch/concept-review.html` § Same-Mac Sessions now write the clipboard twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"User docs name five providers' clipboard internals","reference":"`.lf/scratch/concept-review.html` § User docs name five providers' clipboard internals: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/acd7e6-copy-program-drawn","work":{"kind":"task","issue":"acd7e6"},"steer":{"kind":"work","work_id":"acd7e665-440d-8752-9711-e23a6c667700"},"operations":[],"base":"c54dfe0bdab8857f55dada640785764e0981b646","head":"846b62cd7","path":".lf/scratch/concept-review.html","build_id":"00ba8cca2444b7d3","controls":[{"kind":"choice","id":"f1","label":"Reconnect can deliver a copy made during the gap","reference":"`.lf/scratch/concept-review.html` § Reconnect can deliver a copy made during the gap: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The clipboard changing on the laptop is unobserved","reference":"`.lf/scratch/concept-review.html` § The clipboard changing on the laptop is unobserved: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Same-Mac Sessions write the clipboard twice","reference":"`.lf/scratch/concept-review.html` § Same-Mac Sessions write the clipboard twice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"transport names one provider's variable","reference":"`.lf/scratch/concept-review.html` § transport names one provider's variable: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Dev doc carries one user-facing sentence about Codex","reference":"`.lf/scratch/concept-review.html` § Dev doc carries one user-facing sentence about Codex: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
 <script>
 (function () {
   "use strict";

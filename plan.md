@@ -16,7 +16,7 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   'transport::registry::tests::held_' < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow-execution --lib \
-  'transport::registry::tests::live_viewer_receives_osc52_unchanged' < /dev/null
+  'transport::registry::tests::adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer' < /dev/null
 ```
 
 Proves:
@@ -109,9 +109,13 @@ Migration-only pieces: none.
 
 Pass 1 complete in `846b62cd7`. Three focused tests, formatting and repository rules passed. Fresh snapshots filter OSC 52, while position-based continuations can deliver missed copies.
 
+Built concept review at `846b62cd7`: code matches the domain model; no review targets raised. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.
+
+- **Reconnect can deliver a copy made during the gap.** `hosted.rs::catch_up` streams missed bytes as `Tag::Out`, so OSC 52 from the interruption reaches the clipboard on resume (laptop asleep, copy made from the phone). Predates this branch for OpenCode; Pi now joins it and `docs/surfaces.md` says so. Fixing it means an OSC scanner on the continuation path; separate outcome, no real report.
 
 - **Unobserved end to end.** The headless checks prove the variable is set and the bytes pass. That Pi then emits OSC 52, and that OpenCode already does, rests on reading upstream source. Manual check: from Desktop on the laptop open a Pi Session on `mini`, copy a reply inside Pi, paste on the laptop; repeat with OpenCode and with `pi` in a Shell pane.
 - **Same-Mac double write.** On the laptop's own Machine, Pi writes natively and then emits OSC 52 with the same text. Desktop accepts silently; a plain Ghostty viewer with `clipboard-write = ask` would prompt per copy. No real case yet. The holder cannot know where its viewers are, so no locality gate.

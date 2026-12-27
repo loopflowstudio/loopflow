@@ -14,6 +14,7 @@ struct TaskWorkspaceView: View {
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
+    let openList: (String, String?) -> Void
     let openOverview: () -> Void
     let connectionRetry: Int
     @Binding var selectedSession: String?
@@ -35,7 +36,7 @@ struct TaskWorkspaceView: View {
 
     init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         openOverview: @escaping () -> Void, connectionRetry: Int,
+         openList: @escaping (String, String?) -> Void, openOverview: @escaping () -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.feed = feed
         self.task = task
@@ -44,6 +45,7 @@ struct TaskWorkspaceView: View {
         self.sheet = sheet
         self.terminal = terminal
         self.showPanel = showPanel
+        self.openList = openList
         self.openOverview = openOverview
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
@@ -192,7 +194,7 @@ struct TaskWorkspaceView: View {
                 Button(action: openOverview) {
                     Image(systemName: "square.grid.2x2").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
-                .accessibilityLabel("Session Overview")
+                .accessibilityLabel("Agents")
                 .accessibilityIdentifier("task-overview")
                 Button(action: openOverview) {
                     title(name)
@@ -200,7 +202,7 @@ struct TaskWorkspaceView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Open Session Overview")
+                .accessibilityHint("Show Agents")
                 if raw != nil {
                     Button("Back to Chat", systemImage: "bubble.left", action: terminal.close)
                         .labelStyle(.iconOnly)
@@ -370,8 +372,8 @@ struct TaskWorkspaceView: View {
             }
             Divider()
         }
-        if let wave = feed.wave(of: work) {
-            Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
+        if let wave = feed.wave(of: row) {
+            Button("Open “\(wave.name)”") { openList(wave.repository, wave.id) }
         }
         Button("Copy Work ID") { UIPasteboard.general.string = row.identifier ?? row.id.rawValue }
         if let link = details.link {

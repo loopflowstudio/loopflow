@@ -119,7 +119,7 @@ struct DesignDisciplineTests {
         let chrome = try Self.violations(in: ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowiOS"], [
             (#"\.serif\("#, "an editorial face in workspace chrome", false),
         ])
-        let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowMac/AboutView.swift", "LoopflowDesign/Data/PlaceRow.swift"]
+        let editorial = ["LoopflowMac/OpenSourceLicenses.swift", "LoopflowMac/AboutView.swift", "LoopflowDesign/Data/RepositoryRow.swift"]
         let violations = chrome.filter { line in !editorial.contains { line.hasPrefix($0 + ":") } }
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }

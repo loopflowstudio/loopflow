@@ -175,7 +175,7 @@ synced on its own. Editing `skill.implement.agent` on one offline Machine and
 `lf config unset` records a clearing tombstone for that key on the Work so the
 removal reaches offline Machines and falls through to the next lower layer.
 
-Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
+Machine-local keys (`hub`, `repo_root`, `repositories`, `chrome`, `context.paste`,
 `scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
 `session.*`, `history.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
@@ -464,7 +464,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Repository selection | — | Set [`portfolio` and `repo_root`](#repository-portfolio) in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` on this Machine. Desktop's **All repositories → Repositories** view includes repositories with activity or a current checkout on any Machine. |
+| Repository selection | — | Set [`repositories` and `repo_root`](#repositories) in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` on this Machine. Desktop's **All repositories → Repositories** view includes repositories with activity or a current checkout on any Machine. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -769,47 +769,53 @@ New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
 `~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
 Existing checkouts keep their paths, and remote Machines use their own settings.
 
-## Repository portfolio
+## Repositories
 
 ```bash
 lf config set --global repo_root ~/code
-lf config set --global portfolio '{mode: manual, paths: [~/src/loopflow, /Volumes/work/payments]}'
-lf config get --global portfolio
+lf config set --global repositories '{mode: manual, paths: [~/src/loopflow, /Volumes/work/payments]}'
+lf config get --global repositories
 # mode: manual
 # paths:
 #   - ~/src/loopflow
 #   - /Volumes/work/payments
 ```
 
-Desktop calls the `portfolio` setting **Repository selection**. Together with
+Desktop calls the `repositories` setting **Repository selection**. Together with
 `repo_root` in `~/.lf/config.yaml`, it controls which main checkouts this
 Machine discovers or selects. Manage them in Desktop's
 [Go → Repositories](surfaces.md#repositories) window or through
-[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
+[`repositories.get` and `repositories.set`](server.md#repositories-and-usage).
+
+An existing `portfolio:` key in `~/.lf/config.yaml` continues to work across
+this release. Reading either `repositories` or `portfolio` returns the same
+value; if both keys appear in the file, `repositories` wins. The next write
+(`lf config set`, `lf config unset`, or `repositories.set`) saves under
+`repositories:` and removes the legacy `portfolio:` key.
 
 - **Folder mode** (the default) lists immediate main checkouts under `repo_root`
-  (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
+  (default `~/src`) plus any paths explicitly added to `repositories.paths`.
   If the folder is unavailable, explicitly added paths remain visible alongside
-  the folder error. Setting the portfolio or repository root registers
+  the folder error. Setting `repositories` or `repo_root` registers
   discovered checkouts with authored Waves under `.lf/wave/` and imports
   those Waves. Discovery leaves other checkouts untouched.
-- **Manual mode** includes only the checkouts in `portfolio.paths`. In Desktop,
-  **Use a manual list** saves the displayed local checkouts before switching.
-  Unlisted checkouts report `Not in the manual list (<path>).`
+- **Manual mode** includes only the checkouts in `repositories.paths`. In
+  Desktop, **Use a manual list** saves the displayed local checkouts before
+  switching. Unlisted checkouts report `Not in the manual list (<path>).`
 - **Explicit membership** works in either mode. Adding a path through
-  `lf config set --global portfolio` or `portfolio.set` resolves linked
+  `lf config set --global repositories` or `repositories.set` resolves linked
   worktrees to the main checkout and registers its plan and authored Waves.
-  Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
+  Even an empty checkout appears in `lf work ls --all` and `repositories.get`
   without starting a Session or Run.
 - **Moving a checkout** keeps its Work history. In either mode, Desktop
   offers **Reconnect** when the Machine finds the checkout's Git locator
   directly under `repo_root`. **Reconnect** and **Locate…** update an existing
-  entry in `portfolio.paths` and add one only in manual mode. **Add repo**
+  entry in `repositories.paths` and add one only in manual mode. **Add repo**
   always saves the new path explicitly.
 - **Removal** drops the explicit entry. Folder discovery can still list a
   live checkout. Removing a missing checkout also records that choice in
   the Machine's local store so the missing notice clears. Neither locating
-  nor removing a missing checkout creates a `portfolio:` section if absent.
+  nor removing a missing checkout creates a `repositories:` section if absent.
   Files, Workspaces and Work history stay intact.
 
 ## Loopflow history retention
@@ -904,7 +910,7 @@ Portable settings declared with `lf set` / `lf config set` (including `--global`
 defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
-(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
+(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `repositories`,
 Chrome, `machine.jobs`, `machine.public`, `session.*`, `history.*`, pools, rentals,
 approvers). The personal file also supplies [global defaults](#which-value-wins).
 SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,

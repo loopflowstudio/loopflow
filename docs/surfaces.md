@@ -381,6 +381,11 @@ workflow alongside it.
   shows a Work title, status sentence and remote Machine, if any. Click a
   row to open that Work. **Back** (**⌘[**) returns to the parent.
 
+  While a step runs, its row also shows the harness and model, as in
+  **Codex · gpt-6.2-sol · Studio Mac**. If the harness chooses its own model,
+  the row omits the model name. Narrow rows hide the harness and model
+  together. Hover the row to see all details.
+
   Each open descendant appears once, using its most urgent live report.
   **Waiting** comes first, then **Failed**, **Working** and other **Stopped**
   Runs. The drawer omits **Idle** Work and cached reports. The parent's own

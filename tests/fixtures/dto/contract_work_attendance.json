@@ -4,35 +4,10 @@
     "work_id": "00000000-0000-4000-8000-000000000004",
     "primary_run": {
       "id": "run_00000000000000000000000000000001",
-      "state": "waiting",
+      "state": "running",
       "current_step_id": "step_00000000000000000000000000000001"
     },
-    "checkpoints": [
-      {
-        "stop_id": "stop_00000000000000000000000000000001",
-        "run_step_id": "step_00000000000000000000000000000001",
-        "generation": 2,
-        "question": "Land the checked head?",
-        "options": [
-          {
-            "value": "land",
-            "label": "Land"
-          },
-          {
-            "value": "hold",
-            "label": "Keep open"
-          }
-        ],
-        "page_path": ".lf/scratch/review.html",
-        "answer": null,
-        "addressee": {
-          "kind": "session",
-          "session_id": "session_00000000000000000000000000000001"
-        },
-        "run_id": "run_00000000000000000000000000000001",
-        "work_id": "00000000-0000-4000-8000-000000000004"
-      }
-    ],
+    "checkpoints": [],
     "workspaces": [
       {
         "id": "ws_00000000000000000000000000000001",
@@ -49,22 +24,8 @@
           "url": "https://example.com/studio/pull/42",
           "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
-        "landing": {
-          "id": "landing_00000000000000000000000000000001",
-          "generation": 3,
-          "state": "blocked",
-          "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "sentence": "Required checks did not pass."
-        },
-        "ci_incident": {
-          "identity": "checks-42",
-          "landing_id": "landing_00000000000000000000000000000001",
-          "landing_generation": 3,
-          "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "failing_checks": [
-            "contract fixtures"
-          ]
-        },
+        "landing": null,
+        "ci_incident": null,
         "primary_run_id": "run_00000000000000000000000000000001",
         "ended_at": null,
         "repository": "repo_00000000000000000000000000000002"
@@ -76,13 +37,25 @@
         "title": "Record one Run",
         "state": "detached",
         "availability": "available"
+      },
+      {
+        "id": "session_00000000000000000000000000000003",
+        "title": "Implement",
+        "state": "active",
+        "availability": null
       }
     ],
     "primary_session_id": null,
-    "sentence": "Waiting for review.",
+    "sentence": "Running implement on code.",
     "attended": false,
     "auto": false,
     "failed": false,
-    "status": "waiting"
+    "status": "working",
+    "agent": {
+      "session_id": "session_00000000000000000000000000000003",
+      "harness": "codex",
+      "model": "gpt-6.2-sol",
+      "label": "Codex · gpt-6.2-sol"
+    }
   }
 }

@@ -13,7 +13,8 @@ struct WindowFrameInvariantTests {
         func height(_ count: Int, expanded: Bool) -> CGFloat {
             let drawer = AgentsDrawer(Array(0..<count), id: \.self, facts: [.init("\(count) working")],
                                     expanded: .constant(expanded)) { index in
-                AgentRow("Task \(index)", mark: .hollow, sentence: "Running tests.") {}
+                AgentRow("Task \(index)", mark: .hollow, sentence: "Running tests on Desktop.",
+                         harness: "Antigravity · gemini-4-neon-high", machine: "Studio Mac") {}
             }
             return NSHostingView(rootView: drawer.environment(\.interfaceDensity, density).frame(width: 400)).fittingSize.height
         }

@@ -18,7 +18,7 @@ Machine placement, Task execution state, and compiled Graph views.
 `contract::` defines target client DTOs under a 4-suffix grammar: bare nouns
 (`Work`, `Workspace`, `Run`, `RunStep`, `Session`, `Steer`, `PullRequest`,
 `Landing`, `CiIncident`, `Viewers`, `Usage`, `Checkpoint`, `MemoryNote`,
-`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkExecution`,
+`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkAgent`, `WorkExecution`,
 `WorkAttendance`, `ProviderLimit`, `DiskNotice`, `RepositoryRegistration`,
 `RegistrationStanding`, `FleetState`, `SetAside`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
 `WorkExecutionStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`,
@@ -40,10 +40,13 @@ with `warning` or `unknown` when disk space is low or the opt-in cleaner needs
 attention, or `null` when healthy, and `repositories: Vec<RepositoryRegistration>`
 reporting each registered checkout's `repository_id`, `path`, `standing`, and
 verbatim `sentence`). Each `WorkExecution`
-carries `attended` and one canonical Rust-derived `status: WorkExecutionStatus`
+carries `attended`, one canonical Rust-derived `status: WorkExecutionStatus`
 (`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
-on the Work's live Workspaces. `WorkAttendance` wraps `{ machine_id, execution }`
+on the Work's live Workspaces. `agent` identifies the live agent running the
+primary Run's current step on this Machine while the Work is `working`, or is
+`null` otherwise.
+`WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
 owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,
 `reading`) inside `FleetState` alongside the fleet's `SetAside` conclusion (`state: "known"` with sorted `repositories`, or `state: "unknown"` with `sentence` naming each unread Machine):
@@ -60,7 +63,7 @@ owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machi
 
 `work.ls`, `work.show`, `work.attend`, `machine.state`, `machines.state`, and
 `run.admit` produce these target shapes (`Work`, `WorkList`, `WorkDetail`,
-`WorkExecution`, `WorkAttendance`, `MachineState`, `MachineReading<T>`,
+`WorkAgent`, `WorkExecution`, `WorkAttendance`, `MachineState`, `MachineReading<T>`,
 `FleetState`, `SetAside`, `RepositoryRegistration`, `RegistrationStanding`,
 `ProviderLimit`, `DiskNotice`, `DiskCondition`, `WorkSpend`, `MachineSpend`,
 `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).

@@ -8,4 +8,5 @@ a retained page and `work.review.pr` to request a missing summary on demand.
 Clients that send `work.create` must include
 `"follows": null` for ordinary Work. To link a follow-up or revert to landed
 Work, send `"follows": {"work_id": "<landed Work ID>", "kind": "follow_up"}`
-or use `"kind": "revert"`. Links stay on the Machine that filed the Work.
+or use `"kind": "revert"`. Links sync across Machines through the Hub on plan
+protocol v6.

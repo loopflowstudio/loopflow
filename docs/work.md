@@ -348,16 +348,20 @@ contacting GitHub.
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
 - `landed` lists Work whose synced PR merged. Open Work comes first, followed
-  by completed Work (newest completion first), then other undated Work.
-  Work ID breaks ties in descending order. Local PR data can refine `landed_at`
-  without changing the order. Without it, `body` and `merge_commit` are null.
+  by completed Work. Within each group, newest merge first (`merged_at` travels
+  on the synced PR); for completed Work without a synced merge time, completion
+  time stands in, and undated Work comes last. Work ID breaks ties in
+  descending order. `landed_at` reports the synced merge time when known
+  (falling back to completion time, then last update) without needing local PR
+  data. Without local PR data, `body` and `merge_commit` are null.
 - While the answering Machine has a live Workspace for a landed Work, its
   pages appear only in top-level `pages`. After the last Workspace closes,
   `landed[].pages` lists the copies retained on that Machine.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
-- `follow_ups` lists follow-ups and reverts filed on this Machine for the
-  returned landings.
+- `follow_ups` lists follow-ups and reverts filed for the returned landings,
+  synced across Machines through the hub (ordered by arrival on the answering
+  Machine).
 
 To open a result, use the landed row’s `work_id` on the same Machine. Choose
 one of these options and omit the list flags `--limit` and `--after`.
@@ -366,7 +370,8 @@ one of these options and omit the list flags `--limit` and `--after`.
   `landed[].pages[].path`, including `.lf/scratch/`. With `--json` you get
   [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
 - `--pr` prints the PR title, merge commit and time when known, and the body
-  or its status. If the local body is missing or blank, Loopflow consults
+  or its status. Merge time comes from the synced PR when known, even without
+  local PR history; if the local body is missing or blank, Loopflow consults
   GitHub through cached `gh api` reads for `github.com` PRs. With `--json`,
   [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
   `available` with `text`, `empty`, or `unavailable` with a `reason`.
@@ -641,9 +646,9 @@ its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf repo` on the
 laptop and run `lf repo --bind <id>` in the hub's checkout.
 
-Work, tracker links, key-level settings, last published pull requests, comments,
-order, and [memory](#memory) created or edited on either Machine appear on the
-other through the hub. The hub exchanges a **Personal channel** first —
+Work, tracker links, follow-up and revert links, key-level settings, last
+published pull requests, comments, order, and [memory](#memory) created or
+edited on either Machine appear on the other through the hub. The hub exchanges a **Personal channel** first —
 carrying your root `My Work` node, optional Org Areas above repositories,
 portable `--global` settings, personal/org memory, and daily usage rollups — and
 then each bound repository's channel. Create a named area before filing Work
@@ -668,7 +673,8 @@ Hub this Machine.
 ```
 
 `lf work ls` shows a published PR's number and state, with its URL in JSON.
-The hub carries that PR line for Tasks in the shared plan. The line stays
+The hub carries that PR line (including its merge time once merged) and any
+follow-up or revert links for Tasks in the shared plan. The PR line stays
 visible when new work starts and changes when the Task next publishes.
 
 Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
@@ -780,7 +786,8 @@ shared fields:
 - When you name a hub on a Machine that already holds records for a bound
   repository, the first exchange reads the hub first: for any record both hold,
   the hub's copy stands. The joining Machine sends records the hub lacks and
-  fills in the last published PR on Tasks where the hub has yet to learn one.
+  fills in the last published PR (or its merge time) and follow-up links on
+  Tasks where the hub has yet to learn them.
   Areas created separately at the same path use the hub's ID.
   The joining Machine places their children and notes under that ID.
   A Linear issue has the same Task ID on both Machines. From then on the

@@ -34,12 +34,13 @@ Each surface has one role.
 
 The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action.
 
-`WorkSidebarView` puts `ScopeHeader` above the [sidebar index](surfaces.md).
-**All repositories** lists visible repositories (`RepositoryRow`) and their direct
-parents with open children (`WorkSummaryRow`). Inside any repository or parent
-Work scope, **All Work** sits above one recursive outline (`WorkRow`) where any
-Work with open children expands inline or narrows the window scope. The footer
-holds Settings and, at **All repositories**, the set-aside summary.
+`WorkSidebarView` puts `ScopeHeader` above the [sidebar index](surfaces.md#loopflow-desktop).
+At **All repositories**, the header shows selection for the root table. The index lists
+visible repositories (`RepositoryRow`) and one level of branches beneath them
+(`WorkSummaryRow`). A branch is an open Work with open children, regardless
+of tracker kind. Inside a repository or branch, **All Work** sits above one
+recursive outline (`WorkRow`). Any branch can expand inline or become the
+window scope. The footer holds Settings and, at the root, the set-aside summary.
 
 Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
 
@@ -60,18 +61,27 @@ For example, an empty pane can say “No conversation yet.”
 |---|---|---|
 | Top-level codebase | **Repositories** (`Repository`) | ~~Place~~ (collides with `ViewAddress.Place`) |
 | Unit of intent | **Work** | ~~Task~~, ~~Issue~~, ~~Card~~, ~~Wave~~ / ~~Area~~ / ~~Initiative~~ (as Desktop row classes; kept only where CLI or trackers name them) |
-| Active Work being worked on | **Agents** (drawer on Desktop, grid on Mobile; an agent is a Work being worked on, identified by its Work ID — `Run` and `Session` stay details inside it. In Settings and Skill routing, **Agents** also names the harness-and-model definitions Skills route to) | ~~Crew~~, ~~Session Overview~~ |
+| Work activity | **Agents** (Desktop drawer, Mobile grid) | ~~Crew~~, ~~Session Overview~~ |
 | Execution | **Run** | ~~Pipeline~~, ~~Job~~ |
-| Conversation | **Session** | ~~Agent~~ (for a single Session transcript; **Agents** names Work being worked on) |
+| Conversation | **Session** | ~~Agent~~ for a single transcript |
 | Git checkout | **Workspace** | ~~Worktree~~, ~~Checkout~~ (as top-level tab/noun) |
 | Host computer | **Machine** (`This Mac` for local) | ~~Host~~, ~~Node~~ |
 | Run states | **Waiting · Working · Stopped · Idle** | ~~Ready~~, ~~Ready for you~~, ~~Running~~, ~~Working now~~, ~~Moving~~, ~~Not started~~, ~~Busy~~, ~~Blocked~~ |
-| Entry Place | **All repositories** (at root) / **All Work** (inside a scope) | ~~Portfolio~~ (kept only for the `portfolio:` config/wire contract), ~~Ready~~ |
+| Entry Place | **All repositories** (at root) / **All Work** (inside a scope) | ~~Portfolio~~, ~~Ready~~ |
 | Checkpoint routing / Attendance | **Attend** / **Unattend** | ~~Pin~~, ~~Watch~~, ~~Follow~~, ~~Started~~ |
 | Session modes | **Chat · TUI** | ~~Terminal~~ (collides with Shell) |
 | Companion modes | **Brief · Changes · Files · Workflow · Review** | ~~Pages~~ (replaced by unified Review), ~~Page~~ (collides with Place and `lf page`) |
 | On-demand workspace shell | **Shell** | ~~Console~~, ~~Terminal drawer~~ |
 | Open action | **Open** | ~~Page~~ (as row button) |
+
+Each row or tile in **Agents** represents one Work ID. Runs and Sessions
+belong to that Work. In Settings and Skill routing, **Agents** lists
+the harness and model choices for a Skill. **Review** opens compiled `lf page`
+output on both platforms and includes landed Work on Desktop.
+
+Desktop keeps `Portfolio` in internal type names. The `portfolio` configuration
+key and `portfolio.get` / `portfolio.set` refer to Machine-local checkout
+selection, labeled **Repository selection** in Settings.
 
 Cross-platform state predicates belong in Rust on the wire so CLI, Desktop, and Mobile agree on Waiting, Working, Stopped (distinguishing failure from normal stop), Held, non-person waits, and unreachable/unknown Machines. Unknown reach is never evidence of `Idle`.
 
@@ -134,7 +144,7 @@ Desktop keeps checkpoint replies in `WorkStore`. Mobile uses `CheckpointReply` i
 - `CheckpointCard(.interactive)` docks directly above the scoped `Composer` in the owning Work's Session pane with a clean top hairline and zero left stripe. A Work with zero Sessions and an active checkpoint mounts that same framed Session pane beside `Brief`.
 - `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Workflow`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
 - The scoped `Composer` (`72–76 pt` resting height) mounts in the Session pane's footer while Chat is visible, unmounts under TUI (moving the model switcher into the Session header/menu), and is dedicated to steering (for an Area with children and zero Sessions, it docks in the `Brief` pane footer for subtree Steer).
-- `AgentsDrawer` docks below the active Session’s composer or TUI on any open Work with Waiting, Working, or Stopped descendants.
+- `AgentsDrawer` docks below the active Session’s composer or TUI. Each open descendant contributes at most one row, using its most urgent live report (Waiting, failed Stopped, Working, then other Stopped). Idle and cached reports contribute no rows.
 
 ---
 
@@ -159,14 +169,22 @@ an optional Companion target. A file target identifies its Machine and
 Workspace. A review target addresses either a compiled page (`machine`,
 `workspace`, `path`) or a landed Work (`work`). A turn comparison keeps the
 original before and after revisions.
-Each `WorkVisit` pairs that Place with a scope. A missing or ended scope
-resolves to the nearest live scope enclosing the Place, leaving history intact.
+Each `WorkVisit` pairs that Place with a scope. An open Work keeps its existing
+window scope when its last child ends. If the scope itself ends or disappears,
+resolve to the nearest eligible Work on the Place's path or **All repositories**,
+leaving history intact.
 
 - `WorkStore.route` keeps the origin window when it contains the destination.
-  Otherwise it checks `scopePath(for:)` from the nearest live parent Work or
-  Repository out to **All repositories** (`nil`), breaking ties in key order.
+  Otherwise it checks `scopePath(for:)` from the destination Work itself
+  out to **All repositories** (`nil`), breaking ties in key order.
   With no match, the origin or last active window widens to the nearest
   common scope.
+- The **All repositories** crumb opens the root table in the same window.
+  `M` opens the table at the current scope. In the sidebar, `→` enters a scope
+  at the root and expands a branch or steps into it elsewhere. **⌘↓** scopes
+  to the focused repository or branch. The window key monitor handles **⌘↑**
+  to go up one scope and yields both **⌘↑** and `M` to editors, terminals
+  and web views.
 - A scope change records a visit, keeping the Place if it fits or opening
   **All repositories** / **All Work**. Back, Forward and **⌃Tab** restore scope,
   Place, focus, scroll position and table cursor within the window. Reselecting
@@ -193,7 +211,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 | Area | Server response | Guardrail (Do Not Invent) |
 |---|---|---|
 | **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
-| **Portfolio & set aside** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`); Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
+| **Set-aside repositories** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`). Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
 | **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `harness.catalog`, `repo.tracker`. | Use repository rows from **All repositories → Repositories** (`WorkTreeProjection.portfolioRows`). Shared `WorkStore.repositoryUsage` feeds both the Repositories window and `RepositoryRow` sparklines; unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar, and `RepositoryRow` leaves the sparkline empty while loading, failed, or all-zero. |
 | **Checkout membership** | `portfolio.get`, `portfolio.set` (required `machine`, null for local, and `change`). | Send `add` for displayed local checkouts before `manual`. Offer **Remove from this Mac** only for live local `explicitly_added` checkouts in manual mode. When the fleet conclusion is known, preview removal using the remaining current checkouts and reported subtree execution. Keep peer responses out of the local portfolio cache. |
 | **Missing checkouts** | `MachineState.repositories` (`found_at`, verbatim `sentence`), `portfolio.set` with `relocate` or `remove`. | Show one row per reporting Machine in **Setup → Checkouts**, this Mac first. For set-aside repositories, group only `checkout_missing` by Machine in the footer. **Fix or remove** reveals four rows at a time. Offer **Reconnect** (`relocate`) for each path in `found_at`. Exclude local matches from untracked folders. Exclude forgotten (`not_selected`) and deleted temporary (`temporary`) checkouts. Disable **Reconnect**, **Locate…**, and **Remove** on cached rows. |
@@ -220,11 +238,16 @@ After pairing, `MobileDeckView` opens on Waiting beside Work. Inside a Work,
 The scrollable Companion `ModeStrip` sits above the tabs. Shell follows the
 live terminal and stays out of saved reading modes. Tap the grid button or
 active Work title in the header, pinch inward in Chat, or press **⌘O** for
-**Agents** (`SessionOverviewGridView`), which shows conversations under the
-current filter (Idle included). In the Work list, the **Under** picker filters
-by tracker project or untracked parent (**All Work** shows all). Nested readers
-use `MobileSheetContainerView`. Failed reads show dated cached content or a
-`StateView` with recovery actions.
+**Agents** (`SessionOverviewGridView`). Each Work with a conversation gets
+one tile if it matches the repository, status and **Under** filters. Idle
+conversations qualify.
+
+Mobile's **Under** picker lists open tracker projects and untracked parents
+in the selected repository. **Open “flow”** in a Work menu selects the nearest
+such ancestor and its repository, then opens the Work list. **Under → All Work**
+clears the ancestor filter. Both actions preserve the status filter. Nested
+readers use `MobileSheetContainerView`. Failed reads show dated cached content
+or a `StateView` with recovery actions.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
 Runs. Each app supplies the current Run and its own checkpoint navigation.
@@ -357,7 +380,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MobileWorkflowView.swift` | Mode (executed steps and earlier workflows) | `framed` |
 | `Perf.swift` | Performance signposts | `non-view` |
 | `SessionChatContainerView.swift` | Mode (Session Chat transcript and reply receipts) | `not yet` |
-| `SessionOverviewGridView.swift` | Layer (pinch-out **Agents** grid) | `not yet` |
+| `SessionOverviewGridView.swift` | Layer (**Agents** grid, pinch inward in Chat) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
 | `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
 | `TaskListView.swift` | Place (Mobile Work list, pending creations, filters and completion sheets) | `not yet` |

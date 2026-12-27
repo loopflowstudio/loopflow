@@ -464,7 +464,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` on this Machine. Desktop's **All repositories → Repositories** view includes repositories with activity or a current checkout on any Machine. |
+| Repository selection | — | Set [`portfolio` and `repo_root`](#repository-portfolio) in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` on this Machine. Desktop's **All repositories → Repositories** view includes repositories with activity or a current checkout on any Machine. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -781,8 +781,9 @@ lf config get --global portfolio
 #   - /Volumes/work/payments
 ```
 
-`portfolio` and `repo_root` in `~/.lf/config.yaml` control which main checkouts
-this Machine discovers or selects. Manage them in Desktop's
+Desktop calls the `portfolio` setting **Repository selection**. Together with
+`repo_root` in `~/.lf/config.yaml`, it controls which main checkouts this
+Machine discovers or selects. Manage them in Desktop's
 [Go → Repositories](surfaces.md#repositories) window or through
 [`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
 

@@ -821,9 +821,8 @@ struct OffscreenSnapshotHarnessTests {
                     "files": 1, "added": 2, "removed": 1, "missed_reason": NSNull(), "turn": key,
                 ])
                 let interval = try decoder.decode(SessionTurnDiff.self, from: intervalData)
-                let source = ReviewSelection.Source.diff(side: .new, revision: "after")
-                comments.select(path: path, source: source, line: 24, extend: false)
-                comments.select(path: path, source: source, line: 25, extend: true)
+                comments.select(path: path, side: .new, revision: "after", line: 24, extend: false)
+                comments.select(path: path, side: .new, revision: "after", line: 25, extend: true)
                 comments.draft = "Keep the existing color when the Task is waiting."
                 comments.pin(in: try #require(ReviewDiff.parse(rawPatch).files.first))
                 return make([request], interval: interval, patch: patch,
@@ -1199,7 +1198,7 @@ final class WorkWindowSnapshotFixture {
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)
-        comments.selection = ReviewSelection(path: file.path, source: .diff(side: .new, revision: patch.after), first: 4, last: 5)
+        comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
         comments.draft = "Keep the handshake on reconnect."
         comments.pin(in: file)
         await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }

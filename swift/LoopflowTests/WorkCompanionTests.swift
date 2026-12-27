@@ -363,7 +363,7 @@ struct WorkCompanionTests {
         let removed = try #require(patch.rows.firstIndex { $0.old != nil && $0.new == nil })
         let added = removed + 1
         #expect(patch.anchor(at: 0) == nil)
-        comments.select(path: "other.swift", source: .diff(side: .new, revision: "def"), line: 4, extend: false)
+        comments.select(path: "other.swift", side: .new, revision: "def", line: 4, extend: false)
         #expect(patch.selected(by: comments, sent: []).isEmpty)
         patch.anchor(at: removed - 1)?.select(in: comments, extend: false)
         patch.anchor(at: added + 1)?.select(in: comments, extend: true)

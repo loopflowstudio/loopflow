@@ -18,7 +18,8 @@ public extension ReviewFile {
 
 public struct DiffLineAnchor {
     private let path: String
-    private let source: ReviewSelection.Source
+    private let side: ReviewSelection.Side
+    private let revision: String
     let number: Int
 
     public init?(_ row: DiffSurface.Row, path: String, oldPath: String?, before: String, after: String?) {
@@ -26,18 +27,20 @@ public struct DiffLineAnchor {
             guard let after else { return nil }
             number = new
             self.path = path
-            source = .diff(side: .new, revision: after)
+            side = .new
+            revision = after
         } else if let old = row.old {
             number = old
             self.path = oldPath ?? path
-            source = .diff(side: .old, revision: before)
+            side = .old
+            revision = before
         } else {
             return nil
         }
     }
 
     func matches(_ range: ReviewSelection) -> Bool {
-        range.path == path && range.source == source
+        range.matches(path: path, side: side, revision: revision)
     }
 
     func ends(_ range: ReviewSelection) -> Bool {
@@ -49,6 +52,6 @@ public struct DiffLineAnchor {
     }
 
     @MainActor public func select(in comments: ReviewComments, extend: Bool) {
-        comments.select(path: path, source: source, line: number, extend: extend)
+        comments.select(path: path, side: side, revision: revision, line: number, extend: extend)
     }
 }

@@ -196,9 +196,9 @@ struct ThemeCard: View {
                 ForEach(1..<7) { index in Circle().fill(theme.terminal.indexed[index].color).frame(width: 8, height: 8) }
             }
             HStack(spacing: Spacing.xs) {
-                Text("Selected row").foregroundStyle(palette.workSelectedText)
+                Text("Selected row").foregroundStyle(palette.text)
                     .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
-                    .background(palette.workSelectedFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                    .background(palette.selectionFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
                 Text("Run").foregroundStyle(palette.accentText)
                     .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
                     .background(palette.accent, in: RoundedRectangle(cornerRadius: CornerRadius.control))

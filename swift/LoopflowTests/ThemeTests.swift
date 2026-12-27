@@ -442,6 +442,15 @@ struct ThemeTests {
         #expect(store.diagnostics.isEmpty)
     }
 
+    @Test func onlyVisibleTextSelectionInkCanBlockApply() {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        store.editTheme { palette, _ in palette.workSelectedSecondaryText = palette.workSelectedFill }
+        #expect(store.canApply)
+        store.editTheme { palette, _ in palette.workSelectedText = palette.workSelectedFill }
+        #expect(!store.canApply)
+        #expect(store.draftErrors.contains { $0.contains("App selected text") })
+    }
+
     @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         store.editTheme { _, terminal in terminal.foreground = terminal.background }

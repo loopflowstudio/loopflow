@@ -169,7 +169,7 @@ fn rex_bin_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
+fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
     let ambient = rex_bin_dir();
     let program = viewer_bin_dir
         .into_iter()
@@ -178,6 +178,20 @@ pub fn rex_command(viewer_bin_dir: Option<&Path>) -> Command {
         .find(|path| path.is_file())
         .unwrap_or_else(|| "rex".into());
     Command::new(program)
+}
+
+pub fn rex_call(
+    bin_dir: Option<&Path>,
+    server: &str,
+    timeout: &str,
+    method: &str,
+    args: Value,
+) -> Result<Value> {
+    let mut command = rex_command(bin_dir);
+    command.args(["--autostart=false", "--timeout", timeout, "-S", server]);
+    command.args(["api", "call", method, &serde_json::to_string(&args)?]);
+    let output = run_host(command, "Rex").with_context(|| format!("Rex {method}"))?;
+    serde_json::from_str(&output).context("Rex reply is unreadable; outcome is unknown")
 }
 
 pub fn rex_endpoint(server: Option<&str>, viewer_bin_dir: Option<&Path>) -> Result<String> {
@@ -210,21 +224,67 @@ pub struct RexLocation {
     pub block: String,
 }
 
-impl RexLocation {
+/// A Rex terminal belongs to its block even when the window moves.
+/// Native windows can omit REX_SESSION entirely.
+#[derive(Debug)]
+pub(crate) struct RexBlock {
+    pub bin_dir: Option<PathBuf>,
+    pub server: String,
+    pub block: String,
+}
+
+impl RexBlock {
     pub fn current() -> Result<Self> {
+        let block = std::env::var("REX_BLOCK").context("Rex caller block is missing")?;
         let server = match std::env::var("REX_SERVER").ok() {
             Some(server) => server,
             None => caller_server()?.context(
                 "Rex caller server is unavailable from its process ancestry; select it with --server",
             )?,
         };
-        Self {
-            bin_dir: rex_bin_dir(),
+        let bin_dir = rex_bin_dir();
+        let server = rex_endpoint(Some(&server), bin_dir.as_deref())?;
+        Ok(Self {
+            bin_dir,
             server,
-            session: std::env::var("REX_SESSION").context("Rex caller session is missing")?,
-            block: std::env::var("REX_BLOCK").context("Rex caller block is missing")?,
-        }
-        .resolve()
+            block,
+        })
+    }
+
+    pub fn call(&self, method: &str, args: Value) -> Result<Value> {
+        rex_call(self.bin_dir.as_deref(), &self.server, "1s", method, args)
+    }
+
+    pub fn session(&self) -> Result<String> {
+        let resolved = self.call(
+            "target.resolve",
+            serde_json::json!({"kinds":["session"],"queries":[self.block]}),
+        )?;
+        let result = &resolved["results"][0];
+        anyhow::ensure!(
+            result["status"] == "resolved",
+            "Rex block no longer resolves"
+        );
+        Ok(result["target"]["session_id"]
+            .as_str()
+            .context("missing Rex session")?
+            .to_owned())
+    }
+}
+
+impl RexLocation {
+    pub fn current() -> Result<Self> {
+        let block = RexBlock::current()?;
+        let session = match std::env::var("REX_SESSION") {
+            Ok(session) => session,
+            Err(_) => block.session()?,
+        };
+        Ok(Self {
+            bin_dir: block.bin_dir,
+            server: block.server,
+            session,
+            block: block.block,
+        })
     }
 
     pub fn resolve(mut self) -> Result<Self> {

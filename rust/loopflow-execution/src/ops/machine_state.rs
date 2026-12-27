@@ -342,11 +342,30 @@ fn sessions(
     Ok(sessions)
 }
 
+/// Titles need the same status and step, without loading every conversation.
+pub(crate) fn title_standing(
+    store: &SqliteStore,
+    task: &TaskId,
+) -> anyhow::Result<(WorkExecutionStatus, Option<String>)> {
+    let facts = store.work_execution_facts(task.clone())?;
+    let (execution, step) = project_execution(facts, Vec::new())?;
+    Ok((execution.status, step))
+}
+
 fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Result<WorkExecution> {
+    project_execution(facts, sessions).map(|(execution, _)| execution)
+}
+
+fn project_execution(
+    facts: WorkFacts,
+    sessions: Vec<SessionStatus>,
+) -> anyhow::Result<(WorkExecution, Option<String>)> {
+    let mut step = None;
     let primary_run = facts
         .primary
         .map(|primary| -> anyhow::Result<_> {
-            let (state, sentence) = super::run::primary_state(&primary)?;
+            let (state, sentence, name) = super::run::primary_state(&primary)?;
+            step = name;
             let current_step_id = facts
                 .current_step
                 .filter(|(_, stop)| *stop || state == RunState::Running)
@@ -409,19 +428,22 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             (_, None, None) => "Idle here.".into(),
         },
     };
-    Ok(WorkExecution {
-        work_id: WorkId::parse(facts.work.as_str())?,
-        attended: facts.open,
-        auto: facts.auto,
-        status,
-        failed,
-        primary_run: primary_run.map(|(status, _)| status),
-        checkpoints: facts.checkpoints,
-        workspaces,
-        sessions,
-        primary_session_id: facts.primary_session,
-        sentence,
-    })
+    Ok((
+        WorkExecution {
+            work_id: WorkId::parse(facts.work.as_str())?,
+            attended: facts.open,
+            auto: facts.auto,
+            status,
+            failed,
+            primary_run: primary_run.map(|(status, _)| status),
+            checkpoints: facts.checkpoints,
+            workspaces,
+            sessions,
+            primary_session_id: facts.primary_session,
+            sentence,
+        },
+        step,
+    ))
 }
 
 fn work_status(

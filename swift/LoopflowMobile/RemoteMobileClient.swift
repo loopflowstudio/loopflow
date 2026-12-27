@@ -228,17 +228,38 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     static func shellID(task: String) -> String { "mobile-\(task)" }
 
     public func creationContext() async throws -> MobileCreationContext {
+        let works = try await query.works()
+        var missing: [WorkId: RepositoryRegistration] = [:]
+        if let machines = try? await query.machineStates(),
+           case .live(let state) = machines.first(where: { $0.machine == machineID })?.reading {
+            for registration in state.repositories where registration.standing == .checkoutMissing {
+                missing[registration.repositoryId] = registration
+            }
+        }
+
         var repositories: [MobileRepository] = []
-        for work in try await query.works() where work.isRepository && work.ended == nil {
+        for work in works where work.isRepository && work.ended == nil {
+            let name = work.shortName ?? work.title
+            let registration = missing[work.id]
+            let foundAt = registration?.foundAt ?? []
             var path: String?
-            var failure: String?
-            do { path = try await query.repositoryPath(work.id.rawValue) }
-            // A repository this Machine holds no checkout for stays listed with the reason.
-            catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
-            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, path: path, error: failure))
+            var failure = registration?.sentence
+            if foundAt.isEmpty {
+                // Keep the refusal's recovery instructions when there is no local match.
+                do { path = try await query.repositoryPath(work.id.rawValue) }
+                catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
+            }
+            // An existing directory may no longer contain a checkout.
+            repositories.append(MobileRepository(id: work.id, name: name, path: failure == nil ? path : nil,
+                                                 error: failure, foundAt: foundAt))
         }
         return MobileCreationContext(machineID: savedMachine.machineID, name: savedMachine.endpoint.host ?? "Machine",
                                      repositories: repositories)
+    }
+
+    public func reconnect(_ repository: WorkId, at path: String) async throws {
+        let move = RepositoryChange.relocate(repository: repository, path: path)
+        _ = try await change(.repositoriesSet(move, machine: nil), requestID: UUID().uuidString)
     }
 
     public func installedAgents() async throws -> [HarnessDetail] {

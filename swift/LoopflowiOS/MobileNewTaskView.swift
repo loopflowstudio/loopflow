@@ -63,6 +63,9 @@ struct MobileNewTaskView: View {
             .onChange(of: model.agentChoices.isEmpty) { _, empty in
                 if !empty { scroll.scrollTo(edge: .bottom) }
             }
+            .onChange(of: model.selectedRepository?.foundAt) { _, paths in
+                if paths?.isEmpty == false { scroll.scrollTo(edge: .bottom) }
+            }
             .onChange(of: model.error) { _, error in
                 if error != nil { scroll.scrollTo(edge: .bottom) }
             }
@@ -116,7 +119,9 @@ struct MobileNewTaskView: View {
                 }
                 .disabled(model.busy || model.storageUnavailable)
                 .accessibilityHint("Search repositories or refresh destinations on this Machine")
-                if model.draft.repository != nil,
+                if let repository = model.selectedRepository, !repository.foundAt.isEmpty {
+                    MissingCheckoutReconnect(model: model, repository: repository)
+                } else if model.draft.repository != nil,
                    model.selectedRepository.map({ $0.error != nil }) ?? true {
                     Text("The saved repository is unavailable. Choose a destination.")
                         .font(Typography.text)
@@ -141,7 +146,7 @@ struct MobileNewTaskView: View {
     private var actions: some View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
-                ProgressView(model.starting ? "Starting…" : "Loading destinations…")
+                ProgressView(model.starting ? "Starting…" : model.reconnecting ? "Reconnecting…" : "Loading destinations…")
                     .frame(minHeight: HitTarget.touch)
             } else {
                 Button("Create & start") { submit() }

@@ -8,6 +8,7 @@ public struct MobileRepository: Identifiable, Equatable, Sendable {
     public let name: String
     public let path: String?
     public let error: String?
+    public let foundAt: [String]
 }
 
 public struct MobileCreationContext {
@@ -67,7 +68,8 @@ public final class MobileTaskCreation: Identifiable {
     public private(set) var context: MobileCreationContext?
     private var preparing = false
     private var sending: String?
-    public var busy: Bool { preparing || starting }
+    public private(set) var reconnecting = false
+    public var busy: Bool { preparing || starting || reconnecting }
     public var starting: Bool { sending != nil }
     public var instructions: String { sending ?? draft.text }
     public private(set) var agentChoices: [HarnessDetail] = []
@@ -139,6 +141,21 @@ public final class MobileTaskCreation: Identifiable {
         preparing = true
         error = nil
         defer { preparing = false }
+        await reloadContext()
+    }
+
+    public func reconnect(_ repository: WorkId, at path: String) async {
+        guard !busy else { return }
+        reconnecting = true
+        error = nil
+        defer { reconnecting = false }
+        do {
+            try await submissions.client.reconnect(repository, at: path)
+            await reloadContext()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func reloadContext() async {
         do {
             let context = try await submissions.client.creationContext()
             try Task.checkCancellation()
@@ -191,6 +208,13 @@ public final class MobileTaskCreation: Identifiable {
                     draft.text = submission.request
                     guard saveDraft() else { return }
                     submissions.discard(submission.id)
+                }
+                if refusal.checkoutMissing {
+                    await reloadContext()
+                    if error == nil, let selectedRepository, selectedRepository.error == nil {
+                        error = refusal.message
+                    }
+                    return
                 }
                 if refusal.needsAgentChoice {
                     agentChoices = (try? await submissions.client.installedAgents()) ?? []

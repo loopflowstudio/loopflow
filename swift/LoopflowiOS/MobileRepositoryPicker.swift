@@ -16,6 +16,7 @@ struct MobileRepositoryPicker: View {
         let matches = (repositories ?? []).filter {
             query.isEmpty || $0.name.localizedStandardContains(query)
                 || $0.path?.localizedStandardContains(query) == true
+                || $0.foundAt.contains { $0.localizedStandardContains(query) }
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 
         List {
@@ -24,36 +25,20 @@ struct MobileRepositoryPicker: View {
                     .listRowBackground(theme.palette.surface)
             }
             ForEach(matches) { repository in
-                Button {
-                    model.selectRepository(repository.id)
-                    if model.saveDraft() { dismiss() }
-                } label: {
-                    HStack(alignment: .top, spacing: Spacing.md) {
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            Text(repository.name).font(Typography.textStrong)
-                                .foregroundStyle(theme.palette.text)
-                            if let path = repository.path {
-                                Text(path).font(Typography.meta)
-                                    .foregroundStyle(theme.palette.textSecondary)
-                            }
-                            if let error = repository.error {
-                                Label(error, systemImage: "exclamationmark.circle")
-                                    .font(Typography.text).foregroundStyle(theme.palette.warning)
-                            }
+                Group {
+                    if repository.error != nil {
+                        row(repository)
+                    } else {
+                        Button {
+                            model.selectRepository(repository.id)
+                            if model.saveDraft() { dismiss() }
+                        } label: {
+                            row(repository)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        if repository.id == model.draft.repository {
-                            Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
-                                .accessibilityHidden(true)
-                        }
+                        .disabled(model.busy)
+                        .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
                     }
-                    .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, Spacing.xs)
                 }
-                .disabled(repository.error != nil || model.busy)
-                .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
                 .listRowBackground(theme.palette.background)
             }
         }
@@ -92,5 +77,30 @@ struct MobileRepositoryPicker: View {
             }
         }
         .onDisappear { refresh?.cancel() }
+    }
+
+    private func row(_ repository: MobileRepository) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(alignment: .top, spacing: Spacing.md) {
+                Text(repository.name).font(Typography.textStrong)
+                    .foregroundStyle(theme.palette.text)
+                Spacer(minLength: 0)
+                if repository.id == model.draft.repository {
+                    Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let path = repository.path {
+                Text(path).font(Typography.meta)
+                    .foregroundStyle(theme.palette.textSecondary)
+            }
+            if repository.error != nil {
+                MissingCheckoutReconnect(model: model, repository: repository)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+        .contentShape(Rectangle())
+        .padding(.vertical, Spacing.xs)
     }
 }

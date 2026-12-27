@@ -1361,6 +1361,9 @@ fn held_environment(env: &mut BTreeMap<String, String>) {
         }
     }
     env.insert("TERM_PROGRAM".into(), "ghostty".into());
+    // Pi in a Session or Shell can have a remote viewer even without SSH.
+    env.entry("PI_CLIPBOARD_OSC52".into())
+        .or_insert_with(|| "1".into());
 }
 
 fn held_start(

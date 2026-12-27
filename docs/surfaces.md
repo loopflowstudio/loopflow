@@ -1001,9 +1001,16 @@ a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
 Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
 a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
 
-**For Sessions on another Machine**, programs that don't send OSC 52 can
-confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
+On another Machine, **Codex**, **Claude Code**, and **Antigravity** can
+confirm a copy that stays on that Machine's clipboard. Use **Shift-drag**
 then **⌘C** to copy directly to this Mac.
+
+**Pi** and **OpenCode** send copies to this Mac over OSC 52 by default.
+Codex falls back to OSC 52 on headless Linux without a display server.
+Desktop ignores these copies if Ghostty sets `clipboard-write = deny`.
+
+A fresh terminal view skips earlier copies. A reconnect that resumes
+the live stream can deliver copies made during the interruption.
 
 ### Keep reading through a reconnect
 

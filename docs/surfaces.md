@@ -1248,11 +1248,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   that saved the steer remembers its receipt for one day. Resending after
   the Work moves can save a second steer on the new Machine. **Dismiss**
   clears the local copy.
-- **Read while disconnected.** The line above the panels says **Reconnecting**
-  and shows when the visible data was last read, if known. A longer outage
-  shows **Retry**. Chat and Files keep their cached contents. The live tail clears,
-  and Chat disables **Send**, **Steer**, and **Resend** until the link returns.
-  If the last reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
+- **Read while disconnected.** If the paired server restarts or the link drops
+  while Chat or Files is open—or the phone opens while the server is
+  unreachable—the line above the panels says **Reconnecting** and shows when
+  the visible data was last read, if known (with **Retry** during a longer
+  outage). Chat and Files keep their cached contents, clear the live tail,
+  disable **Send**, **Steer**, and **Resend**, and reconnect automatically
+  without tapping **Retry** once the link returns. Backgrounding the app pauses
+  retries until you return. If the paired server is connected but reports the
+  Work’s Machine offline or an error, Chat shows that reason with **Retry**;
+  server refusals such as **Session not found** stop retrying. If the last
+  reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
   **Nothing here says it stopped**.
 - **Read a Session with missing history.** An empty interactive Session opens
   directly above the composer. A running headless Session awaiting its provider

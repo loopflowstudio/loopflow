@@ -226,11 +226,12 @@ pub fn theme(value: Option<&str>) -> Result<ThemeDeclaration> {
     }
     let raw = address.read()?;
     let entries = edit::Setting::catalogued(&address, "theme").entries(&raw)?;
+    let value = raw.get("theme").cloned().unwrap_or(Value::Null);
     Ok(ThemeDeclaration {
-        themes: theme::chosen_files(raw.get("theme").and_then(Value::as_str)),
+        themes: theme::chosen_files(value.as_str()),
         declaration: Declaration {
             key: "theme".into(),
-            value: raw.get("theme").cloned().unwrap_or(Value::Null),
+            value,
             path: address.file.path,
             lifecycle: crate::config::catalog::definition("theme")
                 .expect("theme is catalogued")

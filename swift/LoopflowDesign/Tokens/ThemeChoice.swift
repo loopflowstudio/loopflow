@@ -20,14 +20,4 @@ public enum ThemeChoice: Equatable, Sendable {
         }
         return .pair(light: light, dark: dark)
     }
-
-    /// What to draw in `dark` or light appearance. One name is that theme in either; a name
-    /// `resolve` doesn't know draws Loopflow's own theme for the side.
-    public func theme(dark: Bool, resolve: (String) -> ThemeDefinition?) -> ThemeDefinition {
-        let name: String? = switch self {
-        case .single(let name): name
-        case .pair(let light, let other): dark ? other : light
-        }
-        return name.flatMap(resolve) ?? (dark ? .dark : .light)
-    }
 }

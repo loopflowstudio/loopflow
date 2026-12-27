@@ -6,39 +6,42 @@ import Testing
 
 struct MachineThemeAnswerTests {
     @Test func declarationRequiresFilesAndPreservesTheirContents() throws {
-        var fixture = try loadFixture("theme_declaration.json")
-        let answer = try RawJSON(loadFixtureData("theme_declaration.json")).decode(MachineThemeAnswer.self)
-        #expect(answer.choice == .single("dark"))
-        #expect(answer.library.resolve("dark")?.terminal.background.hex == 0x171924)
-        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(answer.themes)) as? NSArray
-        #expect(encoded == fixture.removeValue(forKey: "themes") as? NSArray)
-        let old = RawJSON(try JSONSerialization.data(withJSONObject: fixture))
+        let data = try loadFixtureData("theme_declaration.json")
+        let answer = try RawJSON(data).decode(MachineThemeAnswer.self)
+        let pair = answer.resolved()
+        #expect(pair.light.terminal.background.hex == 0x171924)
+        #expect(pair.light == pair.dark)
+
+        var fixture = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        let themes = fixture.removeValue(forKey: "themes")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer.themes)) == themes)
+        let old = RawJSON(try JSONEncoder().encode(fixture))
         #expect(throws: DecodingError.self) { try old.decode(MachineThemeAnswer.self) }
     }
 
     @Test func personalOverridesBuiltinsAndBuiltinsOverrideGhostty() throws {
-        let files = [
+        let pair = try resolved("light:Fig,dark:Loopflow Light", [
             ["name": "Fig", "source": "personal", "text": ThemeFile.text(.light)],
             ["name": "Fig", "source": "ghostty", "text": ThemeFile.text(.dark)],
             ["name": "Loopflow Light", "source": "ghostty", "text": ThemeFile.text(.dark)],
-        ]
-        let library = try library(files)
-        #expect(library.resolve("Fig")?.terminal == ThemeDefinition.light.terminal)
-        #expect(library.resolve("Loopflow Light") == .light)
+        ])
+        #expect(pair.light.name == "Fig")
+        #expect(pair.light.terminal == ThemeDefinition.light.terminal)
+        #expect(pair.dark == .light)
     }
 
     @Test func malformedPersonalFileLeavesTheGhosttyFileAvailable() throws {
-        let library = try library([
+        let pair = try resolved("Latte", [
             ["name": "Latte", "source": "personal", "text": "broken"],
             ["name": "Latte", "source": "ghostty", "text": "background=eff1f5\nforeground=4c4f69"]
         ])
-        #expect(library.problems.count == 1)
-        #expect(library.resolve("Latte")?.terminal.background.hex == 0xEFF1F5)
+        #expect(pair.light.terminal.background.hex == 0xEFF1F5)
     }
 
-    private func library(_ files: [[String: String]]) throws -> ThemeLibrary {
+    private func resolved(_ value: String, _ files: [[String: String]]) throws -> (light: ThemeDefinition, dark: ThemeDefinition) {
         var fixture = try loadFixture("theme_declaration.json")
+        fixture["value"] = value
         fixture["themes"] = files
-        return try RawJSON(JSONSerialization.data(withJSONObject: fixture)).decode(MachineThemeAnswer.self).library
+        return try RawJSON(JSONSerialization.data(withJSONObject: fixture)).decode(MachineThemeAnswer.self).resolved()
     }
 }

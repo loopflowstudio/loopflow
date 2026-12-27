@@ -88,13 +88,14 @@ struct MobileControlConnectionTests {
             endpoint: endpoint)
         let changes = PendingChanges(send: { _, _ in nil }, transportReportsLink: true)
         client.reportControlLink(to: changes)
-        #expect(try await client.machineTheme().decode(MachineThemeAnswer.self).file.text == "fixture-theme")
+        _ = try await client.machineTheme()
         #expect(changes.link == .connected)
 
         first.close()
         try await eventually("control closes even with no subscriptions", timeout: .seconds(2)) { changes.link == .blip }
-        #expect(try await client.machineTheme().decode(MachineThemeAnswer.self).file.text == "fixture-theme")
+        _ = try await client.machineTheme()
         #expect(changes.link == .connected)
+        #expect(await next.operations == [.string("config.theme")])
     }
 
     @Test(arguments: [nil, "other-machine"] as [String?])
@@ -128,7 +129,8 @@ struct MobileControlConnectionTests {
         try await eventually("the phone closes the rejected connection", timeout: .seconds(2)) {
             rejected.closed
         }
-        #expect(try await client.machineTheme().decode(MachineThemeAnswer.self).file.text == "fixture-theme")
+        _ = try await client.machineTheme()
+        #expect(await accepted.operations == [.string("config.theme")])
     }
 }
 

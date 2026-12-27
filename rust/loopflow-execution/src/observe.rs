@@ -89,7 +89,7 @@ enum Fact {
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
-    RegularBytes(PathBuf, usize),
+    RegularText(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
     CanonicalPath(PathBuf),
@@ -242,7 +242,7 @@ impl Fact {
             | Self::Directory(path)
             | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::RegularBytes(path, _) | Self::Metadata(path) | Self::CanonicalPath(path) => {
+            Self::RegularText(path, _) | Self::Metadata(path) | Self::CanonicalPath(path) => {
                 Some(stat_stamp(path, true))
             }
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
@@ -301,25 +301,29 @@ impl Fact {
                 paths.sort();
                 Ok(paths)
             })())),
-            Self::Bytes(path, limit) | Self::RegularBytes(path, limit) => {
-                Answer::Bytes(retained((|| {
-                    let regular = matches!(self, Self::RegularBytes(..));
-                    let mut options = std::fs::File::options();
-                    if regular {
-                        // Refuse symlinks at open time and never wait on a substituted FIFO.
-                        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-                    }
-                    let file = options.read(true).open(path)?;
-                    let metadata = file.metadata()?;
-                    if regular && !metadata.is_file() {
-                        return Err(io::Error::from(io::ErrorKind::InvalidInput));
-                    }
-                    let size = metadata.len();
-                    let mut bytes = Vec::new();
-                    file.take(*limit as u64).read_to_end(&mut bytes)?;
-                    Ok((size, bytes))
-                })()))
-            }
+            Self::Bytes(path, limit) => Answer::Bytes(retained((|| {
+                let file = std::fs::File::open(path)?;
+                let size = file.metadata()?.len();
+                let mut bytes = Vec::new();
+                file.take(*limit as u64).read_to_end(&mut bytes)?;
+                Ok((size, bytes))
+            })())),
+            Self::RegularText(path, limit) => Answer::File(retained((|| {
+                // Refuse symlinks at open time and never wait on a substituted FIFO.
+                let file = std::fs::File::options()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                let mut text = String::new();
+                file.take(*limit as u64 + 1).read_to_string(&mut text)?;
+                if text.len() > *limit {
+                    return Err(io::ErrorKind::FileTooLarge.into());
+                }
+                Ok(text)
+            })())),
             Self::Metadata(path) => {
                 let link = std::fs::symlink_metadata(path);
                 let symlink = link.as_ref().is_ok_and(|meta| meta.is_symlink());
@@ -1431,11 +1435,11 @@ pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)
     restored(answer)
 }
 
-pub(crate) fn regular_file_bytes(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    let Answer::Bytes(answer) = read(Fact::RegularBytes(absolute(path), limit)) else {
-        unreachable!("regular file returns bytes")
+pub(crate) fn regular_file_text(path: &Path, limit: usize) -> io::Result<String> {
+    let Answer::File(answer) = read(Fact::RegularText(absolute(path), limit)) else {
+        unreachable!("regular file returns text")
     };
-    restored(answer).map(|(_, bytes)| bytes)
+    restored(answer)
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {

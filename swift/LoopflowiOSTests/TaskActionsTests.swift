@@ -24,7 +24,7 @@ final class TaskActionsTests: XCTestCase {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
                                     attended: attended)
         let feed = TaskFeed(client: server.client())
-        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()

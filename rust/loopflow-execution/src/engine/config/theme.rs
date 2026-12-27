@@ -2,6 +2,8 @@ use crate::observe;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+const MAX_BYTES: usize = 256 * 1024;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -61,7 +63,6 @@ fn names(text: &str) -> Vec<&str> {
 }
 
 fn files(value: &str, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
-    const MAX_BYTES: usize = 256 * 1024;
     let mut names = names(value);
     names.retain(|name| !name.is_empty() && !name.starts_with('.'));
     if names.is_empty() {
@@ -83,14 +84,10 @@ fn files(value: &str, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThem
             let path = entries
                 .iter()
                 .find(|path| path.file_name() == Some(name.as_ref()))?;
-            let bytes = observe::regular_file_bytes(path, MAX_BYTES + 1).ok()?;
-            if bytes.len() > MAX_BYTES {
-                return None;
-            }
             Some(ChosenThemeFile {
                 name: name.to_string(),
                 source,
-                text: String::from_utf8(bytes).ok()?,
+                text: observe::regular_file_text(path, MAX_BYTES).ok()?,
             })
         }));
     }
@@ -149,8 +146,8 @@ mod tests {
         std::os::unix::fs::symlink(&config, dir.join("Link")).unwrap();
         fs::write(dir.join(".hidden"), "hidden").unwrap();
         fs::write(dir.join("Binary"), [0xff]).unwrap();
-        fs::write(dir.join("Max"), vec![b'a'; 256 * 1024]).unwrap();
-        fs::write(dir.join("Huge"), vec![b'a'; 256 * 1024 + 1]).unwrap();
+        fs::write(dir.join("Max"), vec![b'a'; MAX_BYTES]).unwrap();
+        fs::write(dir.join("Huge"), vec![b'a'; MAX_BYTES + 1]).unwrap();
         for name in [
             "../config.yaml",
             config.to_str().unwrap(),
@@ -163,6 +160,6 @@ mod tests {
         ] {
             assert!(files(name, &dir, None).is_empty(), "{name}");
         }
-        assert_eq!(files("Max", &dir, None)[0].text.len(), 256 * 1024);
+        assert_eq!(files("Max", &dir, None)[0].text.len(), MAX_BYTES);
     }
 }

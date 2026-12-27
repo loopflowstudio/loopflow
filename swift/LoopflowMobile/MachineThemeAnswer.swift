@@ -2,19 +2,16 @@ import Foundation
 import Loopflow
 import LoopflowDesign
 
-enum ThemeFileSource: String, Codable, Sendable {
-    case personal, ghostty
-}
-
 struct ChosenThemeFile: Codable, Sendable {
+    enum Source: String, Codable, Sendable { case personal, ghostty }
+
     let name: String
-    let source: ThemeFileSource
+    let source: Source
     let text: String
 }
 
-/// The declaration and the matching files from the paired Machine's folders.
 public struct MachineThemeAnswer: Decodable, Sendable {
-    public let file: ConfigurationFileValue
+    let file: ConfigurationFileValue
     let themes: [ChosenThemeFile]
 
     private enum CodingKeys: CodingKey { case themes }
@@ -25,21 +22,28 @@ public struct MachineThemeAnswer: Decodable, Sendable {
         themes = try fields.decode([ChosenThemeFile].self, forKey: .themes)
     }
 
-    public var choice: ThemeChoice? { file.text.flatMap(ThemeChoice.parse) }
-
-    public var library: ThemeLibrary {
+    public func resolved() -> (light: ThemeDefinition, dark: ThemeDefinition) {
         var library = ThemeLibrary()
         for file in themes {
-            do {
-                let theme = try ThemeFile.parse(Data(file.text.utf8), name: file.name).theme
-                switch file.source {
-                case .personal: library.yours[file.name] = theme
-                case .ghostty: library.ghostty[file.name] = theme
-                }
-            } catch {
-                library.problems.append("\(file.name): \(error.localizedDescription)")
+            guard let theme = try? ThemeFile.parse(Data(file.text.utf8), name: file.name).theme else { continue }
+            switch file.source {
+            case .personal: library.yours[file.name] = theme
+            case .ghostty: library.ghostty[file.name] = theme
             }
         }
-        return library
+
+        func readable(_ name: String) -> ThemeDefinition? {
+            guard let theme = library.resolve(name), theme.readabilityErrors.isEmpty else { return nil }
+            return theme
+        }
+        switch file.text.flatMap(ThemeChoice.parse) {
+        case .single(let name):
+            let theme = readable(name)
+            return (theme ?? .light, theme ?? .dark)
+        case .pair(let light, let dark):
+            return (light.flatMap(readable) ?? .light, dark.flatMap(readable) ?? .dark)
+        case nil:
+            return (.light, .dark)
+        }
     }
 }

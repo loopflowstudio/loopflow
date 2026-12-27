@@ -663,15 +663,17 @@ pointer or scrolling dismisses the hint immediately.
   Scroll elsewhere in TUI to open the matching turn in Chat, or scroll
   to the bottom to follow the latest reply. Switching back to a scrolled-up
   TUI or focusing it keeps your place.
-- Each Session remembers its reading place locally across Desktop
-  restarts (a newer Mac–iPhone handoff still takes precedence; if the saved item
+- Each Session remembers its reading place, unsent draft, local attachments,
+  and unconfirmed or failed steers locally across Desktop quit, crash, and
+  relaunch (a newer Mac–iPhone handoff still takes precedence; if the saved item
   has aged past the loaded tail, Chat opens detached with **Latest**). Primary
   Desktop windows open each Session back in **Chat**; repository windows also
   restore their saved Chat-or-TUI mode. Headless Sessions always
-  open in Chat and still restore their reading place. Expanded rows, draft,
-  attachments, stash, and steer receipts also survive pane zoom, hide, and Work
-  switches. If every Desktop window showing a Chat is minimized or covered,
-  Chat stays connected and draws the newest transcript when you return.
+  open in Chat and still restore their reading place. Expanded rows and stashed
+  drafts stay in memory for the current Desktop session, surviving pane zoom,
+  hide, and Work switches. If every Desktop window showing a Chat is minimized
+  or covered, Chat stays connected and draws the newest transcript when you
+  return.
 - Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**
   in the pane’s **…** menu, **Settings → General**, the **View → Activity**
   menu, **⌘⇧D**, or `v` while reading (the setting applies across Sessions and
@@ -839,7 +841,8 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Quote a reply.** Select a passage and click **Cite in composer**, or choose
   **Cite** from the turn’s context menu for the whole reply. Click the quote
   chip to jump to its source while that turn is loaded.
-- **Park or recall a draft.** **⌘S** stashes text and attachments together.
+- **Park or recall a draft.** **⌘S** stashes text and attachments together in
+  memory for the current Desktop session.
   **Restore stash** swaps the saved draft with whatever you have typed since.
   In an empty composer, `↑` recalls your last sent prompt with the cursor at
   the end, even while the transcript is catching up. Recall requires the full prompt.
@@ -857,15 +860,29 @@ Each completed reference stays editable at the caret and travels as typed.
   row as chips and save when you send.
   Attachments precede your message as file paths for images, fenced text for
   pastes and shell output, and blockquotes for citations.
-- **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
-  immediately until the Machine’s receipt lands (for example,
-  `Saved <steer ID> · "LOO-12" already received it`), with subtle Force Touch
-  confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
-  steers in the Session update live and keep their last receipt during an outage.
-  **Steer failed** shows the Machine’s reason and restores the draft and chips
-  if the composer is empty. For **Delivery unconfirmed**, choose **Resend**
-  to retry with the original request ID, text and delivery mode. Your next
-  draft stays in place. [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
+- **Keep drafts across relaunch.** Draft text and local attachments (quotes,
+  command output, large pastes, and images) save locally on your Mac after a
+  short pause and when you leave the composer, switch away, or quit Desktop.
+  Reopening the Session restores them immediately, even before the Machine
+  reconnects. If Desktop can’t read a Session’s saved draft file, it leaves the
+  file untouched on disk and shows a warning with **Retry** above the
+  transcript: you can keep typing, and sending waits until **Retry** succeeds
+  and merges your new edits with the recovered draft. If a later save fails,
+  Chat shows the warning without blocking typing.
+- **Check delivery.** Submitting saves the steer locally first, then shows quiet
+  **Sending** or **Queueing** status immediately until the Machine’s receipt
+  lands (for example, `Saved <steer ID> · "LOO-12" already received it`), with
+  subtle Force Touch confirmation on supported Macs (skipped under Reduce
+  Motion). If saving the steer locally fails, Chat cancels the send and returns
+  the draft to the composer. The eight newest saved steers in the Session update
+  live and keep their last receipt during an outage, and **Delivery unconfirmed**
+  or **Steer failed** rows survive a Desktop quit or relaunch. **Steer failed**
+  shows the Machine’s reason and restores the draft and chips if the composer is
+  empty (minting a fresh draft ID; if another device already sent that draft,
+  the reason reads `This draft was already sent. Sending it again adds a second
+  message.`). For **Delivery unconfirmed**, choose **Resend** to retry with the
+  original request ID, text and delivery mode. Your next draft stays in place.
+  [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
   recovers a saved steer even after the Task moves. Sending the same text as
   a new message creates a second steer.
 
@@ -976,7 +993,7 @@ ends.
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
 | Stream disconnects or Machine unreachable | **As of** marks the last good rows. The live tail clears and steering pauses. You can keep editing your draft. Desktop reconnects automatically or you can click **Retry**. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
-| Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
+| Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Quitting Desktop before the Machine answers restores the held text and attachments to the composer as a draft. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
@@ -1447,14 +1464,14 @@ steering and switching Work preserve the terminal grid on your Machine.
   and **Send** when an interactive Session is idle). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
-  their last receipt while offline. Text drafts survive panel switches,
-  backgrounding, and app relaunches. An ended headless Session shows
-  **Ended · read-only** and keeps its receipts.
+  their last receipt while offline. Drafts, attachments, and unconfirmed steers
+  survive panel switches, backgrounding, and app relaunches. An ended headless
+  Session shows **Ended · read-only** and keeps its receipts.
 - **Paste or drop images.** Paste screenshots, Photos selections, Safari images,
   or image files into the composer. You can also drag in images on iPhone or iPad.
   The phone uploads each image to the Session’s Machine over Tailscale. While the
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
-  Image chips stay on this device for the current app session.
+  Image chips stay on this device across app relaunches; they don’t travel to Mac.
 - **Keep writing after you send.** Send “Run the tests” and start typing
   “Check the logs.” If the Machine rejects the first message, the second
   stays editable. You can copy the first from **Steer failed** until you tap
@@ -1591,21 +1608,40 @@ Mac is drafting (38 chars) · Continue here
 ```
 
 Tap **Continue here** to move the text into the phone’s composer. If it already
-contains text, Chat asks before replacing it. The Mac clears its confirmed
-copy if you haven’t edited it, even if the phone sends it before the Mac wakes.
-Attachments and stashed drafts stay on their device.
+contains text, Chat asks before replacing it. Attachments and stashed drafts
+stay on their device.
+
+Each shared draft carries a draft ID across devices and uses that ID when
+sending, so the owning Machine’s steer receipt prevents double-sending even
+across app relaunches and server restarts:
+
+- Start a draft on Mac with a quoted reply attached, quit Desktop (**⌘Q**), tap
+  **Continue here** on iPhone, and send—even if the Machine server restarts
+  before you reopen Desktop. When Desktop reconnects, it clears the sent text,
+  keeps the local quote chip, and shows `This draft was already sent.` The
+  message appears in the transcript once.
+- If you made unconfirmed local edits on Mac (or edited a claimed copy while
+  offline on iPhone) after an earlier version of that draft was sent, Chat keeps
+  your edited text under a fresh draft ID and shows `An earlier version of this
+  draft was already sent.` so sending it is an explicit second message.
+- If two devices hold the same draft across a server restart while one is
+  offline and the second tries to send after the first succeeds, the Machine
+  refuses the duplicate send and Chat shows `This draft was already sent.
+  Sending it again adds a second message.` (restoring the draft under a fresh ID
+  if the composer is empty).
 
 An ended headless Session stays read-only. You can read its transcript and any
 catch-up summary, but can no longer share a draft or send a reading handoff.
 
 Each Session has one shared draft. Typing saves it after a short pause, and
 sending or emptying the composer clears it immediately. Other devices see the
-holder and character count until they claim it. The owning Machine keeps drafts
-and handoffs in memory and prunes them on writes after 24 idle hours. Requests
-follow Work when it moves Machines, but its saved position and draft stay on
-the previous Machine. Local composer text survives a disconnect or server
-restart. Desktop, iPhone, and the Machine server need compatible protocol
-versions for Chat and steers.
+holder and character count until they claim it. The owning Machine keeps live
+drafts and handoffs in memory and prunes them on writes after 24 idle hours;
+after a server restart, whichever device reconnects first re-syncs and holds an
+unsent draft while saved steer receipts continue to fence already-sent draft
+IDs. Requests follow Work when it moves Machines, but its saved position and
+draft stay on the previous Machine. Desktop, iPhone, and the Machine server need
+compatible protocol versions for Chat and steers.
 
 After a disconnect, Mac sleep, or iPhone suspend, Chat counts committed activity
 past the last received item. A relaunched iPhone uses its cached transcript and

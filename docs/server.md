@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 40 requires an exact match
-(`x-revision: 40`, `x-min-revision: 40`). Older clients receive `incompatible`.
+servers together. Protocol revision 41 requires an exact match
+(`x-revision: 41`, `x-min-revision: 41`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -378,7 +378,8 @@ alone follows the current owner.
 
 Retry through the same gateway. Both Machines must have been upgraded
 before the original send and still have their receipts. Changing any
-`steer.send` field under the same key returns `invalid`. Wrapping the same
+`steer.send` field under the same key returns `invalid` with `data.reason` set
+to `"idempotency_conflict"`. Wrapping the same
 saved steer in `performance.write` adds work counts to the reply. A fresh
 key sends a second instruction, even with identical text.
 
@@ -388,6 +389,52 @@ same way. A refusal on a later connection cannot rule out an earlier save.
 
 With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
 peer reply and stops. Check the Task or Session before sending again.
+
+#### Draft identity and sent-draft fencing
+
+Each shared Session draft carries a client-generated `id` (1–128 UTF-8 bytes)
+on `SessionDraft` and preserves that `id` across `session.draft.claim`.
+`session.draft.set` and `session.reading.handoff` require a nullable `draft_id`
+key: non-null whenever draft text is non-empty, and `null` when clearing or
+omitting draft text. Clients send the draft by passing its `draft_id` as the
+`steer.send` envelope `idempotency_key`.
+
+Once `steer.send` is admitted under that key, the owning Machine clears any
+live draft with the matching `id` and rejects later `session.draft.set` or
+`session.reading.handoff` calls for that `draft_id` with `conflict` and
+`data.reason = "draft_sent"`, even after a server restart:
+
+```json
+{
+  "type": "request",
+  "id": "ds-1",
+  "idempotency_key": null,
+  "operation": {
+    "kind": "session.draft.set",
+    "session_id": "session_21fe0000000000000000000000000001",
+    "work_id": "task_00000000000040008000000000000015",
+    "seat": { "id": "seat_mac_1", "device": "Mac" },
+    "draft_id": "019a0000-0000-7000-8000-000000000001",
+    "text": "Keep the retry cap at 60s.",
+    "machine": null
+  }
+}
+```
+
+```json
+{
+  "type": "error",
+  "id": "ds-1",
+  "code": "conflict",
+  "message": "This draft was already sent.",
+  "data": { "reason": "draft_sent" },
+  "revisions": null
+}
+```
+
+Attempting `steer.send` from another seat under the same `draft_id` either
+replays an identical request or returns `invalid` with
+`data.reason = "idempotency_conflict"`.
 
 #### Attend example
 

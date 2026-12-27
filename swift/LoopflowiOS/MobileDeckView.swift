@@ -343,8 +343,10 @@ struct MobileDeckView: View {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             prepareWorkList(scope: nil)
-            // Mount the root directly so a pop cannot restore its old scroll offset.
-            deck.jumpToAgents(replacingWorkNavigation: wasScoped && !feed.shown(in: nil).agents.isEmpty)
+            let agents = feed.shown(in: nil).agents
+            let hasActiveTile = agents.contains { $0.id.rawValue == deck.task?.id }
+            // A fresh root avoids a pop restoring its offset and puts the heading at the top.
+            deck.jumpToAgents(replacingWorkNavigation: !agents.isEmpty && (wasScoped || !hasActiveTile))
         }
         rest(.list)
     }

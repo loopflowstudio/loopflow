@@ -519,9 +519,14 @@ final class SessionChatTests: XCTestCase {
         let root = fixture.root
         let reading = fixture.feed.reading
         try await capture(root.scene(.dark), name: "work-chat") { window in
-            try await Self.until { fixture.feed.reading > reading }
-            var bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
-            var navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+            func workBar(titled title: String) -> UINavigationBar? {
+                window.firstView(UINavigationBar.self) {
+                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
+                }
+            }
+            try await Self.until {
+                fixture.feed.reading > reading && fixture.feed.shown(in: nil).agents.count == 1
+            }
             let first = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
             let list = try XCTUnwrap(window.firstView(UICollectionView.self))
             let foldedRows = list.indexPathsForVisibleItems.count
@@ -531,7 +536,8 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { list.indexPathsForVisibleItems.count == foldedRows + 1 }
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
             XCTAssertFalse(root.deck.agentsExpanded)
-            try await Self.until { first.isLive && bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+            try await Self.until { first.isLive && workBar(titled: "fixture") != nil }
+            let bar = try XCTUnwrap(workBar(titled: "fixture"))
             let subscriptions = await fixture.server.transcriptSubscriptions
             root.deck.drag(deltaX: 300, width: 390)
             root.deck.endDrag(predictedRemainingX: 0, width: 390)
@@ -540,9 +546,7 @@ final class SessionChatTests: XCTestCase {
             root.deck.rest(on: .chat)
             let workspace = try root.inspect().find(TaskWorkspaceView.self)
             try workspace.find(button: fixture.task.title).tap()
-            try await Self.until { window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil }
-            bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
-            navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+            try await Self.until { workBar(titled: "All repositories") != nil }
             let fromTitle = try root.inspect().find(AgentsGrid.self)
             XCTAssertNoThrow(try fromTitle.find(button: fixture.task.title))
             try fromTitle.find(button: "Agents").tap()
@@ -559,17 +563,25 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(root.deck.resting, .list)
             let after = await fixture.server.transcriptSubscriptions
             XCTAssertEqual(after, subscriptions)
-            try root.inspect().find(button: "fixture").tap()
-            try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+            // Drive the next push only after the root's expanded rows have mounted.
+            try await Self.until {
+                guard let navigation = workBar(titled: "All repositories")?.delegate as? UINavigationController,
+                      let list = navigation.view.firstView(UICollectionView.self) else { return false }
+                return list.numberOfSections > 0 && list.numberOfItems(inSection: 0) == 2
+            }
+            let workList = try root.inspect().find(TaskListView.self, where: { try $0.actualView().scope == nil })
+            try workList.find(button: "fixture").tap()
+            try await Self.until { workBar(titled: "fixture") != nil }
             XCTAssertFalse(root.deck.agentsExpanded)
+            let navigation = try XCTUnwrap(workBar(titled: "fixture")?.delegate as? UINavigationController)
             navigation.popViewController(animated: true)
-            try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
+            try await Self.until { workBar(titled: "All repositories") != nil }
             let afterBack = try root.inspect().find(AgentsGrid.self)
             XCTAssertThrowsError(try afterBack.find(button: fixture.task.title))
             try afterBack.find(button: "Agents").tap()
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
             XCTAssertEqual(root.deck.resting, .chat)
-            try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+            try await Self.until { workBar(titled: "fixture") != nil }
             XCTAssertThrowsError(try workspace.find(TerminalView.self))
         }
     }
@@ -681,22 +693,49 @@ final class SessionChatTests: XCTestCase {
         for working in [true, false] {
             let root = try await agentsDeck(working: working)
             root.feed.filter = working ? .working : .idle
-            XCTAssertEqual(root.feed.shown(in: nil).agents.isEmpty, !working)
+            let fleet = root.feed.shown(in: nil).agents.map(\.id)
+            XCTAssertEqual(fleet.isEmpty, !working)
             let idle = try XCTUnwrap(root.feed.row(WorkId(HeldServer.task(3))))
             root.deck.select(MobileTask(idle))
             XCTAssertEqual(root.deck.resting, .companion)
+            let reading = root.feed.reading
             try await capture(root.scene(.light), name: working ? "work-agents-heading" : "work-no-agents") { window in
-                let list = try XCTUnwrap(window.firstView(UICollectionView.self))
+                // The scene restarts Work observation on mount. Use its live reading.
+                try await Self.until {
+                    root.feed.reading > reading && root.feed.shown(in: nil).agents.map(\.id) == fleet
+                        && window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar) != nil
+                }
+                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self, matching: Self.isRootWorkBar))
+                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+                let list = try XCTUnwrap(navigation.view.firstView(UICollectionView.self))
                 let first = IndexPath(item: 0, section: 0)
+                try await Self.until { list.indexPathsForVisibleItems.contains(first) }
                 list.setContentOffset(CGPoint(x: 0, y: 700), animated: false)
                 list.layoutIfNeeded()
                 XCTAssertFalse(list.indexPathsForVisibleItems.contains(first))
                 let offset = list.contentOffset.y
                 let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
                 workspace.showAgents()
-                try await Self.until { abs(list.convert(list.bounds, to: window).midX - window.bounds.midX) < 1 }
+                if working { XCTAssertEqual(root.deck.workNavigationRevision, root.deck.agentsJump) }
+                @MainActor func arrivingList() -> UICollectionView? {
+                    let arrived = window.firstView(UINavigationBar.self) {
+                        (working ? $0 !== bar : $0 === bar) && Self.isRootWorkBar($0)
+                    }
+                    let controller = arrived?.delegate as? UINavigationController
+                    return controller?.view.firstView(UICollectionView.self)
+                }
+                try await Self.until {
+                    guard let presented = arrivingList()?.layer.presentation() else { return false }
+                    let frame = presented.convert(presented.bounds, to: window.layer.presentation())
+                    return abs(frame.midX - window.bounds.midX) < 1
+                }
                 if working {
-                    try await Self.until { list.indexPathsForVisibleItems.contains(first) }
+                    let expandedRows = 1 + (fleet.count + 1) / 2
+                    try await Self.until {
+                        guard let arrived = arrivingList(), arrived.numberOfSections > 0 else { return false }
+                        return arrived.numberOfItems(inSection: 0) == expandedRows
+                            && arrived.indexPathsForVisibleItems.contains(first)
+                    }
                 } else {
                     XCTAssertEqual(list.contentOffset.y, offset)
                 }

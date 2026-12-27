@@ -167,6 +167,12 @@ public final class ReviewComments {
     public var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
     public var draft = ""
 
+    public var noteRanges: [ReviewSelection] {
+        var ranges = items.compactMap(\.original)
+        if let selection { ranges.append(selection) }
+        return ranges
+    }
+
     // Only one build of a path can contribute to the pending reply.
     private struct PageState {
         let buildID: String

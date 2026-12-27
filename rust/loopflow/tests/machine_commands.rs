@@ -12383,7 +12383,7 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
     fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
     fs::write(
         plan.local_path.join(".lf/graphs/notes.yaml"),
-        "- interactive: demo\n",
+        "- checkpoint: review\n",
     )
     .unwrap();
     git(&plan.local_path, &["add", ".lf/graphs/notes.yaml"]);
@@ -12431,6 +12431,10 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
     );
     assert_eq!(fs::read(pod.join(".lf/scratch/shot.png")).unwrap(), binary);
 
+    // Admission can return before the Run parks. Give-back should read settled
+    // state, and this Flow needs no provider or Session startup to get there.
+    wait_for_parked_breakpoint(&plan.remote, &home.join("loopflow.db"), &task);
+
     fs::remove_file(pod.join(".lf/scratch/shot.png")).unwrap();
     fs::write(pod.join(".lf/scratch/plan.md"), "from rental").unwrap();
     fs::write(pod.join(".lf/scratch/review.html"), "<p>Rental review</p>").unwrap();
@@ -12462,9 +12466,10 @@ esac
     std::os::unix::fs::symlink(laptop.join("outside"), &review).unwrap();
     let refused = end();
     assert!(!refused.status.success(), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("checkout notes could not be copied"),
-        "{refused:?}"
+        stderr.contains(&format!("scratch path {} is not a file", review.display())),
+        "{stderr}"
     );
     assert_eq!(
         plan.local.rental(&rental).unwrap().state,

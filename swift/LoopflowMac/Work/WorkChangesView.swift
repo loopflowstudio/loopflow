@@ -31,40 +31,31 @@ struct CompanionPatch: Sendable {
         self.snapshot = snapshot
         let file = ReviewDiff.parse(snapshot.patch).files.first
         self.file = file
-        func row(_ line: ReviewLine) -> DiffSurface.Row {
-            .init(old: line.old, new: line.new, text: line.text)
-        }
-        let rows = (file?.blocks ?? []).flatMap { block -> [DiffSurface.Row] in
-            switch block {
-            case .hunk(let header): [.init(old: nil, new: nil, text: header)]
-            case .context(let line): [row(line)]
-            case .change(let change): change.removed.map(row) + change.added.map(row)
-            case .moved(let move): move.lines.map(row)
-            }
-        }
+        let rows = file?.rows ?? []
         self.rows = rows
         hunks = rows.indices.filter { rows[$0].isHunk }
         maximum = rows.reduce(0) { max($0, $1.old ?? 0, $1.new ?? 0) }
     }
 
+    private var path: String { snapshot.path ?? file?.path ?? "" }
     var after: String { snapshot.headCommit ?? "working tree" }
 
     func source(at index: Int?) -> (path: String, line: Int?, revision: String?) {
         let row = index.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
         let old = file?.status == .deleted || (row?.old != nil && row?.new == nil)
-        let path = snapshot.path ?? file?.path ?? ""
         let span = row.flatMap { $0.isHunk ? ReviewDiff.hunkSpan($0.text) : nil }
         if old { return (file?.oldPath ?? path, row?.old ?? span?.old, snapshot.baseCommit) }
         return (path, row?.new ?? span?.new, snapshot.headCommit)
     }
 
-    @MainActor func select(_ index: Int, path: String, comments: ReviewComments, extend: Bool) {
-        let row = rows[index]
-        guard let number = row.new ?? row.old else { return }
-        let source = ReviewSelection.Source.diff(side: row.new == nil ? .old : .new,
-                                                 revision: row.new == nil ? snapshot.baseCommit : after)
-        let selectedPath = row.new == nil ? file?.oldPath ?? path : path
-        comments.select(path: selectedPath, source: source, line: number, extend: extend)
+    func anchor(at index: Int) -> DiffLineAnchor? {
+        DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
+    }
+
+    @MainActor func selected(by comments: ReviewComments) -> Set<Int> {
+        let ranges = comments.noteRanges
+        guard !ranges.isEmpty else { return [] }
+        return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })
     }
 }
 
@@ -175,10 +166,11 @@ struct WorkChangesView: View {
                 if value.snapshot.binary || value.file?.status == .binary { StateView("Binary file") }
                 else if value.rows.isEmpty { StateView("No text changes") }
                 else {
-                    DiffSurface(rows: value.rows, maximum: value.maximum, selected: companion.diff.row) { index in
+                    DiffSurface(rows: value.rows, maximum: value.maximum, cursor: companion.diff.row,
+                                selected: value.selected(by: comments)) { index in
                         navigating = true
                         companion.diff.row = index
-                        value.select(index, path: path, comments: comments, extend: NSEvent.modifierFlags.contains(.shift))
+                        value.anchor(at: index)?.select(in: comments, extend: NSEvent.modifierFlags.contains(.shift))
                     }
                     .focusable()
                     .focusEffectDisabled()

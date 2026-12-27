@@ -14,6 +14,7 @@ struct WorkAgentsDrawer: View {
             let execution = report.value
             let place = ViewAddress.Place.work(execution.workId)
             return AgentRow(tree.title(for: place), mark: execution.statusMark, sentence: execution.sentence,
+                           harness: execution.agent?.label,
                            machine: report.machine == window.store.localMachineId ? nil : window.store.machineName(report.machine)) {
                 window.navigate(to: .init(place: place))
             }

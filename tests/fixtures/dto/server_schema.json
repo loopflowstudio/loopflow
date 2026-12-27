@@ -7777,6 +7777,7 @@
             ],
             "works": [
               {
+                "agent": null,
                 "attended": false,
                 "auto": false,
                 "checkpoints": [
@@ -18685,6 +18686,33 @@
       ],
       "type": "object"
     },
+    "WorkAgent": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "harness",
+        "model",
+        "label"
+      ],
+      "type": "object"
+    },
     "WorkAttendance": {
       "additionalProperties": false,
       "description": "What `work.attend` answers: the Machine that was changed and what it now\nshows. The envelope's `revisions` say what a reading must have seen.",
@@ -18813,6 +18841,17 @@
     "WorkExecution": {
       "additionalProperties": false,
       "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The live agent running the primary Run's current step on this Machine while this Work is working."
+        },
         "attended": {
           "description": "Attending routes checkpoints to the person on this Machine.",
           "type": "boolean"
@@ -18881,6 +18920,7 @@
         "status",
         "failed",
         "primary_run",
+        "agent",
         "checkpoints",
         "workspaces",
         "sessions",
@@ -20478,6 +20518,7 @@
           },
           "x-result-example": {
             "execution": {
+              "agent": null,
               "attended": true,
               "auto": false,
               "checkpoints": [],
@@ -20558,6 +20599,7 @@
           },
           "x-result-example": {
             "execution": {
+              "agent": null,
               "attended": false,
               "auto": false,
               "checkpoints": [],

@@ -172,8 +172,6 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
     /// The file's lines as this patch reads them; a file marked viewed stays
     /// viewed until this changes. Equal only within one run of the app.
     public let fingerprint: Int
-    /// The rows the stream draws for it at most: one per line and hunk.
-    public let rows: Int
     public var id: String { path }
 
     public init(path: String, oldPath: String?, status: Status, blocks: [ReviewBlock]) {
@@ -181,19 +179,16 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
         self.oldPath = oldPath
         self.status = status
         self.blocks = blocks
-        var additions = 0, deletions = 0, rows = 1
+        var additions = 0, deletions = 0
         var hasher = Hasher()
         hasher.combine(status)
-        for block in blocks { if case .hunk = block { rows += 1 } }
-        for line in Self.lines(blocks) {
+        for line in blocks.lazy.flatMap(\.lines) {
             if line.kind == .added { additions += 1 } else if line.kind == .removed { deletions += 1 }
-            rows += 1
             hasher.combine(line.kind)
             hasher.combine(line.text)
         }
         self.additions = additions
         self.deletions = deletions
-        self.rows = rows
         fingerprint = hasher.finalize()
     }
 
@@ -217,18 +212,7 @@ public struct ReviewFile: Equatable, Sendable, Identifiable {
     public var stops: [String] { blocks.filter(\.isStop).map { $0.id(in: path) } }
 
     /// Every line the patch shows for this file, context included.
-    public var lines: [ReviewLine] { Self.lines(blocks) }
-
-    private static func lines(_ blocks: [ReviewBlock]) -> [ReviewLine] {
-        blocks.flatMap { block -> [ReviewLine] in
-            switch block {
-            case .context(let line): [line]
-            case .change(let change): change.removed + change.added
-            case .moved(let move): move.lines
-            case .hunk: []
-            }
-        }
-    }
+    public var lines: [ReviewLine] { blocks.flatMap(\.lines) }
 
     /// What each hunk header skips, by block index: the unchanged lines between
     /// the last line shown above it and its first, and the declaration git names.
@@ -304,6 +288,15 @@ public enum ReviewBlock: Equatable, Sendable {
     case change(ReviewChange)
     case moved(ReviewMove)
 
+    var lines: [ReviewLine] {
+        switch self {
+        case .context(let line): [line]
+        case .change(let change): change.removed + change.added
+        case .moved(let move): move.lines
+        case .hunk: []
+        }
+    }
+
     /// The block's row in a stream; a change's and a move's are their stops.
     public func id(in path: String) -> String {
         switch self {
@@ -328,6 +321,7 @@ public struct ReviewLine: Equatable, Sendable {
     public let text: String
     public let old: Int?
     public let new: Int?
+    fileprivate(set) var segments: [ReviewSegment]?
 
     public init(kind: Kind, text: String, old: Int?, new: Int?) {
         self.kind = kind
@@ -380,17 +374,20 @@ public struct ReviewChange: Equatable, Sendable {
     public let id: String
     public let removed: [ReviewLine]
     public let added: [ReviewLine]
-    /// Removed and added lines side by side; a modified line pairs with its
-    /// replacement and carries word-level emphasis, a pure addition or removal
-    /// stands alone. Found once, where the patch is parsed, since the stream
-    /// lists every change's rows each time it is drawn.
-    public let pairs: [ReviewPair]
 
     public init(id: String, removed: [ReviewLine], added: [ReviewLine]) {
         self.id = id
+        var removed = removed
+        var added = added
+        // Compare only paired lines, once at parse time. The patch still reads removals first.
+        for index in 0..<min(removed.count, added.count) {
+            if let (old, new) = ReviewSegment.edit(removed[index].text, added[index].text) {
+                removed[index].segments = old
+                added[index].segments = new
+            }
+        }
         self.removed = removed
         self.added = added
-        pairs = ReviewPair.align(removed, added)
     }
 
     /// Each of a change's lines is a row of its own; the first carries the change's id.
@@ -398,32 +395,6 @@ public struct ReviewChange: Equatable, Sendable {
 
     /// Whether `id` names one of this change's rows.
     public func hasRow(_ id: String) -> Bool { id == self.id || id.hasPrefix(self.id + "+") }
-}
-
-public struct ReviewPair: Equatable, Sendable {
-    public let removed: ReviewLine?
-    public let added: ReviewLine?
-    /// Word-level segments for each side when the two lines are one edit.
-    public let removedSegments: [ReviewSegment]?
-    public let addedSegments: [ReviewSegment]?
-
-    public init(removed: ReviewLine?, added: ReviewLine?, removedSegments: [ReviewSegment]?, addedSegments: [ReviewSegment]?) {
-        self.removed = removed
-        self.added = added
-        self.removedSegments = removedSegments
-        self.addedSegments = addedSegments
-    }
-
-    public static func align(_ removed: [ReviewLine], _ added: [ReviewLine]) -> [ReviewPair] {
-        (0..<max(removed.count, added.count)).map { index in
-            let old = removed.indices.contains(index) ? removed[index] : nil
-            let new = added.indices.contains(index) ? added[index] : nil
-            guard let old, let new, let (left, right) = ReviewSegment.edit(old.text, new.text) else {
-                return ReviewPair(removed: old, added: new, removedSegments: nil, addedSegments: nil)
-            }
-            return ReviewPair(removed: old, added: new, removedSegments: left, addedSegments: right)
-        }
-    }
 }
 
 /// A run of text and whether it is the part that changed.
@@ -540,8 +511,6 @@ public struct ReviewMove: Equatable, Sendable {
     /// Lines whose content changed beyond indentation.
     public let changedLines: Int
 
-    public var pairs: [ReviewPair] { ReviewPair.align(original, lines) }
-
     /// Shorter runs match too easily: a closing brace or blank line is not a move.
     public static let minimumLines = 3
 
@@ -563,9 +532,9 @@ public struct ReviewMove: Equatable, Sendable {
             additions.remove(at: match.offset)
             let (destinationIndex, destination) = match.element
             let new = destination.added
-            let changed = ReviewPair.align(old, new).filter {
-                $0.removed?.text.trimmingCharacters(in: .whitespaces) != $0.added?.text.trimmingCharacters(in: .whitespaces)
-            }.count
+            let changed = abs(old.count - new.count) + zip(old, new).count { left, right in
+                left.text.trimmingCharacters(in: .whitespaces) != right.text.trimmingCharacters(in: .whitespaces)
+            }
             let from = old.first?.old ?? 0, to = new.first?.new ?? 0
             blocks[sourceIndex] = .moved(ReviewMove(id: source.id, end: .source, counterpart: destination.id,
                                                     lines: old, original: old, from: from, to: to, changedLines: changed))

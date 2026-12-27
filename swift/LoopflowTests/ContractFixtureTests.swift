@@ -176,6 +176,7 @@ struct ContractFixtureTests {
         let work = try #require(overlay.works.first)
         #expect(work.status == .waiting && !work.attended && !work.failed)
         #expect(work.primaryRun?.state == .waiting)
+        #expect(work.agent == nil)
         #expect(work.checkpoints.first?.runStepId == work.primaryRun?.currentStepId)
         #expect(work.workspaces.first?.workId == work.workId)
         #expect(work.sentence == "Waiting for review.")
@@ -254,6 +255,11 @@ struct ContractFixtureTests {
     @Test func attendanceNamesTheMachineItChanged() throws {
         let attendance = try check(WorkAttendance.self, "work_attendance")
         #expect(attendance.machineId == "00000000-0000-4000-8000-000000000009")
+        let agent = try #require(attendance.execution.agent)
+        #expect(attendance.execution.sessions.contains { $0.id == agent.sessionId })
+        #expect(agent.harness == "codex")
+        #expect(agent.model == "gpt-6.2-sol")
+        #expect(agent.label == "Codex · gpt-6.2-sol")
     }
 
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {

@@ -25,7 +25,7 @@ pub use harness_models::{
 };
 pub use machine_state::{
     DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,
-    RepositoryRegistration, SetAside, WorkAttendance, WorkAutoChange, WorkExecution,
+    RepositoryRegistration, SetAside, WorkAgent, WorkAttendance, WorkAutoChange, WorkExecution,
     WorkExecutionStatus,
 };
 pub use run::{

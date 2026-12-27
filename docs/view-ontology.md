@@ -227,27 +227,35 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 
 **Strictly shared across platforms:**
 - Canonical nouns (`Repositories`, `Work`, `Agents`, `Review`, plus `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
+- `WorkScopes.canScope` admits open repositories and open Work with open children. **Agents** includes live Waiting, Working and Stopped Work, even without a Session.
 - Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
 - [Typography](../DESIGN.md#mac-type-ramp) and tone. Reserve `Old Standard TT` for full-canvas editorial views and Desktop Repository titles (`PlaceTitle`). Use Atkinson semibold `headerTitle` in `WindowHeader`, a quiet `MetaLine` in the docked `Brief`, Atkinson with `.monospacedDigit()` for counts and Spline Sans Mono for machine bytes. Waiting is amber and Working is a hollow neutral mark.
 
 ### Mobile interaction & frame
 
-After pairing, `MobileDeckView` opens on Waiting beside Work. Inside a Work,
-`DeckTabBar` switches full-bleed panels with a neutral selection underline.
-The scrollable Companion `ModeStrip` sits above the tabs. Shell follows the
-live terminal and stays out of saved reading modes. Tap the grid button or
-active Work title in the header, pinch inward in Chat, or press **⌘O** for
-**Agents** (`SessionOverviewGridView`). Each Work with a conversation gets
-one tile if it matches the repository, status and **Under** filters. Idle
-conversations qualify.
+After pairing, `MobileDeckView` opens on **Waiting** beside **Work**. Its
+`NavigationStack` follows the ancestors of one saved scope (`@AppStorage("scope")`).
+Opening Work sets that scope to `nearestScope`, so a leaf shows its siblings
+and a parent shows its children.
 
-Mobile's **Under** picker lists open tracker projects and untracked parents
-in the selected repository. **Open “flow”** in a Work menu selects the nearest
-such ancestor and its repository, then opens the Work list. **Under → All Work**
-clears the ancestor filter. Both actions preserve the status filter. Nested
-readers use `MobileSheetContainerView`. Failed reads show dated cached content
-or a `StateView` with recovery actions.
+- **Browse.** `MobileWorkTree` lists visible repositories at the root and direct
+  open children elsewhere, in `work.ls` order. Parent rows show a semibold title,
+  the strongest live status in the subtree (including failure), the open
+  descendant count and a chevron. Tap the row to step in or the scope title to
+  open the parent.
+- **Filter or search.** `TaskFeed` lists matching descendants. All results open
+  directly, without counts or chevrons.
+- **Agents.** `AgentsGrid` shows live descendants above the list, most pressing
+  first. The root includes live repositories. Hide the grid and heading during
+  search or when no tiles qualify. Status filters leave the grid visible.
+
+Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
+with a neutral selection underline. The scrollable Companion `ModeStrip` sits
+above the tabs. **Shell** follows the live terminal and stays out of saved
+reading modes. Nested readers use `MobileSheetContainerView`. Failed reads
+show dated cached content or a `StateView` with recovery actions. See
+[Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
 Runs. Each app supplies the current Run and its own checkpoint navigation.
@@ -362,6 +370,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
+| `AgentsGrid.swift` | Embedded live **Agents** tile grid in the Work list (`AgentsGrid`, `AgentTile`) | `not yet` |
 | `GhosttySurface.swift` | Native iOS Ghostty renderer bridge | `non-view` |
 | `InputApplication.swift` | Hardware keyboard `UIApplication` subclass | `non-view` |
 | `InteractionFrame.swift` | Interaction frame-timing instrumentation | `non-view` |
@@ -371,7 +380,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineConnectionView.swift` | Place (unpaired setup & Machine pairing) | `not yet` |
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
-| `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip and connection status | `framed` |
+| `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip, saved scope, and connection status | `framed` |
 | `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
@@ -380,9 +389,8 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MobileWorkflowView.swift` | Mode (executed steps and earlier workflows) | `framed` |
 | `Perf.swift` | Performance signposts | `non-view` |
 | `SessionChatContainerView.swift` | Mode (Session Chat transcript and reply receipts) | `not yet` |
-| `SessionOverviewGridView.swift` | Layer (**Agents** grid, pinch inward in Chat) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
 | `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
-| `TaskListView.swift` | Place (Mobile Work list, pending creations, filters and completion sheets) | `not yet` |
+| `TaskListView.swift` | Place (Mobile scoped Work list, embedded Agents grid, pending creations, filters and completion sheets) | `not yet` |
 | `TaskWorkspaceView.swift` | Chat and Companion panels with nested readers | `framed` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |

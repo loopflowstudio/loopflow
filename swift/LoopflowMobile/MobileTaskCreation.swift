@@ -61,6 +61,7 @@ public struct MobileTaskDraft: Codable, Equatable {
 public final class MobileTaskCreation: Identifiable {
     private let submissions: MobileSubmissions
     private var retryID: UUID?
+    private let defaultRepository: WorkId?
     public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
     public private(set) var context: MobileCreationContext?
@@ -73,7 +74,8 @@ public final class MobileTaskCreation: Identifiable {
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
-    public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil) {
+    public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) {
+        self.defaultRepository = defaultRepository
         self.submissions = submissions
         retryID = retrying?.id
         do {
@@ -140,8 +142,12 @@ public final class MobileTaskCreation: Identifiable {
         do {
             let context = try await submissions.client.creationContext()
             try Task.checkCancellation()
-            self.context = context
             if draft.machineID != context.machineID { draft.repository = nil }
+            if self.context == nil, retryID == nil, draft.text.isEmpty, let defaultRepository,
+               context.repositories.contains(where: { $0.id == defaultRepository && $0.error == nil }) {
+                draft.repository = defaultRepository
+            }
+            self.context = context
             draft.machineID = context.machineID
             if draft.repository == nil { draft.repository = context.repositories.first(where: { $0.error == nil })?.id }
             saveDraft()

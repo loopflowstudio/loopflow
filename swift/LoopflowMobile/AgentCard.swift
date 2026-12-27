@@ -1,7 +1,7 @@
 import Foundation
 import Loopflow
 
-public struct SessionOverviewCard: Equatable, Identifiable {
+public struct AgentCard: Equatable, Identifiable {
     public enum Snippet: Equatable, Sendable {
         case live(String)
         case cached(String, asOf: Date)
@@ -9,31 +9,23 @@ public struct SessionOverviewCard: Equatable, Identifiable {
     }
 
     public let row: MobileTaskRow
-    public let sessionID: String
     public let machine: String?
     public var id: WorkId { row.id }
-    public static func cards(in repositories: [RepositoryTasks], pairedMachine: String, labels: [String: String]) -> [Self] {
-        let pairedMachine = StructuredIdentity.prefixed(pairedMachine, "home_")
-        return repositories.flatMap { entry in
-            entry.tasks.compactMap { Self(row: $0, pairedMachine: pairedMachine, labels: labels) }
-        }
-    }
 
-    private init?(row: MobileTaskRow, pairedMachine: String, labels: [String: String]) {
-        guard let sessionID = row.primarySession else { return nil }
-        self.row = row
-        self.sessionID = sessionID
-        if let id = row.location?.machineId,
-           StructuredIdentity.prefixed(id, "home_") != pairedMachine {
-            machine = labels[id] ?? id
-        } else {
-            machine = nil
+    public static func cards(for agents: [MobileTaskRow], pairedMachine: String, labels: [String: String]) -> [Self] {
+        let paired = StructuredIdentity.prefixed(pairedMachine, "home_")
+        return agents.map { row in
+            let machine = row.primaryRun?.machine ?? row.location?.machineId ?? row.owner
+            let label = machine.flatMap { id in
+                StructuredIdentity.prefixed(id, "home_") == paired ? nil : labels[id] ?? id
+            }
+            return Self(row: row, machine: label)
         }
     }
 }
 
 extension ChatTranscript {
-    var overviewSnippet: String? {
+    var agentSnippet: String? {
         guard let items = turns.last?.items else { return nil }
         var prompt: String?
         for item in items.reversed() {

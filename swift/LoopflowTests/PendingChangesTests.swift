@@ -223,7 +223,7 @@ struct PendingChangesTests {
         let (observation, works, machines) = observeTasks(saved)
         defer { observation.close() }
         var readings = observation.readings.makeAsyncIterator()
-        func nextReading() async throws -> Reading<MobileTaskTree> {
+        func nextReading() async throws -> Reading<MobileWorkTree> {
             let reading = try #require(try await readings.next(isolation: MainActor.shared))
             changes.read("tasks", reading)
             return reading
@@ -249,7 +249,11 @@ struct PendingChangesTests {
         works.yield(try frame(list))
         machines.yield(try fleet(fence - 1))
         let initial = try await nextReading()
-        let row = try #require(initial.current?.repositories.first?.tasks.first)
+        let row = try #require(initial.current?.agents(under: nil).first)
+        let restored = try #require(RemoteTaskObservation.restore(saved)?.value)
+        #expect(restored.agents(under: nil).isEmpty)
+        #expect(restored.rows[row.id]?.unread != nil)
+        #expect(restored.rows[row.id]?.primarySession == row.primarySession)
         let run = try #require(row.runningRun)
         let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
                                  subject: row.title, verb: "paused", notices: notices)
@@ -272,7 +276,7 @@ struct PendingChangesTests {
         let current = try await nextReading()
         #expect(current.readAt == answer)
         #expect(!changes.hasPendingRunControl(for: row.id))
-        let reported = try #require(current.current?.repositories.first?.tasks.first)
+        let reported = try #require(current.current?.rows[row.id])
         #expect(reported.placements.first?.execution.status == .waiting)
         #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
     }
@@ -380,13 +384,17 @@ struct PendingChangesTests {
 
     @Test func unassignClearsLocalControlsUntilRefreshed() async {
         let changes = changes()
-        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop", unread: "Offline")
+        let work = WorkId("repo_studio")
+        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop",
+                                shortName: "studio", repository: work, openChildren: 3, unread: "Offline")
         row.auto = true
         row.attended = true
         let submit = changes.make(.workUnassign(work: work), subject: row.title, verb: "unassigned", notices: notices)
         let preview = changes.apply(to: [row], readAt: at(4))[0]
         #expect(!preview.owned && !preview.auto && !preview.attended)
         #expect(preview.owner == nil && preview.status == nil)
+        #expect(preview.displayName == "studio" && preview.openChildren == 3)
+        #expect(preview.isRepository && preview.repository == work)
         await machine.answer(at(6))
         await submit.value
     }

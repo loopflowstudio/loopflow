@@ -29,12 +29,28 @@ final class TaskActionsTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        let row = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         try root.inspect().find(button: row.title).tap()
         try root.inspect().find(TaskWorkspaceView.self).find(button: button).tap()
         try await until { await !server.commands.isEmpty }
         let commands = await server.commands
         return try XCTUnwrap(commands.first)
+    }
+
+    func testRepositoryOpensCompanionWithoutCompletionOrAbandon() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let repository = try XCTUnwrap(feed.shown(in: nil).rows.first)
+        root.deck.select(MobileTask(repository))
+        XCTAssertEqual(root.deck.resting, .companion)
+        let workspace = try root.inspect().find(TaskWorkspaceView.self)
+        XCTAssertNoThrow(try workspace.find(button: "Copy Work ID"))
+        XCTAssertThrowsError(try workspace.find(button: "Complete Work"))
+        XCTAssertThrowsError(try workspace.find(button: "Abandon Work…"))
     }
 
     func testARunningRunIsPausedByItsID() async throws {

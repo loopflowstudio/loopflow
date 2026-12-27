@@ -99,3 +99,40 @@ extension WorkLink.Target {
         try values.encode(line, forKey: .line)
     }
 }
+
+extension WorkLink.Target {
+    public func workID(using query: RegistryQuery) async throws -> WorkId {
+        switch kind {
+        case .task:
+            if let taskId { return WorkId(taskId) }
+        case .repository:
+            if let repositoryId { return WorkId(repositoryId) }
+        case .wave:
+            guard let repositoryId, let wave, !wave.isEmpty else { break }
+            // work.link.resolve returns a canonical path relative to the repository.
+            // Served clients have no local checkout in which to run lf work show.
+            let root = WorkId(repositoryId)
+            let path = wave.components(separatedBy: "/")
+            let works = try await query.works(root: root, depth: UInt32(path.count))
+            let children = Dictionary(grouping: works, by: \.parentId)
+            return try path.reduce(root) { parent, part in
+                let siblings = children[parent] ?? []
+                var matches = siblings.filter {
+                    $0.id.rawValue == part || ($0.ended == nil && $0.shortName == part)
+                }
+                // work_path abbreviates unnamed ancestors only if no sibling owns the name.
+                if matches.isEmpty, part.count == 6, part.allSatisfy(\.isHexDigit) {
+                    matches = siblings.filter {
+                        $0.shortName == nil &&
+                            ($0.id.rawValue.hasPrefix(part) || $0.id.rawValue.hasPrefix("task_" + part))
+                    }
+                }
+                guard matches.count == 1, let next = matches.first else {
+                    throw RegistryQueryError("The link does not identify a unique Work in this repository.")
+                }
+                return next.id
+            }
+        }
+        throw RegistryQueryError("The link does not identify Work.")
+    }
+}

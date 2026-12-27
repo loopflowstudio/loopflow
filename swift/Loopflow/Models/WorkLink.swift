@@ -114,25 +114,23 @@ extension WorkLink.Target {
             let root = WorkId(repositoryId)
             let path = wave.components(separatedBy: "/")
             let works = try await query.works(root: root, depth: UInt32(path.count))
-            let scopes = WorkScopes(works: works)
+            let children = Dictionary(grouping: works, by: \.parentId)
             return try path.reduce(root) { parent, part in
-                let children = scopes.children[parent] ?? []
-                var matches = children.filter { id in
-                    if id.rawValue == part { return true }
-                    guard let work = scopes.works[id] else { return false }
-                    return work.ended == nil && work.shortName == part
+                let siblings = children[parent] ?? []
+                var matches = siblings.filter {
+                    $0.id.rawValue == part || ($0.ended == nil && $0.shortName == part)
                 }
                 // work_path abbreviates unnamed ancestors only if no sibling owns the name.
                 if matches.isEmpty, part.count == 6, part.allSatisfy(\.isHexDigit) {
-                    matches = children.filter { id in
-                        scopes.works[id]?.shortName == nil &&
-                            (id.rawValue.hasPrefix(part) || id.rawValue.hasPrefix("task_" + part))
+                    matches = siblings.filter {
+                        $0.shortName == nil &&
+                            ($0.id.rawValue.hasPrefix(part) || $0.id.rawValue.hasPrefix("task_" + part))
                     }
                 }
                 guard matches.count == 1, let next = matches.first else {
                     throw RegistryQueryError("The link does not identify a unique Work in this repository.")
                 }
-                return next
+                return next.id
             }
         }
         throw RegistryQueryError("The link does not identify Work.")

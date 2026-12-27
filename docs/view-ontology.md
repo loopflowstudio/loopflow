@@ -227,47 +227,35 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 
 **Strictly shared across platforms:**
 - Canonical nouns (`Repositories`, `Work`, `Agents`, `Review`, plus `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
-- Structural scoping (`WorkScopes.canScope`: repositories and Work with open children) and the live **Agents** rule (`Waiting`, `Working`, and `Stopped` only; never `Idle` or cached/unreachable reports, with no conversation required).
+- `WorkScopes.canScope` admits open repositories and open Work with open children. **Agents** includes live Waiting, Working and Stopped Work, even without a Session.
 - Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
 - Content typography rule (`Old Standard TT` reserved for standalone full-canvas editorial views plus the scoped Desktop `RepositoryRow` Repository-title exception in neutral `text` ink; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
 ### Mobile interaction & frame
 
-After pairing, `MobileDeckView` opens on **Waiting** beside **Work**. **Work**
-navigates the same recursive tree as Desktop (`WorkScopes` over
-`MobileWorkTree`) inside a `NavigationStack` bound to the one saved scope
-(`@AppStorage("scope")`): **All repositories** lists visible repositories; any
-scope lists its direct open children in `work.ls` order.
+After pairing, `MobileDeckView` opens on **Waiting** beside **Work**. Its
+`NavigationStack` follows the ancestors of one saved scope (`@AppStorage("scope")`).
+Opening Work sets that scope to `nearestScope`, so a leaf shows its siblings
+and a parent shows its children.
 
-Above the rows sits the embedded **Agents** tile grid (`AgentsGrid`): every
-live **Waiting**, **Working**, or **Stopped** descendant of the current scope
-(and any live visible repository at **All repositories**), ordered most
-pressing first. **Idle** and cached/unreachable Work never produce tiles;
-when nothing is live, both the grid and heading disappear. Live Work without a Session still appears as a tile, showing its status sentence
-and opening **Companion**. Status filters keep the tiles visible. A search
-hides them until you clear the query, open Work, or jump to **Agents**.
+- **Browse.** `MobileWorkTree` lists visible repositories at the root and direct
+  open children elsewhere, in `work.ls` order. Parent rows show a semibold title,
+  the strongest live status in the subtree (including failure), the open
+  descendant count and a chevron. Tap the row to step in or the scope title to
+  open the parent.
+- **Filter or search.** `TaskFeed` lists matching descendants. All results open
+  directly, without counts or chevrons.
+- **Agents.** `AgentsGrid` shows live descendants above the list, most pressing
+  first. The root includes live repositories. Hide the grid and heading during
+  search or when no tiles qualify. Status filters leave the grid visible.
 
-In an unfiltered, unsearched list, parent rows (`WorkScopes.canScope`) render
-with semibold title, strongest live subtree status (preserving `failed`), open
-count, and trailing chevron; tapping steps in. Tapping the scope title in the
-navigation bar opens the scope’s own Work. The system back button, left-edge
-swipe, and long-press ancestor menu step up the scope stack. Filtering (any
-status other than **All**) or searching flattens the scope to every matching
-descendant; every row in a flattened list opens its Work directly, with no
-chevron or open count.
-
-Inside a Work, `DeckTabBar` switches full-bleed panels (`Work · Chat ·
-Companion`) with a neutral selection underline. Opening a leaf Work moves the
-one scope to its enclosing scope (`nearestScope`) so **Work** shows its
-siblings; opening a repository or parent keeps **Work** on its children. The
-scrollable Companion `ModeStrip` sits above the tabs, and **Shell** follows
-the live terminal and stays out of saved reading modes. Tapping the grid
-button or active Work title in the header, pinching inward in **Chat**, or
-pressing **⌘O** goes to **All repositories** with the open Work’s tile
-selected (**⌘O** toggles back to **Chat** when already there). Nested readers
-use `MobileSheetContainerView`. Failed reads show dated cached content or a
-`StateView` with recovery actions.
+Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
+with a neutral selection underline. The scrollable Companion `ModeStrip` sits
+above the tabs. **Shell** follows the live terminal and stays out of saved
+reading modes. Nested readers use `MobileSheetContainerView`. Failed reads
+show dated cached content or a `StateView` with recovery actions. See
+[Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
 Runs. Each app supplies the current Run and its own checkpoint navigation.

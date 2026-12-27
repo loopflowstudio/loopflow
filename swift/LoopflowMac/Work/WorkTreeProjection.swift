@@ -616,7 +616,7 @@ struct WorkTreeProjection: Sendable {
         return ancestors(of: id).prefix { $0.id != root && $0.id != scopes.personalRoot }.map(\.id)
     }
 
-    func hasOpenChildren(_ id: WorkId) -> Bool { scopes.hasOpenChildren(id) }
+    func hasOpenChildren(_ id: WorkId) -> Bool { scopes.openChildCount(id) > 0 }
     func canScope(_ id: WorkId) -> Bool { scopes.canScope(id) }
     func scopeParent(of id: WorkId) -> WorkId? { scopes.scopeParent(of: id) }
 

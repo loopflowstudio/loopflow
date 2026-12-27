@@ -58,9 +58,8 @@ struct WorkScopesTests {
         let desktop = sample.tree
         let mobile = try sample.mobileTree()
         for id in mobile.rows.keys {
-            #expect(mobile.scopes.canScope(id) == desktop.canScope(id))
-            #expect(mobile.scopes.scopeParent(of: id) == desktop.scopeParent(of: id))
-            #expect(mobile.scopes.nearestScope(of: id) == desktop.nearestScope(for: .work(id)))
+            let stepsIn = mobile.parentRollup(id) != nil
+            #expect(stepsIn == desktop.canScope(id))
             #expect(mobile.agents(under: id).map(\.id) == desktop.agents(under: id).map(\.value.workId))
         }
         let task = sample.list.works[3].id
@@ -97,14 +96,14 @@ struct MobileWorkTreeTests {
         let tree = MobileWorkTree(works: sample.list.works, fleet: fleet)
         #expect(tree.agents(under: nil).map(\.id) == [repo])
         #expect(tree.agents(under: repo).isEmpty)
-        #expect(tree.parent(repo, filter: .all, search: "")?.strongest?.workId == repo)
+        #expect(tree.parentRollup(repo)?.strongest?.workId == repo)
         let hidden = FleetState(machines: fleet.machines, setAside: .known(repositories: [repo]))
         let withoutRepo = MobileWorkTree(works: sample.list.works, fleet: hidden)
         #expect(withoutRepo.agents(under: nil).isEmpty)
         #expect(withoutRepo.rows(in: repo).isEmpty)
     }
 
-    @Test func scopeRowsRespectOrderAndOnlyUnfilteredParentsStepIn() throws {
+    @Test func scopeRowsKeepTreeOrderAndRollUpOpenDescendants() throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
             records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
         }
@@ -116,12 +115,10 @@ struct MobileWorkTreeTests {
         #expect(tree.rows(in: area).map(\.id) == [WorkId("intermediate"), WorkId("working"), WorkId("failed")])
         #expect(tree.descendants(of: area).filter { $0.belongs(to: .done) }.map(\.id) == [sample.list.works[3].id])
         #expect(tree.rows[WorkId("working")]?.repository == repo)
-        let branch = try #require(tree.parent(area, filter: .all, search: ""))
+        let branch = try #require(tree.parentRollup(area))
         #expect(branch.open == 3)
         #expect(branch.strongest?.failed == true)
         #expect(tree.agents(under: repo).map(\.id) == [WorkId("failed"), WorkId("working")])
-        #expect(tree.parent(area, filter: .waiting, search: "") == nil)
-        #expect(tree.parent(area, filter: .all, search: "delivery") == nil)
-        #expect(tree.parent(WorkId("intermediate"), filter: .all, search: "") == nil)
+        #expect(tree.parentRollup(WorkId("intermediate")) == nil)
     }
 }

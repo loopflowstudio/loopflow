@@ -16,17 +16,17 @@ public struct WorkScopes: Equatable, Sendable {
     public let personalRoot: WorkId?
     public let topLevel: [WorkId]
     public let children: [WorkId: [WorkId]]
-    private let parents: Set<WorkId>
+    private let openChildren: [WorkId: Int]
 
     public init(works: [Work]) {
         let byID = Dictionary(works.lazy.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
-        var parents = Set<WorkId>()
+        var openChildren: [WorkId: Int] = [:]
         for work in works {
             if let parent = work.parentId, byID[parent] != nil {
                 children[parent, default: []].append(work.id)
-                if work.ended == nil { parents.insert(parent) }
+                if work.ended == nil { openChildren[parent, default: 0] += 1 }
             } else {
                 roots.append(work.id)
             }
@@ -34,7 +34,7 @@ public struct WorkScopes: Equatable, Sendable {
         self.works = byID
         self.roots = roots
         self.children = children
-        self.parents = parents
+        self.openChildren = openChildren
         if roots.count == 1, let id = roots.first, let root = byID[id],
            root.parentId == nil, !root.isRepository, let projects = children[id] {
             personalRoot = id
@@ -45,7 +45,7 @@ public struct WorkScopes: Equatable, Sendable {
         }
     }
 
-    public func hasOpenChildren(_ id: WorkId) -> Bool { parents.contains(id) }
+    public func openChildCount(_ id: WorkId) -> Int { openChildren[id, default: 0] }
 
     public func isOpenWork(_ work: Work) -> Bool {
         work.ended == nil && work.id != personalRoot
@@ -53,7 +53,7 @@ public struct WorkScopes: Equatable, Sendable {
 
     public func canScope(_ id: WorkId) -> Bool {
         guard let work = works[id], isOpenWork(work) else { return false }
-        return work.isRepository || hasOpenChildren(id)
+        return work.isRepository || openChildCount(id) > 0
     }
 
     /// Nearest parent first, including ended ancestors for history and breadcrumbs.

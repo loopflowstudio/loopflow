@@ -496,6 +496,13 @@ final class SessionChatTests: XCTestCase {
         try list.link(row).inspect().find(button: row.title).tap()
         XCTAssertEqual(scope, project)
         XCTAssertNil(opened)
+
+        feed.search = row.title
+        let result = try XCTUnwrap(feed.shown(in: repository).rows.first)
+        try list.link(result).inspect().find(button: row.title).tap()
+        XCTAssertEqual(opened?.id, project.rawValue)
+
+        feed.search = ""
         feed.filter = .working
         let live = try XCTUnwrap(feed.shown(in: nil).rows.first)
         let results = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },

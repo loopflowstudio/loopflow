@@ -112,6 +112,7 @@ struct MobileDeckView: View {
             }
         }
         .onChange(of: feed.reading) { _, _ in
+            feed.observed()
             guard awaitingScope, let task = deck.task,
                   let enclosing = feed.tree?.scopes.nearestScope(of: WorkId(task.id)) else { return }
             scope = enclosing

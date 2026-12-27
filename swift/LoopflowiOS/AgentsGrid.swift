@@ -8,7 +8,6 @@ struct AgentsGrid: View {
     let cards: [AgentCard]
     let active: String?
     let chats: SessionChats
-    let link: PendingChanges.Link
     let open: (MobileTask) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -21,7 +20,7 @@ struct AgentsGrid: View {
                 let pair = cards[start..<min(start + columns, cards.count)]
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     ForEach(pair) { card in
-                        AgentTile(card: card, active: card.id.rawValue == active, chats: chats, link: link) {
+                        AgentTile(card: card, active: card.id.rawValue == active, chats: chats) {
                             open(MobileTask(card.row))
                         }
                     }
@@ -39,7 +38,6 @@ private struct AgentTile: View {
     let card: AgentCard
     let active: Bool
     let chats: SessionChats
-    let link: PendingChanges.Link
     let open: () -> Void
     @State private var cached = AgentCard.Snippet.none
     @Environment(\.palette) private var palette
@@ -48,7 +46,7 @@ private struct AgentTile: View {
 
     var body: some View {
         let session = card.row.primarySession
-        let live = link == .connected ? session.map { chats.liveSnippet(for: $0) } ?? .none : .none
+        let live = session.map { chats.liveSnippet(for: $0) } ?? .none
         let status = card.row.status
         return Button(action: open) {
             VStack(alignment: .leading, spacing: Spacing.sm) {

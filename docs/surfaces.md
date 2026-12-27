@@ -1255,27 +1255,21 @@ question as stale or missing, the card says it’s no longer waiting.
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status; cached or unreachable reports stay
-visible under **All**, never appear under **Idle**, and never produce
-**Agents** tiles.
+**Stopped** and **Idle** use live Run status. Cached and unreachable Work
+stays under **All** and never appears under **Idle** or in **Agents**.
 
-In **Work**, **All repositories** opens with live **Agents** tiles above your
-visible repositories (omitting repositories the fleet has set aside; direct
-links still open Work inside them). Tap `loopflow` to see its direct open
-children instead of a flat list. Any repository or Work with open children
-appears in semibold with its strongest live subtree status, open count, and a
-trailing chevron—tap `flow`, then `LOO-1270` to step down the tree, or tap the
-scope title (`LOO-1270`) in the navigation bar to open that parent’s own
-conversation and Companion. Tap the back button or swipe from the left edge
-to go up one level. Long-press back to jump to any ancestor up to
-**All repositories**.
+At **All repositories**, live **Agents** appear above the repository list.
+Direct links still open Work in repositories you’ve set aside. Tap a repository
+to see its open children. A semibold row with a chevron shows the number of
+open descendants and the most urgent live status in that branch. Tap the row
+to go deeper. For example, tap `loopflow`, then `flow`, then `LOO-1270`. Tap
+the title in the navigation bar to open `LOO-1270` itself. Tap Back or swipe
+from the left edge to go up one level. Hold Back to jump to any ancestor.
 
-Choosing any status filter other than **All** (or searching) flattens the
-current scope to every matching descendant. Every row in a filtered or
-searched list opens its Work directly—parents included—with no chevron or open
-count. Status filters keep **Agents** visible. Typing a search hides the tiles
-until you clear the search, open Work, or jump to **Agents**. Quiet leaves
-without a conversation stay collapsed under **N without a conversation**.
+Search or choose a filter other than **All** to see matches at every depth
+below you. Each result opens directly, including parents. Filters keep
+**Agents** visible. Search hides the tiles until you clear the query, open Work
+or jump to **Agents**. Expand **N without a conversation** to see quiet leaves.
 Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
@@ -1283,12 +1277,10 @@ Parents and live rows stay visible.
 steering and switching Work preserve the terminal grid on your Machine.
 
 - **Move between panels.** Tap **Work**, **Chat** or **Companion** at the
-  bottom, or swipe between panels. Opening a leaf Work moves **Work** to its
-  enclosing scope (showing its siblings); opening a repository or parent keeps
-  **Work** on its children. From the Work list, swipe left from the trailing
-  edge to return to the open Work, or swipe from the left edge to go up one
-  scope. Swiping a row keeps its usual actions. Panels keep their scroll
-  positions through rotation.
+  bottom, or swipe between panels. **Work** shows the open Work’s siblings
+  or, for a parent, its children. Swipe left from the list’s trailing edge
+  to return to the open Work. Swiping a row keeps its usual actions. Panels
+  keep their scroll positions through rotation.
 - **Switch Companion modes.** Swipe the strip above the tabs to reach
   **Brief**, **Changes**, **Files**, **Workflow**, **Review** and **Shell**.
   **Brief** and **Workflow** can open before a Workspace exists. The other
@@ -1296,20 +1288,18 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Review** displays compiled review pages for the Work’s Workspace.
   Returning to a Work restores its last reading mode. Open **Shell**
   explicitly to connect.
-- **Agents.** At the top of every **Work** scope sits the **Agents** tile
-  grid: every live **Waiting**, **Working**, or **Stopped** descendant under
-  that scope (and any live visible repository at **All repositories**),
-  ordered most pressing first. **Idle** Work and cached or unreachable reports
-  never appear as tiles; when nothing under the scope is live, both the grid
-  and the **Agents** heading disappear. Each tile shows a status dot, the Work
-  title, and a Machine label for remote Work, with the open Work’s tile
-  highlighted. Work with a conversation shows a live or saved snippet (with
-  its time today or date on earlier days) and opens **Chat** on tap; live Work
-  without a conversation shows its status sentence and opens **Companion**.
-  Inside a Work, tap the top-leading grid button or the active Work title in
-  the header, pinch inward on the transcript, or press **⌘O** to jump to
-  **All repositories** with the open Work’s tile selected (an **Idle** open
-  Work has no tile; tap **Chat** or press **⌘O** again to return).
+- **Agents.** The grid shows **Waiting**, **Working** and **Stopped** Work
+  below you, most pressing first. At the root it also includes live repositories.
+  When no Work qualifies, the grid and heading disappear. Each tile shows
+  status, title and, for remote Work, the Machine. A conversation shows a live
+  snippet or a saved one with its time today or date on earlier days. Tap it
+  to open **Chat**. Work without a conversation shows its status sentence
+  and opens **Companion**.
+
+  To jump to **All repositories**, tap the grid button or the Work title,
+  pinch inward in **Chat**, or press **⌘O**. The open Work’s tile is highlighted
+  if it has one. **Idle** Work has no tile. Tap **Chat** or press **⌘O** again
+  to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
   scope. Inside a repository or nested scope, a fresh draft pre-selects that
   repository. Write or dictate a request, choose a repository if needed, and
@@ -1324,9 +1314,9 @@ steering and switching Work preserve the terminal grid on your Machine.
 
   **Starting…** and **Waiting for Laptop** need no action. Mobile checks
   automatically on launch, on reconnect and when you pull to refresh. The
-  Task replaces the request when it appears. Pending requests appear at
-  **All repositories** and in their repository, obeying search; **Done** and
-  nested scopes hide them.
+  Task replaces the request when it appears. You can find pending requests
+  at **All repositories** or in their repository, including through search.
+  **Done** and nested scopes hide them.
 - **Choose a default agent.** If several harnesses are installed and the
   Machine has no default, **New Work** keeps your draft. Tap a harness to
   save it as the default for that Machine and start this Work. If saving

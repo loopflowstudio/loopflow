@@ -27,6 +27,7 @@ final class TaskFeed {
     }
     var search = ""
     var term: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var browsingTree: Bool { filter == .all && term.isEmpty }
 
     var filter = WorkStatusFilter.all {
         didSet {
@@ -84,7 +85,7 @@ final class TaskFeed {
     func shown(in scope: WorkId?) -> (agents: [MobileTaskRow], rows: [MobileTaskRow]) {
         guard let tree else { return ([], []) }
         let term = self.term
-        let candidates = filter == .all && term.isEmpty ? tree.rows(in: scope) : tree.descendants(of: scope)
+        let candidates = browsingTree ? tree.rows(in: scope) : tree.descendants(of: scope)
         let rows = pendingChanges.apply(to: candidates, readAt: tasks.readAt).filter { row in
             row.belongs(to: filter) && (term.isEmpty || row.title.localizedStandardContains(term)
                 || row.shortName?.localizedStandardContains(term) == true
@@ -298,12 +299,13 @@ struct TaskListView: View {
         feed.project()
         let shown = feed.shown(in: scope)
         let (visible, quiet) = grouped(shown.rows)
-        let title = scope.flatMap { feed.tree?.scopes.works[$0]?.displayName } ?? "All repositories"
+        let current = self.current
+        let title = current?.shortName ?? current?.title ?? "All repositories"
         return List {
             if !shown.agents.isEmpty {
                 AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
                                                   labels: feed.machineLabels),
-                           active: active, chats: feed.sessionChats, link: feed.pendingChanges.link, open: open)
+                           active: active, chats: feed.sessionChats, open: open)
             }
             if !pending.isEmpty {
                 Section {
@@ -338,7 +340,6 @@ struct TaskListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $feed.search, prompt: "Search Work")
         .textInputAutocapitalization(.never)
-        .onChange(of: feed.reading) { _, _ in feed.observed() }
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil
@@ -461,32 +462,29 @@ struct TaskListView: View {
     }
 
     func link(_ task: MobileTaskRow) -> some View {
-        let parent = feed.tree?.parent(task.id, filter: feed.filter, search: feed.term)
+        let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
         let status = parent?.strongest.map {
             TaskRowStatus.execution($0.status, failed: $0.failed, sentence: $0.sentence)
         } ?? task.status
+        let title = parent == nil ? task.title : task.shortName ?? task.title
         return Button {
-            if parent != nil {
-                stepIn(task.id)
-            } else {
-                open(MobileTask(task))
-            }
+            if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
-            TaskRow(id: task.id.rawValue, title: parent != nil ? task.shortName ?? task.title : task.title, identifier: task.identifier,
-                    status: status, auto: task.auto, context: task.context ?? feed.submissions.note(for: task.id),
+            TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
+                    auto: task.auto, context: task.context ?? feed.submissions.note(for: task.id),
                     openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }
-            .buttonStyle(.plain)
-            .swipeActions(edge: .trailing) {
-                if !task.isRepository && !task.ended {
-                    Button("Complete", systemImage: "checkmark") { feed.complete(task) { open(MobileTask(task)) } }
-                        .tint(theme.palette.success)
-                        .disabled(!feed.pendingChanges.acceptsChanges)
-                }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            if !task.isRepository && !task.ended {
+                Button("Complete", systemImage: "checkmark") { feed.complete(task) { open(MobileTask(task)) } }
+                    .tint(theme.palette.success)
+                    .disabled(!feed.pendingChanges.acceptsChanges)
             }
-            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-            .listRowBackground(theme.palette.stage)
+        }
+        .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
+        .listRowBackground(theme.palette.stage)
     }
 }

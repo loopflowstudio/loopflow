@@ -384,8 +384,9 @@ struct PendingChangesTests {
 
     @Test func unassignClearsLocalControlsUntilRefreshed() async {
         let changes = changes()
+        let work = WorkId("repo_studio")
         var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop",
-                                shortName: "studio", isRepository: true, openChildren: 3, unread: "Offline")
+                                shortName: "studio", repository: work, openChildren: 3, unread: "Offline")
         row.auto = true
         row.attended = true
         let submit = changes.make(.workUnassign(work: work), subject: row.title, verb: "unassigned", notices: notices)

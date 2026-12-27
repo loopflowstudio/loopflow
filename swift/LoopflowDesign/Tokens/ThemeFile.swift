@@ -31,6 +31,7 @@ public struct ThemeFile: Sendable {
         ("failure-ink", \.failureTone.inkRGB), ("failure-fill", \.failureTone.fillRGB),
         ("success-ink", \.successTone.inkRGB), ("success-fill", \.successTone.fillRGB),
         ("stopped-ink", \.stoppedTone.inkRGB), ("stopped-fill", \.stoppedTone.fillRGB),
+        ("diff-added", \.diffAdded), ("diff-removed", \.diffRemoved),
     ]
     /// Keys an earlier release wrote. `waiting` was one role for warnings and
     /// availability; its colors stay with the warning role it mostly served.
@@ -173,6 +174,13 @@ public struct ThemeFile: Sendable {
         if roles[\.desk] == nil, palette.stage != derivedStage { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
         if roles[\.linkInk] == nil { palette.linkInk = palette.text }
         if roles[\.selectionFill.rgb] == nil { palette.selectionFill.rgb = palette.text }
+        let inks = [palette.text, palette.textSecondary]
+        if roles[\.diffAdded] == nil {
+            palette.diffAdded = GhosttyThemeMapping.diffFill(seed: ansi[2], stage: palette.stage, inks: inks)
+        }
+        if roles[\.diffRemoved] == nil {
+            palette.diffRemoved = GhosttyThemeMapping.diffFill(seed: ansi[1], stage: palette.stage, inks: inks)
+        }
         if let opacity { palette.selectionFill.opacity = opacity }
 
         let cursor = colors["cursor-color"] ?? palette.accentInk

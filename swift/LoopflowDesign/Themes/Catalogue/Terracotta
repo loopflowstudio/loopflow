@@ -58,4 +58,6 @@ loopflow-success-ink = #91d099
 loopflow-success-fill = #1f471d
 loopflow-stopped-ink = #ccc2ba
 loopflow-stopped-fill = #482e26
+loopflow-diff-added = #155920
+loopflow-diff-removed = #8b2a34
 loopflow-selection-opacity = 0.12

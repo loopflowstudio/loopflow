@@ -32,6 +32,8 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var failureTone: ThemeTone
     public var successTone: ThemeTone
     public var stoppedTone: ThemeTone
+    public var diffAdded: ThemeRGB
+    public var diffRemoved: ThemeRGB
 }
 
 public struct ThemePaint: Equatable, Sendable {
@@ -47,6 +49,11 @@ public struct ThemeTone: Equatable, Sendable {
     public var fill: Color { fillRGB.color }
     public var stroke: Color { ink }
     public var text: Color { ink }
+}
+
+public struct DiffHighlight: Sendable {
+    public let word: Color
+    public var line: Color { word.opacity(0.45) }
 }
 
 /// SwiftUI projection of a complete theme. Aliases deliberately share one role.
@@ -88,6 +95,8 @@ public struct LoopflowPalette: Sendable {
     public var failureTone: ThemeTone { definition.failureTone }
     public var successTone: ThemeTone { definition.successTone }
     public var stoppedTone: ThemeTone { definition.stoppedTone }
+    public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
+    public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
     public var working: Color { workingTone.ink }
     public var warning: Color { warningTone.ink }
     /// A conversation available for you to work in; never a warning.
@@ -161,6 +170,11 @@ extension PaletteDefinition {
         check("pressed button text", accentText, on: accentPressed)
         for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
+        }
+        for (name, fill) in [("Added", diffAdded), ("Removed", diffRemoved)] {
+            if text.contrast(fill) < 4.5 || textSecondary.contrast(fill) < 4.5 {
+                errors.append("App diff text requires 4.5:1 contrast on \(name) (\(fill.css)).")
+            }
         }
         for paint in [selectionFill] where !(0...1).contains(paint.opacity) {
             errors.append("App paint opacity must be between 0 and 1.")

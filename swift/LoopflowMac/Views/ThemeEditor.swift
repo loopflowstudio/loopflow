@@ -51,6 +51,9 @@ struct ThemeEditor: View {
                     ("Success text", \.successTone.inkRGB), ("Success fill", \.successTone.fillRGB),
                     ("Stopped text", \.stoppedTone.inkRGB), ("Stopped fill", \.stoppedTone.fillRGB),
                 ])
+                colors("Diffs", fields: [
+                    ("Added", \.diffAdded), ("Removed", \.diffRemoved),
+                ])
                 DisclosureGroup("Terminal") {
                     colorGrid {
                         ForEach(Array(terminalFields.enumerated()), id: \.offset) { _, field in

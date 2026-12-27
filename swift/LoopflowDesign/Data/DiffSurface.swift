@@ -40,7 +40,7 @@ public struct DiffSurface: View {
                                     metrics.number(row.old, palette: palette)
                                     metrics.number(row.new, palette: palette)
                                     Text(verbatim: row.old == nil ? "+ " : row.new == nil ? "− " : "  ")
-                                        .foregroundStyle(row.old == nil ? palette.success : palette.failure)
+                                        .foregroundStyle(palette.textSecondary)
                                 }
                                 Text(verbatim: row.text).textSelection(.enabled)
                                     .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
@@ -66,8 +66,8 @@ public struct DiffSurface: View {
     private func fill(_ row: Row, selected: Bool) -> Color {
         if selected { return palette.selectionFill }
         if row.isHunk { return palette.codeWell }
-        if row.old == nil { return palette.successTone.fill }
-        if row.new == nil { return palette.failureTone.fill }
+        if row.old == nil { return palette.diffAdded.line }
+        if row.new == nil { return palette.diffRemoved.line }
         return .clear
     }
 }

@@ -139,7 +139,7 @@ struct ChatTurnDiffCard: View {
     }
 }
 
-private struct ChatTurnDiffFile: View {
+struct ChatTurnDiffFile: View {
     let file: ReviewFile
     let before: String
     let after: String?
@@ -257,38 +257,35 @@ private struct ChatTurnDiffFile: View {
     }
 
     private func lineLabel(_ line: ReviewLine, segments: [ReviewSegment]?, selected: Bool) -> some View {
-        let tone: ThemeTone? = switch line.kind {
-        case .added: palette.successTone
-        case .removed: palette.failureTone
-        case .context: nil
+        let (marker, highlight): (String, DiffHighlight?) = switch line.kind {
+        case .added: ("+", palette.diffAdded)
+        case .removed: ("−", palette.diffRemoved)
+        case .context: (" ", nil)
         }
+        let fill = selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
-            Text(verbatim: line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
+            Text(verbatim: marker)
                 .accessibilityHidden(true)
-            Text(colored(line, segments: segments, tone: tone))
+            Text(highlightedText(line, segments: segments, wordFill: highlight?.word))
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typography.mono)
-        .foregroundStyle(tone?.ink ?? palette.textSecondary)
+        .foregroundStyle(palette.textSecondary)
         .padding(.vertical, Spacing.xxs)
-        .background(selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : (tone?.fill ?? .clear),
-                    in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .background(fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }
 
-    private func colored(_ line: ReviewLine, segments: [ReviewSegment]?, tone: ThemeTone?) -> AttributedString {
+    private func highlightedText(_ line: ReviewLine, segments: [ReviewSegment]?, wordFill: Color?) -> AttributedString {
         if let cut = line.cut { return AttributedString(cut.shown + " …") }
-        guard let segments, let tone else { return AttributedString(line.text.isEmpty ? " " : line.text) }
+        guard let segments, let wordFill else { return AttributedString(line.text.isEmpty ? " " : line.text) }
         var text = AttributedString()
         for segment in segments {
             var part = AttributedString(segment.text)
-            if segment.changed {
-                part.backgroundColor = tone.ink.opacity(0.18)
-                part.foregroundColor = tone.ink
-            }
+            if segment.changed { part.backgroundColor = wordFill }
             text.append(part)
         }
         return text

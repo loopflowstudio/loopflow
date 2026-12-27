@@ -930,8 +930,8 @@ struct TaskDiffView: View {
 
     private func tint(_ kind: PatchLine.Kind) -> Color {
         switch kind {
-        case .added: theme.palette.successTone.fill
-        case .removed: theme.palette.failureTone.fill
+        case .added: theme.palette.diffAdded.line
+        case .removed: theme.palette.diffRemoved.line
         case .hunk: theme.palette.surface
         case .header, .context: .clear
         }

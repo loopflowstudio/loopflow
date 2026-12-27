@@ -1,0 +1,158 @@
+<h1>Concept review: the agent fact on an Agents row</h1>
+
+<p>
+  Area: what one Machine says is running for a Work, from <code>agent_sessions</code> and
+  <code>run_steps</code> through <code>WorkExecution</code> to Desktop's <strong>Agents</strong> drawer.
+  Setup: one Mac running several child Tasks headless, each with a saved primary conversation, viewed from
+  the parent's conversation. Plan review at <code>c954aa1a6d</code>: no code exists yet, so the fixes below
+  are already applied to <code>.lf/scratch/plan.md</code>.
+</p>
+
+<h2>Verdict</h2>
+<p>
+  The wire shape holds: one required-nullable <code>WorkExecution.agent</code>, computed in Rust, no migration,
+  no extra query. The pick rule did not. The plan fell back from the running step's Session to the Work's
+  primary conversation, and those are two different things in the store. The plan now carries one rule:
+  <strong>the agent is the live agent of the primary Run's running step, or nothing.</strong>
+</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+  <thead><tr><th>Domain concept</th><th>In code today</th><th>Plan, after this review</th><th>Aligned?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>The agent doing a Run's step</td>
+      <td><code>run_steps.session_id</code> → <code>agent_sessions.provider/model</code>, headless Session</td>
+      <td><code>WorkExecution.agent</code></td>
+      <td>Yes</td>
+    </tr>
+    <tr>
+      <td>The Work's conversation and its harness</td>
+      <td><code>task_primary_sessions</code> → interactive Session; shown by the composer's <strong>Harness &amp; Model</strong> switcher from <code>TranscriptSession.harness/model</code></td>
+      <td>Stays where it is. Not folded into <code>agent</code>.</td>
+      <td>Yes, once the fallback is gone</td>
+    </tr>
+    <tr>
+      <td>"Agent" as a word</td>
+      <td>Rust and CLI: harness plus model (<code>config::Agent</code>, <code>-a harness:model</code>). Desktop: a row in <strong>Agents</strong> is a Work.</td>
+      <td>Wire key stays <code>agent</code> (CLI meaning). The design-system parameter is <code>harness:</code>, and docs say "harness and model".</td>
+      <td>Split by surface, each consistent</td>
+    </tr>
+    <tr>
+      <td>"Harness · model" as text</td>
+      <td>Swift <code>agentTitle(in:)</code> with catalog labels, for interactive Sessions</td>
+      <td>Rust <code>label</code> with harness display name and recorded model ID, for step Sessions</td>
+      <td>Two formatters, but they no longer describe the same Session. Deferred.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code>. This pass adds none: nothing is built, and the conceptual fix went straight into the plan.</p>
+
+<h2>Biggest mismatch: a conversation's harness beside a Run's sentence</h2>
+
+<p>Read from the live store on this Mac (<code>~/.lf/loopflow.db</code>, read-only):</p>
+<table>
+  <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+  <tbody>
+    <tr><td>Run steps with a Session, last 30 days</td><td>13,006</td></tr>
+    <tr><td>Of those, steps that ran in the Work's primary Session</td><td>0</td></tr>
+    <tr><td>Works holding two unended Sessions right now</td><td>4 Tasks, all the same pair: a headless step on <code>claude</code> or <code>agy</code>, and an interactive primary on <code>codex</code> / <code>gpt-6.3-astra</code></td></tr>
+  </tbody>
+</table>
+<p>
+  A step never runs in the primary conversation. So the plan's second rule could only ever name an agent that did
+  not do the Run's work. This Task is one of the four: its step runs on <code>claude</code> / <code>fable</code>,
+  its primary conversation is <code>codex</code> / <code>gpt-6.3-astra</code>.
+</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Plan as written: step, else primary conversation</h4>
+    <pre>○  Carry running harness…   Running concept-review on desktop.   Claude · fable
+   (step ends, next not claimed yet, conversation open)
+○  Carry running harness…   Running concept-review on desktop.   Codex · gpt-6.3-astra
+●  Build Desktop             Stopped: tests failed.                Codex · gpt-6.3-astra
+●  Release notes             Waiting for your reply at Publish?    Codex · gpt-6.3-astra</pre>
+    <p>
+      The trailing fact changes meaning between rows and between steps. With one default conversation
+      harness, every non-running row with an open conversation reads the same, and a failed row names a
+      harness that did not fail.
+    </p>
+  </div>
+  <div slot="after">
+    <h4>Plan now: the running step's agent, or nothing</h4>
+    <pre>○  Carry running harness…   Running concept-review on desktop.   Claude · fable
+   (between steps)
+○  Carry running harness…   Running concept-review on desktop.
+●  Build Desktop             Stopped: tests failed.
+●  Release notes             Waiting for your reply at Publish?</pre>
+    <p>
+      The fact appears only while <code>primary_run.current_step_id</code> names a running step whose
+      Session has live process evidence. It always describes the same thing the sentence does.
+    </p>
+  </div>
+</lf-component>
+
+<p>The gate already exists. <code>current_step_id</code> is filtered by the same condition the agent needs:</p>
+<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="366-384"></lf-file>
+<p>What the storage read carries today, and where the step's Session joins in:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/machine_state.rs" lines="46-52"></lf-file>
+
+<p>What this removes from the plan:</p>
+<ul>
+  <li>Pick rule 2, and with it the "third live Session" case. One candidate, so no ordering.</li>
+  <li>The <code>lf session switch</code> leg of the demo and the <code>SwitchedLive</code> probe as a dependency. Step Sessions are headless and are not switched.</li>
+  <li>Two of the four readings in the planned test. It becomes: live running step gives the agent; step process dead gives none; live primary conversation with no running step gives none; unended step on a stopped Run gives none.</li>
+  <li><code>ObservedSession</code>. <code>sessions()</code> only has to hand <code>project_execution</code> the live agents keyed by Session ID.</li>
+</ul>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Agent means the running step's agent only" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md.</em> Reversible: adding a conversation fact later is additive.
+  It reverses one recorded choice, the plan's rule 2 and questions.md assumption 1's "unless its primary
+  interactive Session is currently Live". If a waiting or stopped row should name the conversation's harness,
+  that is a second field with its own name, not a fallback inside this one.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. AgentRow(agent:) names two things 'agent'" recommendation="Fix here">
+  <p><em>This work. Applied to plan.md.</em> In the design system an <code>AgentRow</code> is a Work. A parameter
+  called <code>agent</code> on it reads as the row itself. The composer already calls this fact
+  <strong>Harness &amp; Model</strong>, so the parameter is <code>harness: String?</code> and
+  <code>docs/surfaces.md</code> says "harness and model". The wire key stays <code>agent</code>, matching
+  <code>-a</code> and <code>config::Agent</code>.</p>
+  <lf-file path="swift/LoopflowDesign/Data/AgentsDrawer.swift" lines="55-69"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Two formatters for 'Harness · model'" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> The composer formats with per-Machine catalog labels; the drawer will use the
+  Rust <code>label</code> with the recorded model ID. After finding 1 they never describe the same Session, since
+  the switcher shows only for interactive Sessions, so nobody sees both strings for one agent. Worth doing when
+  Mobile or <code>lf machine state</code> text adopts the fact: put catalog labels behind the Rust
+  <code>label</code> and have the composer read it too.</p>
+  <lf-file path="swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift" lines="187-192"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Should the fact live on RunStatus instead?" recommendation="Drop">
+  <p><em>Note.</em> After finding 1 the agent is a fact of the Run's current step, and
+  <code>RunStatus { id, state, current_step_id }</code> is its natural owner. But <code>RunStatus</code> is also
+  built by <code>ops/run/read.rs</code> for Run reads that do not load Sessions, and the Task names
+  <code>WorkExecution</code>. Keeping it on <code>WorkExecution</code> costs one doc comment saying what it is.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. session_id on WorkAgent has no reader yet" recommendation="Drop">
+  <p><em>Note, kept in the plan.</em> It is the fact's key: without it a JSON reader cannot tell which listed Session the
+  harness belongs to, and <code>RunStatus</code> carries the step ID but not its Session. It also lets a row open
+  the step's Session later without another wire change.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that block. One taken headless and recorded in <code>questions.md</code>:</p>
+<div data-choice="q1" data-label="1. Waiting and stopped rows">
+  <p>1. A row that is waiting for a reply or stopped has no running step. Should it show anything after the sentence?</p>
+  <button data-value="a">1a. Nothing (taken)</button>
+  <button data-value="b">1b. The harness that ran the last step, as a recorded fact</button>
+  <button data-value="c">1c. The open conversation's harness, in its own field</button>
+</div>

@@ -101,7 +101,13 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let output_abs = cwd.join(&output_path);
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
     let path = rel_output.to_string_lossy().replace('\\', "/");
-    let controls = controls::extract(&body_html, &path);
+    let (title, controls) = {
+        let document = scraper::Html::parse_fragment(&body_html);
+        (
+            extract_title(&document),
+            controls::extract(&document, &path),
+        )
+    };
     // Marks belong to the exact captures, even after a same-size replacement.
     let mut build = Sha256::new();
     build.update(&body_html);
@@ -128,7 +134,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     };
     let stamp_json = serde_json::to_string(&stamp)?.replace('<', "\\u003c");
 
-    let title = extract_title(&body_html).unwrap_or_else(|| {
+    let title = title.unwrap_or_else(|| {
         output_path
             .file_stem()
             .and_then(|s| s.to_str())

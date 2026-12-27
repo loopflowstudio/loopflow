@@ -3,15 +3,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Component, Path};
-use std::sync::LazyLock;
 
 use anyhow::{bail, Result};
-use regex::Regex;
-
-static H1_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>").expect("static h1 regex"));
-static HTML_TAG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("static tag strip regex"));
+use scraper::{ElementRef, Html, Selector};
 
 pub(super) struct ElementMatch {
     pub(super) start: usize,
@@ -402,11 +396,19 @@ pub(super) fn enclosing_tag_name(input: &str, pos: usize) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-pub(super) fn extract_title(body: &str) -> Option<String> {
-    let caps = H1_RE.captures(body)?;
-    let plain = HTML_TAG_RE.replace_all(&caps[1], "");
-    let trimmed = plain.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+pub(super) fn inside_template(element: ElementRef<'_>) -> bool {
+    element
+        .ancestors()
+        .filter_map(ElementRef::wrap)
+        .any(|ancestor| ancestor.value().name() == "template")
+}
+
+pub(super) fn extract_title(document: &Html) -> Option<String> {
+    let selector = Selector::parse("h1").expect("static heading selector");
+    let heading = document
+        .select(&selector)
+        .find(|element| !inside_template(*element))?;
+    loopflow_execution::git::scratch::page_title_text(&heading.text().collect::<String>())
 }
 
 pub(super) fn escape_html(text: &str) -> String {

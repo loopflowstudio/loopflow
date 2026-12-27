@@ -2,6 +2,15 @@
 public enum CompanionMode: String, CaseIterable, Sendable {
     case brief = "Brief", changes = "Changes", files = "Files", workflow = "Workflow", review = "Review"
 
+    public static func modes(for work: WorkId?) -> [Self] {
+        guard let work else { return [.brief, .files] }
+        return work.isRepository ? [.brief, .review] : allCases
+    }
+
+    public func label(for work: WorkId?) -> String {
+        self == .brief && work?.isRepository == true ? "Overview" : rawValue
+    }
+
     public var symbol: String {
         switch self {
         case .brief: "doc.text"

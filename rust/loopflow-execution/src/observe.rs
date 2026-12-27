@@ -130,7 +130,7 @@ struct FileMetadata {
 #[derive(Debug, Clone)]
 enum Answer {
     FileAccess(Option<FileAccess>),
-    ScratchPages(Result<Vec<(String, i64)>, Failure>),
+    ScratchPages(Result<Vec<crate::git::scratch::CompiledPage>, Failure>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -1401,7 +1401,7 @@ pub(crate) fn retained_page(root: &Path, path: &Path) -> anyhow::Result<(String,
     scratch::read_compiled_page(&directory, path, scratch::PAGE_BYTES)
 }
 
-pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<(String, i64)>> {
+pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<crate::git::scratch::CompiledPage>> {
     let Answer::ScratchPages(answer) = read(Fact::ScratchPages(absolute(path))) else {
         unreachable!("scratch pages returns compiled pages")
     };

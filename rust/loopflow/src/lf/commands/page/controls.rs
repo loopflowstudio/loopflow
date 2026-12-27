@@ -1,6 +1,8 @@
 use scraper::{ElementRef, Html, Selector};
 use serde::Serialize;
 
+use super::html::inside_template;
+
 #[derive(Debug, Serialize)]
 pub(super) struct Control {
     kind: Kind,
@@ -36,8 +38,7 @@ struct OptionRow {
     reply: String,
 }
 
-pub(super) fn extract(body: &str, path: &str) -> Vec<Control> {
-    let document = Html::parse_fragment(body);
+pub(super) fn extract(document: &Html, path: &str) -> Vec<Control> {
     let controls = Selector::parse("[data-choice], [data-multiselect], [data-question]")
         .expect("static controls selector");
     let button = Selector::parse("button").expect("static button selector");
@@ -72,13 +73,6 @@ pub(super) fn extract(body: &str, path: &str) -> Vec<Control> {
                 })
         })
         .collect()
-}
-
-fn inside_template(element: ElementRef<'_>) -> bool {
-    element
-        .ancestors()
-        .filter_map(ElementRef::wrap)
-        .any(|ancestor| ancestor.value().name() == "template")
 }
 
 fn option(button: ElementRef<'_>) -> OptionRow {

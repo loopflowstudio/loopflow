@@ -513,7 +513,10 @@ lf page show .lf/scratch/ship-review.html                    # show in your brow
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
-`<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
+`<script>`. `lf page build` writes the first `<h1>` into `<title>` (escaping
+HTML entities once, falling back to the file stem when there is no `<h1>`) so
+`lf work review` and **Companion → Review** can list pages by title. It wraps
+the body with the theme CSS, runtime script,
 and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
 the validated `images` manifest authorizing embedded `.lf/scratch/` captures,
 the validated `data-lf` `operations` authorized for browser loopback grants,

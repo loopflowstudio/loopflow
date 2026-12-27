@@ -34,3 +34,5 @@
 9. Use ALTER COLUMN DROP NOT NULL in place of table rebuilds. Rust bundles SQLite 3.53.2 and managed Python here uses 3.53.1. Migration replay now needs SQLite 3.53 or newer. The existing tracker_items update trigger propagates NULL to pm_items.
 
 CI repair for PR #2273: use the stand-in upgraded executable to verify the exact exec, unchanged attachment, and unclaimed steer. The existing ordinary wake cases cover provider restart and steer delivery.
+
+- Sync onto main uses its reader-floor fixture. The exact session and exit-code assertions cover the same handoff, and stopping the old server removes the need to restore the catalog in the upgraded stub.

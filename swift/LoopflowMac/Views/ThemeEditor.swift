@@ -33,17 +33,15 @@ struct ThemeEditor: View {
                 ])
                 DisclosureGroup("Selection") {
                     colorGrid {
-                        colorPicker("Row selection tint", \.selectionFill.rgb)
+                        ThemeColorPicker(title: "Row selection tint", rgb: paletteField(\.selectionFill.rgb))
                         SettingRow("Row selection opacity") {
-                            Slider(value: Binding(get: { appearance.selectedTheme.palette.definition.selectionFill.opacity }, set: { value in
-                                appearance.editTheme { palette, _ in palette.selectionFill.opacity = value }
-                            }), in: 0...1)
-                            .tint(palette.accentInk)
-                            .frame(maxWidth: 220)
-                            .accessibilityLabel("Row selection opacity")
+                            Slider(value: paletteField(\.selectionFill.opacity), in: 0...1)
+                                .tint(palette.accentInk)
+                                .frame(maxWidth: 220)
+                                .accessibilityLabel("Row selection opacity")
                         }
-                        colorPicker("Text selection fill", \.workSelectedFill)
-                        colorPicker("Text selection text", \.workSelectedText)
+                        ThemeColorPicker(title: "Text selection fill", rgb: paletteField(\.workSelectedFill))
+                        ThemeColorPicker(title: "Selected text", rgb: paletteField(\.workSelectedText))
                     }
                 }
                 colors("Activity", fields: [
@@ -93,17 +91,18 @@ struct ThemeEditor: View {
     private func colors(_ title: String, fields: [(String, WritableKeyPath<PaletteDefinition, ThemeRGB>)]) -> some View {
         DisclosureGroup(title) {
             colorGrid {
-                ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
-                    colorPicker(field.0, field.1)
+                ForEach(fields, id: \.1) { title, field in
+                    ThemeColorPicker(title: title, rgb: paletteField(field))
                 }
             }
         }
     }
 
-    private func colorPicker(_ title: String, _ field: WritableKeyPath<PaletteDefinition, ThemeRGB>) -> some View {
-        ThemeColorPicker(title: title, rgb: Binding(get: {
-            appearance.selectedTheme.palette.definition[keyPath: field]
-        }, set: { value in appearance.editTheme { palette, _ in palette[keyPath: field] = value } }))
+    private func paletteField<Value>(_ field: WritableKeyPath<PaletteDefinition, Value>) -> Binding<Value> {
+        Binding(
+            get: { appearance.selectedTheme.palette.definition[keyPath: field] },
+            set: { value in appearance.editTheme { palette, _ in palette[keyPath: field] = value } }
+        )
     }
 
     private func indexedColors(_ indices: Range<Int>) -> some View {

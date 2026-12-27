@@ -72,16 +72,14 @@ If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
 1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
 for 1.08:1 contrast against white.
 
-Selected rows and the Choose Theme **Selected row** preview paint
-`loopflow-text` over `loopflow-selection-fill` at `loopflow-selection-opacity`
-(defaulting to `loopflow-text` at `0.12` dark or `0.13` light — for example,
-Loopflow Dark sets `#f5f1ea` at `0.12` and Loopflow Light sets `#171615` at
-`0.13`). Changing **Selection → Row selection tint** or **Row selection
-opacity** in the theme editor updates both real rows and the card preview.
-Native text selection uses solid `loopflow-work-selected-fill` and
-`loopflow-work-selected-text` (**Selection → Text selection fill** and
-**Text selection text**), targeting 3:1 contrast with the focus ring and
-1.25:1 with the surface.
+Selected rows and the Choose Theme **Selected row** preview use `loopflow-text`
+over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint defaults
+to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
+Edit both under **Selection → Row selection tint** and **Row selection opacity**.
+
+Native text selection uses `loopflow-work-selected-text` on a solid
+`loopflow-work-selected-fill`. The fill targets 3:1 contrast with the focus
+ring and 1.25:1 with the surface.
 
 Older files with `loopflow-titlebar` still import. Desktop reports the retired
 key and omits it on export.

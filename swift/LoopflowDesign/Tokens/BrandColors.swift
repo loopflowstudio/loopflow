@@ -87,7 +87,6 @@ public struct LoopflowPalette: Sendable {
     public var emphasisInk: Color { definition.emphasisInk.color }
     public var workSelectedFill: Color { definition.workSelectedFill.color }
     public var workSelectedText: Color { definition.workSelectedText.color }
-    public var workSelectedSecondaryText: Color { definition.workSelectedSecondaryText.color }
     public var shadow: Color { definition.shadow.color }
     public var workingTone: ThemeTone { definition.workingTone }
     public var warningTone: ThemeTone { definition.warningTone }
@@ -160,8 +159,8 @@ extension PaletteDefinition {
         for base in [desk, stage, stageUnfocused] {
             check("link text", linkInk, on: base)
             let selected = base.mixed(with: selectionFill.rgb, amount: opacity)
-            check("selected text", text, on: selected)
-            check("selected secondary text", textSecondary, on: selected)
+            check("selected row text", text, on: selected)
+            check("selected row secondary text", textSecondary, on: selected)
             for tone in tones {
                 check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
             }
@@ -169,7 +168,7 @@ extension PaletteDefinition {
         for opacity in [Self.wellOpacity, Self.requestOpacity] {
             check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
         }
-        check("text selection text", workSelectedText, on: workSelectedFill)
+        check("selected text", workSelectedText, on: workSelectedFill)
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)
@@ -184,7 +183,7 @@ extension PaletteDefinition {
                 errors.append("App diff text requires 4.5:1 contrast on \(name) (\(fill.css)).")
             }
         }
-        for paint in [selectionFill] where !(0...1).contains(paint.opacity) {
+        if !(0...1).contains(selectionFill.opacity) {
             errors.append("App paint opacity must be between 0 and 1.")
         }
         return errors

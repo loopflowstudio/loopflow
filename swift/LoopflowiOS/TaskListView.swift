@@ -55,6 +55,15 @@ final class TaskFeed {
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
+    @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
+
+    func reviewComments(for work: WorkId) -> ReviewComments {
+        if let existing = comments[work] { return existing }
+        let review = ReviewComments()
+        comments[work] = review
+        return review
+    }
+
     var tree: MobileWorkTree? { tasks.value }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
 
@@ -228,6 +237,7 @@ final class TaskFeed {
         ready.invalidate()
         submissions.invalidate()
         sessionChats.invalidate()
+        comments.removeAll()
         client.invalidate()
         completing = nil
         tasks = .loading
@@ -421,21 +431,6 @@ struct TaskListView: View {
                 } label: { Image(systemName: "desktopcomputer") }
                     .accessibilityLabel("Machine")
             }
-        }
-        .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
-                ?? "Complete Work?",
-            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
-            titleVisibility: .visible,
-            presenting: feed.completing
-        ) { task in
-            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
-            Button("Abandon Children", role: .destructive) {
-                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
         }
         .alert("Visual timing unavailable", isPresented: Binding(get: { captureError != nil }, set: { if !$0 { captureError = nil } })) {
             Button("OK") { captureError = nil }

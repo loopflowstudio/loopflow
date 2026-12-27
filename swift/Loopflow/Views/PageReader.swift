@@ -8,19 +8,18 @@ public struct PageReader<Content: View>: View {
     let content: (String, String) -> Content
     @State private var page: Reading<String> = .loading
     @Binding var attempt: Int
-    let listFailure: String?
 
     public init(query: RegistryQuery, address: WorkspaceAddress, path: String, attempt: Binding<Int>,
-                listFailure: String? = nil, message: @escaping (any Error) -> String = { $0.localizedDescription },
+                message: @escaping (any Error) -> String = { $0.localizedDescription },
                 @ViewBuilder content: @escaping (String, String) -> Content) {
-        self.init(path: path, attempt: attempt, listFailure: listFailure, message: message, load: {
+        self.init(path: path, attempt: attempt, message: message, load: {
             let file = try await query.workspaceFile(address.workspace, machine: address.machine, path: path)
             guard file.state == .text else { throw RegistryQueryError(file.state.title) }
             return file.content ?? ""
         }, content: content)
     }
 
-    public init(path: String, attempt: Binding<Int>, listFailure: String? = nil,
+    public init(path: String, attempt: Binding<Int>,
                 message: @escaping (any Error) -> String = { $0.localizedDescription },
                 load: @escaping @MainActor () async throws -> String,
                 @ViewBuilder content: @escaping (String, String) -> Content) {
@@ -29,13 +28,10 @@ public struct PageReader<Content: View>: View {
         self.message = message
         self.content = content
         _attempt = attempt
-        self.listFailure = listFailure
     }
 
     public var body: some View {
-        let reading = listFailure.map { page.failed($0) } ?? page
-        ReadingView(reading, loading: "Reading page…",
-                    unavailable: listFailure == nil || page.failure != nil ? "Page unavailable" : "Page list unavailable",
+        ReadingView(page, loading: "Reading page…", unavailable: "Page unavailable",
                     retry: { attempt += 1 }) { html in
             content(path, html)
         }

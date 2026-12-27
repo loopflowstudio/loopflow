@@ -214,8 +214,15 @@ final class WorkWindow {
         return companion
     }
 
+    var companionWork: WorkId? { store.projection.workID(for: canvas) }
+
+    func canShowCompanion(_ mode: CompanionMode) -> Bool {
+        canvas.selection != nil && CompanionMode.modes(for: companionWork).contains(mode)
+    }
+
     func showCompanion(_ mode: CompanionMode) {
-        guard let place = canvas.selection else { return }
+        guard canShowCompanion(mode) else { return }
+        let place = canvas
         navigate(to: .init(place: place, target: companion(for: place).destination(mode)))
     }
 

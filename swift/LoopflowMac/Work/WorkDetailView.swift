@@ -28,14 +28,16 @@ struct WorkDetailView: View {
     }
 
     var body: some View {
+        let binding = window.store.projection.workID(for: selection)
+        let target = companion.shownTarget(for: binding)
         VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(label: companion.mode.rawValue, focused: focused, titleControl: AnyView(
+            PaneHeader(label: target.mode.label(for: binding), focused: focused, titleControl: AnyView(
                 HStack(spacing: Spacing.sm) {
                     destinationSwitcher
-                    ModeStrip(items: CompanionMode.items, selection: companion.mode, select: window.showCompanion)
+                    ModeStrip(items: CompanionMode.items(for: binding), selection: target.mode, select: window.showCompanion)
                 }
             )) {
-                if let work, companion.mode == .brief {
+                if let work, target.mode == .brief {
                     Group {
                         if window.store.isAttended(work.id) {
                             Button { window.store.setAttended(false, for: work.id, notices: window.notices) } label: {
@@ -64,21 +66,21 @@ struct WorkDetailView: View {
 
             let generation = window.navigationGeneration
             Group {
-                switch companion.target {
+                switch target {
                 case .brief: brief
                 case .workflow(let machine):
-                    if let id = window.store.projection.workID(for: selection) {
+                    if let id = binding {
                         WorkWorkflowView(window: window, query: query, work: id, machine: machine)
-                    } else { StateView("Workflow requires a bound Work") }
+                    }
                 case .changes(let machine, let turn):
-                    if let id = window.store.projection.workID(for: selection) {
+                    if let id = binding {
                         changes(id, machine: machine, turn: turn)
-                    } else { StateView("Changes requires a bound Work") }
+                    }
                 case .review, .page, .retainedPage, .landed:
-                    if let id = window.store.projection.workID(for: selection) {
-                        WorkReviewView(window: window, work: id, target: companion.target)
+                    if let id = binding {
+                        WorkReviewView(window: window, work: id, target: target)
                             .id(id)
-                    } else { StateView("Review requires a bound Work") }
+                    }
                 case .files, .file: filesMode
                 }
             }
@@ -271,10 +273,12 @@ struct WorkDetailView: View {
         WorkFacet("Workflow") {
             Text(workEvidence(report)).metadataStyle(palette)
             Text(report.value.sentence)
-            Button("View Workflow") {
-                window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
+            if CompanionMode.modes(for: report.value.workId).contains(.workflow) {
+                Button("View Workflow") {
+                    window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
+                }
+                .buttonStyle(LoopflowButtonStyle(.quiet))
             }
-            .buttonStyle(LoopflowButtonStyle(.quiet))
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
                 let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)
                 if let path = checkpoint.pagePath, checkpoint.answer == nil {

@@ -18,7 +18,7 @@ struct WorkReviewView: View {
     }
 
     var body: some View {
-        let groups = ReviewGroups(review.landed, completed: window.completed, next: review.next)
+        let groups = ReviewGroups(review.landed, completed: window.completed.contains, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {
@@ -166,7 +166,7 @@ struct WorkReviewView: View {
     // Direct links can name files outside the bounded scratch walk.
     private func linkedOwner(_ workspace: Workspace?, path: String) -> WorkId? {
         guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,
-              !TaskFileInventory.compiledPages([path]).isEmpty,
+              ReviewPageItem.isCompiledPath(path),
               store.projection.includes(owner, under: work) else { return nil }
         return owner
     }

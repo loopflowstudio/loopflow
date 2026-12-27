@@ -286,7 +286,7 @@ struct DesignCatalogView: View {
                     .frame(width: layout.frames[.conversation]?.width)
                     Pane(isFocused: true) {
                         VStack(alignment: .leading, spacing: Spacing.md) {
-                            ModeStrip(items: CompanionMode.items, selection: .changes) { _ in }
+                            ModeStrip(items: CompanionMode.items(for: WorkId("task_catalog")), selection: .changes) { _ in }
                             DiffSurface(rows: [
                                 .init(old: nil, new: nil, text: "@@ -98,3 +98,4 @@"),
                                 .init(old: 98, new: 98, text: "func resume() async throws {"),

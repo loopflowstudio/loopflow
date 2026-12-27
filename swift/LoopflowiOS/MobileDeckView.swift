@@ -9,9 +9,13 @@ enum MobileCompanion: Hashable {
     case mode(CompanionMode)
     case shell
 
-    @MainActor static let items: [ModeStrip<Self>.Item] = CompanionMode.allCases.map {
-        ModeStrip<Self>.Item(.mode($0), $0.rawValue, symbol: $0.symbol)
-    } + [.init(.shell, "Shell", symbol: "terminal")]
+    @MainActor static func items(for work: WorkId) -> [ModeStrip<Self>.Item] {
+        var items = CompanionMode.modes(for: work).map {
+            ModeStrip<Self>.Item(.mode($0), $0.label(for: work), symbol: $0.symbol)
+        }
+        if !work.isRepository { items.append(.init(.shell, "Shell", symbol: "terminal")) }
+        return items
+    }
 
     @MainActor init(_ mode: CompanionMode, terminal: MobileTerminal) {
         self = terminal.link?.target == .shell ? .shell : .mode(mode)
@@ -84,7 +88,8 @@ struct MobileDeckView: View {
             }
             if let task = deck.task {
                 if deck.resting == .companion {
-                    ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
+                    ModeStrip(items: MobileCompanion.items(for: WorkId(task.id)),
+                              selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
                         switch destination {
                         case .shell:
                             if terminal.link == nil { terminal.open(.shell, client: client, task: task) }
@@ -107,6 +112,21 @@ struct MobileDeckView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
+        }
+        .confirmationDialog(
+            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
+                ?? "Complete Work?",
+            isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
+            titleVisibility: .visible,
+            presenting: feed.completing
+        ) { task in
+            Button("Move Children Up") { feed.complete(task, children: .rehome) { open(MobileTask(task)) } }
+            Button("Abandon Children", role: .destructive) {
+                feed.complete(task, children: .abandon) { open(MobileTask(task)) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Move children up to keep them open, or abandon open children (merged ones are marked done).")
         }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in
@@ -182,7 +202,7 @@ struct MobileDeckView: View {
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest,
-                                  showAgents: showAgents,
+                                  showAgents: showAgents, openWork: open,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)

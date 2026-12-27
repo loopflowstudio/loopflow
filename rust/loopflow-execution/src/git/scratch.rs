@@ -4,10 +4,11 @@ mod backup;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use anyhow::{ensure, Context};
@@ -15,7 +16,7 @@ use anyhow::{ensure, Context};
 use crate::error::GitError;
 use crate::git::{run_git, successful_output};
 use crate::machine::files::{
-    publish_file, regular_files, relative_path, write_file, MovedFile, Publish,
+    self, publish_file, regular_files, relative_path, write_file, MovedFile, Publish,
 };
 
 pub(crate) use backup::{
@@ -68,23 +69,25 @@ pub(crate) fn is_compiled_page(path: &Path) -> bool {
 
 pub(crate) const PAGE_BYTES: u64 = 8 << 20;
 
+fn open_page(root: &fs::File, path: &Path) -> anyhow::Result<(fs::File, fs::Metadata)> {
+    let (parent, name) = files::parent_directory(root, path)?;
+    let file = files::open_file(&parent, &name)?;
+    let meta = file.metadata()?;
+    ensure!(meta.is_file(), "expected a regular file");
+    Ok((file, meta))
+}
+
 pub(crate) fn read_compiled_page(
     root: &fs::File,
     path: &Path,
     remaining: u64,
 ) -> anyhow::Result<(String, SystemTime)> {
-    use crate::machine::files;
-    use std::io::Read;
-
     relative_path(path)?;
     ensure!(
         path.starts_with(DIRECTORY) && is_compiled_page(path),
         "expected a compiled scratch page"
     );
-    let (parent, name) = files::parent_directory(root, path)?;
-    let file = files::open_file(&parent, &name)?;
-    let meta = file.metadata()?;
-    ensure!(meta.is_file(), "expected a regular file");
+    let (file, meta) = open_page(root, path)?;
     let limit = PAGE_BYTES.min(remaining);
     ensure!(
         meta.len() <= limit,
@@ -97,19 +100,68 @@ pub(crate) fn read_compiled_page(
     Ok((html, meta.modified()?))
 }
 
-pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledPage {
+    pub path: String,
+    pub modified: i64,
+    pub title: Option<String>,
+}
+
+/// The compiler escapes this once for HTML. Review displays the same text directly.
+pub fn page_title_text(text: &str) -> Option<String> {
+    let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty() && !title.contains(char::is_control)).then_some(title)
+}
+
+fn compiled_title(file: fs::File, path: &Path) -> Option<String> {
+    static TITLE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+        regex::bytes::Regex::new(r"(?is-u)<title(?:\s[^>]*)?>(.*?)</title\s*>")
+            .expect("title regex")
+    });
+    // Only decode the match. The budget may split a UTF-8 character later in the head.
+    let mut head = Vec::new();
+    file.take(4096).read_to_end(&mut head).ok()?;
+    let captures = TITLE.captures(&head)?;
+    let text = std::str::from_utf8(&captures[1]).ok()?;
+    let title = page_title_text(&html_escape::decode_html_entities(text))?;
+    (path.file_stem()? != title.as_str()).then_some(title)
+}
+
+pub(crate) fn compiled_page_paths(root: &Path) -> io::Result<Vec<PathBuf>> {
     let (files, _) = relative_files(root)?;
-    let mut pages = Vec::new();
-    for file in files.into_iter().filter(|file| is_compiled_page(file)) {
-        let path = Path::new(DIRECTORY).join(file);
-        match fs::symlink_metadata(root.join(&path)) {
-            Ok(meta) if meta.is_file() => {
-                pages.push((path.to_string_lossy().into_owned(), meta.mtime()))
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+    Ok(files
+        .into_iter()
+        .filter(|file| is_compiled_page(file))
+        .map(|file| Path::new(DIRECTORY).join(file))
+        .collect())
+}
+
+pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<CompiledPage>> {
+    let paths = compiled_page_paths(root)?;
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let directory = files::open_directory(root).ok();
+    let mut pages = Vec::with_capacity(paths.len());
+    for path in paths {
+        let (modified, title) = match directory
+            .as_ref()
+            .and_then(|dir| open_page(dir, &path).ok())
+        {
+            Some((file, meta)) => (meta.mtime(), compiled_title(file, &path)),
+            // Unreadable pages still appear by filename.
+            None => match fs::symlink_metadata(root.join(&path)) {
+                Ok(meta) if meta.is_file() => (meta.mtime(), None),
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            },
+        };
+        pages.push(CompiledPage {
+            path: path.to_string_lossy().into_owned(),
+            modified,
+            title,
+        });
     }
     Ok(pages)
 }
@@ -320,6 +372,35 @@ mod tests {
     use loopflow_test_support::TestRepo;
 
     use super::{ensure, read_scratch, write_scratch};
+
+    #[test]
+    fn compiled_pages_read_only_the_title_in_the_first_four_kib() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(super::DIRECTORY);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("a.html"),
+            "<TITLE> A   &amp;\n B &#x2192; &lt;C&gt; </TITLE>",
+        )
+        .unwrap();
+        fs::write(dir.join("b.html"), "<title>b</title>").unwrap();
+        fs::write(dir.join("c.html"), "<title>&nbsp;</title>").unwrap();
+        fs::write(dir.join("d.html"), b"<title>\xff</title>").unwrap();
+        fs::write(
+            dir.join("e.html"),
+            format!("{}<title>late</title>", " ".repeat(4096)),
+        )
+        .unwrap();
+        fs::write(dir.join("f.html"), "<h1>Body only</h1>").unwrap();
+        fs::write(dir.join("g.html"), "<title>unsafe\x1b[2J</title>").unwrap();
+        fs::write(dir.join("source.page.html"), "<title>source</title>").unwrap();
+        std::os::unix::fs::symlink(dir.join("a.html"), dir.join("alias.html")).unwrap();
+
+        let pages = super::compiled_pages(root.path()).unwrap();
+        assert_eq!(pages.len(), 7);
+        assert_eq!(pages[0].title.as_deref(), Some("A & B → <C>"));
+        assert!(pages[1..].iter().all(|page| page.title.is_none()));
+    }
 
     #[test]
     fn scratch_exclusion_applies_to_plain_git_worktrees_and_keeps_project_scratch() {

@@ -12,6 +12,7 @@ struct WorkAction: Identifiable {
         DesktopShortcut(table: .work, action: id, title: title, scope: .window, defaultKey: defaultKey)
     }
     var key: DesktopKeyBinding { DesktopShortcutStore.shared.key(for: shortcut) }
+    var companionMode: CompanionMode?
     var enabled: (WorkWindow) -> Bool = { _ in true }
     let run: (WorkWindow) -> Void
 
@@ -56,7 +57,7 @@ struct WorkAction: Identifiable {
     }
 
     static let openFile = Self(id: "open-file", title: "Open File", defaultKey: .init(.character("p"), .command),
-                               enabled: { $0.canvas.selection != nil }) { workWindow in
+                               enabled: { $0.canShowCompanion(.files) }) { workWindow in
         workWindow.companion(for: workWindow.canvas).searchRequest += 1
         workWindow.navigate(to: .init(place: workWindow.canvas, target: .files))
     }
@@ -64,7 +65,7 @@ struct WorkAction: Identifiable {
     static let modes = CompanionMode.allCases.enumerated().map { index, mode in
         Self(id: "companion-" + mode.rawValue.lowercased(), title: mode.rawValue,
              defaultKey: .init(.character(Character(String(index + 1))), [.option, .command]),
-             enabled: { $0.canvas.selection != nil }) { $0.showCompanion(mode) }
+             companionMode: mode, enabled: { $0.canShowCompanion(mode) }) { $0.showCompanion(mode) }
     }
 
     static let shell = Self(id: "toggle-shell", title: "Toggle Shell", defaultKey: .init(.character("j"), .command),
@@ -78,7 +79,8 @@ struct WorkAction: Identifiable {
     static let commands = go.filter { $0.id != search.id } + [newWindow, undo]
 
     func title(in window: WorkWindow) -> String {
-        id == Self.portfolio.id ? window.store.projection.title(for: .portfolio, in: window.scope) : title
+        if let companionMode { return companionMode.label(for: window.companionWork) }
+        return id == Self.portfolio.id ? window.store.projection.title(for: .portfolio, in: window.scope) : title
     }
 
     // A menu or palette choice has no modifier release to commit a held switch.

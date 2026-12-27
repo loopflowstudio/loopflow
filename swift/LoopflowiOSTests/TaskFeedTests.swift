@@ -19,6 +19,14 @@ actor HeldServer: ServerCarrier {
     private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
+    private(set) var reviewReads: [JSONValue] = []
+    private var offlinePeer = false
+
+    func addOfflinePeer() {
+        offlinePeer = true
+        for (id, kind) in listReaders where kind == "machines.state" { listReading(id, kind: kind, answers: nil) }
+    }
+
     private(set) var fileReads: [String] = []
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
@@ -202,7 +210,12 @@ actor HeldServer: ServerCarrier {
         let machine: [String: Any] = ["machine": machineID, "label": "studio",
                                       "reading": ["kind": "live", "value": state] as [String: Any]]
         let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
-        return ["machines": [machine], "set_aside": setAside] as [String: Any]
+        var machines = [machine]
+        if offlinePeer {
+            machines.append(["machine": "mini", "label": "Mini",
+                             "reading": ["kind": "unreachable", "last_seen_at": NSNull(), "reason": "Offline"] as [String: Any]])
+        }
+        return ["machines": machines, "set_aside": setAside] as [String: Any]
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
@@ -310,6 +323,14 @@ actor HeldServer: ServerCarrier {
                 "task_id": Self.task(3), "session_id": NSNull(), "artifact_key": NSNull(),
                 "result": NSNull(), "launch": NSNull(), "created_at": 1, "updated_at": 1
             ] as [String: Any])
+        case "request" where kind == "work.create" && operation?["follows"] is [String: Any]:
+            XCTAssertTrue(json["idempotency_key"] is NSNull)
+            commands.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            answer(id, result: [
+                "task": ["id": Self.task(3), "identifier": "LOO-3", "title": "Check offline recovery",
+                         "short_name": NSNull(), "parent_id": Self.repository] as [String: Any],
+                "graph": NSNull(), "session_id": NSNull(), "milestone": "created",
+            ] as [String: Any])
         case "request" where kind == "work.create":
             heldWrites.append(try XCTUnwrap(id))
         case "request" where kind == "run.answer":
@@ -372,9 +393,31 @@ actor HeldServer: ServerCarrier {
             steps[3]["stop"] = Self.checkpoint.merging(["kind": "checkpoint"]) { _, kind in kind }
             run["steps"] = steps
             answer(id, result: run)
-        case "request" where kind == "workspace.files.find":
-            answer(id, result: ["paths": [], "scratch": ["notes.md", "study.page.html", "study.html"],
-                                "latest_scratch_page": "study.html", "truncated": false])
+        case "request" where kind == "work.review":
+            reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            let page: [String: Any] = ["work_id": Self.task(1), "work_title": "Session input study",
+                                       "workspace_id": "ws_00000000000000000000000000000001",
+                                       "workspace_branch": "task-1", "path": "study.html",
+                                       "title": "Draft recovery", "modified_at": 1796507100]
+            let landed: [String: Any] = [
+                "work_id": "merged", "repository_id": Self.repository, "parent_id": Self.repository,
+                "number": 42, "url": "https://example.org/pull/42", "title": "Restore replies after reconnect",
+                "brief": NSNull(), "body": "Keep drafts until the Machine confirms delivery.", "merge_commit": "abc",
+                "open": false, "landed_at": 1796506900,
+                "pages": [["path": "qa.html", "title": "Retained QA", "modified_at": 1796506800] as [String: Any]]
+            ]
+            var open = landed
+            open["work_id"] = Self.task(2)
+            open["title"] = "Review a change"
+            open["number"] = 43
+            open["open"] = true
+            open["pages"] = []
+            answer(id, result: ["pages": [page], "landed": [open, landed], "landed_next": "merged",
+                                "follow_ups": [Any]()] as [String: Any])
+        case "request" where kind == "work.review.page":
+            reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
+                                "html": "<h1>Retained QA</h1>\(ReviewPageBridge.stamp){}</script>"] as [String: Any])
         case "request" where kind == "work.show":
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
@@ -415,6 +458,7 @@ actor HeldServer: ServerCarrier {
                 """
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
+                \(ReviewPageBridge.stamp){}</script>
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
                 """

@@ -41,8 +41,12 @@ struct WorkReviewTests {
             let remote = try WorkFixtureTransport.reviewWindow { fields in
                 var page = try #require((fields["pages"] as? [Fields])?.first)
                 page["modified_at"] = 1800000000
+                page["title"] = NSNull()
                 fields["pages"] = [page]
                 var row = try #require((fields["landed"] as? [Fields])?.first)
+                var retained = try #require((row["pages"] as? [Fields])?.first)
+                retained["title"] = "Reconnect checks"
+                row["pages"] = [retained]
                 row["body"] = "Merged on the other Mac"
                 row["merge_commit"] = "abc"
                 row["open"] = true
@@ -69,6 +73,8 @@ struct WorkReviewTests {
             var review = await store.review(wave, after: nil, checkpoints: checkpoints)
             #expect(review.pages.map(\.address.machine) == [peer, local])
             #expect(review.pages.map(\.waiting) == [false, true])
+            #expect(review.pages.map(\.title) == [nil, "Review everywhere"])
+            #expect(review.pages.last?.workTitle == "Record the run")
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
             #expect(review.selection(.page(machineId: local, workspace: nil, path: ".lf/scratch/review.html"),
@@ -80,7 +86,8 @@ struct WorkReviewTests {
             #expect(item.row.landedAt == first.landed.first?.landedAt)
             #expect(item.proofMachine == peer)
             #expect(item.mergeCommit == "abc")
-            #expect(item.retainedPages == [local, peer].map {
+            #expect(item.retainedPages.map(\.title) == [nil, "Reconnect checks"])
+            #expect(item.retainedPages.map(\.id) == [local, peer].map {
                 Target.retainedPage(machineId: $0, work: cursor, path: ".lf/scratch/qa.html")
             })
             #expect(await transport.reviewReads.isEmpty)
@@ -163,6 +170,7 @@ struct WorkReviewTests {
             defer { window.contentView = nil }
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
+            try await host.waitForAX("Review everywhere")
             try await host.pressAX("Keep run history")
             try await host.waitForAX("Preserve earlier runs.")
             try await host.pressAX("All 2")
@@ -190,13 +198,13 @@ struct WorkReviewTests {
             ReviewLanding(row: $0, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: [])
         }
         let open = Array(items.prefix(3))
-        let openPage = ReviewGroups(open, completed: [WorkId("z")], next: open.last?.row)
+        let openPage = ReviewGroups(open, completed: [WorkId("z")].contains, next: open.last?.row)
         #expect(openPage.resumeAfter == WorkId("a"))
-        let partial = ReviewGroups(items, completed: [WorkId("c"), WorkId("z")], next: items.last?.row)
+        let partial = ReviewGroups(items, completed: [WorkId("c"), WorkId("z")].contains, next: items.last?.row)
         #expect(partial.resumeAfter == WorkId("b"))
         #expect(partial.openMerged.map(\.id.rawValue) == ["a"])
         #expect(partial.landed.map(\.id.rawValue) == ["d", "c", "b"])
-        let full = ReviewGroups(items, completed: [WorkId("c"), WorkId("a"), WorkId("z")], next: nil)
+        let full = ReviewGroups(items, completed: [WorkId("c"), WorkId("a"), WorkId("z")].contains, next: nil)
         #expect(full.openMerged.isEmpty)
         #expect(full.landed.map(\.id.rawValue) == ["d", "c", "b", "a", "z"])
     }
@@ -211,7 +219,7 @@ struct WorkReviewTests {
         }
         let item = ReviewLanding(row: try #require(snapshot.landed.first), parent: nil, proofMachine: nil,
                                  mergeCommit: nil, retainedPages: [], followUps: [])
-        let page = ReviewGroups([item], completed: [item.id], next: cursor)
+        let page = ReviewGroups([item], completed: [item.id].contains, next: cursor)
         #expect(page.resumeAfter == item.id)
         #expect(page.landed.map(\.id) == [item.id])
     }
@@ -453,10 +461,10 @@ struct WorkReviewTests {
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
-            let sample = try WorkFixtureTransport.reviewWindow()
+            let sample = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+            await transport.onReview { _, _, _ in sample }
             let row = try #require(sample.landed.first)
-            var onlyLandings = await store.review(row.repositoryId, after: nil, checkpoints: [])
-            onlyLandings.pages = []
+            let onlyLandings = await store.review(row.repositoryId, after: nil, checkpoints: [])
             #expect(onlyLandings.landed.first?.id == row.workId)
             #expect(onlyLandings.selection(.review, wide: true) == nil)
             #expect(row.summary(using: .empty) == row.brief)

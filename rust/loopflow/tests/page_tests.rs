@@ -270,6 +270,28 @@ fn capture_png() -> Vec<u8> {
 }
 
 #[test]
+fn page_build_escapes_the_heading_once_in_the_document_title() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(
+        "demo.page.html",
+        "<!-- <h1>Draft</h1> --><template><h1>Example</h1></template>
+<h1>A &amp;\n <em>B</em> &#x2192; &lt;/title&gt;</h1>",
+    );
+    let result = lf_cmd(repo.path(), home.path())
+        .args(["page", "build", "demo.page.html", "--base", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("demo.html")).unwrap();
+    assert!(html.contains("<title>A &amp; B → &lt;/title&gt;</title>"));
+}
+
+#[test]
 fn page_build_pins_images_and_rejects_unservable_sources() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

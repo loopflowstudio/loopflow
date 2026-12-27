@@ -43,6 +43,7 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
     public let workspaceId: WorkspaceId
     public let workspaceBranch: String
     public let path: String
+    public let title: String?
     public let modifiedAt: UnixSeconds
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -50,7 +51,7 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
         case workTitle = "work_title"
         case workspaceId = "workspace_id"
         case workspaceBranch = "workspace_branch"
-        case path
+        case path, title
         case modifiedAt = "modified_at"
     }
 
@@ -61,7 +62,19 @@ public struct ReviewPageRow: Codable, Equatable, Sendable {
         workspaceId = try fields.decode(WorkspaceId.self, forKey: .workspaceId)
         workspaceBranch = try fields.decode(String.self, forKey: .workspaceBranch)
         path = try fields.decode(String.self, forKey: .path)
+        title = try fields.decode(String?.self, forKey: .title)
         modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(workId, forKey: .workId)
+        try fields.encode(workTitle, forKey: .workTitle)
+        try fields.encode(workspaceId, forKey: .workspaceId)
+        try fields.encode(workspaceBranch, forKey: .workspaceBranch)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(modifiedAt, forKey: .modifiedAt)
     }
 }
 
@@ -138,17 +151,26 @@ public struct LandedRow: Codable, Equatable, Sendable {
 
 public struct RetainedPageRow: Codable, Equatable, Sendable {
     public let path: String
+    public let title: String?
     public let modifiedAt: UnixSeconds
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case path
+        case path, title
         case modifiedAt = "modified_at"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         path = try fields.decode(String.self, forKey: .path)
+        title = try fields.decode(String?.self, forKey: .title)
         modifiedAt = try fields.decode(UnixSeconds.self, forKey: .modifiedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(modifiedAt, forKey: .modifiedAt)
     }
 }
 

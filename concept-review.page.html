@@ -1,0 +1,167 @@
+<h1>Concept review: what a <code>theme:</code> declaration draws</h1>
+
+<p>Area: theme resolution for one Machine read by two surfaces, a Mac running Loopflow Desktop and an
+iPhone paired to it. Plan review of Task 638dab; no code exists on the branch yet, so every excerpt
+below is <code>main</code> as it stands and every "after" is proposed.</p>
+
+<p><strong>Verdict: the plan's center holds, with three fixes applied to
+<code>.lf/scratch/plan.md</code>.</strong> One pure <code>ThemeChoice.resolve(_:in:)</code> in
+LoopflowDesign is the right owner. The plan as written still left one definition split in two
+(what "Loopflow's default" means), one lifecycle kept by hand (the notice), and a Machine that
+withholds a file Desktop can see.</p>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code on main</th><th>Match</th></tr></thead>
+<tbody>
+<tr><td>A Machine's declaration (<code>theme:</code> text)</td>
+<td><code>ThemeChoice.parse</code>, mirrored by Rust <code>names()</code> and pinned in <code>theme_choices.json</code></td>
+<td>Matches. Untouched.</td></tr>
+<tr><td>Names to themes (personal, built-in, Ghostty)</td>
+<td><code>ThemeLibrary.resolve</code></td>
+<td>Matches. Desktop fills it from disk, Mobile from the files the Machine sends.</td></tr>
+<tr><td>What the declaration draws</td>
+<td>Two implementations: <code>AppearanceStore.selection(from:)</code> + <code>resolved</code> + <code>theme</code>, and the switch in <code>MachineThemeAnswer.resolved()</code></td>
+<td><strong>Mismatch.</strong> Two rules, one of them depending on what was on screen before. The plan collapses both into <code>ThemeChoice.Resolved</code>.</td></tr>
+<tr><td>Loopflow's default for a side</td>
+<td>Three spellings: the <em>names</em> in <code>AppearanceSelection()</code> (a personal override wins), the <em>bundled constants</em> <code>?? .light</code> / <code>?? .dark</code> in Mobile, and <code>theme(_:dark:in:)</code>'s fallback</td>
+<td><strong>Mismatch, and the plan kept it</strong> by choosing the bundled constant inside the resolver while Desktop's Settings keeps selecting by name. Finding 1.</td></tr>
+<tr><td>Problems with the declaration</td>
+<td>A stored <code>notice</code> string, reassigned at reload and apply, cleared by <code>update</code> unless a <code>keepingNotice</code> flag is passed</td>
+<td><strong>Mismatch.</strong> Derived fact held as mutable state. Finding 2.</td></tr>
+<tr><td>Desktop's Settings state (mode, both remembered names)</td>
+<td><code>AppearanceSelection</code></td>
+<td>Matches. Desktop-only, survives.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: before
+code exists the fixes go straight into the plan. The headless acceptance check and the parity
+test stay the bar for the build.</p>
+</section>
+
+<section data-region="biggest">
+<h2>Biggest mismatch: two meanings of "Loopflow's default"</h2>
+
+<p>Follow one example. <code>~/.lf/themes/Loopflow Light</code> exists (a customized default) and
+<code>~/.lf/config.yaml</code> has no <code>theme:</code> line.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written.</strong> The resolver draws the bundled Loopflow Light because Mobile
+never receives the file. Desktop's selection is still the name "Loopflow Light", which Settings
+looks up in the library.</p>
+<ul>
+<li>The window draws stock Loopflow Light.</li>
+<li>Settings → Appearance highlights "Loopflow Light" under your themes, previews the customized
+colors, and offers "Revert Loopflow Light to built-in".</li>
+<li>No notice. Toggling the mode writes the names explicitly and the window jumps to the customized colors.</li>
+<li>Desktop on main draws the override here, so this is also a regression.</li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>Plan now.</strong> The default for a side is the <em>name</em> <code>Loopflow Light</code> /
+<code>Loopflow Dark</code>, looked up like any declared name. The Machine always sends files with
+those two names.</p>
+<ul>
+<li>Desktop and Mobile both draw the customized Loopflow Light.</li>
+<li>Settings highlights the theme the window draws.</li>
+<li>An unknown or unreadable side falls to the same default, so a typo next to a customized
+Loopflow Dark draws the customized one on both surfaces.</li>
+<li>The bundled constant draws only when the override itself is unreadable, with a notice naming it.</li>
+</ul>
+</div>
+</lf-component>
+
+<p>The invariant this buys, now a test in the plan: <strong>with no problems, each side draws
+exactly the theme Settings selects for that side.</strong> Under the earlier rule Desktop could
+draw a theme no row in Settings names, silently.</p>
+
+<p>Where the three spellings live today:</p>
+
+<lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="131-137">
+<lf-note line="132">Desktop: default is a bundled constant only when the name is missing; otherwise the name wins, override included.</lf-note>
+</lf-file>
+
+<lf-file path="swift/LoopflowMobile/MachineThemeAnswer.swift" lines="35-47">
+<lf-note line="46">Mobile: absent means the bundled constants, never a lookup.</lf-note>
+</lf-file>
+
+<lf-file path="rust/loopflow-execution/src/engine/config/theme.rs" lines="22-36">
+<lf-note line="23">Why Mobile cannot agree today: with no <code>theme:</code> the Machine sends no files. Proposed: also look for the two default names, always; response shape unchanged.</lf-note>
+</lf-file>
+
+<p>Cost: roughly ten lines in <code>theme.rs</code> plus one test, against a plan that said "no Rust
+changes". A real case was looked for on this Machine and not found (<code>theme:</code> is explicit and
+<code>~/.lf/themes</code> is empty), so the argument rests on the model, not on a broken setup.
+A Machine on an older server keeps sending nothing and Mobile draws the bundled default until it
+updates.</p>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="One definition of Loopflow's default; the Machine sends default-named overrides" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan: rules 2–5 rewritten around "default for a side", the
+<code>chosen_files(None)</code> early return deleted, parity rows added for an override next to an
+absent and an unknown declaration. Reversible. It challenges the plan's "no Rust" constraint;
+choosing <em>Drop</em> restores the bundled constant for unstated sides and accepts the Settings
+mismatch above.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Derive the notice from current problems; delete keepingNotice" recommendation="Fix here">
+<p><em>This work.</em> The plan threaded <code>keepingNotice: true</code> through
+<code>setSystemDark</code> and reassigned <code>notice = loadedNotice</code> at reload, apply and
+cancel. <code>choose()</code> was missed: toggling the mode with <code>light:Folio,dark:Broken</code>
+would clear a notice whose problem still holds until the next file-watch tick. Now
+<code>notice</code> is computed as the transient failure if any, else the formatted
+<code>resolved.problems + library.problems</code>. Nothing outside the store assigns
+<code>notice</code>; tests and two views only read it.</p>
+<lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="367-377">
+<lf-note line="375">The flag every caller has to remember. With a derived notice this line clears only the transient failure.</lf-note>
+</lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Dropping 'keep the last good theme' is right" recommendation="Fix here">
+<p><em>This work, already in the plan; confirmed.</em> A rule that depends on what was drawn before
+cannot be shared with a surface that has no before, and on main it already evaporates at relaunch.
+The whole-declaration rejection goes with it, which is what lets <code>light:Folio,dark:Onxy</code>
+keep Folio.</p>
+<lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="170-191">
+<lf-note line="183">One unknown side rejects both. Deleted.</lf-note>
+</lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Resolved carries Desktop's selection fields" recommendation="Drop">
+<p><em>Note.</em> <code>followsSystem</code>, <code>declaredLight</code> and <code>declaredDark</code>
+are <code>AppearanceSelection</code> without its in-session memory; Mobile reads only
+<code>theme(dark:)</code>. The alternative is Desktop parsing the declaration a second time, which is
+the duplicate this work deletes. Kept; listed under Deferred findings.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Mobile says nothing about a broken declaration" recommendation="File Task">
+<p><em>Separate outcome, small.</em> <code>Resolved.problems</code> arrives on Mobile for free after
+this work. A one-line notice pointing at Desktop's Appearance pane needs a design pass on the
+<code>mobile</code> flow, not this PR.</p>
+</lf-component>
+</section>
+
+<section data-region="questions">
+<h2>Open questions</h2>
+<p>Nothing here is irreversible: no schema, no wire shape, no stored data. Both were answered
+headless with the recommendation and recorded in <code>.lf/scratch/questions.md</code>.</p>
+<div data-choice="q1" data-label="Default-named overrides">
+<p>1. With no <code>theme:</code> line and a customized <code>Loopflow Light</code> file, what should both surfaces draw?</p>
+<button data-value="a">a. The customized file (plan now; Machine sends it)</button>
+<button data-value="b">b. Stock Loopflow Light (no Rust change; Settings may highlight a theme the window isn't drawing)</button>
+</div>
+<div data-choice="q2" data-label="Unknown-name notice wording">
+<p>2. The notice changes from "keeping &lt;theme&gt;" to "using Loopflow’s default" because nothing is kept any more.</p>
+<button data-value="a">a. "using Loopflow’s default"</button>
+<button data-value="b">b. Name the side: "using Loopflow Dark"</button>
+</div>
+</section>

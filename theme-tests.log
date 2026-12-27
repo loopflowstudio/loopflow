@@ -1,0 +1,321 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/12] Emitting module LoopflowMobile
+[6/12] Compiling LoopflowMobile MachineThemeAnswer.swift
+[7/12] Emitting module LoopflowMac
+[8/12] Compiling LoopflowMac AppearanceStore.swift
+[9/16] Compiling LoopflowMac ThemeEditor.swift
+[10/16] Compiling LoopflowMac SettingsWindow.swift
+[11/16] Compiling LoopflowMac ThemeChooser.swift
+[12/16] Compiling LoopflowMac LoopflowApp.swift
+[12/17] Write Objects.LinkFileList
+[13/17] Linking LoopflowMac
+[14/17] Applying LoopflowMac
+[16/26] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:602:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 600 |                                alsoVisible: String? = nil,
+ 601 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 602 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 603 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 604 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1047:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1045 |             return nil
+1046 |         }
+1047 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1048 |     }
+1049 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[17/26] Compiling LoopflowTests MobilePairingTests.swift
+[18/26] Compiling LoopflowTests MachineThemeAnswerTests.swift
+[19/26] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/WorkPaletteTests.swift:94:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 90 | 
+ 91 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 92 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 93 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 94 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 95 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 96 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/WorkPaletteTests.swift:95:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 90 | 
+ 91 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 92 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 93 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 94 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 95 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 96 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+ 97 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/WorkPaletteTests.swift:96:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 90 | 
+ 91 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 92 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 93 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 94 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 95 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+ 96 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 97 |         #expect(rest == palette.surface)
+ 98 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/WorkPaletteTests.swift:100:103: note: expanded code originates here
+ 90 | 
+ 91 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 92 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 93 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 94 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+ 98 |         #expect(hover == palette.surfaceMuted)
+ 99 |         #expect(press == palette.surfaceElement)
+100 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+101 |         #expect(0 < abs(hover.luminance - rest.luminance))
+102 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[20/26] Compiling LoopflowTests ThemeWorkflowTests.swift
+[21/26] Compiling LoopflowTests SettingsWorkflowTests.swift
+[22/26] Compiling LoopflowTests ThemeTests.swift
+[23/26] Compiling LoopflowTests AppAppearanceTests.swift
+[24/26] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1079:24: warning: no calls to throwing functions occur within 'try' expression
+1077 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1078 |             }
+1079 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1080 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1081 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[24/26] Write Objects.LinkFileList
+[25/26] Linking LoopflowSwiftPackageTests
+Build complete! (10.03s)
+Test Suite 'Selected tests' started at 2026-12-27 07:36:20.887.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 07:36:20.888.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 07:36:20.888.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 07:36:20.888.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MachineThemeAnswerTests started.
+◇ Suite "Appearance settings" started.
+◇ Suite "Headless window appearance" started.
+◇ Suite "Whole-app themes" started.
+◇ Suite ThemeChoiceTests started.
+◇ Test declarationRequiresFilesAndPreservesTheirContents() started.
+➜ Suite "Native window appearance" skipped: "Optional display-session diagnostic"
+◇ Test malformedPersonalFileLeavesTheGhosttyFileAvailable() started.
+◇ Test defaultNamesHonorReadableOverridesAndReportUnreadableOnes() started.
+◇ Test "The window modifier follows preview, Cancel and Apply" started.
+◇ Test declarationsResolveEachSideAndKeepKnownNamesForEditing() started.
+◇ Test themeReadIncludesTheSlotForACheckedEdit() started.
+◇ Test personalOverridesBuiltinsAndBuiltinsOverrideGhostty() started.
+◇ Test selectedFileNamesMatchTheMachine() started.
+➜ Test "Native controls and the custom palette follow the same window appearance" skipped: "Optional display-session diagnostic"
+◇ Test case passing 1 argument theme → .light to "The window modifier follows preview, Cancel and Apply" started.
+✔ Test selectedFileNamesMatchTheMachine() passed after 0.003 seconds.
+✔ Test themeReadIncludesTheSlotForACheckedEdit() passed after 0.003 seconds.
+◇ Test loopflowPresetsKeepTheirAuthoredColors() started.
+◇ Test pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+◇ Test case passing 1 argument existing → false to pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+✔ Test defaultNamesHonorReadableOverridesAndReportUnreadableOnes() passed after 0.047 seconds.
+✔ Test malformedPersonalFileLeavesTheGhosttyFileAvailable() passed after 0.047 seconds.
+✔ Test declarationsResolveEachSideAndKeepKnownNamesForEditing() passed after 0.047 seconds.
+✔ Suite ThemeChoiceTests passed after 0.047 seconds.
+✔ Test declarationRequiresFilesAndPreservesTheirContents() passed after 0.048 seconds.
+✔ Test loopflowPresetsKeepTheirAuthoredColors() passed after 0.044 seconds.
+◇ Test catalogueIsTwelveFamiliesWithALightAndADarkTheme() started.
+✔ Test personalOverridesBuiltinsAndBuiltinsOverrideGhostty() passed after 0.051 seconds.
+✔ Suite MachineThemeAnswerTests passed after 0.051 seconds.
+✔ Test catalogueIsTwelveFamiliesWithALightAndADarkTheme() passed after 0.003 seconds.
+◇ Test builtinFilesAreCompleteAndRoundTrip() started.
+✔ Test builtinFilesAreCompleteAndRoundTrip() passed after 0.064 seconds.
+◇ Test missingDeskAndLinkInkFollowAppOverrides() started.
+✔ Test missingDeskAndLinkInkFollowAppOverrides() passed after 0.001 seconds.
+◇ Test olderThemesFitDiffFillsToExplicitText() started.
+✔ Test olderThemesFitDiffFillsToExplicitText() passed after 0.003 seconds.
+◇ Test explicitDiffFillBlocksApplyUntilBothInksRead() started.
+✔ Test explicitDiffFillBlocksApplyUntilBothInksRead() passed after 0.003 seconds.
+◇ Test ghosttyMappingUsesAnsiForAccentAndTones() started.
+✔ Test ghosttyMappingUsesAnsiForAccentAndTones() passed after 0.001 seconds.
+◇ Test retiredTitleBarImportsWithADiagnosticAndDropsTheRoleOnExport() started.
+✔ Test retiredTitleBarImportsWithADiagnosticAndDropsTheRoleOnExport() passed after 0.004 seconds.
+◇ Test loopflowKeysOverrideDerivedAppRoles() started.
+✔ Test loopflowKeysOverrideDerivedAppRoles() passed after 0.008 seconds.
+◇ Test modeAndThemeSelectionsKeepUnrelatedConfigAndRememberBothSides() started.
+◇ Test case passing 1 argument theme → .dark to "The window modifier follows preview, Cancel and Apply" started.
+✔ Test modeAndThemeSelectionsKeepUnrelatedConfigAndRememberBothSides() passed after 4.204 seconds.
+◇ Test absentConfigMeansLoopflowLightAndDarkAndIsCreatedOnApply() started.
+◇ Test case passing 1 argument existing → true to pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+✔ Test absentConfigMeansLoopflowLightAndDarkAndIsCreatedOnApply() passed after 0.280 seconds.
+◇ Test outsideEditsFallBackForUnknownNamesAndRecoverOnTheNextEdit() started.
+◇ Test case passing 1 argument theme → .lightImport to "The window modifier follows preview, Cancel and Apply" started.
+✔ Test pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) with 2 test cases passed after 5.109 seconds.
+◇ Test modeChangesKeepBothSystemSidesAndUndoChecksForHandEdits() started.
+✔ Test outsideEditsFallBackForUnknownNamesAndRecoverOnTheNextEdit() passed after 0.621 seconds.
+◇ Test desktopAndMobileDrawTheSameMachineThemesInBothAppearances() started.
+◇ Test case passing 1 argument theme → .darkImport to "The window modifier follows preview, Cancel and Apply" started.
+✔ Test modeChangesKeepBothSystemSidesAndUndoChecksForHandEdits() passed after 0.432 seconds.
+◇ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() started.
+✔ Test desktopAndMobileDrawTheSameMachineThemesInBothAppearances() passed after 0.375 seconds.
+◇ Test customizingABuiltinWritesYourCopyAndDeletingRevertsIt() started.
+◇ Test case passing 1 argument theme → .bundled to "The window modifier follows preview, Cancel and Apply" started.
+✔ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() passed after 0.334 seconds.
+◇ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() started.
+✔ Test customizingABuiltinWritesYourCopyAndDeletingRevertsIt() passed after 0.310 seconds.
+◇ Test importFilesAThemeOnItsOwnSide() started.
+✔ Test "The window modifier follows preview, Cancel and Apply" with 5 test cases passed after 6.062 seconds.
+◇ Test "A failed theme read keeps the last good theme and offers no Choose Theme…" started.
+✔ Test importFilesAThemeOnItsOwnSide() passed after 0.313 seconds.
+◇ Test ghosttyThemesResolveAfterYoursAndBuiltinsAndStayReadOnly() started.
+✔ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() passed after 0.365 seconds.
+◇ Test themeCardRespondsToRowOpacityButIgnoresNativeTextSelection() started.
+✔ Test themeCardRespondsToRowOpacityButIgnoresNativeTextSelection() passed after 0.144 seconds.
+◇ Test customizeCancelApplyAndRevertUseOnlyTheEditorDraft() started.
+✔ Test "A failed theme read keeps the last good theme and offers no Choose Theme…" passed after 0.393 seconds.
+◇ Test "System light/dark changes reach the window integration" started.
+◇ Test case passing 1 argument dark → false to "System light/dark changes reach the window integration" started.
+◇ Test case passing 1 argument dark → true to "System light/dark changes reach the window integration" started.
+✔ Test "System light/dark changes reach the window integration" with 2 test cases passed after 0.002 seconds.
+✔ Suite "Headless window appearance" passed after 6.458 seconds.
+✔ Test ghosttyThemesResolveAfterYoursAndBuiltinsAndStayReadOnly() passed after 0.464 seconds.
+◇ Test yourRetiredWaitingRoleMigratesToWarning() started.
+✔ Test yourRetiredWaitingRoleMigratesToWarning() passed after 0.006 seconds.
+◇ Test importDiagnosticsNameOnlyWhatWasDerived() started.
+✔ Test importDiagnosticsNameOnlyWhatWasDerived() passed after 0.004 seconds.
+◇ Test invalidFilesAreReportedAndDoNotHideOtherThemes() started.
+✔ Test customizeCancelApplyAndRevertUseOnlyTheEditorDraft() passed after 0.416 seconds.
+✔ Suite "Appearance settings" passed after 6.808 seconds.
+✔ Test invalidFilesAreReportedAndDoNotHideOtherThemes() passed after 0.233 seconds.
+◇ Test explicitAppInksStillBlockApply() started.
+✔ Test explicitAppInksStillBlockApply() passed after 0.001 seconds.
+◇ Test onlyVisibleTextSelectionInkCanBlockApply() started.
+✔ Test onlyVisibleTextSelectionInkCanBlockApply() passed after 0.001 seconds.
+◇ Test unreadableEditsKeepTheLastAppearanceAndDisableApply() started.
+✔ Test unreadableEditsKeepTheLastAppearanceAndDisableApply() passed after 0.001 seconds.
+◇ Test boundedImportRetainsColorsAndReportsOmissions() started.
+✔ Test boundedImportRetainsColorsAndReportsOmissions() passed after 0.002 seconds.
+◇ Test completeFilesKeepUnreadableInksForValidation() started.
+✔ Test completeFilesKeepUnreadableInksForValidation() passed after 0.004 seconds.
+◇ Test ghosttyImportsRepairOnlyStatedUnreadableInks() started.
+✔ Test ghosttyImportsRepairOnlyStatedUnreadableInks() passed after 0.005 seconds.
+◇ Test catppuccinLattePreviewsAndSavesItsRepairs() started.
+✔ Test catppuccinLattePreviewsAndSavesItsRepairs() passed after 0.631 seconds.
+◇ Test sparseThemesDeriveInksAgainstTheFinalFills() started.
+✔ Test sparseThemesDeriveInksAgainstTheFinalFills() passed after 0.012 seconds.
+◇ Test selectedDiffLineContrastBlocksApplyUntilTextReadsOnTheWell() started.
+✔ Test selectedDiffLineContrastBlocksApplyUntilTextReadsOnTheWell() passed after 0.001 seconds.
+◇ Test midtoneAndSaturatedThemesStayReadable() started.
+✔ Test midtoneAndSaturatedThemesStayReadable() passed after 0.376 seconds.
+◇ Test defaultConfigurationLoadsAfterInitialAppearance() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test defaultConfigurationLoadsAfterInitialAppearance() passed after 0.014 seconds.
+◇ Test themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → nil to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → false to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → true to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+✔ Test themeOverridesColorsAndKeepsFontSettings(personalThickening:) with 3 test cases passed after 0.057 seconds.
+◇ Test validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "cursor-color" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "cursor-text" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "selection-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "selection-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-selected-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-selected-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "palette" to validationRejectsEachConflictingCompiledColor(key:) started.
+✔ Test validationRejectsEachConflictingCompiledColor(key:) with 11 test cases passed after 0.009 seconds.
+◇ Test unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "cell-foreground" to unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "cell-background" to unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "" to unresolvedCompiledColorCannotPassValidation(value:) started.
+✔ Test unresolvedCompiledColorCannotPassValidation(value:) with 3 test cases passed after 0.002 seconds.
+◇ Test weakDimTextKeepsTheThemeAsImported() started.
+✔ Test weakDimTextKeepsTheThemeAsImported() passed after 0.421 seconds.
+✔ Suite "Whole-app themes" passed after 8.499 seconds.
+✔ Test run with 51 tests in 6 suites passed after 8.499 seconds.

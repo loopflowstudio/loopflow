@@ -137,19 +137,11 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
 - Rewrite the Mobile-only fallback sentence in `swift/LoopflowDesign/Themes/README.md`.
 - **Exclusions:** No wire DTO shape changes, no Rust beyond `theme.rs`, no `release/unreleased/` note, no new SwiftUI views/controls, no Mobile problem notice UI, no changes to `ThemeChoice.parse` or `tests/fixtures/dto/theme_choices.json`, and no changes to draft-preview behavior.
 
-## Passes
+## Completed passes
 
-1. **Shared resolver & unit table (`LoopflowDesign` + `ThemeChoiceTests`).**
-   Implement `ThemeChoice.Problem`, `ThemeChoice.Resolved`, and `ThemeChoice.resolve(_:in:)` in `swift/LoopflowDesign/Tokens/ThemeChoice.swift`. Add pure table-driven `swift/LoopflowTests/ThemeChoiceTests.swift` covering rules 1–7: `nil`/blank/`,`, readable single light/dark, unknown single, unreadable single dark/light, full & partial pairs, dark theme in light slot, unknown/unreadable pair sides, duplicate failing names (`light:Onxy,dark:Onxy`, `light:Broken,dark:Broken`), personal `Loopflow Light` override drawing for `nil`, `dark:Fig`, `Onxy`, and the explicit name alike, an unreadable personal `Loopflow Dark` (bundled built-in + problem), and the no-problem invariant across the table. Run `ThemeChoiceTests`.
-   Same pass, Machine: `theme.rs` sends default-named files; run `cargo test -p loopflow-execution --lib engine::config::theme::`.
-2. **Mobile & Desktop onto `ThemeChoice.resolve` + parity tests.**
-   - Update `swift/LoopflowMobile/MachineThemeAnswer.swift`, `swift/LoopflowiOS/MachineConnectionView.swift`, `swift/LoopflowTests/MachineThemeAnswerTests.swift` (private helper return type → `ThemeChoice.Resolved`), and add a single-name unreadable check in `swift/LoopflowiOSTests/MachineThemeTests.swift`.
-   - Update `swift/LoopflowMac/Design/AppearanceStore.swift` per **Source of truth & affected surfaces**, deleting `selection(from:)`, `resolved(_:in:)`, and `theme(_:dark:in:)`.
-   - Update `swift/LoopflowTests/ThemeTests.swift`: update the unknown-name reload test and add the Desktop/Mobile parity test against `withThemeServer` across all divergent declarations in both appearances, plus verifying the declaration notice persists across `setSystemDark`, `applyMode`, and customize → cancel.
-   - Run `ThemeChoiceTests|MachineThemeAnswerTests|ThemeTests|ThemeWorkflowTests|AppAppearanceTests`.
-3. **Docs & visual verification.**
-   - Update `swift/LoopflowDesign/Themes/README.md` with one shared fallback rule.
-   - Render and inspect Settings → Appearance screenshots (`uv run python scripts/loopflow-dev.py screenshots` / offscreen capture for `theme: light:Folio,dark:Onxy` in both system dark and light appearances, plus `Loopflow Dark`, `Loopflow Light`, and `Terracotta` per `DESIGN.md`) before publishing.
+1. `890e5c271e` sends default overrides and `196eb62a5a` resolves the pair in LoopflowDesign. All 4 Rust theme tests and both ThemeChoiceTests passed.
+2. `196eb62a5a` moves Desktop and Mobile onto the shared result. Swift reported 51 tests passing, including parity through a local Machine with personal and Ghostty files. The optional native display diagnostic skipped. All 5 MachineThemeTests passed on a disposable iPhone Simulator.
+3. `ebeb784aa3` documents the behavior. Inspected five Settings → Appearance captures in `.lf/scratch/screenshots/` using `OffscreenSnapshot` at 960×620. The Onxy notice wraps with the long fixture paths and remains readable while Customize changes between Folio and Loopflow Dark.
 
 ## Visual Intent
 

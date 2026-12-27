@@ -40,3 +40,8 @@ Assumptions taken headless; each is reversible inside `ThemeChoice.resolve` or `
    problems plus a transient failure. Alternative: keep the stored string and
    `keepingNotice` flag; then a mode toggle clears a notice whose problem
    still holds until the next file-watch tick.
+
+7. **A pinned theme’s editing side comes from its known declaration.** A personal
+   file named Loopflow Dark could itself be light. Deriving the editor mode from
+   the fallback’s colors in that case would hide the dark file needing repair.
+   Desktop uses `declaredDark` to keep the right name available in Settings.

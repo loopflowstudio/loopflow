@@ -846,7 +846,7 @@ pub(crate) async fn ingest_task_readback(
     if issue.team_id.as_deref() != Some(team.as_str()) {
         return Err(message(format!(
             "Task {} must belong to repository Team {team}",
-            issue.identifier
+            issue.identifier.as_deref().unwrap_or(&issue.id)
         )));
     }
     let tracker = queued_tracker(repo).unwrap_or(TrackerKind::Linear);
@@ -993,15 +993,5 @@ mod tests {
                 task
             );
         }
-    }
-
-    #[test]
-    fn local_identifier_matches_the_task_identifier() {
-        let task = TaskId::new();
-        let uuid = uuid::Uuid::parse_str(task.as_str()).unwrap();
-        assert_eq!(
-            crate::linear::local_identifier(&uuid.to_string()),
-            format!("lf-{}", uuid.simple())
-        );
     }
 }

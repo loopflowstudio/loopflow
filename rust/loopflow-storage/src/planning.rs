@@ -94,8 +94,8 @@ pub struct TrackerItem {
     pub revision: Option<String>,
     #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid")]
     pub id: String,
-    #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
-    pub identifier: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub identifier: Option<String>,
     /// Provider branch name used to find existing Git work.
     pub branch_name: Option<String>,
     /// Provider-owned issue URL captured during PM sync. `None` stays explicit
@@ -123,14 +123,6 @@ pub struct TrackerItem {
     /// Inventories captured before parents were read say nothing either.
     #[serde(default)]
     pub parent_observed: bool,
-}
-
-/// Asana has no short identifiers; their Tasks keep the local
-/// `lf-` identifier Loopflow assigned.
-pub fn local_identifier(id: &str) -> String {
-    uuid::Uuid::parse_str(id)
-        .map(|uuid| format!("lf-{}", uuid.simple()))
-        .unwrap_or_else(|_| id.to_string())
 }
 
 impl TrackerItem {

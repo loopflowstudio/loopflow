@@ -551,6 +551,7 @@ fn unviewed_sql(session: &str) -> String {
 }
 
 fn inventory_query(
+    conn: &Connection,
     filter: &crate::session::SessionFilter,
     select: &str,
     now: i64,
@@ -581,17 +582,10 @@ fn inventory_query(
         ));
     }
     if let Some(task) = &filter.task {
-        let selector = loopflow_model::id::WorkSelector::parse(task);
-        let id = bind(Value::Text(selector.id().to_owned()));
-        let external = bind(Value::Text(selector.external_id));
-        let ticket = bind(Value::Text(selector.external_identifier));
+        let resolved = super::children::resolve_task_id_in(conn, task, None, None)?;
+        let id = bind(resolved.map_or(Value::Null, |id| Value::Text(id.to_string())));
         sql.push_str(&format!(
-            " AND {} AND s.task_id IN (
-                SELECT id FROM tasks WHERE id={id}
-                UNION ALL
-                SELECT id FROM tasks WHERE (external_issue_id={external} OR issue_identifier={ticket})
-                    AND NOT EXISTS(SELECT 1 FROM tasks WHERE id={id})
-            )",
+            " AND {} AND s.task_id={id}",
             super::task_work::counts_for_task("s")
         ));
     }
@@ -951,7 +945,7 @@ fn session_summaries_in(
     let now = projection.now;
     let live_agents = &projection.live_agents;
     let mut labels = std::collections::HashMap::new();
-    let (page, mut values) = inventory_query(filter, SUMMARY_SELECT, now, live_agents)?;
+    let (page, mut values) = inventory_query(conn, filter, SUMMARY_SELECT, now, live_agents)?;
     values.push(rusqlite::types::Value::Integer(now));
     let now_param = format!("?{}", values.len());
     let mut query =
@@ -2293,7 +2287,7 @@ impl SqliteStore {
                 return Ok(None);
             }
         }
-        let (sql, values) = inventory_query(filter, SESSION_SELECT, now, live_agents)?;
+        let (sql, values) = inventory_query(&snapshot, filter, SESSION_SELECT, now, live_agents)?;
         let mut query = snapshot.prepare_cached(&sql)?;
         let rows = query.query_map(rusqlite::params_from_iter(values), read_session)?;
         Ok(Some(rows.map(|row| row?).collect::<StoreResult<_>>()?))

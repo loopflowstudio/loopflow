@@ -528,7 +528,7 @@ plan_fields! {
     // The Task this one was filed from.
     (TaskParent, "task_parent", Option<String>),
     (TaskLinearId, "task_linear_id", Option<String>),
-    (TaskIdentifier, "task_identifier", String),
+    (TaskIdentifier, "task_identifier", Option<String>),
     (TaskTitle, "task_title", Option<String>),
     (TaskDescription, "task_description", Option<String>),
     (TaskRank, "task_rank", u32),
@@ -655,7 +655,7 @@ impl WorkValue {
             Self::CommentTask(v) | Self::TaskParent(Some(v)) => {
                 *v = canonical_prefixed(&canonical_uuid(v), "task_");
             }
-            Self::TaskIdentifier(v) => *v = canonical_task_identifier(v),
+            Self::TaskIdentifier(Some(v)) => *v = canonical_task_identifier(v),
             Self::ProjectInitiatives(values) | Self::ProjectTeams(values) => {
                 let mut seen = std::collections::BTreeMap::new();
                 for value in values {

@@ -1,0 +1,30 @@
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-model)
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.04s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-35bf3c72c49b80dc)
+
+running 11 tests
+test migration_runner::tests::supplied_upgrade_observations_keep_transaction_order_and_skip_preview_export ... ok
+test sqlite::plan_carriers::tests::review_fields_reject_self_and_foreign_links_and_unmerged_timestamps ... ok
+test sqlite::plan_carriers::tests::review_pages_by_settled_time_with_links_and_no_local_pr ... ok
+test migration_runner::tests::after_merge_review_rows_become_continue_task ... ok
+test sqlite::plan_carriers::tests::review_fields_survive_pairing_and_edits_after_a_lost_reply ... ok
+test sqlite::steers::tests::work_steer_preview_matches_wave_and_repository_delivery ... ok
+test migration_runner::tests::ownership_cutover_keeps_current_task_review_without_importing_history ... ok
+test migration_runner::tests::task_loop_review_preserves_existing_human_and_claimed_positions ... ok
+test migration_runner::tests::session_preview_upgrades_released_activity_without_inventing_output ... ok
+test migration_runner::frozen_upload_upgrade::frozen_publication_retries_on_its_sequence_then_ships_known_review_facts ... ok
+test migration_runner::frozen_upload_upgrade::lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview has been running for over 60 seconds
+test migration_runner::frozen_upload_upgrade::lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 66.12s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-35bf3c72c49b80dc)
+
+running 1 test
+test migration_runner::frozen_upload_upgrade::frozen_publication_retries_on_its_sequence_then_ships_known_review_facts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 613 filtered out; finished in 10.62s
+
+done

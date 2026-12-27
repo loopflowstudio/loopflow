@@ -58,7 +58,7 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
      - Rust: `PublishedPullRequest { number: u32, url: String, phase: PublishedPrPhase, #[serde(deserialize_with = "Option::deserialize")] pub merged_at: Option<i64> }`.
      - Swift: `PublishedPullRequest` adds `public let mergedAt: UnixSeconds?` decoded via `fields.decode(UnixSeconds?.self, forKey: .mergedAt)` (required-nullable, strict `contractFields`).
    - Validation (`work/edit.rs` & `work_records.rs`): `merged_at.is_some()` is valid only when `phase == PublishedPrPhase::Merged` (reject non-null `merged_at` on `Open` or `Abandoned`).
-   - Monotonic `merged_at` on same merged PR: in `work_records::apply_work` only (local writes cannot regress it, because the one projection below reads the write-once column), if `before` already has `PullRequest(old)` and the incoming `PullRequest(new)` has the same `(number, url)` and both have `phase == Merged`, `old.merged_at: Some(t)` is never regressed to `None` by a peer that lacks the timestamp; instead `old.merged_at` is preserved (and on bootstrap `!held.bootstrapped`, if local has a non-null `merged_at` for the same merged PR while Hub sent `null`, `'pull_request'` stays in `plan_unsent`).
+   - Monotonic `merged_at` on same merged PR: in both appliers (`work_records::apply_work` and `planning_write::write_record`). The local one is needed when two Machines hold a `pull_requests` row for the same PR and this one settled without GitHub's time: its projection reads `null` from its own row. If `before` already has `PullRequest(old)` and the incoming `PullRequest(new)` has the same `(number, url)` and both have `phase == Merged`, `old.merged_at: Some(t)` is never regressed to `None` by a peer that lacks the timestamp; instead `old.merged_at` is preserved (and on bootstrap `!held.bootstrapped`, if local has a non-null `merged_at` for the same merged PR while Hub sent `null`, `'pull_request'` stays in `plan_unsent`).
    - PR settlement (`workspaces.rs`):
      - One projection: `published_pr(conn, pr)` reads `pull_requests.merged_at` for `pr.id` itself and sets it only when `pr.phase() == PrPhase::Merged`. No caller passes a timestamp, so `insert_task_pr`, `update_task_pr`, `claim_workspace_pr` and settlement cannot disagree.
      - `settle_task_pr_merged_in` keeps writing `pull_requests.merged_at = COALESCE(merged_at, ?2)` first, then re-projects through `write_published_pr` in the same transaction — including when the PR was already settled and `outcome == Accepted` (GitHub's `merged_at` arriving after a merge that settled without one).
@@ -67,12 +67,12 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
 3. **Review queries (`rust/loopflow-storage/src/sqlite/work_review.rs`):**
    - `landed_sql()` orders by `(is_open DESC, rank DESC, id DESC)` using synced fields only:
      - `is_open`: `CASE WHEN {WORK_OPEN} AND w.planning_state NOT IN ('completed','canceled') THEN 1 ELSE 0 END`
-     - `rank`: `COALESCE(CAST(json_extract(w.planning_pull_request,'$.merged_at') AS INTEGER), CASE WHEN NOT ({WORK_OPEN} AND w.planning_state NOT IN ('completed','canceled')) THEN unixepoch(w.planning_completed_at) END, 0)`
+     - `rank`: `COALESCE(CAST(json_extract(w.planning_pull_request,'$.merged_at') AS INTEGER), unixepoch(w.planning_completed_at), 0)` (open Work has no completion time)
      - Cursor predicate: `?2 IS NULL OR (is_open,rank,id) < (SELECT is_open,rank,id FROM merged WHERE id=?2)`.
    - One merge-time expression, `const MERGED_AT: &str = "COALESCE(CAST(json_extract(t.planning_pull_request,'$.merged_at') AS INTEGER), p.merged_at)"`, synced first because it is the sort key. `p.merged_at` only answers on a store read before this migration.
    - `landed_at`: `COALESCE({MERGED_AT}, unixepoch(t.planning_completed_at), t.updated_at)`.
    - `landed_pr`: `{MERGED_AT}`.
-   - Read-only tolerance for unmigrated v5 stores: one shared SQL constant, used by `work_review.rs`, `work_tree.rs` and `task_details.rs`, selects `CASE WHEN t.planning_pull_request IS NOT NULL THEN json_set(t.planning_pull_request,'$.merged_at',json_extract(t.planning_pull_request,'$.merged_at')) END` when reading `planning_pull_request` into `PublishedPullRequest`, keeping wire deserialization 100% strict while letting read-only CLI tools inspect an unmigrated v5 store without crashing.
+   - Read-only tolerance for unmigrated v5 stores: one shared SQL constant, used by `work_review.rs`, `work_tree.rs` and `task_details.rs`, (`work_tree::PUBLICATION`) selects `json_insert(w.planning_pull_request,'$.merged_at',NULL)` when reading `planning_pull_request` into `PublishedPullRequest`, keeping wire deserialization 100% strict while letting read-only CLI tools inspect an unmigrated v5 store without crashing.
 
 ### Affected surfaces & consumers
 
@@ -139,6 +139,8 @@ Pass 2 built in a04aa466c. Initial and late merge propagation, conflict preserva
 
 Pass 3 built in ded7f087a and dea043777. Revision 41, Swift contract, fixtures, schema and docs complete. Fourteen focused Rust tests, migration, architecture, repo rules and two isolated Swift Review tests passed. CI owns full Swift 6.2 contract/protocol checks (local 6.1) and transport coverage. CLI fixtures run under --test integration dto_fixtures::.
 
+Concept review (built) at dea043777: advance. No review targets were open; the plan-review fixes hold in code except `UNIQUE(work_id)` (see Pass 1). Architecture check clean. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`. None blocks the outcome.
@@ -149,3 +151,6 @@ For `ship-review`. None blocks the outcome.
 - **Follow-up order inside one landing is arrival order on the reading Machine.** `work_follow_ups.created_at` and `tasks.created_at` are both local. Note only; a landing rarely has more than two.
 - **`phase` and `merged_at` as one type (`Merged { at }`).** Would make `open + merged_at` unrepresentable instead of validated. Rejected for now: a dozen SQL reads use `$.phase`, and the wire shape would change again.
 - **Monotonic `merged_at` on import.** Fires only when two Machines each hold a `pull_requests` row for the same PR and one saw GitHub omit the time, or when a converted frozen page lands on a Hub that never took it. If the test for it proves awkward, the second case alone still converges through the queued backfill.
+- **The same PR rules live in two appliers.** `planning_write::write_record` and `work_records::apply_work` each hold the merge-time guard and the tracker-link skip, sharing only `PublishedPullRequest::same_publication`. The two appliers predate this branch. Separate outcome: a storage refactor of a day or more.
+- **Migration queues `plan_unsent` for any Hub carrier; `record_change` also requires one completed exchange.** Note only: the first Hub read clears and re-derives those rows through `preserve_publication` and `preserve_follows`.
+- **One target per Work is held by the writer, not the schema.** `UNIQUE(work_id)` needs a staged table rebuild. Note only while `apply_work` is the single writer.

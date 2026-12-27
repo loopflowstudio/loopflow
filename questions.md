@@ -10,3 +10,5 @@
    Convert instead of block. The migration adds `"merged_at": null` to a frozen v5 `pull_request` value and keeps its sequence, so a laptop that published a PR while the Hub was unreachable can still upgrade. The Hub answers a retried sequence from its saved receipt without re-applying, and the non-null backfill ships on the next sequence. The earlier choice (refuse the upgrade and ask for a v5 sync first) is kept here as the alternative; it needs the old build to still be installed.
 
 4. Late evidence for a replaced PR stays on its local pull_requests row. Only refresh the published summary if the current merged PR still matches the number and URL, so an old observation cannot undo a later publication from another Machine.
+
+5. Combined the two unreleased Review upgrade notes into work-follows-and-pr-merged-at.md because both describe the same revision 41 rollout.

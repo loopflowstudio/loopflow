@@ -1,86 +1,100 @@
 <h1>Concept review: Review links and merge times across Machines</h1>
 
-<p><strong>Area:</strong> what <code>lf work review</code> and Desktop Companion → Review show when Work is planned on one Machine and read on another — a laptop where you press <em>Revert</em> on a landing, and an always-on Machine acting as Hub. <strong>Stage:</strong> plan review. The branch has no code yet (<code>HEAD</code> is the checkout base), so every excerpt below is the code as it stands and every "after" is proposed.</p>
+<p><strong>Area:</strong> what <code>lf work review</code> and Desktop Companion → Review show when Work is planned on one Machine and read on another — a laptop where you press <em>Revert</em> on a landing, and an always-on Machine acting as Hub. <strong>Stage:</strong> built review at <code>dea043777</code>, after three implement passes.</p>
 
-<p><strong>Verdict:</strong> the two nouns the plan syncs are the right ones and need no new record kind. Five places put one fact under several owners; all five are fixed in <code>.lf/scratch/plan.md</code>. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code carries the two facts the plan named, on the existing Work record, with one owner each. Nothing found blocks the outcome or contradicts recorded direction. Two plan sentences had drifted from the code and are corrected in <code>.lf/scratch/plan.md</code>; three notes join Deferred findings.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A Work can follow one landed Work, as a follow-up or a revert</td><td><code>work_follow_ups</code>, written once at creation, never leaves the Machine</td><td><code>PlanField::Follows(WorkFollows)</code> on the Work record, same table behind it</td><td>Yes. Sits beside <code>parent_id</code> and <code>superseded_by_id</code> as a third Work→Work reference with its own meaning.</td></tr>
-<tr><td>"At most one" of those per Work</td><td>Primary key is <code>(work_id, follows_work_id)</code>: the table allows many</td><td>Was: writer deletes other rows, then upserts</td><td><strong>Fixed (f4):</strong> unique index on <code>work_id</code>; one upsert.</td></tr>
-<tr><td>When a PR merged</td><td><code>pull_requests.merged_at</code>, write-once, local</td><td>Copied onto the synced <code>planning_pull_request</code> as required-nullable <code>merged_at</code></td><td>Yes. The value is GitHub's, not a Machine clock (<code>settle_task_pr_merged_in</code>), so two Machines cannot honestly disagree.</td></tr>
-<tr><td>Who copies it</td><td><code>published_pr(pr)</code> builds the synced summary from a <code>TaskPr</code></td><td>Was: a <code>merged_at</code> argument passed by four callers</td><td><strong>Fixed (f2):</strong> the projection reads the column itself.</td></tr>
-<tr><td>When a landing landed</td><td><code>COALESCE(p.merged_at, completed_at, updated_at)</code></td><td>Was: synced-then-local in the list, local-then-synced in <code>work.review.pr</code></td><td><strong>Fixed (f3):</strong> one expression, synced first.</td></tr>
-<tr><td>Upgrading with an upload still in flight</td><td>Two older boundaries refuse, because they erase the retry page</td><td>Was: refuse again for v5 PR uploads</td><td><strong>Fixed (f1):</strong> this boundary erases nothing, so it converts the page.</td></tr>
+<tr><td>A Work follows one landed Work, as a follow-up or a revert</td><td><code>PlanField::Follows(WorkFollows)</code> on the Work record; <code>work_follow_ups</code> behind it. Filing and Hub import both go through <code>apply_work</code>.</td><td>Yes. One writer, one type, shared with <code>work.create.follows</code>.</td></tr>
+<tr><td>"At most one" target per Work</td><td>The writer deletes any other target, then upserts. The table key still allows many.</td><td>Held by the writer, not the schema. The migration checker refused <code>UNIQUE(work_id)</code> as non-additive (Pass 1). Every write goes through the one writer, so the gap is not reachable.</td></tr>
+<tr><td>When a PR merged</td><td><code>pull_requests.merged_at</code> is GitHub's value; <code>publish_task_pr</code> copies it onto the synced summary.</td><td>Yes. One projection, no caller passes a time.</td></tr>
+<tr><td>A known merge time is never forgotten</td><td>Both appliers skip a <code>null</code> that would replace a known time on the same PR.</td><td>Yes, but the plan said the local guard was gone. It is needed; see f1.</td></tr>
+<tr><td>When a landing landed</td><td>One <code>MERGED_AT</code> expression for the list and <code>--pr</code>, synced first; paging ranks by synced fields only.</td><td>Yes.</td></tr>
+<tr><td>Upgrading with an upload in flight</td><td>The frozen v5 <code>pull_request</code> value gains <code>"merged_at": null</code> and keeps its sequence.</td><td>Yes. Tested with and without a lost Hub reply.</td></tr>
+<tr><td>Late GitHub evidence for a PR since replaced</td><td>Stays on the local row; the synced summary is refreshed only when it still names that PR.</td><td>Yes (kickoff assumption 4).</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> records none; this is the first pass. The Noun inventory is updated: two proposed nouns deleted (the threaded <code>merged_at</code> parameter, the upgrade block), <code>work_follow_ups</code> kept against a <code>tasks.follows</code> column with the reason written down.</p>
+<p><code>plan.md</code> records none. The plan review's five fixes were checked against the code instead:</p>
+<table>
+<thead><tr><th>Plan-review fix</th><th>At HEAD</th></tr></thead>
+<tbody>
+<tr><td>Convert the frozen page instead of refusing the upgrade</td><td><strong>Met.</strong> <code>upgrade_frozen_publications</code>; <code>frozen_publication_retries_on_its_sequence_then_ships_known_review_facts</code> passes.</td></tr>
+<tr><td>One projection owns <code>merged_at</code></td><td><strong>Met.</strong> <code>publish_task_pr(conn, pr)</code> replaces four call sites.</td></tr>
+<tr><td>One landed-time expression</td><td><strong>Met.</strong> <code>MERGED_AT</code> in list and detail.</td></tr>
+<tr><td>Schema says one target per Work</td><td><strong>Not possible as an additive migration.</strong> The writer enforces it; recorded in Passes.</td></tr>
+<tr><td>Read-only v5 tolerance through one constant</td><td><strong>Met</strong>, and simpler than planned: <code>json_insert(…,'$.merged_at',NULL)</code>.</td></tr>
+</tbody>
+</table>
 
-<h2>Biggest mismatch: the upgrade refused where it could convert</h2>
+<h2>Follow one real example</h2>
+<p>On the laptop, PR 1 merges and you press <em>Revert</em> on its landing.</p>
+<ol>
+<li><code>work.create</code> with <code>follows</code> reaches <code>promote_task_prepared</code>, which saves <code>PlanField::Follows</code> through the same writer the Hub uses:</li>
+</ol>
+<lf-diff path="rust/loopflow-storage/src/sqlite/children.rs"></lf-diff>
+<ol start="2">
+<li>Settlement writes GitHub's merge time to the local row, then the projection copies it onto the synced summary:</li>
+</ol>
+<lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="926-954"></lf-file>
+<ol start="3">
+<li>The Hub Machine has no <code>pull_requests</code> row for PR 1. Its Review pages by the synced time and shows the revert under the landing:</li>
+</ol>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_review.rs" lines="32-58"></lf-file>
+<p><code>review_pages_by_settled_time_with_links_and_no_local_pr</code> runs this across two spokes and a Hub, with Work IDs ordered against merge time.</p>
 
-<p>Real case: the laptop publishes a PR on a plane. The Hub is unreachable, so the upload sits frozen in <code>plan_outgoing.page</code>. Back home, the laptop updates <code>lf</code> before it syncs.</p>
+<h2>Biggest mismatch: the plan said one guard, the code needs two</h2>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan as written.</strong> A new branch of the existing preflight refuses the upgrade. The person reads "Finish plan sync before upgrading" and needs the old build back to run <code>lf work sync</code>.</p>
-<lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="882-890"></lf-file>
-<p>That comment is the reason the older boundaries refuse: they erase the retry page. v5 → v6 does not.</p>
+<p><strong>Plan text.</strong> "Monotonic <code>merged_at</code> … in <code>work_records::apply_work</code> only (local writes cannot regress it, because the one projection reads the write-once column)."</p>
+<p>That holds only when the Machine doing the local write also holds the merge time. Real case: the laptop and the Hub Machine each have a checkout of the same PR. The laptop settles with GitHub's time and syncs it. The Hub Machine settles its own row while GitHub omits the time. Its projection reads <code>null</code> from its own row and would write it over the synced time.</p>
 </div>
 <div slot="after">
-<p><strong>Plan now (proposed).</strong> The migration adds <code>"merged_at": null</code> to the frozen <code>pull_request</code> value and keeps its sequence. The upgrade goes through with no message.</p>
-<pre>// proposed, after the migration SQL, same transaction
-for each readable plan_outgoing.page:
-  for each records[].fields[] where field == "pull_request"
-      and value has no "merged_at":
-    value["merged_at"] = null</pre>
-<p>Why the retry is safe either way — the Hub answers a repeated sequence from its receipt without applying it again:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="1098-1105"></lf-file>
-<p>If the Hub never got the page, it applies the null; the backfill has already queued the real time, which ships on the next sequence.</p>
+<p><strong>Code at HEAD.</strong> The local applier carries the same rule as the import applier, so the synced time survives:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="224-240"></lf-file>
+<p>The plan now says so. No code change.</p>
 </div>
 </lf-component>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Convert a frozen v5 pull_request page instead of refusing the upgrade" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. Replaces kickoff assumption 3, which stays in <code>questions.md</code> as the alternative. A shipped migration cannot be re-run, but both options leave a correct store; the difference is whether someone has to reinstall the old build first.</p>
+<lf-component name="decision" id="f1" title="Plan corrected: the local applier keeps the merge-time guard" recommendation="Drop">
+<p><em>This work, plan text only.</em> Applied to <code>plan.md</code>. The code is right.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="One projection owns merged_at on the synced PR summary" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. Today the projection has no timestamp to give:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="925-936"></lf-file>
-<p>The plan passed <code>merged_at</code> in from insert, update, claim and settle. A caller that forgets writes <code>null</code> over a known time, which is what the monotonic guard in <code>planning_write</code> was there to catch. Proposed: <code>published_pr(conn, pr)</code> reads <code>pull_requests.merged_at</code> for that row. The local guard goes; the import-side one stays in <code>apply_work</code>.</p>
+<lf-component name="decision" id="f2" title="The same PR rules live in two appliers" recommendation="File Task">
+<p><em>Separate outcome; note for ship-review.</em> <code>planning_write::write_record</code> (edits) and <code>work_records::apply_work</code> (records) each hold the merge-time guard and the tracker-link skip. The two appliers predate this branch; it added one predicate, <code>PublishedPullRequest::same_publication</code>, that both call. Collapsing the appliers is a storage refactor of a day or more and does not belong here.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="835-845"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="One landed-time expression for the list and the PR detail" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. The list sorted and displayed by the synced time, while <code>work.review.pr</code> preferred the local one. Same landing, two reads, opposite precedence. Now both use a single <code>MERGED_AT</code> constant, synced first because it is the sort key. Current code for reference:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/work_review.rs" lines="33-56"></lf-file>
+<lf-component name="decision" id="f3" title="Two things are called a follow-up" recommendation="File Task">
+<p><em>Separate outcome, about an hour of docs.</em> Carried from the plan review. <code>docs/surfaces.md</code> "File follow-up" files a sibling note; Review's <code>follow_ups</code> are <code>follows</code> links. The second now shows on every Machine.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The schema, not the writer, says a Work follows one Work" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. The wire field carries one link, but the table's key allows many, so the planned writer deleted siblings before upserting. The migration now adds <code>UNIQUE(work_id)</code> (after keeping the newest row per Work) and the writer becomes one <code>INSERT … ON CONFLICT(work_id) DO UPDATE</code>. Today's writer, for contrast:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="481-486"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Two things are called a follow-up" recommendation="File Task">
-<p><em>Separate outcome, about an hour of docs.</em> <code>docs/work.md</code> "File follow-ups from a Task" means child Work made with <code>--parent</code>. Review's <code>follow_ups</code> means a link filed from a landing with Follow up or Revert. After this change the second kind shows on every Machine, so the collision gets more visible. No schema involved.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="Open landings stay pinned above completed ones" recommendation="Drop">
-<p><em>Challenge to a recorded constraint; kept.</em> With merge times synced, the list could sort by merge time alone and lose <code>is_open</code> from the cursor. Unreviewed landings on top is deliberate from the earlier Review work. Listed under Deferred findings.</p>
+<lf-component name="decision" id="f4" title="Open landings stay pinned above completed ones" recommendation="Drop">
+<p><em>Challenge to a recorded constraint; kept.</em> Unchanged from the plan review.</p>
 </lf-component>
 
 <h3>Notes</h3>
 <ul>
-<li>Completed landings now order by merge time rather than completion time (kickoff assumption 2). Work completed today no longer rises to the top of the completed group. The docs pass must say this.</li>
-<li>"Identical across Machines" was too strong for follow-ups: the set matches, the order inside one landing is arrival order on the reading Machine, because neither <code>created_at</code> syncs. A landing rarely has more than two.</li>
-<li><code>phase</code> plus nullable <code>merged_at</code> leaves "open with a merge time" representable and validated. Folding it into the phase was considered and left: a dozen SQL reads use <code>$.phase</code>.</li>
-<li>The three read-only readers that tolerate an unmigrated store now share one SQL constant.</li>
+<li>The paging rank is <code>COALESCE(synced merged_at, completed_at, 0)</code> without the planned <code>CASE WHEN NOT open</code>. Open Work has no completion time, so the two read the same. Plan text updated to match.</li>
+<li>The migration queues <code>plan_unsent</code> for any Machine with a Hub carrier; ordinary writes also require the carrier to have exchanged once. On a paired-but-never-exchanged Machine the first Hub read clears and re-derives those rows (<code>preserve_publication</code>, <code>preserve_follows</code>), so both end in the same place.</li>
+<li>The migration's "keep the newest link per Work" can only delete rows if a Work was filed twice with different targets. Filing wrote one row per Work, so no real store should lose one.</li>
+<li>The architecture check, which flagged a test writing <code>pull_requests</code> directly, passes at HEAD.</li>
+</ul>
+
+<h2>Checks</h2>
+<ul>
+<li>Re-run in this pass: <code>scripts/check_architecture.py</code> (clean) and the storage Review sync and frozen-upgrade tests; results in <code>.lf/scratch/concept-review-tests.log</code>.</li>
+<li>From Pass 3 logs: model wire fixture, CLI DTO fixtures (8), two Swift contract tests.</li>
+<li>Deferred to CI: full Swift 6.2 contract and protocol suites (local toolchain is 6.1), transport coverage, workspace-wide clippy.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that block. The frozen-page choice (f1) is the only one that ships in a migration; say so if refusing is preferred.</p>
+<p>None. The frozen-page conversion is the only choice that ships in a migration, and it is recorded in <code>questions.md</code> item 3 with the alternative.</p>

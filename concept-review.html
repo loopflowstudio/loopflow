@@ -1144,71 +1144,163 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Review links and merge times across Machines</h1>
 
-<p><strong>Area:</strong> what <code>lf work review</code> and Desktop Companion → Review show when Work is planned on one Machine and read on another — a laptop where you press <em>Revert</em> on a landing, and an always-on Machine acting as Hub. <strong>Stage:</strong> plan review. The branch has no code yet (<code>HEAD</code> is the checkout base), so every excerpt below is the code as it stands and every "after" is proposed.</p>
+<p><strong>Area:</strong> what <code>lf work review</code> and Desktop Companion → Review show when Work is planned on one Machine and read on another — a laptop where you press <em>Revert</em> on a landing, and an always-on Machine acting as Hub. <strong>Stage:</strong> built review at <code>dea043777</code>, after three implement passes.</p>
 
-<p><strong>Verdict:</strong> the two nouns the plan syncs are the right ones and need no new record kind. Five places put one fact under several owners; all five are fixed in <code>.lf/scratch/plan.md</code>. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code carries the two facts the plan named, on the existing Work record, with one owner each. Nothing found blocks the outcome or contradicts recorded direction. Two plan sentences had drifted from the code and are corrected in <code>.lf/scratch/plan.md</code>; three notes join Deferred findings.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Aligned?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A Work can follow one landed Work, as a follow-up or a revert</td><td><code>work_follow_ups</code>, written once at creation, never leaves the Machine</td><td><code>PlanField::Follows(WorkFollows)</code> on the Work record, same table behind it</td><td>Yes. Sits beside <code>parent_id</code> and <code>superseded_by_id</code> as a third Work→Work reference with its own meaning.</td></tr>
-<tr><td>"At most one" of those per Work</td><td>Primary key is <code>(work_id, follows_work_id)</code>: the table allows many</td><td>Was: writer deletes other rows, then upserts</td><td><strong>Fixed (f4):</strong> unique index on <code>work_id</code>; one upsert.</td></tr>
-<tr><td>When a PR merged</td><td><code>pull_requests.merged_at</code>, write-once, local</td><td>Copied onto the synced <code>planning_pull_request</code> as required-nullable <code>merged_at</code></td><td>Yes. The value is GitHub's, not a Machine clock (<code>settle_task_pr_merged_in</code>), so two Machines cannot honestly disagree.</td></tr>
-<tr><td>Who copies it</td><td><code>published_pr(pr)</code> builds the synced summary from a <code>TaskPr</code></td><td>Was: a <code>merged_at</code> argument passed by four callers</td><td><strong>Fixed (f2):</strong> the projection reads the column itself.</td></tr>
-<tr><td>When a landing landed</td><td><code>COALESCE(p.merged_at, completed_at, updated_at)</code></td><td>Was: synced-then-local in the list, local-then-synced in <code>work.review.pr</code></td><td><strong>Fixed (f3):</strong> one expression, synced first.</td></tr>
-<tr><td>Upgrading with an upload still in flight</td><td>Two older boundaries refuse, because they erase the retry page</td><td>Was: refuse again for v5 PR uploads</td><td><strong>Fixed (f1):</strong> this boundary erases nothing, so it converts the page.</td></tr>
+<tr><td>A Work follows one landed Work, as a follow-up or a revert</td><td><code>PlanField::Follows(WorkFollows)</code> on the Work record; <code>work_follow_ups</code> behind it. Filing and Hub import both go through <code>apply_work</code>.</td><td>Yes. One writer, one type, shared with <code>work.create.follows</code>.</td></tr>
+<tr><td>"At most one" target per Work</td><td>The writer deletes any other target, then upserts. The table key still allows many.</td><td>Held by the writer, not the schema. The migration checker refused <code>UNIQUE(work_id)</code> as non-additive (Pass 1). Every write goes through the one writer, so the gap is not reachable.</td></tr>
+<tr><td>When a PR merged</td><td><code>pull_requests.merged_at</code> is GitHub's value; <code>publish_task_pr</code> copies it onto the synced summary.</td><td>Yes. One projection, no caller passes a time.</td></tr>
+<tr><td>A known merge time is never forgotten</td><td>Both appliers skip a <code>null</code> that would replace a known time on the same PR.</td><td>Yes, but the plan said the local guard was gone. It is needed; see f1.</td></tr>
+<tr><td>When a landing landed</td><td>One <code>MERGED_AT</code> expression for the list and <code>--pr</code>, synced first; paging ranks by synced fields only.</td><td>Yes.</td></tr>
+<tr><td>Upgrading with an upload in flight</td><td>The frozen v5 <code>pull_request</code> value gains <code>"merged_at": null</code> and keeps its sequence.</td><td>Yes. Tested with and without a lost Hub reply.</td></tr>
+<tr><td>Late GitHub evidence for a PR since replaced</td><td>Stays on the local row; the synced summary is refreshed only when it still names that PR.</td><td>Yes (kickoff assumption 4).</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> records none; this is the first pass. The Noun inventory is updated: two proposed nouns deleted (the threaded <code>merged_at</code> parameter, the upgrade block), <code>work_follow_ups</code> kept against a <code>tasks.follows</code> column with the reason written down.</p>
+<p><code>plan.md</code> records none. The plan review's five fixes were checked against the code instead:</p>
+<table>
+<thead><tr><th>Plan-review fix</th><th>At HEAD</th></tr></thead>
+<tbody>
+<tr><td>Convert the frozen page instead of refusing the upgrade</td><td><strong>Met.</strong> <code>upgrade_frozen_publications</code>; <code>frozen_publication_retries_on_its_sequence_then_ships_known_review_facts</code> passes.</td></tr>
+<tr><td>One projection owns <code>merged_at</code></td><td><strong>Met.</strong> <code>publish_task_pr(conn, pr)</code> replaces four call sites.</td></tr>
+<tr><td>One landed-time expression</td><td><strong>Met.</strong> <code>MERGED_AT</code> in list and detail.</td></tr>
+<tr><td>Schema says one target per Work</td><td><strong>Not possible as an additive migration.</strong> The writer enforces it; recorded in Passes.</td></tr>
+<tr><td>Read-only v5 tolerance through one constant</td><td><strong>Met</strong>, and simpler than planned: <code>json_insert(…,'$.merged_at',NULL)</code>.</td></tr>
+</tbody>
+</table>
 
-<h2>Biggest mismatch: the upgrade refused where it could convert</h2>
+<h2>Follow one real example</h2>
+<p>On the laptop, PR 1 merges and you press <em>Revert</em> on its landing.</p>
+<ol>
+<li><code>work.create</code> with <code>follows</code> reaches <code>promote_task_prepared</code>, which saves <code>PlanField::Follows</code> through the same writer the Hub uses:</li>
+</ol>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -479,9 +479,12 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="479" data-line="479"><td class="lf-ln lf-ln-old">479</td><td class="lf-ln lf-ln-new">479</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="480" data-line="480"><td class="lf-ln lf-ln-old">480</td><td class="lf-ln lf-ln-new">480</td><td class="lf-sign"> </td><td>            .stored_result()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="481" data-line="481"><td class="lf-ln lf-ln-old">481</td><td class="lf-ln lf-ln-new">481</td><td class="lf-sign"> </td><td>            if let Some(link) = &amp;receipt.filing.follows {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="482"><td class="lf-ln lf-ln-old">482</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                tx.execute(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="483"><td class="lf-ln lf-ln-old">483</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    &quot;INSERT INTO work_follow_ups(work_id,follows_work_id,kind) VALUES (?1,?2,json_extract(?3,&#39;$&#39;))&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="484"><td class="lf-ln lf-ln-old">484</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    params![task_id.as_str(),link.work_id,serde_json::to_string(&amp;link.kind)?],</td></tr>
+<tr class="lf-add lf-code-row" data-line="482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">482</td><td class="lf-sign">+</td><td>                super::work_records::save_work(</td></tr>
+<tr class="lf-add lf-code-row" data-line="483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">483</td><td class="lf-sign">+</td><td>                    &amp;tx,</td></tr>
+<tr class="lf-add lf-code-row" data-line="484"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">484</td><td class="lf-sign">+</td><td>                    &amp;loopflow_model::id::WorkId::parse(task_id.as_str())</td></tr>
+<tr class="lf-add lf-code-row" data-line="485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">485</td><td class="lf-sign">+</td><td>                        .map_err(|e| StoreError::InvalidData(e.to_string()))?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="486"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">486</td><td class="lf-sign">+</td><td>                    &amp;[loopflow_model::plan::PlanField::Follows(link.clone())],</td></tr>
+<tr class="lf-add lf-code-row" data-line="487"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">487</td><td class="lf-sign">+</td><td>                    None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="485" data-line="488"><td class="lf-ln lf-ln-old">485</td><td class="lf-ln lf-ln-new">488</td><td class="lf-sign"> </td><td>                )?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="486" data-line="489"><td class="lf-ln lf-ln-old">486</td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="490"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">490</td><td class="lf-sign"> </td><td>            super::creation::insert_in(</td></tr>
+</tbody></table></div></div>
+<ol start="2">
+<li>Settlement writes GitHub's merge time to the local row, then the projection copies it onto the synced summary:</li>
+</ol>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/workspaces.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/workspaces.rs</span><span class="lf-codeblock-range">:926-954</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="926"><td class="lf-ln lf-ln-single">926</td><td>fn publish_task_pr(conn: &amp;Connection, pr: &amp;TaskPr) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>    let Some(github) = pr.github() else {</td></tr>
+<tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="930"><td class="lf-ln lf-ln-single">930</td><td>    let phase = match pr.phase() {</td></tr>
+<tr class="lf-code-row" data-line="931"><td class="lf-ln lf-ln-single">931</td><td>        PrPhase::Abandoned =&gt; PublishedPrPhase::Abandoned,</td></tr>
+<tr class="lf-code-row" data-line="932"><td class="lf-ln lf-ln-single">932</td><td>        PrPhase::Merged =&gt; PublishedPrPhase::Merged,</td></tr>
+<tr class="lf-code-row" data-line="933"><td class="lf-ln lf-ln-single">933</td><td>        _ =&gt; PublishedPrPhase::Open,</td></tr>
+<tr class="lf-code-row" data-line="934"><td class="lf-ln lf-ln-single">934</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="935"><td class="lf-ln lf-ln-single">935</td><td>    let merged_at = if phase == PublishedPrPhase::Merged {</td></tr>
+<tr class="lf-code-row" data-line="936"><td class="lf-ln lf-ln-single">936</td><td>        conn.query_row(</td></tr>
+<tr class="lf-code-row" data-line="937"><td class="lf-ln lf-ln-single">937</td><td>            &quot;SELECT merged_at FROM pull_requests WHERE id=?1&quot;,</td></tr>
+<tr class="lf-code-row" data-line="938"><td class="lf-ln lf-ln-single">938</td><td>            [pr.id.as_str()],</td></tr>
+<tr class="lf-code-row" data-line="939"><td class="lf-ln lf-ln-single">939</td><td>            |row| row.get(0),</td></tr>
+<tr class="lf-code-row" data-line="940"><td class="lf-ln lf-ln-single">940</td><td>        )?</td></tr>
+<tr class="lf-code-row" data-line="941"><td class="lf-ln lf-ln-single">941</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="942"><td class="lf-ln lf-ln-single">942</td><td>        None</td></tr>
+<tr class="lf-code-row" data-line="943"><td class="lf-ln lf-ln-single">943</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="944"><td class="lf-ln lf-ln-single">944</td><td>    write_published_pr(</td></tr>
+<tr class="lf-code-row" data-line="945"><td class="lf-ln lf-ln-single">945</td><td>        conn,</td></tr>
+<tr class="lf-code-row" data-line="946"><td class="lf-ln lf-ln-single">946</td><td>        &amp;pr.task_id,</td></tr>
+<tr class="lf-code-row" data-line="947"><td class="lf-ln lf-ln-single">947</td><td>        PublishedPullRequest {</td></tr>
+<tr class="lf-code-row" data-line="948"><td class="lf-ln lf-ln-single">948</td><td>            merged_at,</td></tr>
+<tr class="lf-code-row" data-line="949"><td class="lf-ln lf-ln-single">949</td><td>            number: github.number,</td></tr>
+<tr class="lf-code-row" data-line="950"><td class="lf-ln lf-ln-single">950</td><td>            url: github.url.clone(),</td></tr>
+<tr class="lf-code-row" data-line="951"><td class="lf-ln lf-ln-single">951</td><td>            phase,</td></tr>
+<tr class="lf-code-row" data-line="952"><td class="lf-ln lf-ln-single">952</td><td>        },</td></tr>
+<tr class="lf-code-row" data-line="953"><td class="lf-ln lf-ln-single">953</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="954"><td class="lf-ln lf-ln-single">954</td><td>}</td></tr>
+</tbody></table></div></div>
+<ol start="3">
+<li>The Hub Machine has no <code>pull_requests</code> row for PR 1. Its Review pages by the synced time and shows the revert under the landing:</li>
+</ol>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_review.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_review.rs</span><span class="lf-codeblock-range">:32-58</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>const MERGED_AT: &amp;str =</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    &quot;COALESCE(CAST(json_extract(t.planning_pull_request,&#39;$.merged_at&#39;) AS INTEGER),p.merged_at)&quot;;</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td></td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>// Page by synced fields before joining local PR details.</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>fn landed_sql() -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        &quot;{SUBTREE}, merged AS MATERIALIZED (</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    SELECT w.id,CASE WHEN {WORK_OPEN} AND w.planning_state NOT IN (&#39;completed&#39;,&#39;canceled&#39;)</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        THEN 1 ELSE 0 END AS is_open,</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        COALESCE(CAST(json_extract(w.planning_pull_request,&#39;$.merged_at&#39;) AS INTEGER),</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                 unixepoch(w.planning_completed_at),0) AS rank</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    FROM subtree s CROSS JOIN tasks w ON w.id=s.id</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    WHERE json_extract(w.planning_pull_request,&#39;$.phase&#39;)=&#39;merged&#39;</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>), page AS MATERIALIZED (</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    SELECT id,is_open,rank FROM merged</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    WHERE ?2 IS NULL OR (is_open,rank,id)&lt;(SELECT is_open,rank,id FROM merged WHERE id=?2)</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    ORDER BY is_open DESC,rank DESC,id DESC LIMIT ?3</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>)</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>SELECT t.id,t.sync_channel,t.parent_task_id,json_extract(t.planning_pull_request,&#39;$.number&#39;),</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>       json_extract(t.planning_pull_request,&#39;$.url&#39;),</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>       COALESCE(NULLIF(trim(p.pr_title),&#39;&#39;),t.issue_title,t.id),</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>       t.issue_description,p.pr_body,p.merge_commit,</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>       COALESCE({MERGED_AT},unixepoch(t.planning_completed_at),t.updated_at)</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>FROM page CROSS JOIN tasks t ON t.id=page.id</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>{LOCAL_PR}</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>ORDER BY page.is_open DESC,page.rank DESC,page.id DESC&quot;</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    )</td></tr>
+</tbody></table></div></div>
+<p><code>review_pages_by_settled_time_with_links_and_no_local_pr</code> runs this across two spokes and a Hub, with Work IDs ordered against merge time.</p>
 
-<p>Real case: the laptop publishes a PR on a plane. The Hub is unreachable, so the upload sits frozen in <code>plan_outgoing.page</code>. Back home, the laptop updates <code>lf</code> before it syncs.</p>
+<h2>Biggest mismatch: the plan said one guard, the code needs two</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written.</strong> A new branch of the existing preflight refuses the upgrade. The person reads "Finish plan sync before upgrading" and needs the old build back to run <code>lf work sync</code>.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migration_runner.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migration_runner.rs</span><span class="lf-codeblock-range">:882-890</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>// Both migrations erase the retry page. Resending under a new sequence can</td></tr>
-<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>// overwrite a newer Hub edit. Even after acknowledgement, a pending v2</td></tr>
-<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>// settings map can omit keys that only the original Hub knows to delete.</td></tr>
-<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>fn check_pending_plan_sync(conn: &amp;rusqlite::Connection, splits_settings: bool) -&gt; StoreResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>    let blockers = conn</td></tr>
-<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>        .prepare(</td></tr>
-<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>            &quot;SELECT repository_id,hub_id,seq FROM plan_outgoing</td></tr>
-<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>             WHERE page IS NOT NULL</td></tr>
-<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>             UNION ALL</td></tr>
-</tbody></table></div></div>
-<p>That comment is the reason the older boundaries refuse: they erase the retry page. v5 → v6 does not.</p>
+<p><strong>Plan text.</strong> "Monotonic <code>merged_at</code> … in <code>work_records::apply_work</code> only (local writes cannot regress it, because the one projection reads the write-once column)."</p>
+<p>That holds only when the Machine doing the local write also holds the merge time. Real case: the laptop and the Hub Machine each have a checkout of the same PR. The laptop settles with GitHub's time and syncs it. The Hub Machine settles its own row while GitHub omits the time. Its projection reads <code>null</code> from its own row and would write it over the synced time.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now (proposed).</strong> The migration adds <code>"merged_at": null</code> to the frozen <code>pull_request</code> value and keeps its sequence. The upgrade goes through with no message.</p>
-<pre>// proposed, after the migration SQL, same transaction
-for each readable plan_outgoing.page:
-  for each records[].fields[] where field == "pull_request"
-      and value has no "merged_at":
-    value["merged_at"] = null</pre>
-<p>Why the retry is safe either way — the Hub answers a repeated sequence from its receipt without applying it again:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs</span><span class="lf-codeblock-range">:1098-1105</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>        if let Some((seq, skipped)) = last {</td></tr>
-<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>            // Only the latest page can be awaiting an answer at the sender.</td></tr>
-<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>            return if seq == request.sender_seq {</td></tr>
-<tr class="lf-code-row" data-line="1101"><td class="lf-ln lf-ln-single">1101</td><td>                Ok(serde_json::from_str(&amp;skipped)?)</td></tr>
-<tr class="lf-code-row" data-line="1102"><td class="lf-ln lf-ln-single">1102</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>                Ok(Vec::new())</td></tr>
-<tr class="lf-code-row" data-line="1104"><td class="lf-ln lf-ln-single">1104</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="1105"><td class="lf-ln lf-ln-single">1105</td><td>        }</td></tr>
+<p><strong>Code at HEAD.</strong> The local applier carries the same rule as the import applier, so the synced time survives:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_write.rs</span><span class="lf-codeblock-range">:224-240</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    let publication = before.iter().find_map(|field| match field {</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        WorkValue::TaskPullRequest(pr) =&gt; Some(pr),</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    });</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    let mut columns = BTreeMap::new();</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    let mut changes = Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    for &amp;edit in fields {</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>        crate::work::edit::validate(edit)?;</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        if let WorkValue::TaskPullRequest(pr) = edit {</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>            if pr.merged_at.is_none()</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>                &amp;&amp; publication</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>                    .is_some_and(|old| old.same_publication(pr) &amp;&amp; old.merged_at.is_some())</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        if before.contains(edit) {</td></tr>
 </tbody></table></div></div>
-<p>If the Hub never got the page, it applies the null; the backfill has already queued the real time, which ships on the next sequence.</p>
+<p>The plan now says so. No code change.</p>
 
   </div>
 </div>
@@ -1218,13 +1310,13 @@ for each readable plan_outgoing.page:
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Convert a frozen v5 pull_request page instead of refusing the upgrade</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Plan corrected: the local applier keeps the merge-time guard</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Replaces kickoff assumption 3, which stays in <code>questions.md</code> as the alternative. A shipped migration cannot be re-run, but both options leave a correct store; the difference is whether someone has to reinstall the old build first.</p>
+<p><em>This work, plan text only.</em> Applied to <code>plan.md</code>. The code is right.</p>
 </div>
-  <div data-choice="f1" data-label="Convert a frozen v5 pull_request page instead of refusing the upgrade">
+  <div data-choice="f1" data-label="Plan corrected: the local applier keeps the merge-time guard">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1234,28 +1326,26 @@ for each readable plan_outgoing.page:
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One projection owns merged_at on the synced PR summary</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The same PR rules live in two appliers</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Today the projection has no timestamp to give:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/workspaces.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/workspaces.rs</span><span class="lf-codeblock-range">:925-936</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="925"><td class="lf-ln lf-ln-single">925</td><td>fn published_pr(pr: &amp;TaskPr) -&gt; Option&lt;PublishedPullRequest&gt; {</td></tr>
-<tr class="lf-code-row" data-line="926"><td class="lf-ln lf-ln-single">926</td><td>    let github = pr.github()?;</td></tr>
-<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>    Some(PublishedPullRequest {</td></tr>
-<tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>        number: github.number,</td></tr>
-<tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>        url: github.url.clone(),</td></tr>
-<tr class="lf-code-row" data-line="930"><td class="lf-ln lf-ln-single">930</td><td>        phase: match pr.phase() {</td></tr>
-<tr class="lf-code-row" data-line="931"><td class="lf-ln lf-ln-single">931</td><td>            PrPhase::Abandoned =&gt; PublishedPrPhase::Abandoned,</td></tr>
-<tr class="lf-code-row" data-line="932"><td class="lf-ln lf-ln-single">932</td><td>            PrPhase::Merged =&gt; PublishedPrPhase::Merged,</td></tr>
-<tr class="lf-code-row" data-line="933"><td class="lf-ln lf-ln-single">933</td><td>            _ =&gt; PublishedPrPhase::Open,</td></tr>
-<tr class="lf-code-row" data-line="934"><td class="lf-ln lf-ln-single">934</td><td>        },</td></tr>
-<tr class="lf-code-row" data-line="935"><td class="lf-ln lf-ln-single">935</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="936"><td class="lf-ln lf-ln-single">936</td><td>}</td></tr>
+<p><em>Separate outcome; note for ship-review.</em> <code>planning_write::write_record</code> (edits) and <code>work_records::apply_work</code> (records) each hold the merge-time guard and the tracker-link skip. The two appliers predate this branch; it added one predicate, <code>PublishedPullRequest::same_publication</code>, that both call. Collapsing the appliers is a storage refactor of a day or more and does not belong here.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_records.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_records.rs</span><span class="lf-codeblock-range">:835-845</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="835"><td class="lf-ln lf-ln-single">835</td><td>    for field in fields.iter().filter(|field| !before.contains(field)) {</td></tr>
+<tr class="lf-code-row" data-line="836"><td class="lf-ln lf-ln-single">836</td><td>        if let PullRequest(pr) = field {</td></tr>
+<tr class="lf-code-row" data-line="837"><td class="lf-ln lf-ln-single">837</td><td>            if pr.merged_at.is_none()</td></tr>
+<tr class="lf-code-row" data-line="838"><td class="lf-ln lf-ln-single">838</td><td>                &amp;&amp; field!(before, PullRequest)</td></tr>
+<tr class="lf-code-row" data-line="839"><td class="lf-ln lf-ln-single">839</td><td>                    .is_some_and(|old| old.same_publication(pr) &amp;&amp; old.merged_at.is_some())</td></tr>
+<tr class="lf-code-row" data-line="840"><td class="lf-ln lf-ln-single">840</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="841"><td class="lf-ln lf-ln-single">841</td><td>                continue;</td></tr>
+<tr class="lf-code-row" data-line="842"><td class="lf-ln lf-ln-single">842</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>        changed.push(field.field());</td></tr>
+<tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>        let column = match field {</td></tr>
 </tbody></table></div></div>
-<p>The plan passed <code>merged_at</code> in from insert, update, claim and settle. A caller that forgets writes <code>null</code> over a known time, which is what the monotonic guard in <code>planning_write</code> was there to catch. Proposed: <code>published_pr(conn, pr)</code> reads <code>pull_requests.merged_at</code> for that row. The local guard goes; the import-side one stays in <code>apply_work</code>.</p>
 </div>
-  <div data-choice="f2" data-label="One projection owns merged_at on the synced PR summary">
+  <div data-choice="f2" data-label="The same PR rules live in two appliers">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1265,39 +1355,13 @@ for each readable plan_outgoing.page:
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One landed-time expression for the list and the PR detail</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Two things are called a follow-up</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. The list sorted and displayed by the synced time, while <code>work.review.pr</code> preferred the local one. Same landing, two reads, opposite precedence. Now both use a single <code>MERGED_AT</code> constant, synced first because it is the sort key. Current code for reference:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_review.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_review.rs</span><span class="lf-codeblock-range">:33-56</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>// times and join Machine-local PR details only after paging by synced fields.</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>fn landed_sql() -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    format!(</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        &quot;{SUBTREE}, merged AS MATERIALIZED (</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    SELECT w.id,CASE</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        WHEN {WORK_OPEN} AND w.planning_state NOT IN (&#39;completed&#39;,&#39;canceled&#39;) THEN {open_rank}</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        ELSE COALESCE(unixepoch(w.planning_completed_at),0)</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    END AS rank</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    FROM subtree s CROSS JOIN tasks w ON w.id=s.id</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    WHERE json_extract(w.planning_pull_request,&#39;$.phase&#39;)=&#39;merged&#39;</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>), page AS MATERIALIZED (</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    SELECT id,rank FROM merged</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    WHERE ?2 IS NULL OR (rank,id)&lt;(SELECT rank,id FROM merged WHERE id=?2)</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    ORDER BY rank DESC,id DESC LIMIT ?3</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>)</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>SELECT t.id,t.sync_channel,t.parent_task_id,json_extract(t.planning_pull_request,&#39;$.number&#39;),</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>       json_extract(t.planning_pull_request,&#39;$.url&#39;),</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>       COALESCE(NULLIF(trim(p.pr_title),&#39;&#39;),t.issue_title,t.id),</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>       t.issue_description,p.pr_body,p.merge_commit,</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>       COALESCE(p.merged_at,unixepoch(t.planning_completed_at),t.updated_at)</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>FROM page CROSS JOIN tasks t ON t.id=page.id</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>{LOCAL_PR}</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>ORDER BY page.rank DESC,page.id DESC&quot;,</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        open_rank = i64::MAX</td></tr>
-</tbody></table></div></div>
+<p><em>Separate outcome, about an hour of docs.</em> Carried from the plan review. <code>docs/surfaces.md</code> "File follow-up" files a sibling note; Review's <code>follow_ups</code> are <code>follows</code> links. The second now shows on every Machine.</p>
 </div>
-  <div data-choice="f3" data-label="One landed-time expression for the list and the PR detail">
+  <div data-choice="f3" data-label="Two things are called a follow-up">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1307,53 +1371,13 @@ for each readable plan_outgoing.page:
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The schema, not the writer, says a Work follows one Work</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. The wire field carries one link, but the table's key allows many, so the planned writer deleted siblings before upserting. The migration now adds <code>UNIQUE(work_id)</code> (after keeping the newest row per Work) and the writer becomes one <code>INSERT … ON CONFLICT(work_id) DO UPDATE</code>. Today's writer, for contrast:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:481-486</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="481"><td class="lf-ln lf-ln-single">481</td><td>            if let Some(link) = &amp;receipt.filing.follows {</td></tr>
-<tr class="lf-code-row" data-line="482"><td class="lf-ln lf-ln-single">482</td><td>                tx.execute(</td></tr>
-<tr class="lf-code-row" data-line="483"><td class="lf-ln lf-ln-single">483</td><td>                    &quot;INSERT INTO work_follow_ups(work_id,follows_work_id,kind) VALUES (?1,?2,json_extract(?3,&#39;$&#39;))&quot;,</td></tr>
-<tr class="lf-code-row" data-line="484"><td class="lf-ln lf-ln-single">484</td><td>                    params![task_id.as_str(),link.work_id,serde_json::to_string(&amp;link.kind)?],</td></tr>
-<tr class="lf-code-row" data-line="485"><td class="lf-ln lf-ln-single">485</td><td>                )?;</td></tr>
-<tr class="lf-code-row" data-line="486"><td class="lf-ln lf-ln-single">486</td><td>            }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f4" data-label="The schema, not the writer, says a Work follows one Work">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Two things are called a follow-up</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, about an hour of docs.</em> <code>docs/work.md</code> "File follow-ups from a Task" means child Work made with <code>--parent</code>. Review's <code>follow_ups</code> means a link filed from a landing with Follow up or Revert. After this change the second kind shows on every Machine, so the collision gets more visible. No schema involved.</p>
-</div>
-  <div data-choice="f5" data-label="Two things are called a follow-up">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Open landings stay pinned above completed ones</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Challenge to a recorded constraint; kept.</em> With merge times synced, the list could sort by merge time alone and lose <code>is_open</code> from the cursor. Unreviewed landings on top is deliberate from the earlier Review work. Listed under Deferred findings.</p>
+<p><em>Challenge to a recorded constraint; kept.</em> Unchanged from the plan review.</p>
 </div>
-  <div data-choice="f6" data-label="Open landings stay pinned above completed ones">
+  <div data-choice="f4" data-label="Open landings stay pinned above completed ones">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1363,16 +1387,23 @@ for each readable plan_outgoing.page:
 
 <h3>Notes</h3>
 <ul>
-<li>Completed landings now order by merge time rather than completion time (kickoff assumption 2). Work completed today no longer rises to the top of the completed group. The docs pass must say this.</li>
-<li>"Identical across Machines" was too strong for follow-ups: the set matches, the order inside one landing is arrival order on the reading Machine, because neither <code>created_at</code> syncs. A landing rarely has more than two.</li>
-<li><code>phase</code> plus nullable <code>merged_at</code> leaves "open with a merge time" representable and validated. Folding it into the phase was considered and left: a dozen SQL reads use <code>$.phase</code>.</li>
-<li>The three read-only readers that tolerate an unmigrated store now share one SQL constant.</li>
+<li>The paging rank is <code>COALESCE(synced merged_at, completed_at, 0)</code> without the planned <code>CASE WHEN NOT open</code>. Open Work has no completion time, so the two read the same. Plan text updated to match.</li>
+<li>The migration queues <code>plan_unsent</code> for any Machine with a Hub carrier; ordinary writes also require the carrier to have exchanged once. On a paired-but-never-exchanged Machine the first Hub read clears and re-derives those rows (<code>preserve_publication</code>, <code>preserve_follows</code>), so both end in the same place.</li>
+<li>The migration's "keep the newest link per Work" can only delete rows if a Work was filed twice with different targets. Filing wrote one row per Work, so no real store should lose one.</li>
+<li>The architecture check, which flagged a test writing <code>pull_requests</code> directly, passes at HEAD.</li>
+</ul>
+
+<h2>Checks</h2>
+<ul>
+<li>Re-run in this pass: <code>scripts/check_architecture.py</code> (clean) and the storage Review sync and frozen-upgrade tests; results in <code>.lf/scratch/concept-review-tests.log</code>.</li>
+<li>From Pass 3 logs: model wire fixture, CLI DTO fixtures (8), two Swift contract tests.</li>
+<li>Deferred to CI: full Swift 6.2 contract and protocol suites (local toolchain is 6.1), transport coverage, workspace-wide clippy.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None that block. The frozen-page choice (f1) is the only one that ships in a migration; say so if refusing is preferred.</p>
+<p>None. The frozen-page conversion is the only choice that ships in a migration, and it is recorded in <code>questions.md</code> item 3 with the alternative.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow","work":{"kind":"task","issue":"988dc2"},"steer":{"kind":"work","work_id":"988dc23f-70da-888a-a152-53a76c667700"},"operations":[],"images":[],"base":"3c21caf80b8dddb9baddaea15f0b42c5b07425dc","head":"3c21caf80","path":".lf/scratch/concept-review.html","build_id":"bcffd94870542a40","controls":[{"kind":"choice","id":"f1","label":"Convert a frozen v5 pull_request page instead of refusing the upgrade","reference":"`.lf/scratch/concept-review.html` § Convert a frozen v5 pull_request page instead of refusing the upgrade: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"One projection owns merged_at on the synced PR summary","reference":"`.lf/scratch/concept-review.html` § One projection owns merged_at on the synced PR summary: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One landed-time expression for the list and the PR detail","reference":"`.lf/scratch/concept-review.html` § One landed-time expression for the list and the PR detail: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The schema, not the writer, says a Work follows one Work","reference":"`.lf/scratch/concept-review.html` § The schema, not the writer, says a Work follows one Work: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Two things are called a follow-up","reference":"`.lf/scratch/concept-review.html` § Two things are called a follow-up: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Open landings stay pinned above completed ones","reference":"`.lf/scratch/concept-review.html` § Open landings stay pinned above completed ones: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":39,"min_revision":39}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow","work":{"kind":"task","issue":"988dc2"},"steer":{"kind":"work","work_id":"988dc23f-70da-888a-a152-53a76c667700"},"operations":[],"images":[],"base":"9c65a6b0a742526a2472ec5e6f7250b4c223fc7d","head":"dea043777","path":".lf/scratch/concept-review.html","build_id":"69eeb0e89bb3fa42","controls":[{"kind":"choice","id":"f1","label":"Plan corrected: the local applier keeps the merge-time guard","reference":"`.lf/scratch/concept-review.html` § Plan corrected: the local applier keeps the merge-time guard: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The same PR rules live in two appliers","reference":"`.lf/scratch/concept-review.html` § The same PR rules live in two appliers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Two things are called a follow-up","reference":"`.lf/scratch/concept-review.html` § Two things are called a follow-up: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Open landings stay pinned above completed ones","reference":"`.lf/scratch/concept-review.html` § Open landings stay pinned above completed ones: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":40,"min_revision":40}}</script>
 <script>
 (function () {
   "use strict";

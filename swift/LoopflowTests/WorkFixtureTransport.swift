@@ -31,7 +31,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) async throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
-    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat, draftID: String?).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
     private var sessionScript = "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"
@@ -42,6 +42,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var attachmentFailures: [ServerError] = []
     private(set) var previewCalls: [SteerTarget] = []
     private var onCheckpointReply: (@MainActor @Sendable () async -> Void)?
+    private(set) var lastSteerRequestID: String?
     private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -347,12 +348,12 @@ actor WorkFixtureTransport: WorkTransport {
         triageWrites.append((action, work))
     }
 
-    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String, draftID: String?) throws {
         guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
-        draftUpdates.continuation.yield((session, text, seat))
+        draftUpdates.continuation.yield((session, text, seat, draftID))
     }
 
-    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat, draftID: String?)> { draftUpdates.stream }
 
     func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
         callCount += 1
@@ -760,6 +761,7 @@ extension WorkFixtureTransport {
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
                    delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         callCount += 1
+        lastSteerRequestID = requestID
         let ids = steerReaders(target, on: machine)
         guard !ids.isEmpty else {
             throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)

@@ -1,5 +1,5 @@
 import Foundation
-import Loopflow
+@testable import Loopflow
 import SwiftUI
 import ViewInspector
 import XCTest
@@ -561,7 +561,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(feed.loaded)
         XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
         let cache = SessionTranscriptCache(machineID: id)
-        XCTAssertEqual(try cache.loadDraft("session").text, "new chat")
+        XCTAssertEqual(try cache.load(SavedChatDraft.self, file: .chat("session"))?.text, "new chat")
         XCTAssertEqual(TerminalReplies(cache: cache, task: work).draft(for: address), "new terminal")
         let writes = await server.writes
         XCTAssertEqual(writes.count, 1)

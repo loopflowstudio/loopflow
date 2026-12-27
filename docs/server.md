@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 43 requires an exact match
-(`x-revision: 43`, `x-min-revision: 43`). Older clients receive `incompatible`.
+servers together. Protocol revision 44 requires an exact match
+(`x-revision: 44`, `x-min-revision: 44`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -377,8 +377,10 @@ use `steer.get` with the original Machine's ID in `machine`. A Work lookup
 alone follows the current owner.
 
 Retry through the same gateway. Both Machines must have been upgraded
-before the original send and still have their receipts. Changing any
-`steer.send` field under the same key returns `invalid`. Wrapping the same
+before the original send and still have their receipts. Once the Machine has
+saved the steer, changing any `steer.send` field under the same key returns
+`invalid` with `data.reason` set to `"idempotency_conflict"`. A cached refusal
+or pending gateway dispatch alone does not prove a send. Wrapping the same
 saved steer in `performance.write` adds work counts to the reply. A fresh
 key sends a second instruction, even with identical text.
 
@@ -388,6 +390,46 @@ same way. A refusal on a later connection cannot rule out an earlier save.
 
 With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
 peer reply and stops. Check the Task or Session before sending again.
+
+#### Draft identity and sent-draft fencing
+
+Generate a stable `SessionDraft.id` (1–128 UTF-8 bytes) for each draft.
+A claim preserves it. Include `draft_id` in every `session.draft.set` and
+`session.reading.handoff` request. Use the ID for nonempty text and `null`
+when clearing or omitting the draft.
+
+Send with that ID as the `steer.send` envelope’s `idempotency_key`. The
+Machine clears the matching live draft and uses the saved receipt to reject
+later draft writes, even after restart. For example, saving a sent draft
+returns the following conflict.
+
+```json
+{
+  "type": "request",
+  "id": "ds-1",
+  "idempotency_key": null,
+  "operation": {
+    "kind": "session.draft.set",
+    "session_id": "session_21fe0000000000000000000000000001",
+    "work_id": "task_00000000000040008000000000000015",
+    "seat": { "id": "seat_mac_1", "device": "Mac" },
+    "draft_id": "019a0000-0000-7000-8000-000000000001",
+    "text": "Keep the retry cap at 60s.",
+    "machine": null
+  }
+}
+```
+
+```json
+{
+  "type": "error",
+  "id": "ds-1",
+  "code": "conflict",
+  "message": "This draft was already sent.",
+  "data": { "reason": "draft_sent" },
+  "revisions": null
+}
+```
 
 #### Attend example
 
@@ -765,7 +807,7 @@ Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
 retry. Keep the local repositories cache intact after a peer write and read the
 peer's registrations from `machines.state` as its `planning` revision advances.
 
-After a revision-43 handshake, callers can still use `portfolio.get` and
+After a revision-44 handshake, callers can still use `portfolio.get` and
 `portfolio.set` for this release. Both spellings share idempotency keys.
 
 | `change.action` | Other fields in `change` | Effect on the target Machine |

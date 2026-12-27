@@ -738,6 +738,8 @@ struct WorkDesktopNavigationTests {
             let save = try #require(await saves.next(isolation: MainActor.shared))
             #expect(save.session == live.id && save.text == text)
             #expect(save.seat == .installation(device: "Mac"))
+            let stagedID = try #require(save.draftID)
+            #expect(stagedID == workWindow.composer(for: .work(work)).pendingDrop?.id)
 
             try await workWindow.stageDrop(.url(link), onto: local)
             try await workWindow.stageDrop(.url(file), onto: local)
@@ -762,7 +764,7 @@ struct WorkDesktopNavigationTests {
 
             workWindow.composer(for: .work(work)).clear()
             let cleared = try #require(await saves.next(isolation: MainActor.shared))
-            #expect(cleared.session == live.id && cleared.text.isEmpty)
+            #expect(cleared.session == live.id && cleared.text.isEmpty && cleared.draftID == nil)
 
             let waitingWork = try #require(workWindow.store.projection.waiting.first?.work)
             let answering = workWindow.composer(for: .work(waitingWork))
@@ -793,6 +795,17 @@ struct WorkDesktopNavigationTests {
         await composer.consumePendingDrop(into: model, at: chat)
         #expect(model.draft == "Unsent text\n\nLook at this")
         #expect(composer.pendingDrop == nil && composer.draft.isEmpty)
+
+        model.draft = ""
+        try await workWindow.stageDrop(.text("New draft"), onto: work)
+        let stagedID = try #require(composer.pendingDrop?.id)
+        await composer.consumePendingDrop(into: model, at: chat)
+        model.apply(.available(ChatTranscript(source: .read)))
+        await model.submit { _, requestID, _ in
+            #expect(requestID == stagedID)
+            return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
+        }
+        #expect(model.submissions.first?.id == stagedID)
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -16,7 +16,7 @@ struct LiveWorkTransportTests {
             var sessions = transport.observeSession(record.id, on: machine).makeAsyncIterator()
             #expect(try await sessions.next()?.status.id == record.id)
             let key = SessionTranscriptKey(machineId: nil, sessionId: record.id, task: nil)
-            let chat = SessionTranscriptStore(key: key, query: lf.query(server))
+            let chat = await SessionTranscriptRegistry(directory: lf.cwd).open(key, query: lf.query(server))
             let host = UUID()
             chat.activate(host)
             defer { chat.deactivate(host) }

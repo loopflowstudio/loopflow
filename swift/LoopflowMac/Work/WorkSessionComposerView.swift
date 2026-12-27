@@ -17,8 +17,8 @@ struct WorkSteerTarget: Equatable {
 @MainActor @Observable
 final class WorkComposer {
     struct PendingDrop: Equatable {
+        var id: String
         let session: WorkTreeProjection.SessionAddress?
-        let text: String
     }
 
     enum Receipt {
@@ -47,7 +47,7 @@ final class WorkComposer {
     private(set) var pendingDrop: PendingDrop?
     @ObservationIgnored private var chatHost: (id: UUID, session: WorkTreeProjection.SessionAddress)?
     var chatDropSession: WorkTreeProjection.SessionAddress? { chatHost?.session }
-    @ObservationIgnored private var draftWriter: (@MainActor (String) async -> Void)?
+    @ObservationIgnored private var draftWriter: (@MainActor (String, String?) async -> Void)?
     @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
     @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
@@ -77,7 +77,6 @@ final class WorkComposer {
         editRevision += 1
         if draftTarget == nil { draftTarget = target }
         draft = value
-        if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
         syncStagedDraft(value)
     }
 
@@ -95,13 +94,13 @@ final class WorkComposer {
     }
 
     func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
-               write: (@MainActor (String) async -> Void)?) throws {
+               write: (@MainActor (String, String?) async -> Void)?) throws {
         let staged = hasDraft ? draft + Self.dropSeparator + text : text
         guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
         if draftTarget == nil { draftTarget = target }
         draftWriter = draftWriter ?? write
         draft = staged
-        pendingDrop = PendingDrop(session: pendingDrop?.session ?? session, text: staged)
+        pendingDrop = PendingDrop(id: pendingDrop?.id ?? UUID().uuidString, session: pendingDrop?.session ?? session)
         syncStagedDraft(staged, delay: .zero)
     }
 
@@ -111,8 +110,8 @@ final class WorkComposer {
         await savingDraft?.value
         guard !Task.isCancelled, self.pendingDrop == pendingDrop, !busy else { return }
         scheduledDraft?.cancel()
+        model.stageDraft(draft, id: pendingDrop.id)
         resetStagedDraft()
-        model.stageDraft(pendingDrop.text)
     }
 
     func offerChatDropTarget(_ address: WorkTreeProjection.SessionAddress?, host: UUID) {
@@ -122,12 +121,13 @@ final class WorkComposer {
 
     private func syncStagedDraft(_ text: String, delay: Duration = .milliseconds(250)) {
         guard let draftWriter else { return }
+        let id = text.isEmpty ? nil : pendingDrop?.id
         scheduledDraft?.cancel()
         scheduledDraft = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
             await self?.savingDraft?.value
             guard !Task.isCancelled, let self else { return }
-            let write = Task { await draftWriter(text) }
+            let write = Task { await draftWriter(text, id) }
             self.savingDraft = write
             await write.value
         }
@@ -137,21 +137,32 @@ final class WorkComposer {
         guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
         let revision = editRevision
+        let requestID = pendingDrop?.id ?? UUID().uuidString
         let previous = receipt
         receipt = .sending(text)
         do {
             let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
-                                                 delivery: delivery, requestID: UUID().uuidString)
+                                                 delivery: delivery, requestID: requestID)
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
         } catch let error as ServerError where error.isDefiniteRefusal {
             receipt = previous
-            window.notices.post(Notice(error.localizedDescription))
+            if error.idempotencyConflict, pendingDrop?.id == requestID {
+                pendingDrop?.id = UUID().uuidString
+                window.notices.post(Notice(error.chatSteerRejection))
+            } else {
+                window.notices.post(Notice(error.localizedDescription))
+            }
             return
         } catch {
             receipt = .unconfirmed(text)
         }
-        guard editRevision == revision else { return }
+        // Any text left after the write belongs to a new request.
+        if pendingDrop?.id == requestID { pendingDrop?.id = UUID().uuidString }
+        guard editRevision == revision else {
+            syncStagedDraft(draft)
+            return
+        }
         if draft == text { clear() }
         else { edit(String(draft.dropFirst((text + Self.dropSeparator).count)), to: target) }
     }

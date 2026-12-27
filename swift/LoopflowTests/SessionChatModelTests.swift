@@ -589,22 +589,25 @@ struct SessionChatModelTests {
         model.citeFocusedTurn()
         model.draft = "compare @a with @b"
         let cited = model.composerDraft
+        let originalID = model.draftID
         #expect(cited.attachments == [.quote(text: "Use the queue\nthen check it.", source: reply.key)])
         model.toggleStash()
         #expect(model.composerDraft.isEmpty)
         model.draft = "typed in between"
         model.toggleStash()
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(model.composerDraft == cited)
 
-        await model.submit { body, _, _ in
+        await model.submit { body, requestID, _ in
+            #expect(requestID == originalID)
             #expect(body == "> Use the queue\n> then check it.\n\ncompare @a with @b")
             #expect(model.composerDraft.isEmpty)
             throw SessionChatModel.SteerRejected("Session unavailable")
         }
         #expect(model.composerDraft == cited)
         #expect(model.submissions.last?.draft == cited)
-        #expect(model.stash?.text == "typed in between")
+        #expect(model.draftID != nil && model.draftID != originalID)
+        #expect(model.stash?.draft.text == "typed in between")
         #expect(!model.recallLastPrompt())
         model.resetComposer()
         #expect(model.composerDraft.isEmpty)

@@ -34,7 +34,7 @@ No new tables, columns, migrations, commands, flags, or modes.
 | `WorkExecution.agent: Option<WorkAgent>` | **survives** | Required-nullable wire key (`Option::deserialize` / `decode(WorkAgent?.self, forKey:)`). One Machine's answer to "what agent is running this Work's current step." Doc-comment it as such on the field. |
 | `CurrentStepFacts` (`loopflow-storage`) | **collapsed** (reshapes `WorkFacts.current_step` tuple `(RunStepId, bool)`) | Replaces positional 2-tuple with `{ id: RunStepId, stop: bool, session: Option<LfSessionId> }` reading `run_steps.session_id` already joined in `work_facts_in`. |
 | `MachineSession.provider`, `MachineSession.model` | **collapsed** (columns on existing `MachineSession` query) | Selects `s.provider, s.model` in the live arm of `machine_sessions` (`NULL, NULL` in the dormant arm). |
-| `ObservedSession` (private in `ops/machine_state.rs`) | **deleted** (concept review) | With one candidate Session, `sessions()` hands `project_execution()` the live `WorkAgent`s keyed by Session ID beside the `SessionStatus` lists; no per-Session wrapper type. |
+| `ObservedSession` (private in `ops/machine_state.rs`) | **deleted** (concept review) | With one candidate Session, `sessions()` hands `project_execution()` the live `WorkAgent`s matched by Session ID beside the `SessionStatus` lists; no per-Session wrapper type. |
 | Primary-conversation fallback (old pick rule 2) | **deleted** (concept review) | 0 of 13,006 step Sessions in the last 30 days ran in a primary Session; the fallback could only name a harness that did not do the Run's work. The conversation's harness stays on `TranscriptSession` and the composer switcher. |
 | `AgentRow(harness:)` (`LoopflowDesign`) | **collapsed** (optional parameter on existing `AgentRow`) | Named `harness`, not `agent`: an `AgentRow` is a Work, and the composer already calls this fact **Harness & Model**. Folds trailing `machine` and optional `harness` label into one trailing fact cluster (`harness · machine`) behind `sentence`. |
 | Per-Session `harness`/`model` on `SessionStatus` | **deleted** (rejected) | Would duplicate `WorkExecution.agent` and force Swift to re-implement the pick rule. |
@@ -65,7 +65,7 @@ Over the `MachineSession` rows already read for the Work, construct an internal 
 
 One candidate, no ordering. `agent` is the `WorkAgent` of `facts.current_step.session` when:
 - the step is not a stop (`!step.stop`),
-- `primary_run` state is `RunState::Running` (the same gate that already filters `RunStatus.current_step_id`), and
+- `primary_run` state is `RunState::Running` and the Work is Working (a local hold or blocked landing takes precedence), and
 - that Session has a Live `WorkAgent`.
 
 Otherwise `None` (`null` on wire). The Work's primary conversation is never consulted: step Sessions and primary Sessions are disjoint in the real store, so a fallback would put a conversation's harness beside a Run's sentence.
@@ -85,10 +85,10 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 
 - **Rust model & schema:** `rust/loopflow-model/src/contract/machine_state.rs` (`WorkAgent`, `WorkExecution.agent`), `rust/loopflow-model/src/contract/mod.rs` (export `WorkAgent`), `rust/loopflow-model/README.md`.
 - **Rust storage:** `rust/loopflow-storage/src/sqlite/sessions.rs` (`MachineSession` + `machine_sessions` UNION), `rust/loopflow-storage/src/sqlite/machine_state.rs` (`CurrentStepFacts` + `work_facts_in` selecting `s.session_id`).
-- **Rust projection & tests:** `rust/loopflow-execution/src/ops/machine_state.rs` (`sessions`, `project_execution`, `title_standing`, new 4-case test), `rust/loopflow/tests/step4_single_writer_e2e.rs` (3 `WorkExecution` literals).
+- **Rust projection & tests:** `rust/loopflow-execution/src/ops/machine_state.rs` (`sessions`, `project_execution`, `title_standing`, live step test).
 - **Wire fixtures & schema (all 6 files):**
-  - `tests/fixtures/dto/contract_machine_state.json` (populated `WorkAgent`)
-  - `tests/fixtures/dto/contract_work_attendance.json` (`agent: null`)
+  - `tests/fixtures/dto/contract_machine_state.json` (`agent: null`)
+  - `tests/fixtures/dto/contract_work_attendance.json` (populated `WorkAgent`)
   - `tests/fixtures/dto/server_schema.json` (regenerated via `lf server describe --json`)
   - `rust/loopflow-execution/tests/fixtures/dto/server/machine_stated.json`
   - `rust/loopflow-execution/tests/fixtures/dto/server/work_attended.json`
@@ -127,27 +127,7 @@ Otherwise `None` (`null` on wire). The Work's primary conversation is never cons
 
 ## Passes
 
-### Pass 1: Storage, pick rule, Rust contract & wire fixtures (riskiest)
-- Add `provider`/`model` to `MachineSession` (`sessions.rs`), `CurrentStepFacts` with `session` to `WorkFacts` (`machine_state.rs`).
-- Add `WorkAgent` and `WorkExecution.agent` in `loopflow-model` (`#[serde(deserialize_with = "Option::deserialize")]`, `deny_unknown_fields`).
-- Implement `WorkAgent` construction + pick rule in `ops/machine_state.rs`, update `title_standing` and the 3 `WorkExecution` literals in `step4_single_writer_e2e.rs`.
-- Add the four-reading test in `ops/machine_state.rs`: live running step on `codex`/`gpt-6.2-sol` → that agent with its `session_id`; same step on `claude` with NULL model → label `Claude`; step process dead with a live primary conversation → `None`; unended step on a stopped or checkpoint-waiting Run with its process still live → `None`.
-- Update all 5 JSON DTO fixtures (`contract_machine_state.json`, `contract_work_attendance.json`, `machine_stated.json`, `work_attended.json`, `work_auto_answered.json`) and regenerate `tests/fixtures/dto/server_schema.json` via `lf server describe --json`.
-- Verify:
-  ```bash
-  env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib contract:: < /dev/null
-  env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::machine_state:: < /dev/null
-  env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
-  env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::schema:: < /dev/null
-  ```
-
-### Pass 2: Swift contract mirror & test fixtures
-- Add `WorkAgent` and `WorkExecution.agent` (`decode(WorkAgent?.self, forKey:)`, `encode(agent, forKey:)`) in `swift/Loopflow/Models/Contract/MachineState.swift`.
-- Update all Swift fixture builders (`WorkFixtureTransport.swift`, `WorkPortfolioTests.swift`, `SessionOverviewTests.swift`, `TaskFeedTests.swift`).
-- Verify:
-  ```bash
-  swift test --disable-sandbox --package-path swift --filter "ContractFixtureTests|ServerProtocolTests|DTOFixtureTests"
-  ```
+Passes 1–2 built in `23ee3e2848`. Rust and Swift contracts, storage, projection and schema passed 8 focused Rust and 5 Swift tests. The live Work and an isolated store copy both showed Codex · gpt-6.3-astra for this step. The installed server lacks `agent` so use fixtures for Desktop. The Studio Mac row in `WorkFixtureTransport.swift` already has a populated label.
 
 ### Pass 3: Desktop `AgentRow`, catalog, screenshots & docs
 - Add `harness: String? = nil` to `AgentRow` (`swift/LoopflowDesign/Data/AgentsDrawer.swift`) with trailing `harness · machine` layout (`ViewThatFits` dropping `harness` whole under pressure, `machine` at `.layoutPriority(1)`, tooltip and VoiceOver carrying all facts).

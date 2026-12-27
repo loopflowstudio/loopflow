@@ -13,3 +13,5 @@
 3. **The rule gates on `!step.stop && primary_run.state == Running`.** An unended `run_steps` row left behind on a Stopped/Interrupted Run will not surface an orphaned step agent as if the Run were running.
 4. **Tight rows (400 pt):** `machine` holds `.layoutPriority(1)`, the harness label drops whole via `ViewThatFits(in: .horizontal)` before crushing `sentence`, and `sentence` truncates with `…`. Judge final balance in Pass 3's 400 pt screenshots across Dark, Light, and Terracotta.
 5. **Version skew:** Older peer Machines omitting `agent` fail to decode until upgraded (`Machines move together`); no `release/unreleased/` note needed since there is no manual upgrade step beyond updating `lf`.
+
+6. **Pass 1 fixtures.** The shared Machine fixture is a waiting checkpoint consumed by Desktop tests. Keep its agent null and use the attendance fixture for the populated running case. The three matches in step4_single_writer_e2e.rs are closure return types, so no literal needs updating.

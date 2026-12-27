@@ -192,46 +192,141 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(review.next?.workId, landing.id)
     }
 
+    private static func reviewPage(in window: UIWindow) async throws -> WKWebView {
+        try await until {
+            guard let page = window.firstView(WKWebView.self) else { return false }
+            return page.url != nil && !page.isLoading
+        }
+        return try XCTUnwrap(window.firstView(WKWebView.self))
+    }
+
+    private static func clickLink(_ href: String, in page: WKWebView) async throws {
+        _ = try await page.callAsyncJavaScript("""
+            const link = document.createElement("a");
+            link.setAttribute("href", href);
+            document.body.appendChild(link);
+            link.click();
+            """, arguments: ["href": href], in: nil, contentWorld: .page)
+    }
+
+    func testMobileReviewPageLinks() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let sheet = MobileSheetStack()
+        let notices = NoticeCenter()
+        var work: URL?
+        var opened: [URL] = []
+        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
+                                openWork: { work = $0 }, leave: { opened.append($0) })
+        let html = """
+            <meta name="viewport" content="width=device-width">
+            <div style="height:2000px"></div>
+            <h1 id="end">Review</h1>
+            """
+        let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", client: fixture.client,
+                                    interaction: nil, openLink: links.open)
+        try await capture(view, name: "mobile-review-anchors") { window in
+            let page = try await Self.reviewPage(in: window)
+            try await Self.clickLink("#end", in: page)
+            try await Self.until { page.scrollView.contentOffset.y > 0 }
+            try await Self.clickLink("tech-topics.html#topic:7", in: page)
+            try await Self.until { sheet.top == .fileReference(path: ".lf/scratch/tech-topics.html", line: nil) }
+            try await Self.clickLink("file:///co/parser.rs#L3", in: page)
+            try await Self.until { sheet.top == .fileReference(path: "parser.rs", line: 3) }
+            for (href, message) in [
+                ("../x.html", "File links need a path without parent-directory segments."),
+                ("https://user@example.com", "Invalid web link."),
+                ("slack://channel", "App link blocked · slack://channel"),
+                ("javascript:void(0)", "App link blocked · javascript:void(0)"),
+            ] {
+                try await Self.clickLink(href, in: page)
+                try await Self.until { notices.current?.text == message }
+                XCTAssertNil(notices.current?.action)
+            }
+            try await Self.clickLink("loopflow://open/task/LOO-1", in: page)
+            try await Self.until { work?.absoluteString == "loopflow://open/task/LOO-1" }
+            try await Self.clickLink("mailto:team@example.com", in: page)
+            try await Self.until { notices.current?.text == "team@example.com" }
+            XCTAssertEqual(notices.current?.action?.title, "Open link")
+            try await Self.clickLink("https://github.com/team/repo/pull/42", in: page)
+            try await Self.until { notices.current?.text == "github.com/team/repo/pull/42" }
+            XCTAssertTrue(opened.isEmpty)
+            notices.current?.action?.perform()
+            XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
+        }
+    }
+
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let feed = fixture.feed
+        let links = MobileLinks(notices: feed.notices, files: .workspace(checkout: "/co", sheet: MobileSheetStack()),
+                                openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
         let root = WorkId(HeldServer.repository)
-        let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
-        let live = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
-        let retained = ViewAddress.Target.retainedPage(machineId: placement.machine, work: WorkId("merged"), path: "qa.html")
+        let machine = fixture.client.machineID
+        let query = fixture.client.query
+        let contents = await ReviewContents.load(machines: [machine], isLive: { _ in true },
+                                                 local: machine, checkpoints: [], parentName: { _ in "fixture" }) {
+            try await query.workReview(root, after: nil, on: $0)
+        }
+        let live = try XCTUnwrap(contents.pages.first).id
+        let landing = try XCTUnwrap(contents.landed.first { !$0.row.open })
+        let retained = try XCTUnwrap(landing.retainedPages.first).id
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
-            for (scene, target) in [("list", ViewAddress.Target.review), ("landing", .landed(work: WorkId("merged"))),
+            for (scene, target) in [("list", ViewAddress.Target.review), ("landing", landing.target),
                                     ("page", live), ("retained", retained)] {
                 let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
-                                              connectionRetry: 0, openWork: { _ in }, openDeepLink: { _ in })
+                                              connectionRetry: 0, openWork: { _ in }, links: links)
+                feed.notices.clear(key: "link")
                 let view = review.background(theme.palette.stage)
+                    .overlay(alignment: .top) {
+                        NoticeView(center: feed.notices)
+                            .padding(.horizontal, Spacing.md)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, HitTarget.touch)
+                    }
+                    .transaction { $0.disablesAnimations = true }
                     .environment(\.theme, theme).environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
                 try await capture(view, name: "mobile-review-\(scene)-\(theme.name)", width: 375) { window in
-                    guard target == live || target == retained else { return }
-                    try await Self.until {
-                        guard let page = window.firstView(WKWebView.self) else { return false }
-                        return page.url != nil && !page.isLoading
+                    if target == landing.target {
+                        let summary = try review.landedDetail(landing).inspect().find(MarkdownBlocks.self)
+                        let text = try summary.find(text: "Retry tests · Delivery notes").attributedString()
+                        let urls = text.runs.compactMap(\.link)
+                        let tap = try summary.environment(\.openURL)
+                        tap(try XCTUnwrap(urls.first))
+                        XCTAssertEqual(feed.notices.current?.text, ReviewLanding.filesUnavailable)
+                        tap(try XCTUnwrap(urls.last))
+                        XCTAssertEqual(feed.notices.current?.text, "github.com/team/repo/pull/42")
+                        XCTAssertEqual(feed.notices.current?.action?.title, "Open link")
+                        return
                     }
-                    let page = try XCTUnwrap(window.firstView(WKWebView.self))
+                    guard target == live || target == retained else { return }
+                    let page = try await Self.reviewPage(in: window)
                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
                     let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
                     XCTAssertEqual(registered as? Bool, target == live)
+                    try await Self.clickLink("notes.txt", in: page)
+                    let refusal = target == live ? "Open this page’s Work to view files."
+                        : ReviewLanding.filesUnavailable
+                    try await Self.until { feed.notices.current?.text == refusal }
                     if target == live {
                         _ = try await page.callAsyncJavaScript("""
                             await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
                             """, arguments: [:], in: nil, contentWorld: .page)
                         XCTAssertEqual(feed.reviewComments(for: WorkId(fixture.task.id)).items.count, 1)
                         XCTAssertTrue(feed.reviewComments(for: root).items.isEmpty)
+                        _ = try await page.evaluateJavaScript("document.links[0].click()")
+                        try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }
+                        XCTAssertEqual(feed.notices.current?.action?.title, "Open link")
                     }
                 }
             }
         }
         let reads = await fixture.server.reviewReads
-        XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(placement.machine) })
+        XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(machine) })
         XCTAssertEqual(reads.filter { $0["kind"] == .string("work.review.page") }.count, 3)
     }
 

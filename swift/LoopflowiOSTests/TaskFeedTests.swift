@@ -416,7 +416,12 @@ actor HeldServer: ServerCarrier {
             let landed: [String: Any] = [
                 "work_id": "merged", "repository_id": Self.repository, "parent_id": Self.repository,
                 "number": 42, "url": "https://example.org/pull/42", "title": "Restore replies after reconnect",
-                "brief": NSNull(), "body": "Keep drafts until the Machine confirms delivery.", "merge_commit": "abc",
+                "brief": NSNull(), "merge_commit": "abc",
+                "body": """
+                    Keep drafts until the Machine confirms delivery.
+
+                    [Retry tests](notes.txt) · [Delivery notes](https://github.com/team/repo/pull/42)
+                    """,
                 "open": false, "landed_at": 1796506900,
                 "pages": [["path": "qa.html", "title": "Retained QA", "modified_at": 1796506800] as [String: Any]]
             ]
@@ -431,7 +436,12 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "work.review.page":
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
-                                "html": "<h1>Retained QA</h1>\(ReviewPageBridge.stamp){}</script>"] as [String: Any])
+                                "html": """
+                                    <meta name="viewport" content="width=device-width,initial-scale=1">
+                                    <h1>Retained QA</h1>
+                                    <p>Confirmed one reply after reconnecting.</p>
+                                    \(ReviewPageBridge.stamp){}</script>
+                                    """] as [String: Any])
         case "request" where kind == "work.show":
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
@@ -477,6 +487,7 @@ actor HeldServer: ServerCarrier {
                 <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
                 \(ReviewPageBridge.stamp){}</script>
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
+                <a href="https://github.com/team/repo/pull/42">Delivery notes</a>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
                 """
             default: "First line\nRequested line\nThird line"

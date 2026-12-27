@@ -192,8 +192,8 @@ struct WorkShellDockView: View {
                         recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
                         onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
-                            window.openLink($0, in: window.canvas, machine: dock.checkout.machine,
-                                            workspace: dock.checkout.workspace)
+                            window.openLink($0, files: .workspace(place: window.canvas, machine: dock.checkout.machine,
+                                                                  workspace: dock.checkout.workspace))
                         })
                         .id(attempt)
                         .accessibilityElement(children: .contain)

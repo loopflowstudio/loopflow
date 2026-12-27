@@ -9,7 +9,7 @@ struct MobileReviewPage: View {
     let path: String
     let client: RemoteMobileClient
     let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
-    let openDeepLink: (URL) -> Void
+    let openLink: @MainActor (TerminalHyperlink) -> Void
 
     @State private var rules: WKContentRuleList?
     @State private var unavailable = false
@@ -24,7 +24,7 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, interaction: interaction, openDeepLink: openDeepLink,
+                Browser(html: html, rules: rules, path: path, interaction: interaction, openLink: openLink,
                         state: interaction?.comments.savedPageState(path: path), operation: runOperation)
                     .id(html)
             } else if unavailable {
@@ -78,7 +78,7 @@ struct MobileReviewPage: View {
         let rules: WKContentRuleList
         let path: String
         let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
-        let openDeepLink: (URL) -> Void
+        let openLink: @MainActor (TerminalHyperlink) -> Void
         let state: JSONValue?
         let operation: @MainActor ([String: Any]) async -> [String: Any]
 
@@ -86,19 +86,21 @@ struct MobileReviewPage: View {
             let bridge = interaction.map {
                 ReviewPageBridge(comments: $0.comments, path: path, html: html, readImage: $0.readImage)
             }
-            return Coordinator(bridge: bridge, openDeepLink: openDeepLink, operation: operation)
+            let links = ReviewPageLinks(path: path, baseURL: nil, openLink: openLink)
+            return Coordinator(bridge: bridge, links: links, operation: operation)
         }
 
         func makeUIView(context: Context) -> WKWebView {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
+            context.coordinator.links.install(in: configuration.userContentController)
             if context.coordinator.bridge != nil, html.contains(ReviewPageBridge.stamp) {
                 configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = context.coordinator
+            view.navigationDelegate = context.coordinator.links
             context.coordinator.state = state
             view.loadHTMLString(html, baseURL: nil)
             return view
@@ -106,6 +108,7 @@ struct MobileReviewPage: View {
 
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
+            coordinator.links.openLink = openLink
             if coordinator.state != state {
                 coordinator.state = state
                 view.callAsyncJavaScript(ReviewPageBridge.applyState,
@@ -115,16 +118,16 @@ struct MobileReviewPage: View {
         }
     }
 
-    private final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
         let bridge: ReviewPageBridge?
-        let openDeepLink: (URL) -> Void
+        let links: ReviewPageLinks
         let operation: @MainActor ([String: Any]) async -> [String: Any]
         var state: JSONValue?
 
-        init(bridge: ReviewPageBridge?, openDeepLink: @escaping (URL) -> Void,
+        init(bridge: ReviewPageBridge?, links: ReviewPageLinks,
              operation: @escaping @MainActor ([String: Any]) async -> [String: Any]) {
             self.bridge = bridge
-            self.openDeepLink = openDeepLink
+            self.links = links
             self.operation = operation
         }
 
@@ -137,18 +140,6 @@ struct MobileReviewPage: View {
                 return (await operation(payload), nil)
             }
             return (await bridge.reply(to: payload), nil)
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            guard let url = action.request.url else { return .cancel }
-            if action.navigationType == .linkActivated {
-                if url.scheme?.lowercased() == "loopflow" { openDeepLink(url) }
-                else if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                    await UIApplication.shared.open(url)
-                }
-                return .cancel
-            }
-            return url.absoluteString == "about:blank" ? .allow : .cancel
         }
     }
 }

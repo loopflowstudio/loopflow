@@ -87,6 +87,7 @@ public struct LandedDetail: View {
     }
 
     private let proof: () async throws -> WorkProof
+    private let openLink: (TerminalHyperlink) -> Void
     private let open: (WorkId) -> Void
     private let file: (FollowUpSubmission) async throws -> Void
     @State private var action: FollowUpKind?
@@ -94,12 +95,14 @@ public struct LandedDetail: View {
     public init(item: ReviewLanding, machineName: @escaping (String) -> String,
                 select: @escaping (ViewAddress.Target) -> Void, readPr: @escaping () async throws -> LandedPr,
                 proof: @escaping () async throws -> WorkProof,
+                openLink: @escaping (TerminalHyperlink) -> Void,
                 open: @escaping (WorkId) -> Void, file: @escaping (FollowUpSubmission) async throws -> Void) {
         self.landing = item
         self.machineName = machineName
         self.select = select
         self.readPr = readPr
         self.proof = proof
+        self.openLink = openLink
         self.open = open
         self.file = file
     }
@@ -116,7 +119,8 @@ public struct LandedDetail: View {
                 if let summary = landing.row.summary(using: fetched?.body) {
                     MarkdownBlocks(source: summary)
                         .environment(\.openURL, OpenURLAction { url in
-                            Self.isWebURL(url) ? .systemAction : .discarded
+                            openLink(TerminalHyperlink(url: url))
+                            return .handled
                         })
                 }
                 ForEach(item.retainedPages) { page in
@@ -163,16 +167,11 @@ public struct LandedDetail: View {
         }
     }
 
-    static func isWebURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return false }
-        return scheme == "https" || scheme == "http"
-    }
-
     private var header: some View {
         let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: fetched?.title ?? item.row.title).font(Typography.textStrong)
-            if let url = URL(string: item.row.url), Self.isWebURL(url) {
+            if case .defaultApp(let url) = TerminalHyperlink(target: item.row.url), url.host != nil {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {
                         metadata

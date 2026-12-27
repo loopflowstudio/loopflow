@@ -96,6 +96,7 @@ pub(crate) fn repository_registrations(
     let config = crate::config::files::read(&home.join("config.yaml")).ok();
     let manual = config.as_ref().and_then(selection::manual_paths);
     let roots = TemporaryRoots::new(|path| observe::try_canonicalize(path).ok().flatten());
+    let mut registered = BTreeSet::new();
     let mut rows: Vec<_> = plans
         .into_iter()
         .map(|plan| {
@@ -110,6 +111,10 @@ pub(crate) fn repository_registrations(
                 }
                 None => {
                     let resolved = observe::try_canonicalize(Path::new(&path));
+                    registered.insert(PathBuf::from(&path));
+                    if let Ok(Some(canonical)) = &resolved {
+                        registered.insert(canonical.clone());
+                    }
                     checkout_standing(&path, resolved, manual.as_ref(), &roots)
                 }
             };
@@ -125,22 +130,21 @@ pub(crate) fn repository_registrations(
     if !rows.iter().any(|row| row.standing == CheckoutMissing) {
         return Ok(rows);
     }
-    if let Some(config) = config {
-        let found = location::moved_checkouts(
-            store,
-            home,
-            &config,
-            rows.iter()
-                .map(|row| (row.repository_id.as_str(), row.path.as_str())),
-        );
-        for row in rows
-            .iter_mut()
-            .filter(|row| row.standing == CheckoutMissing)
-        {
-            if let Some(paths) = found.get(&row.path) {
-                row.found_at.clone_from(paths);
-                row.sentence = location::missing_sentence(&row.path, paths);
-            }
+    let addresses = rows
+        .iter()
+        .map(|row| (row.repository_id.as_str(), row.path.as_str()));
+    let Some(found) = config.and_then(|config| {
+        location::moved_checkouts(store, home, &config, addresses, registered).ok()
+    }) else {
+        return Ok(rows);
+    };
+    for row in rows
+        .iter_mut()
+        .filter(|row| row.standing == CheckoutMissing)
+    {
+        if let Some(paths) = found.get(&row.path) {
+            row.found_at.clone_from(paths);
+            row.sentence = location::missing_sentence(&row.path, paths);
         }
     }
     Ok(rows)

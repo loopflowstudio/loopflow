@@ -168,20 +168,14 @@ pub(crate) fn moved_checkouts<'a>(
     home: &Path,
     config: &serde_yaml_ng::Value,
     registrations: impl Iterator<Item = (&'a str, &'a str)>,
-) -> HashMap<String, Vec<String>> {
+    mut seen: BTreeSet<PathBuf>,
+) -> Result<HashMap<String, Vec<String>>> {
+    let root = selection::discovery_root(config, home)?;
+    let entries = selection::discovery_entries(&root)?;
+    let machine = store.saved_local_machine()?;
     let mut found = HashMap::<String, Vec<String>>::new();
-    let Ok(root) = selection::discovery_root(config, home) else {
-        return found;
-    };
-    let Ok(entries) = selection::discovery_entries(&root) else {
-        return found;
-    };
-    let Ok(machine) = store.saved_local_machine() else {
-        return found;
-    };
     // The Git locator may still name an earlier ID at the same saved path.
     let mut addresses = HashMap::new();
-    let mut seen = BTreeSet::new();
     for (id, path) in registrations {
         addresses.insert(id, path);
         if seen.insert(PathBuf::from(path)) {
@@ -210,7 +204,7 @@ pub(crate) fn moved_checkouts<'a>(
     for paths in found.values_mut() {
         paths.sort_unstable();
     }
-    found
+    Ok(found)
 }
 
 pub(crate) fn missing_sentence(path: &str, found_at: &[String]) -> String {
@@ -254,7 +248,7 @@ pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<C
 }
 
 pub fn checkout_refusal(
-    store: &SqliteStore,
+    store: Option<&SqliteStore>,
     id: &RepositoryId,
     record: &RepositoryCheckoutRecord,
 ) -> crate::engine::Error {
@@ -262,35 +256,68 @@ pub fn checkout_refusal(
 }
 
 fn checkout_refusal_in(
-    store: &SqliteStore,
+    store: Option<&SqliteStore>,
     home: &Path,
     id: &RepositoryId,
     record: &RepositoryCheckoutRecord,
 ) -> crate::engine::Error {
-    let found = record
-        .path
-        .as_ref()
-        .filter(|_| !record.removed)
-        .and_then(|path| {
-            let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
-            let plans = store.repository_plan_facts().ok()?;
-            moved_checkouts(
-                store,
-                home,
-                &config,
-                plans
-                    .iter()
-                    .map(|plan| (plan.id.as_str(), plan.path.as_str())),
-            )
+    use crate::engine::{Error, ErrorCode};
+
+    let matches = |path: &str| {
+        let store = store?;
+        let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
+        let plans = store.repository_plan_facts().ok()?;
+        let addresses = plans
+            .iter()
+            .map(|plan| (plan.id.as_str(), plan.path.as_str()));
+        moved_checkouts(store, home, &config, addresses, BTreeSet::new())
+            .ok()?
             .remove(path)
-        });
-    crate::engine::Error::checkout_missing(id, record, found.as_deref().unwrap_or_default())
+    };
+    let (standing, action, command, found_at) = match record.path.as_deref() {
+        None => (
+            "No checkout of this repository on this Machine.".to_owned(),
+            "Add repo",
+            "bind",
+            vec![],
+        ),
+        Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate", vec![]),
+        Some(path) => {
+            let paths = matches(path).unwrap_or_default();
+            let action = if paths.is_empty() {
+                "Locate…"
+            } else {
+                "Reconnect"
+            };
+            (missing_sentence(path, &paths), action, "relocate", paths)
+        }
+    };
+    let fix = format!("lf repo --{command} {id}");
+    let from = match found_at.as_slice() {
+        [] => "the checkout",
+        [only] => only,
+        _ => "the one to keep",
+    };
+    let mut message =
+        format!("{standing} Choose {action} in Repositories or run `{fix}` from {from}.");
+    if let Some(url) = record
+        .remote_url
+        .as_deref()
+        .filter(|_| found_at.is_empty())
+        .and_then(|url| shlex::try_quote(url).ok())
+    {
+        message.push_str(&format!(
+            " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
+        ));
+    }
+    Error::new(ErrorCode::NotFound, message)
+        .with(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
 }
 
 /// Resolve a launch directory without registering, restoring or cloning anything.
 pub fn require_checkout(store: &SqliteStore, id: &RepositoryId) -> Result<CanonicalRepo> {
     let record = store.repository_checkout_record(id)?;
-    registered_checkout(&record).ok_or_else(|| checkout_refusal(store, id, &record).into())
+    registered_checkout(&record).ok_or_else(|| checkout_refusal(Some(store), id, &record).into())
 }
 
 pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
@@ -313,7 +340,7 @@ pub fn checkout_of(
     }
     let origin = origin
         .filter(|_| record.removed || record.path.is_none())
-        .ok_or_else(|| checkout_refusal(store, repository, &record))?;
+        .ok_or_else(|| checkout_refusal(Some(store), repository, &record))?;
     if let Some(repo) = record.path.as_deref().and_then(saved_checkout) {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
@@ -754,7 +781,7 @@ mod tests {
         let machine = store.saved_local_machine().unwrap().id;
         let mut record = store.repository_checkout_record(&id).unwrap();
         record.remote_url = Some("git@github.com:acme/payments.git".into());
-        let refusal = || checkout_refusal_in(&store, &root, &id, &record).message;
+        let refusal = || checkout_refusal_in(Some(&store), &root, &id, &record).message;
         let config = root.join("config.yaml");
         fs::write(&config, "repo_root: src\n").unwrap();
         let unavailable = refusal();

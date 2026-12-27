@@ -877,7 +877,7 @@ mod tests {
 
     #[test]
     fn checkout_missing_matches_the_shared_refusal() {
-        use crate::engine::Error;
+        use crate::repository::location::checkout_refusal;
         use loopflow_model::durable::RepositoryId;
         use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
 
@@ -889,7 +889,7 @@ mod tests {
         };
         let refusal = ServerMessage::error(
             Some("run-1".into()),
-            Error::checkout_missing(&repository, &record, &[]),
+            checkout_refusal(None, &repository, &record),
         );
         let raw = include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json");
         let expected: serde_json::Value = serde_json::from_str(raw).unwrap();

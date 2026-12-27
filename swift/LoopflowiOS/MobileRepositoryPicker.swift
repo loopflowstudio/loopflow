@@ -26,7 +26,7 @@ struct MobileRepositoryPicker: View {
             }
             ForEach(matches) { repository in
                 Group {
-                    if repository.error != nil {
+                    if repository.path == nil {
                         row(repository)
                     } else {
                         Button {
@@ -93,8 +93,7 @@ struct MobileRepositoryPicker: View {
             if let path = repository.path {
                 Text(path).font(Typography.meta)
                     .foregroundStyle(theme.palette.textSecondary)
-            }
-            if repository.error != nil {
+            } else {
                 MissingCheckoutReconnect(model: model, repository: repository)
             }
         }

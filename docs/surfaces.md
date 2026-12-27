@@ -1428,24 +1428,16 @@ steering and switching Work preserve the terminal grid on your Machine.
   save it as the default for that Machine and start this Work. If saving
   fails, tap again. If no harness is installed or Mobile can’t read the
   list, the sheet shows the Machine’s explanation.
-- **Reconnect a moved checkout.** Suppose you rename `~/src/payments` to
-  `~/src/payments-api` on your paired Mac. When Mobile has a live reading of
-  that Machine, **New Work → Repository** shows the missing row with its
-  sentence (`Checkout missing at /Users/you/src/payments. Found at
-  /Users/you/src/payments-api.`) and **Reconnect** (or one path and
-  **Reconnect** per match when several folders match). Tap **Reconnect** to
-  update the registration on the paired Machine and reload the list so the
-  repository is selectable at its new path.
+- **Reconnect a moved checkout.** In **New Work → Repository**, tap
+  **Reconnect** beside the path to keep. The paired Machine updates the
+  saved path and Mobile refreshes the list. If a draft points to the moved
+  checkout or **Create & start** was refused, you can also reconnect in
+  the destination card. Tap **Create & start** when you’re ready to submit.
 
-  If the selected repository in **New Work** is missing with a match—either
-  from a saved draft or after **Create & start** is refused—the destination
-  card shows the same sentence and **Reconnect** action in place of the
-  unavailable notice. Tap **Reconnect** to relocate and reload, then tap
-  **Create & start** to launch the Work (**Reconnect** never submits
-  automatically). Cached or unreachable Machine readings omit **Reconnect**;
-  for a checkout moved outside `repo_root` or removed from Repositories,
-  reconnect it in Desktop’s [Go → Repositories](#fix-or-remove-a-missing-checkout)
-  or with `lf repo --relocate`.
+  **Reconnect** requires a live match from the paired Machine. If the
+  checkout was removed or moved outside `repo_root`, use
+  [Desktop](#fix-or-remove-a-missing-checkout) or
+  [`lf repo --relocate`](troubleshooting.md#checkout-missing-or-removed).
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe
   left and tap **Delete**. **Create & start** offers the harnesses again

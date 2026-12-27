@@ -8182,24 +8182,33 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     let output = fixture.run(&["run", task.as_str()]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
+    let fix = format!("lf repo --relocate {repository}");
     let sentence = format!(
         "Checkout missing at {}. Found at {}.",
         path.display(),
         moved.display()
     );
-    let guidance = format!("{sentence} Choose Reconnect in Repositories or run `lf repo --relocate {repository}` from {}.", moved.display());
+    let guidance = format!(
+        "{sentence} Choose Reconnect in Repositories or run `{fix}` from {}.",
+        moved.display()
+    );
     assert!(stderr.contains(&guidance), "{stderr}");
     assert!(!stderr.contains("git clone"), "{stderr}");
     let data = serde_json::json!({"reason": "checkout_missing", "repository_id": repository});
-    let error = client
-        .request(Operation::Read(Read::RepoPath {
-            id: repository.clone(),
-        }))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(error.message, guidance);
-    assert_eq!(error.data.as_ref(), Some(&data));
+    let refusal = |client: &mut Connection, operation: Operation| {
+        let error = client
+            .request(operation)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
+        assert_eq!(error.data.as_ref(), Some(&data), "{error:?}");
+        error.message
+    };
+    let read = Operation::Read(Read::RepoPath {
+        id: repository.clone(),
+    });
+    assert_eq!(refusal(&mut client, read), guidance);
     let state = client
         .request(Operation::Read(Read::MachineStateGet { status: None }))
         .unwrap()
@@ -8247,25 +8256,19 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
                 run: true,
             },
         ] {
-            let error = client
-                .request(Operation::Write(write))
-                .unwrap_err()
-                .downcast::<Error>()
-                .unwrap();
-            assert_eq!(error.code, ErrorCode::NotFound, "{error:?}");
-            assert_eq!(error.data.as_ref(), Some(&data), "{error:?}");
+            let message = refusal(&mut client, Operation::Write(write));
             if removed {
                 for part in [
                     path.to_str().unwrap(),
                     "Add repo",
-                    &format!("lf repo --relocate {repository}"),
+                    &fix,
                     &format!("git clone {remote}"),
                 ] {
-                    assert!(error.message.contains(part), "{error}");
+                    assert!(message.contains(part), "{message}");
                 }
-                assert!(!error.message.contains("Found at"), "{error}");
+                assert!(!message.contains("Found at"), "{message}");
             } else {
-                assert_eq!(error.message, guidance);
+                assert_eq!(message, guidance);
             }
         }
         assert_no_launch(&home, &moved);
@@ -8289,29 +8292,22 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     };
     let again = root.join("moved-again");
     fs::rename(&moved, &again).unwrap();
-    let answer = client
-        .request(Operation::Write(Write::RunAnswer {
-            work_id: Some(work_id.clone()),
-            machine: None,
-            reply: loopflow_model::contract::CheckpointReplyRequest {
-                run_step_id: stop.run_step_id.clone(),
-                generation: Some(stop.generation),
-                value: "continue".into(),
-            },
-            session_id: None,
-        }))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(answer.code, ErrorCode::NotFound, "{answer:?}");
-    assert_eq!(answer.data.as_ref(), Some(&data));
+    let answer = Operation::Write(Write::RunAnswer {
+        work_id: Some(work_id.clone()),
+        machine: None,
+        reply: loopflow_model::contract::CheckpointReplyRequest {
+            run_step_id: stop.run_step_id.clone(),
+            generation: Some(stop.generation),
+            value: "continue".into(),
+        },
+        session_id: None,
+    });
+    let message = refusal(&mut client, answer);
     assert!(
-        answer
-            .message
-            .contains(&format!("Found at {}. Choose Reconnect", again.display())),
-        "{answer}"
+        message.contains(&format!("Found at {}. Choose Reconnect", again.display())),
+        "{message}"
     );
-    assert!(!answer.message.contains("git clone"));
+    assert!(!message.contains("git clone"));
     assert_eq!(
         store.waiting_checkpoints().unwrap()[0].run_step_id,
         stop.run_step_id

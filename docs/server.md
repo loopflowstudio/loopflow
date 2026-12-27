@@ -512,19 +512,9 @@ Admission never clones.
 
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
 has code `not_found`, `data.reason` set to `checkout_missing`, and
-`data.repository_id`. When the saved path is missing (not removed or unbound)
-and the Machine finds unregistered main checkouts with the matching Git locator
-directly under `repo_root`, `message` names those paths (`Found at …`),
-suggests **Reconnect** in Repositories or `lf repo --relocate <repository_id>`
-from the moved path (or from the one to keep when several match), and omits
-the `git clone` hint:
-
-```text
-Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from /Users/you/src/payments-api.
-```
-
-Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
-`data` stays `{ reason, repository_id }` and does not duplicate found paths.
+`data.repository_id`. Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+When the Machine finds a moved checkout under `repo_root`, the message lists
+each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
 Use `machine.state` for the saved path, standing, and any `found_at` paths,
 and `work.show` for the remote URL.
 

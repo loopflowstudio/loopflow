@@ -239,22 +239,25 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
         var repositories: [MobileRepository] = []
         for work in works where work.isRepository && work.ended == nil {
-            let name = work.shortName ?? work.title
-            let registration = missing[work.id]
-            let foundAt = registration?.foundAt ?? []
-            var path: String?
-            var failure = registration?.sentence
-            if foundAt.isEmpty {
-                // Keep the refusal's recovery instructions when there is no local match.
-                do { path = try await query.repositoryPath(work.id.rawValue) }
-                catch let refusal as ServerError where refusal.code != nil { failure = refusal.message }
-            }
-            // An existing directory may no longer contain a checkout.
-            repositories.append(MobileRepository(id: work.id, name: name, path: failure == nil ? path : nil,
-                                                 error: failure, foundAt: foundAt))
+            let checkout = try await checkout(for: work.id, missing: missing[work.id])
+            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, checkout: checkout))
         }
-        return MobileCreationContext(machineID: savedMachine.machineID, name: savedMachine.endpoint.host ?? "Machine",
+        return MobileCreationContext(machineID: machineID, name: savedMachine.endpoint.host ?? "Machine",
                                      repositories: repositories)
+    }
+
+    private func checkout(for id: WorkId, missing: RepositoryRegistration?) async throws -> MobileRepository.Checkout {
+        if let missing, !missing.foundAt.isEmpty {
+            return .unavailable(missing.sentence, foundAt: missing.foundAt)
+        }
+        do {
+            let path = try await query.repositoryPath(id.rawValue)
+            // An existing directory may no longer contain a checkout.
+            if let missing { return .unavailable(missing.sentence, foundAt: []) }
+            return .available(path)
+        } catch let refusal as ServerError where refusal.code != nil {
+            return .unavailable(refusal.message, foundAt: [])
+        }
     }
 
     public func reconnect(_ repository: WorkId, at path: String) async throws {

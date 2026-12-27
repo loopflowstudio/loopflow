@@ -241,13 +241,7 @@ fn registered_directory(store: Option<&SqliteStore>, id: &RepositoryId) -> Resul
             return Ok(path.clone());
         }
     }
-    let refusal = match store {
-        Some(store) => {
-            loopflow_execution::repository::location::checkout_refusal(store, id, &record)
-        }
-        None => loopflow_execution::engine::Error::checkout_missing(id, &record, &[]),
-    };
-    Err(refusal.into())
+    Err(loopflow_execution::repository::location::checkout_refusal(store, id, &record).into())
 }
 
 /// A repository Work selector can be resolved after CLI entry set up the cwd.

@@ -85,9 +85,10 @@ Machine-local checkout selection uses the `repositories` configuration key and
 Settings.
 
 Rust reports the Run state and display word together on `WorkExecution`.
-Desktop, Mobile, and terminal titles display `status_word` verbatim and omit
-the word when it is `null`. [Machine routing](server.md#machine-routing)
-covers holds, non-person waits, failures, and unreachable Machines.
+Desktop, Mobile, terminal titles, and `lf work ls` use `status_word` for
+Run labels and omit the label when it is `null`.
+[Machine routing](server.md#machine-routing) covers holds, non-person waits,
+failures, and unreachable Machines.
 
 ---
 

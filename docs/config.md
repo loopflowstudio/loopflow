@@ -789,9 +789,10 @@ Machine discovers or selects. Manage them in Desktop's
 
 An existing `portfolio:` key in `~/.lf/config.yaml` continues to work across
 this release. Reading either `repositories` or `portfolio` returns the same
-value; if both keys appear in the file, `repositories` wins. The next write
-(`lf config set`, `lf config unset`, or `repositories.set`) saves under
-`repositories:` and removes the legacy `portfolio:` key.
+value. If both keys appear in the file, `repositories` wins. The next change
+to repository selection through `lf config set` or `repositories.set` saves
+under `repositories:` and removes `portfolio:`. Running
+`lf config unset --global repositories` removes both keys.
 
 - **Folder mode** (the default) lists immediate main checkouts under `repo_root`
   (default `~/src`) plus any paths explicitly added to `repositories.paths`.

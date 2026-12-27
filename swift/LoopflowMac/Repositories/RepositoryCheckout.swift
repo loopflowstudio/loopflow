@@ -112,7 +112,7 @@ struct RepositoryCheckout: View {
         submit(.relocate(repository: report.value.repositoryId, path: path))
     }
 
-    private func submit(_ change: PortfolioChange) {
+    private func submit(_ change: RepositoryChange) {
         Task {
             do {
                 try await store.change(change, on: report)

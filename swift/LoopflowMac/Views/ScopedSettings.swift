@@ -285,7 +285,7 @@ extension ConfigurationDefinition {
         case "forward.env": "Forward environment variables"
         case "forward.files": "Forward files"
         case "approvers": "Sign-in approvers"
-        case "portfolio": "Repository selection"
+        case "repositories": "Repository selection"
         case "supported_harnesses": "Available harnesses"
         case "isolate": "Isolated launches"
         case "summaries": "Session summaries"

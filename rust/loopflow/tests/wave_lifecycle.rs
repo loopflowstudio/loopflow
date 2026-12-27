@@ -62,15 +62,15 @@ impl Lab {
         self.lf_in(self.path(), args)
     }
 
-    fn join_portfolio(&self, repo: &Path) {
-        let portfolio = serde_json::json!({"mode": "manual", "paths": [repo]});
+    fn select_repository(&self, repo: &Path) {
+        let repositories = serde_json::json!({"mode": "manual", "paths": [repo]});
         self.lf_in(
             self.home.path(),
             &[
                 "config",
                 "set",
-                "portfolio",
-                &portfolio.to_string(),
+                "repositories",
+                &repositories.to_string(),
                 "--global",
             ],
         );
@@ -165,7 +165,7 @@ fn rename_keeps_identity_and_store_settings_and_refuses_a_taken_name() {
 }
 
 #[test]
-fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_removed_ones() {
+fn selecting_a_repository_registers_its_authored_waves_but_not_removed_ones() {
     let lab = Lab::new();
     let archive_id = "8ae21a68-8940-4553-a3ab-135133925e35";
     lab.repo.create_file(
@@ -205,7 +205,7 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
         "a read registers nothing"
     );
 
-    lab.join_portfolio(&clone);
+    lab.select_repository(&clone);
     assert_eq!(lab.live_waves_in(&clone), ["research"]);
     let listing = lab.lf_in(&clone, &["work", "list", "--named", "--json"]);
     assert!(
@@ -242,7 +242,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
     assert_eq!(before["value"], "claude");
     assert!(lab.live_waves().is_empty());
 
-    lab.join_portfolio(lab.path());
+    lab.select_repository(lab.path());
     let platform = lab.lf(&["work", "status", "platform", "--json"]);
     let sync = lab.lf(&["work", "status", "platform/sync", "--json"]);
     assert_eq!(platform["task"]["id"], parent);
@@ -276,7 +276,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
     };
     assert_eq!(explain(), "codex");
     lab.lf(&["--work", "platform", "config", "unset", "agent"]);
-    lab.join_portfolio(lab.path());
+    lab.select_repository(lab.path());
     assert_eq!(explain(), "claude");
     assert_eq!(git(&lab, &["rev-parse", "HEAD"]), start);
     assert!(git(&lab, &["status", "--porcelain"]).is_empty());

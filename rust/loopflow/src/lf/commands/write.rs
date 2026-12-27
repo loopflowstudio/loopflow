@@ -171,7 +171,7 @@ macro_rules! address_of {
                     .map(WorkId::as_str),
                 Some(machine),
             ),
-            Write::PortfolioSet { machine, .. }
+            Write::RepositoriesSet { machine, .. }
             | Write::WorkspaceCommit { machine, .. }
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
@@ -816,13 +816,13 @@ writes! {
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
     /// Change Machine-local repository membership and register explicit checkouts.
-    #[serde(rename = "portfolio.set")]
-    PortfolioSet {
-        change: loopflow_execution::portfolio::PortfolioCommand,
+    #[serde(rename = "repositories.set", alias = "portfolio.set")]
+    RepositoriesSet {
+        change: loopflow_execution::repository::selection::RepositoryChange,
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
-    } => loopflow_execution::portfolio::Portfolio;
-    { change, .. } => loopflow_execution::portfolio::change(change, directory)?,
+    } => loopflow_execution::repository::selection::Repositories;
+    { change, .. } => loopflow_execution::repository::selection::change(change, directory)?,
 
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.
@@ -933,7 +933,7 @@ macro_rules! directory_of {
             | Write::SessionTurnFork { .. }
             | Write::SessionBind { .. }
             | Write::SessionStatus { .. }
-            | Write::PortfolioSet { .. }
+            | Write::RepositoriesSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }

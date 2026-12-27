@@ -14,8 +14,9 @@ review pages with `lf page build` to update their embedded revision.
 - **Machine configuration (`~/.lf/config.yaml`):** the repository selection key
   is now `repositories` (`lf config get|set|unset --global repositories`).
   Existing `portfolio:` entries continue to work across this release; if both
-  keys are present, `repositories` wins. The next write moves the setting under
-  `repositories:` and removes `portfolio:`.
+  keys are present, `repositories` wins. The next edit to repository selection
+  saves it under `repositories:` and removes `portfolio:`. Unsetting it removes
+  both keys.
 
 A follow-up release will remove the legacy `portfolio` config key and
 `portfolio.{get,set}` method aliases.

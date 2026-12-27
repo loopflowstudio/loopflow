@@ -2,7 +2,7 @@
   "type": "request",
   "id": "pf-0",
   "operation": {
-    "kind": "portfolio.get"
+    "kind": "repositories.get"
   },
   "idempotency_key": null
 }

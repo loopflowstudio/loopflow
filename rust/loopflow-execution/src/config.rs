@@ -1165,6 +1165,8 @@ fn personal_file_layers(
     })
 }
 
+const REPOSITORIES_ALIAS: &str = "portfolio";
+
 /// The released name of `graph:`; LOO-637 removes it.
 const GRAPH_ALIAS: &str = "workflow";
 

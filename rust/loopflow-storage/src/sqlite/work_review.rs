@@ -36,7 +36,7 @@ fn landed_sql() -> String {
     FROM subtree s CROSS JOIN tasks w ON w.id=s.id
     WHERE json_extract(w.planning_pull_request,'$.phase')='merged'
 ), page AS MATERIALIZED (
-    SELECT * FROM merged
+    SELECT id,rank FROM merged
     WHERE ?2 IS NULL OR (rank,id)<(SELECT rank,id FROM merged WHERE id=?2)
     ORDER BY rank DESC,id DESC LIMIT ?3
 )

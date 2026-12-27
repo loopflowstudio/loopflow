@@ -244,8 +244,16 @@ struct ChatTurnDiffFile: View {
         }
     }
 
+    private func cut(_ line: DiffSurface.Row) -> DiffSurface.Row {
+        let text = line.text
+        let limit = text.utf16.prefix(1_000).endIndex
+        guard limit != text.endIndex else { return line }
+        let end = text.rangeOfComposedCharacterSequence(at: limit).lowerBound
+        return .init(old: line.old, new: line.new, text: text[..<end] + " …")
+    }
+
     private func lineLabel(_ line: DiffSurface.Row, selected: Bool) -> some View {
-        let paint = palette.diffLine(line, selected: selected)
+        let paint = palette.diffLine(cut(line), selected: selected)
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)

@@ -509,7 +509,8 @@ workflow alongside it.
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, then choose **Pin note**.
     Draft and pinned notes tint the range in both Changes and Chat when they
-    show the same snapshot. Changed words stay highlighted. The grey cursor
+    show the same snapshot. Changed words stay highlighted, and long lines
+    scroll horizontally and copy in full. The grey cursor
     marks your place across **Whole file** and **Back to diff**. Choose a
     Machine for Work on several Machines. Changes needs a bound Work and cannot
     distinguish two of its active Workspaces on the same Machine.
@@ -769,10 +770,13 @@ Checkpoint · ship-review                         Steer instead
   collapsed card labelled **Checkout changes observed between snapshots · N
   files · +A −D** (intervals without a matching turn appear in time order;
   empty intervals show no card; changes are never attributed to a specific agent
-  because the checkout is shared). Expand the card to inspect hunks with
-  token-level intraline highlights or choose **Open in Changes** to jump to
-  **Companion → Changes** pinned to that turn's snapshot revisions. Select a line, then Shift-click a second
-  line on Mac or touch and hold it on iPhone and choose **Extend range**.
+  because the checkout is shared). Expand the card to see changed words
+  highlighted in each hunk. Chat shortens lines over 1,000 UTF-16 units
+  with ` …` and skips word highlights on those lines. Pinned notes still
+  quote the full lines. On Mac, **Open in Changes** pins **Companion → Changes**
+  to that turn's snapshots so you can scroll and copy full lines.
+  Select a line, then Shift-click a second line on Mac or touch and hold
+  it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
   **Diff** and review pages. After the Machine saves the message, the note
   shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,

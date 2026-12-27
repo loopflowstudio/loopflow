@@ -92,6 +92,33 @@ struct ChatTurnDiffTests {
         _ = try sent.inspect().find(text: "Use one scope")
     }
 
+    @Test func wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() throws {
+        let tail = String(repeating: "x", count: 1_200)
+        let prefix = String(repeating: "y", count: 997) + "🌱" // 999 UTF-16 units
+        let file = try #require(ReviewDiff.parse("""
+        diff --git a/data b/data
+        --- a/data
+        +++ b/data
+        @@ -1 +1,3 @@
+        -old \(tail)
+        +new \(tail)
+        +\(prefix)👩‍💻end
+        +\(prefix)!
+
+        """).files.first)
+        #expect(file.rows.dropFirst().map(\.text) == file.lines.map(\.text))
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: nil, sent: [], canNote: false)
+            .inspect()
+        for line in ["old \(tail)", "new \(tail)"] {
+            let code = try view.find(text: line.prefix(1_000) + " …")
+            #expect(throws: InspectionError.self) { try code.attributedString() }
+        }
+        _ = try view.find(text: "\(prefix) …")
+        _ = try view.find(text: "\(prefix)!")
+        let selection = ReviewSelection(path: file.path, source: .diff(side: .new, revision: "head"), first: 1, last: 2)
+        #expect(selection.excerpt(in: file) == ["new \(tail)", "\(prefix)👩‍💻end"])
+    }
+
     @Test func recordedRetryHidesOnlyThePromptUntilOpened() throws {
         let request = ChatItem(key: key("prompt"), content: .request(from: .injected, body: ChatText("Retry input")))
         let answer = item("Visible answer")

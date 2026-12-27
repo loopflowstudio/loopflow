@@ -7,9 +7,6 @@ public extension ReviewFile {
                 return [.init(old: nil, new: nil, text: header)]
             }
             return block.lines.map { line in
-                if let cut = line.cut {
-                    return .init(old: line.old, new: line.new, text: cut.shown + " …")
-                }
                 if let segments = line.segments {
                     return .init(old: line.old, new: line.new, spans: segments.map { ($0.text, $0.changed) })
                 }

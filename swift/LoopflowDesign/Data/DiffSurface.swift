@@ -39,6 +39,15 @@ public struct DiffSurface: View {
     let selected: Set<Int>
     let select: (Int) -> Void
     @Environment(\.palette) private var palette
+    @State private var contentWidth: CGFloat = 0
+
+    // LazyVStack takes its width from the first row, usually a short hunk header.
+    private struct LineWidth: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = max(value, nextValue())
+        }
+    }
 
     public init(rows: [Row], maximum: Int, cursor: Int?, selected: Set<Int>, select: @escaping (Int) -> Void) {
         self.rows = rows
@@ -51,16 +60,18 @@ public struct DiffSurface: View {
     public var body: some View {
         let metrics = CodeMetrics(maximum: maximum)
         GeometryReader { viewport in
+            let width = max(viewport.size.width, contentWidth)
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows.indices, id: \.self) { index in
-                            line(at: index, metrics: metrics, width: viewport.size.width)
+                            line(at: index, metrics: metrics, width: width)
                                 .contentShape(Rectangle())
                                 .onTapGesture { select(index) }
                         }
                     }
                     .font(Typography.mono)
+                    .onPreferenceChange(LineWidth.self) { contentWidth = $0 }
                 }
                 .defaultScrollAnchor(.topLeading, for: .alignment)
                 .onChange(of: cursor, initial: true) { _, index in
@@ -85,6 +96,12 @@ public struct DiffSurface: View {
         }
         .foregroundStyle(paint.gutter)
         .fixedSize()
+        .overlay {
+            GeometryReader { proxy in
+                Color.clear.preference(key: LineWidth.self, value: proxy.size.width)
+            }
+            .allowsHitTesting(false)
+        }
         .frame(minWidth: width, alignment: .leading)
         .padding(.vertical, Spacing.xxs)
         .background(paint.fill)

@@ -40,11 +40,7 @@ public final class MobilePanelDeck {
     }
 
     public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {
-        if expanded {
-            agentsLevel = .some(level)
-        } else if agentsExpanded(at: level) {
-            agentsLevel = nil
-        }
+        agentsLevel = expanded ? .some(level) : nil
     }
 
     public func foldAgents(outside scope: WorkId?) {

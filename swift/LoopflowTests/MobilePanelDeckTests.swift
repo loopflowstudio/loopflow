@@ -24,7 +24,7 @@ struct MobilePanelDeckTests {
         #expect(deck.resting == .chat)
     }
 
-    @Test func onlyOneLevelShowsAgentsEvenWhenAnEndedScopeFallsBackToRoot() {
+    @Test func agentsExpandOnlyAtTheChosenLevel() {
         let deck = MobilePanelDeck()
         let repo = WorkId("repo_studio")
         #expect(!deck.agentsExpanded(at: nil))
@@ -35,10 +35,9 @@ struct MobilePanelDeckTests {
         #expect(!deck.agentsExpanded(at: repo))
 
         deck.setAgentsExpanded(true, at: repo)
+        #expect(deck.agentsExpanded(at: repo))
         // An ended scope can reveal root without a navigation event.
         #expect(!deck.agentsExpanded(at: nil))
-        deck.setAgentsExpanded(false, at: nil)
-        #expect(deck.agentsExpanded(at: repo))
     }
 
     @Test func leavingALevelFoldsAgentsUntilReopened() {

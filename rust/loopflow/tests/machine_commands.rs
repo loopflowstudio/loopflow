@@ -8172,12 +8172,12 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("Locate…"), "{stderr}");
+    fs::create_dir(&path).unwrap();
     for removed in [false, true] {
         if removed {
             client
                 .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
                 .unwrap();
-            fs::create_dir(&path).unwrap();
         }
         for write in [
             admit("missing"),

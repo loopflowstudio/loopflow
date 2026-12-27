@@ -460,7 +460,8 @@ or end and replays with an existing receipt skip the check.
 
 The owning Machine needs a registered Git main checkout for `run.admit`,
 `run.continue`, `work.create`, turning Auto on, and answering a waiting
-checkpoint. If the checkout is missing or removed, the Machine refuses
+checkpoint. If the saved path no longer resolves to a main Git checkout
+or the registration was removed, the Machine refuses
 before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
 Admission never clones.
 
@@ -754,10 +755,18 @@ whose original Git directory still carries that ID or an earlier ID registered
 at the same path. Relocation also fails if the ID is unknown on the target
 Machine or the destination belongs to another repository.
 
+`machine.state` reports `checkout_missing` if the saved path is gone or Git
+cannot identify a main checkout there. This includes empty folders, files,
+subdirectories of another repository, bare repositories and linked worktrees.
+A symlink to a main checkout stays `current`. If the Machine cannot resolve
+the path or check for a `.git` entry due to an I/O error, the row stays
+`current` with `Checkout unreadable at <path>.` and `remove` returns the error.
+
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
-can still return it with `explicitly_added: false`. A missing checkout can be
-removed in either mode. Neither `relocate` nor missing-path `remove` creates a
-`portfolio:` section if absent.
+can still return it with `explicitly_added: false`. In either mode, removing a
+missing checkout leaves files at the saved path and any linked worktree's
+main repository untouched. Neither `relocate` nor missing-path `remove` creates
+a `portfolio:` section if absent.
 
 For `checkout_missing` registrations, `machine.state` checks unregistered main
 checkouts directly under `repo_root` (default `~/src`) in both portfolio modes.

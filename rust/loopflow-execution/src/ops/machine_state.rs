@@ -209,16 +209,19 @@ fn checkout_standing(
             return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
-    match resolved {
+    match &resolved {
         Ok(None) if temp_roots.contains(raw) => {
-            (Temporary, format!("Temporary checkout at {path} is gone."))
+            return (Temporary, format!("Temporary checkout at {path} is gone."));
         }
+        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
+            return (Temporary, format!("Temporary checkout at {path}."));
+        }
+        _ => {}
+    }
+    match resolved.and_then(|path| location::live_checkout(path.as_deref())) {
+        Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
         Ok(None) => (CheckoutMissing, location::missing_sentence(path)),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
-        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
-            (Temporary, format!("Temporary checkout at {path}."))
-        }
-        Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
     }
 }
 
@@ -518,6 +521,13 @@ mod tests {
         assert_eq!(store.repository_id(path).unwrap(), Some(selected));
     }
 
+    fn main_checkout(path: &Path) {
+        let git = path.join(".git");
+        std::fs::create_dir_all(git.join("objects")).unwrap();
+        std::fs::create_dir_all(git.join("refs")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    }
+
     #[test]
     fn forgotten_locator_takes_precedence_over_manual_membership_until_restored() {
         use loopflow_model::durable::RepositoryId;
@@ -555,7 +565,7 @@ mod tests {
             format!("Removed from Repositories ({path}).")
         );
         std::fs::remove_file(config).unwrap();
-        std::fs::create_dir(&missing).unwrap();
+        main_checkout(&missing);
         assert_eq!(read().standing, NotSelected);
         store.relocate_repository(&id, path).unwrap();
         assert_eq!(read().standing, Current);
@@ -585,6 +595,7 @@ mod tests {
         let id = repository(&store, old.to_str().unwrap());
         let checkout = |name: &str, value: &str| {
             let path = root.join(name);
+            main_checkout(&path);
             let dir = location::locator_directory(&path.join(".git"), &machine);
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join("loopflow-repository"), value).unwrap();
@@ -652,6 +663,9 @@ mod tests {
         assert!(dependencies.changed());
         assert_eq!(read().0.found_at, [a.to_str().unwrap()]);
         fs::create_dir(&old).unwrap();
+        cache.refresh_all();
+        assert_eq!(read().0.found_at, [a.to_str().unwrap()]);
+        main_checkout(&old);
         repository(&store, root.join("other").to_str().unwrap());
         let rows = repository_registrations(&store, &home).unwrap();
         assert!(rows.iter().all(|row| row.found_at.is_empty()));
@@ -670,7 +684,7 @@ mod tests {
         let checkout = home.path().join("app");
         let alias = home.path().join("alias");
         let config = home.path().join("config.yaml");
-        std::fs::create_dir(&checkout).unwrap();
+        main_checkout(&checkout);
         symlink(&checkout, &alias).unwrap();
         repository(&store, checkout.to_str().unwrap());
         let cache = std::sync::Arc::new(crate::observe::Cache::default());
@@ -702,9 +716,16 @@ mod tests {
             cache.refresh_all();
             assert_eq!(read().0, Current);
         }
-        std::fs::remove_dir(&checkout).unwrap();
+        let (_, dependencies) = read();
+        std::fs::remove_dir_all(checkout.join(".git")).unwrap();
         cache.refresh_all();
-        assert_eq!(read().0, CheckoutMissing);
+        assert!(dependencies.changed());
+        let (missing, dependencies) = read();
+        assert_eq!(missing, CheckoutMissing);
+        main_checkout(&checkout);
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        assert_eq!(read().0, Current);
     }
 
     #[test]
@@ -714,7 +735,7 @@ mod tests {
             return;
         };
         let checkout = home.path().join("test-repo");
-        std::fs::create_dir(&checkout).unwrap();
+        main_checkout(&checkout);
         let alias = home.path().join("alias");
         std::os::unix::fs::symlink(&checkout, &alias).unwrap();
         let path = alias.to_str().unwrap();

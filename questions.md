@@ -54,3 +54,7 @@ Assumptions and choices settled headless during kickoff; each is reversible befo
 19. Omit the independent remove button on the composite chip. Deleting the last mark in Comments removes the image and its reference together. The chip tooltip explains how.
 20. Export already loaded WebKit captures synchronously on geometry/number changes. Posting one ordered edit prevents a slower export from replacing a newer note or arriving after Send. Typing answers and changing tags transfer no PNG data. Loopback still awaits image decode on send.
 21. If the draft or review changes during a save, preserve the current edits and ask for a fresh Send. A composer reset invalidates the pending save. Successfully written scratch files can remain after a later failure or edit.
+
+## Compression
+
+22. Keep one native record per page path, with its build ID beside the saved state and composites. A new build already discards the old one. Saved mark numbers and geometry are immutable, so native image sync can compare the saved mark IDs.

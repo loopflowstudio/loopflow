@@ -5544,171 +5544,6 @@
       ],
       "type": "string"
     },
-    "Portfolio": {
-      "additionalProperties": false,
-      "properties": {
-        "configured": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "mode": {
-          "$ref": "#/$defs/PortfolioMode"
-        },
-        "repos": {
-          "items": {
-            "$ref": "#/$defs/PortfolioRepo"
-          },
-          "type": "array"
-        },
-        "root": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "configured",
-        "mode",
-        "root",
-        "repos",
-        "error"
-      ],
-      "type": "object"
-    },
-    "PortfolioCommand": {
-      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "Discover immediate main checkouts in a folder (defaults to the saved folder)",
-          "properties": {
-            "action": {
-              "const": "folder",
-              "type": "string"
-            },
-            "path": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "action",
-            "path"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Use only explicitly selected repositories",
-          "properties": {
-            "action": {
-              "const": "manual",
-              "type": "string"
-            }
-          },
-          "required": [
-            "action"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Add repositories to the saved selection",
-          "properties": {
-            "action": {
-              "const": "add",
-              "type": "string"
-            },
-            "paths": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "action",
-            "paths"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Drop explicit membership and forget a missing checkout on this Machine",
-          "properties": {
-            "action": {
-              "const": "remove",
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "action",
-            "path"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Reconnect retained Work to a checkout on this Machine",
-          "properties": {
-            "action": {
-              "const": "relocate",
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "repository": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "action",
-            "repository",
-            "path"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "PortfolioMode": {
-      "enum": [
-        "folder",
-        "manual"
-      ],
-      "type": "string"
-    },
-    "PortfolioRepo": {
-      "additionalProperties": false,
-      "properties": {
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "explicitly_added": {
-          "type": "boolean"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "explicitly_added",
-        "error"
-      ],
-      "type": "object"
-    },
     "PrBody": {
       "oneOf": [
         {
@@ -9070,12 +8905,12 @@
           "description": "Machine-local repository membership and folder discovery errors.",
           "examples": [
             {
-              "kind": "portfolio.get"
+              "kind": "repositories.get"
             }
           ],
           "properties": {
             "kind": {
-              "const": "portfolio.get",
+              "const": "repositories.get",
               "type": "string"
             }
           },
@@ -9090,7 +8925,7 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "$ref": "#/$defs/Portfolio"
+            "$ref": "#/$defs/Repositories"
           },
           "x-result-example": {
             "configured": false,
@@ -10374,6 +10209,40 @@
       ],
       "type": "object"
     },
+    "Repositories": {
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/RepositoryMode"
+        },
+        "repos": {
+          "items": {
+            "$ref": "#/$defs/SelectedRepository"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configured",
+        "mode",
+        "root",
+        "repos",
+        "error"
+      ],
+      "type": "object"
+    },
     "Repository": {
       "additionalProperties": false,
       "properties": {
@@ -10388,6 +10257,114 @@
         "remote_url"
       ],
       "type": "object"
+    },
+    "RepositoryChange": {
+      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `repositories.set` write's `change`, tagged by `action`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Discover immediate main checkouts in a folder (defaults to the saved folder)",
+          "properties": {
+            "action": {
+              "const": "folder",
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use only explicitly selected repositories",
+          "properties": {
+            "action": {
+              "const": "manual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add repositories to the saved selection",
+          "properties": {
+            "action": {
+              "const": "add",
+              "type": "string"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "action",
+            "paths"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Drop explicit membership and forget a missing checkout on this Machine",
+          "properties": {
+            "action": {
+              "const": "remove",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reconnect retained Work to a checkout on this Machine",
+          "properties": {
+            "action": {
+              "const": "relocate",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "repository",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RepositoryMode": {
+      "enum": [
+        "folder",
+        "manual"
+      ],
+      "type": "string"
     },
     "RepositoryRegistration": {
       "additionalProperties": false,
@@ -10915,6 +10892,29 @@
         "type": "string"
       },
       "description": "Values by environment variable name; never logged.",
+      "type": "object"
+    },
+    "SelectedRepository": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "explicitly_added": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "explicitly_added",
+        "error"
+      ],
       "type": "object"
     },
     "Selection": {
@@ -21646,7 +21646,7 @@
                   "/Volumes/work/payments"
                 ]
               },
-              "kind": "portfolio.set",
+              "kind": "repositories.set",
               "machine": null
             },
             {
@@ -21655,16 +21655,16 @@
                 "path": "/Users/you/work/payments",
                 "repository": "repo_30115cfb3a8ecb51494082029703a1fa"
               },
-              "kind": "portfolio.set",
+              "kind": "repositories.set",
               "machine": "home_00000000000000000000000000000002"
             }
           ],
           "properties": {
             "change": {
-              "$ref": "#/$defs/PortfolioCommand"
+              "$ref": "#/$defs/RepositoryChange"
             },
             "kind": {
-              "const": "portfolio.set",
+              "const": "repositories.set",
               "type": "string"
             },
             "machine": {
@@ -21687,7 +21687,7 @@
           "x-effect": "write",
           "x-replay": "idempotency_key",
           "x-result": {
-            "$ref": "#/$defs/Portfolio"
+            "$ref": "#/$defs/Repositories"
           },
           "x-result-example": {
             "configured": true,
@@ -22029,8 +22029,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 42,
-  "x-revision": 42,
+  "x-min-revision": 43,
+  "x-revision": 43,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -6,6 +6,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 pub mod location;
+pub mod selection;
 
 pub use loopflow_storage::address::{CanonicalRepo, CanonicalRepoError};
 

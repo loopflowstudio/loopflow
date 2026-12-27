@@ -476,9 +476,9 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
             crate::store::copy_public_name()?;
         }
         if matches!(edit, SettingEdit::Set(_))
-            && matches!(preference.as_str(), "portfolio" | "repo_root")
+            && matches!(preference.as_str(), "repositories" | "repo_root")
         {
-            crate::portfolio::register_joined(&address.read()?, Path::new("/"))?;
+            crate::repository::selection::register_joined(&address.read()?, Path::new("/"))?;
         }
         return Ok(declaration);
     }

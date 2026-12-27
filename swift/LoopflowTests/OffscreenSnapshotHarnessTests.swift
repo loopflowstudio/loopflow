@@ -942,10 +942,10 @@ final class WorkWindowSnapshotFixture {
         repositories = store
         let studio = try #require(snapshot.work?.works.first { $0.shortName == "studio" })
         let usage = try Self.repositoryUsage([studio.id.rawValue])
-        var fields = try loadFixture("portfolio.json")
+        var fields = try loadFixture("repositories.json")
         fields["repos"] = [["path": "/src/app", "explicitly_added": true, "error": NSNull()] as [String: Any]]
-        let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: fields))
-        await transport.reportUsage(usage, portfolio: portfolio)
+        let selection = try JSONDecoder().decode(Repositories.self, from: JSONSerialization.data(withJSONObject: fields))
+        await transport.reportUsage(usage, repositories: selection)
         await store.refresh()
         let seat = try #require(store.stage(usage).seats.first)
         try #require(seat.id == studio.id)
@@ -985,15 +985,15 @@ final class WorkWindowSnapshotFixture {
         let store = RepositoriesStore(work: work)
         repositories = store
 
-        var folder = try loadFixture("portfolio.json")
+        var folder = try loadFixture("repositories.json")
         folder["mode"] = "folder"
         folder["repos"] = empty ? [] : ["/src/app", "/src/api", "/src/docs"].map {
             ["path": $0, "explicitly_added": false, "error": NSNull()] as [String: Any]
         }
-        let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: folder))
+        let selection = try JSONDecoder().decode(Repositories.self, from: JSONSerialization.data(withJSONObject: folder))
         let ids = empty ? [] : [root.id.rawValue, "repo_101", "repo_one", "repo_102"]
         let usage = try Self.repositoryUsage(ids)
-        await transport.reportUsage(usage, portfolio: portfolio)
+        await transport.reportUsage(usage, repositories: selection)
         await store.refresh()
         let stage = store.stage(usage)
         if empty {

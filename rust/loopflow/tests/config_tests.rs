@@ -1369,9 +1369,9 @@ fn config_explains_the_selected_work_even_outside_its_repository() {
         .contains("Work \"unknown-work\" is not registered"));
 }
 
-/// The portfolio is a Machine setting: `lf config` is its only CLI.
+/// Repository selection is a Machine setting: `lf config` is its only CLI.
 #[test]
-fn portfolio_and_repo_root_round_trip_through_config() {
+fn repositories_and_repo_root_round_trip_through_config() {
     let home = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
@@ -1390,19 +1390,42 @@ fn portfolio_and_repo_root_round_trip_through_config() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
+    let path = home.path().join("config.yaml");
+    std::fs::write(
+        &path,
+        "portfolio: {mode: manual, paths: [/private/legacy]}\n",
+    )
+    .unwrap();
+    for key in ["portfolio", "repositories"] {
+        assert!(run(&["config", "get", key, "--global", "--json"]).contains("/private/legacy"));
+    }
+    run(&["config", "unset", "repositories", "--global"]);
+    assert!(!run(&["config", "get", "portfolio", "--global", "--json"]).contains("/private/legacy"));
+    run(&[
+        "config",
+        "set",
+        "portfolio",
+        "{mode: manual, paths: []}",
+        "--global",
+    ]);
+    let saved = std::fs::read_to_string(path).unwrap();
+    assert!(
+        saved.contains("repositories:") && !saved.contains("portfolio:"),
+        "{saved}"
+    );
     for (key, value) in [
         (
-            "portfolio",
-            "{mode: manual, paths: [/private/portfolio-repo]}",
+            "repositories",
+            "{mode: manual, paths: [/private/repositories-repo]}",
         ),
-        ("repo_root", "/private/portfolio-root"),
+        ("repo_root", "/private/repositories-root"),
     ] {
         run(&["config", "set", key, value, "--global"]);
         let read = run(&["config", "get", key, "--global", "--json"]);
-        assert!(read.contains("/private/portfolio-"), "{read}");
+        assert!(read.contains("/private/repositories-"), "{read}");
         run(&["config", "unset", key, "--global"]);
         let read = run(&["config", "get", key, "--global", "--json"]);
-        assert!(!read.contains("/private/portfolio-"), "{read}");
+        assert!(!read.contains("/private/repositories-"), "{read}");
     }
 }
 

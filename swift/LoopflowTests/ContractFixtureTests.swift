@@ -299,11 +299,11 @@ struct ContractFixtureTests {
         }
     }
 
-    @Test func repositoryPortfolioPreservesExplicitMembershipAndErrors() throws {
-        let portfolio = try check(Portfolio.self, "portfolio", prefix: "")
-        #expect(portfolio.mode == .manual)
-        #expect(portfolio.repos.first?.explicitlyAdded == true)
-        #expect(portfolio.repos.last?.error == "Repository unavailable")
+    @Test func repositorySelectionPreservesExplicitMembershipAndErrors() throws {
+        let repositories = try check(Repositories.self, "repositories", prefix: "")
+        #expect(repositories.mode == .manual)
+        #expect(repositories.repos.first?.explicitlyAdded == true)
+        #expect(repositories.repos.last?.error == "Repository unavailable")
     }
 
     @Test func repositoryTrackerIncludesQueuedActionsAndHubDelivery() throws {

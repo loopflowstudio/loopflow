@@ -58,7 +58,7 @@ prior-generation local rollups and shows synced spend from other Machines as
 cached. New turns in the same bucket replace that bucket's previous measurement.
 A date correction within one generation retracts the old bucket when it is empty.
 
-[Repository usage](server.md#repository-usage-and-portfolio) reads synced
+[Repository usage](server.md#repositories-and-usage) reads synced
 rollups even when `history.db` is unavailable. If a Machine last synced before
 protocol v5 or retained daily buckets from a lost history generation, its
 seven-day view may lack hourly turns. Check `missing_hourly_turns` before

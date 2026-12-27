@@ -1,7 +1,7 @@
 ### Update clients together for Review
 
 Upgrade the Hub, spokes, Loopflow Desktop, Loopflow Mobile, the CLI and
-connected Machine servers together to plan protocol v6 and server revision 42.
+connected Machine servers together to plan protocol v6 and server revision 43.
 Older clients and peers receive `incompatible` until upgraded.
 
 - Decode the required `open` boolean and `pages` array on each landed row in

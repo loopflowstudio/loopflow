@@ -21,7 +21,7 @@ use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
 use crate::repository::location;
 use crate::store::{session_projection, ProcessIdentityEvidence};
-use crate::{observe, portfolio};
+use crate::{observe, repository::selection};
 
 /// This Machine's Works, Workspaces and Sessions, from its store.
 pub fn machine() -> anyhow::Result<MachineState> {
@@ -94,7 +94,7 @@ pub(crate) fn repository_registrations(
     use RegistrationStanding::*;
     let plans = store.repository_plan_facts()?;
     let config = crate::config::files::read(&home.join("config.yaml")).ok();
-    let manual = config.as_ref().and_then(portfolio::manual_paths);
+    let manual = config.as_ref().and_then(selection::manual_paths);
     let roots = TemporaryRoots::new(|path| observe::try_canonicalize(path).ok().flatten());
     let mut registered = BTreeSet::new();
     let mut rows: Vec<_> = plans
@@ -132,8 +132,8 @@ pub(crate) fn repository_registrations(
     }
     let entries = config
         .as_ref()
-        .and_then(|config| portfolio::discovery_root(config, home).ok())
-        .and_then(|root| portfolio::discovery_entries(&root).ok());
+        .and_then(|config| selection::discovery_root(config, home).ok())
+        .and_then(|root| selection::discovery_entries(&root).ok());
     if let (Some(entries), Ok(machine)) = (entries, store.saved_local_machine()) {
         find_moved_checkouts(&mut rows, registered, entries, &machine.id);
     }
@@ -583,7 +583,7 @@ mod tests {
         };
         assert_eq!(read().standing, CheckoutMissing);
         let config = home.path().join("config.yaml");
-        std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        std::fs::write(&config, "repositories: {mode: manual, paths: []}").unwrap();
         let unlisted = read();
         assert_eq!(unlisted.standing, NotSelected);
         assert_eq!(
@@ -730,7 +730,7 @@ mod tests {
         std::fs::write(
             &config,
             format!(
-                "portfolio:\n  mode: manual\n  paths: ['{}']\n",
+                "repositories:\n  mode: manual\n  paths: ['{}']\n",
                 alias.display()
             ),
         )
@@ -746,7 +746,11 @@ mod tests {
         assert_eq!(read().0, NotSelected);
 
         for mode in ["folder", "invalid"] {
-            std::fs::write(&config, format!("portfolio: {{mode: {mode}, paths: []}}")).unwrap();
+            std::fs::write(
+                &config,
+                format!("repositories: {{mode: {mode}, paths: []}}"),
+            )
+            .unwrap();
             cache.refresh_all();
             assert_eq!(read().0, Current);
         }

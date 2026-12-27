@@ -20,7 +20,7 @@ struct RepositorySetup: View {
         let request = Request(id: seat.id, checkout: seat.checkout, refresh: refresh)
         StudioSection("Setup") {
             SettingRow("Checkouts") {
-                if seat.checkout != nil, store.portfolio.current?.mode == .folder {
+                if seat.checkout != nil, store.repositories.current?.mode == .folder {
                     Button("Use a manual list") { Task { await store.useManualList(stage) } }
                         .buttonStyle(LoopflowButtonStyle(.quiet))
                         .disabled(store.changing || seat.registrations.first?.cachedAt != nil)
@@ -29,7 +29,7 @@ struct RepositorySetup: View {
                 if seat.registrations.isEmpty { MetaText("No Machine reports a checkout.") }
                 ForEach(seat.registrations, id: \.machine) { report in
                     RepositoryCheckout(store: store, title: report.machine == store.work.localMachineId ? "This Mac" : report.label,
-                                       report: report, manuallyListed: seat.explicitlyAdded && store.portfolio.current?.mode == .manual)
+                                       report: report, manuallyListed: seat.explicitlyAdded && store.repositories.current?.mode == .manual)
                 }
             }
             if let settings = store.settings, settings.repository == seat.id, settings.checkout == seat.checkout {

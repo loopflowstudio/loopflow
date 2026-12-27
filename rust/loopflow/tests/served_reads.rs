@@ -3086,7 +3086,7 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
-        Read::PortfolioGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
+        Read::RepositoriesGet {} | Read::UsageRepositories { .. } => unreachable!("repository reads are exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } | Read::SessionTurnDiffs { .. } => {
             unreachable!("ephemeral Session state is exercised over the wire")
@@ -3262,7 +3262,7 @@ fn server_operations_match_their_lf_commands() {
         // repository and its remote; their spellings are compared below.
         | Write::FlowRun { .. }
         | Write::SkillRun { .. }// configuration_edits_use_the_server_without_work_processes covers settings.
-        | Write::PortfolioSet { .. }
+        | Write::RepositoriesSet { .. }
         | Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }
         | Write::ConfigPreview { .. }
@@ -3909,8 +3909,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             (path(directory), spelled)
         }
 
-        Write::PortfolioSet { .. } => {
-            unreachable!("portfolio membership is exercised over the wire")
+        Write::RepositoriesSet { .. } => {
+            unreachable!("repository membership is exercised over the wire")
         }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }

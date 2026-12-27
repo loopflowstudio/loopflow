@@ -1,0 +1,108 @@
+<h1>Concept review: line notes in the Changes companion</h1>
+
+<p>Area: line notes on a Work's diff in Loopflow Desktop, for one person reading Changes beside Chat while an agent edits the same checkout. This is a plan review. No code exists on the branch yet; <code>.lf/scratch/plan.md</code> has been updated with the fix below.</p>
+
+<h2>Domain and code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>In code</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td>A note on a range of diff lines</td><td><code>ReviewComment</code> with <code>original</code>, the line text in <code>anchor</code></td><td>Matches</td></tr>
+    <tr><td>Notes waiting to go with the next message</td><td><code>ReviewComments.items</code>, one store per Work per window</td><td>Matches</td></tr>
+    <tr><td>Notes that were sent</td><td><code>SessionChatModel.sentLineNotes</code>, saved submissions only</td><td>Matches. One owner; the plan reads it instead of copying.</td></tr>
+    <tr><td>Where a note's lines are now</td><td><code>ReviewComment.anchored(in:)</code> sets <code>selection</code> and <code>detached</code></td><td><strong>Mismatch.</strong> The message uses it. The tint ignores it. The plan added a second rule beside it.</td></tr>
+    <tr><td>Which diff a note belongs to</td><td>path, side and revision; the working tree's revision is the string <code>"working tree"</code></td><td>Mismatch, deferred. The string matches itself while the lines change, which is why a drift rule is needed at all.</td></tr>
+    <tr><td>A note on a whole file</td><td><code>ReviewSelection.Source.file</code>, <code>reconcile(path:text:)</code></td><td>Dead. Nothing constructs the case or calls the function.</td></tr>
+  </tbody>
+</table>
+
+<p>Review targets: <code>plan.md</code> had none. The plan's own noun inventory holds, with two rows added (below).</p>
+
+<h2>Biggest mismatch: two answers to "where is this note now"</h2>
+
+<p>The code already answers that question once. <code>anchored(in:)</code> looks for the note's lines in the current diff. It moves the note if they shifted and detaches it if they are gone. <code>WorkChangesView.load</code> runs it for pinned notes on every reload, and the sent message reads the result:</p>
+
+<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="117-129"></lf-file>
+<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="143-147"></lf-file>
+
+<p>The tint reads <code>original</code> instead, through <code>noteRanges</code>:</p>
+
+<lf-file path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="55-59"></lf-file>
+
+<p>The plan kept that and added a guard, <code>range.excerpt(in: file) == note.anchor</code>, to stop a sent note tinting rewritten lines. That guard is a second drift rule. It disagrees with the message whenever lines shift without changing.</p>
+
+<p>One example, followed through: a note pinned on L9–11, then the agent adds an import above and Changes is refreshed.</p>
+
+<table>
+  <thead><tr><th></th><th>Message says</th><th>Changes tints</th></tr></thead>
+  <tbody>
+    <tr><td>Today</td><td><code>L10-12</code></td><td>L9–11, now different lines</td></tr>
+    <tr><td>Plan as written</td><td><code>L10-12</code></td><td>nothing</td></tr>
+    <tr><td>Recommended</td><td><code>L10-12</code></td><td>L10–12</td></tr>
+  </tbody>
+</table>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Plan as written: a new rule in <code>CompanionPatch</code>.</p>
+<pre><code>guard let range = note.original, let file, matches(range),
+      !note.anchor.isEmpty,
+      range.excerpt(in: file) == note.anchor else { return nil }
+return range</code></pre>
+  </div>
+  <div slot="after">
+    <p>Recommended, now in <code>plan.md</code>: paint what <code>anchored(in:)</code> says, for pinned and sent notes alike.</p>
+<pre><code>guard let range = note.original, let file, matches(range) else { return nil }
+let placed = note.anchored(in: range.numbered(in: file))
+return placed.detached ? nil : placed.selection</code></pre>
+  </div>
+</lf-component>
+
+<p>Sent notes are frozen in the Chat model, so the selector re-anchors at paint. It stays a pure function of the patch and does not depend on <code>load</code> having reconciled first.</p>
+
+<h3>The fix this depends on</h3>
+
+<p><code>anchored(in:)</code> detaches a note when its text matches in two places. Read line 124 above: a one-line note on <code>}</code> or a blank line detaches as soon as the diff holds a second identical line, even though the note never moved. Today that only mislabels the message as "lines since changed". Under the recommended paint rule it would drop the tint the moment such a note is pinned, so the fix belongs to this change:</p>
+
+<pre><code>// ahead of the search: lines still at the original range stay there
+if anchor.enumerated().allSatisfy({ lines[original.first + $0.offset] == $0.element }) {
+    next.start = original.first
+    return next
+}</code></pre>
+
+<p>With it, the plan's excerpt guard is exactly the "still at the original range" case of <code>anchored(in:)</code>. This was read from the code, not reproduced in the app; the plan adds a test that pins it. The only production caller of <code>anchored(in:)</code> is <code>WorkChangesView.load</code>.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Changes tint reads anchored(in:), no second drift rule" recommendation="Fix here">
+  <p><em>This work.</em> Applied to <code>plan.md</code>: outcome, noun inventory, selector, tests and walkthrough (new step: add a line above, refresh, tint follows). Reversible; about five more lines than the plan as written.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Original position wins in anchored(in:)" recommendation="Fix here">
+  <p><em>This work.</em> Was listed as a possible separate Task in <code>questions.md</code>. Pulled in because f1 reads it. Four lines and one test.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="File-source notes are dead code" recommendation="File Task">
+  <p><em>Separate outcome.</em> Nothing constructs <code>ReviewSelection.Source.file</code>, and <code>reconcile(path:text:)</code> has no caller. Deleting the case, <code>isFile</code>, its <code>label</code> arm and that overload leaves one note source: a diff side at a revision. About 25 lines removed.</p>
+  <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="228-239"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The working tree has no identity" recommendation="Drop">
+  <p><em>Separate outcome, note.</em> A content id for the working tree side from the server would let revision matching handle unchanged files. It needs a Rust DTO, fixtures and the Swift mirror, and <code>anchored(in:)</code> would still be needed for shifted lines. Not worth it for this.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+  <li>Sent tint lasts as long as the receipt. Dismissing it or relaunching clears the tint in Changes and Chat alike. Keeping it longer means storing line notes with the steer, which nobody asked for.</li>
+  <li>Pinned notes are per window; sent notes come from a registry shared across windows. A note sent from one window tints Changes in another, while a pinned one does not. Coherent as "notes sent for this Work".</li>
+  <li>Chat turn cards keep painting <code>original</code>. That is correct while every card compares two commits.</li>
+  <li>Free consequence: Changes opened on a turn (<strong>Open in Changes</strong>) tints notes sent from that turn's Chat card, since the commits match.</li>
+</ul>
+
+<h2>Open question</h2>
+
+<div data-choice="q1" data-label="1. Shifted lines">
+  <p>1. When the agent adds a line above a noted range and Changes refreshes, should the tint move with the lines (recommended, and what the plan now says), or disappear?</p>
+  <button data-value="a">1a. Move with the lines</button>
+  <button data-value="b">1b. Disappear</button>
+</div>

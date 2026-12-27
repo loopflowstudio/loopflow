@@ -119,13 +119,12 @@ public struct LandedDetail: View {
                             Self.isWebURL(url) ? .systemAction : .discarded
                         })
                 }
-                ForEach(item.retainedPages, id: \.self) { target in
-                    if case .retainedPage(let machine, _, let path) = target {
-                        Button { select(target) } label: {
-                            Label("\(path) · \(machineName(machine))", systemImage: "doc.richtext")
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                ForEach(item.retainedPages) { page in
+                    Button { select(page.id) } label: {
+                        Label("\(page.title ?? page.path) · \(machineName(page.machine))", systemImage: "doc.richtext")
                     }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .help(page.path)
                 }
                 ProofOfWorkStrip(revision: item.proofMachine, read: proof)
                     .id(item.proofMachine)

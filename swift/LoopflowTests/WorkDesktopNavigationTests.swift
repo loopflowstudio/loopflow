@@ -710,106 +710,171 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func sidebarDropsStayOnTheirWorkAndSyncToTheLiveSeat() async throws {
-        let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        var saves = await fixture.observeDraftUpdates().makeAsyncIterator()
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await workWindow.store.observe() }
-            defer { group.cancelAll() }
-            let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
-            try await awaitWorkChange {
-                workWindow.store.projection.hasLiveSession(live)
-                    && workWindow.store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
-            }
-            let work = try #require(workWindow.store.projection.work(for: live))
-            let local = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-            let link = try #require(URL(string: "https://example.com/design"))
-            let file = directory.appending(path: "Screen capture.png")
-            let text = "Take a look at this"
-            let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
-            try await workWindow.stageDrop(try await snippet.value, onto: work)
-            #expect(workWindow.canvas == .portfolio)
-            #expect(workWindow.notices.current?.text == "Staged in fixture-4 draft")
-            let open = try #require(workWindow.notices.current?.action)
-            #expect(open.title == "Open")
-            open.perform()
-            #expect(workWindow.canvas == .work(work))
-            #expect(workWindow.restoringVisit.focus == .composer)
-            let save = try #require(await saves.next(isolation: MainActor.shared))
-            #expect(save.session == live.id && save.text == text)
-            #expect(save.seat == .installation(device: "Mac"))
-            let stagedID = try #require(save.draftID)
-            #expect(stagedID == workWindow.composer(for: .work(work)).pendingDrop?.id)
+    private func dropPNG() throws -> Data {
+        try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+    }
 
-            try await workWindow.stageDrop(.url(link), onto: local)
-            try await workWindow.stageDrop(.url(file), onto: local)
-            let draft = workWindow.composer(for: .work(local))
-            #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
+    @Test func rejectedSidebarDropsLeaveNoImageBehind() async throws {
+        try await withLiveFixture { workWindow, _ in
+            let projection = workWindow.store.projection
+            let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let invalid = try #require(URL(string: "javascript:alert(1)"))
             await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
             await #expect(throws: WorkDrop.Failure.tooLarge) {
                 try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
             }
-            let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
-            let provider = NSItemProvider()
-            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
-                reply(png, nil)
-                return nil
-            }
-            let image = try #require(WorkDrop.load(provider))
-            try await workWindow.stageDrop(try await image.value, onto: local)
-            let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
+            let png = try dropPNG()
+            try await workWindow.stageDrop(.image(png), onto: local)
+            let draft = workWindow.composer(for: .work(local))
+            let savedImage = try #require(URL(string: draft.draft))
             #expect(savedImage.isFileURL)
             #expect(try Data(contentsOf: savedImage) == png)
-
-            workWindow.composer(for: .work(work)).clear()
-            let cleared = try #require(await saves.next(isolation: MainActor.shared))
-            #expect(cleared.session == live.id && cleared.text.isEmpty && cleared.draftID == nil)
-
-            let waitingWork = try #require(workWindow.store.projection.waiting.first?.work)
-            let answering = workWindow.composer(for: .work(waitingWork))
-            answering.edit("An unsent steer", to: WorkSteerTarget(.work(workId: waitingWork), title: "Review", machine: nil))
-            try await workWindow.stageDrop(.text("Steer with this"), onto: waitingWork)
-            #expect(answering.draft == "An unsent steer\n\nSteer with this")
+            let target = try #require(draft.draftTarget)
+            draft.edit(String(repeating: "é", count: 16_384), to: target)
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await workWindow.stageDrop(.image(png), onto: local)
+            }
+            let images = try FileManager.default.contentsOfDirectory(atPath: savedImage.deletingLastPathComponent().path)
+            #expect(images == [savedImage.lastPathComponent])
         }
     }
 
-    @Test func sidebarDropJoinsOnlyTheVisibleChatAndKeepsItsUnsentText() async throws {
+    @Test func sidebarDropsPersistBeforeOpeningTheWork() async throws {
         let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let workWindow = WorkStore(transport: fixture, directory: directory).window()
-        let work = WorkId("work")
-        let composer = workWindow.composer(for: .work(work))
-        let chat = WorkTreeProjection.SessionAddress(machine: "studio", id: "shared")
-        let other = WorkTreeProjection.SessionAddress(machine: "laptop", id: "shared")
-        let model = SessionChatModel()
-        model.draft = "Unsent text"
-        let otherModel = SessionChatModel()
-        composer.offerChatDropTarget(chat, host: UUID())
-        try await workWindow.stageDrop(.text("Look at this"), onto: work)
+        var snapshot = await fixture.snapshot()
+        for machine in snapshot.machines.keys { snapshot.machines[machine]?.stateReach = .live }
+        let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
+        let projection = workWindow.store.projection
+        let work = try #require(projection.waiting.first?.work)
+        let local = try #require(projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+        let address = try #require(projection.primarySession(for: work))
+        let sessions = projection.chatSessions(for: .work(work))
+        let other = try #require(sessions.dropFirst().first)
+        let panes = try #require(workWindow.deck.panes(for: .work(work), sessions: sessions))
+        panes.openBeside(other, from: address)
+        let key = workWindow.deck.transcriptKey(for: address, in: projection)
+        let link = try #require(URL(string: "https://example.com/design"))
+        let file = directory.appending(path: "Screen capture.png")
+        let text = "Take a look at this"
+        let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
+        try await workWindow.stageDrop(try await snippet.value, onto: work)
+        let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+        let saved = try JSONDecoder().decode(SavedChatDraft.self, from: Data(contentsOf: url))
+        #expect(saved.text == text)
+        let id = try #require(saved.id)
+        #expect(workWindow.composer(for: .work(work)).draft.isEmpty)
 
-        await composer.consumePendingDrop(into: otherModel, at: other)
-        #expect(otherModel.draft.isEmpty)
-        await composer.consumePendingDrop(into: model, at: chat)
-        await composer.consumePendingDrop(into: model, at: chat)
-        #expect(model.draft == "Unsent text\n\nLook at this")
-        #expect(composer.pendingDrop == nil && composer.draft.isEmpty)
+        try await workWindow.stageDrop(.url(link), onto: local)
+        try await workWindow.stageDrop(.url(file), onto: local)
+        let draft = workWindow.composer(for: .work(local))
+        #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
 
-        model.draft = ""
-        try await workWindow.stageDrop(.text("New draft"), onto: work)
-        let stagedID = try #require(composer.pendingDrop?.id)
-        await composer.consumePendingDrop(into: model, at: chat)
-        model.apply(.available(ChatTranscript(source: .read)))
-        await model.submit { _, requestID, _ in
-            #expect(requestID == stagedID)
-            return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
+        let png = try dropPNG()
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+            reply(png, nil)
+            return nil
         }
-        #expect(model.submissions.first?.id == stagedID)
+        let image = try #require(WorkDrop.load(provider))
+        try await workWindow.stageDrop(.url(link), onto: work)
+        try await workWindow.stageDrop(.url(file), onto: work)
+        try await workWindow.stageDrop(try await image.value, onto: work)
+        #expect(workWindow.canvas == .portfolio)
+        #expect(workWindow.notices.current?.text == "Staged in \(projection.title(for: .work(work))) draft")
+        let reopened = WorkStore(transport: fixture, directory: directory, snapshot: snapshot).window()
+        let restored = await reopened.deck.transcripts.open(key, query: reopened.deck.query)
+        let parts = restored.model.draft.components(separatedBy: "\n\n")
+        #expect(Array(parts.dropLast()) == [text, link.absoluteString, file.absoluteString])
+        let imageURL = try #require(parts.last.flatMap(URL.init(string:)))
+        #expect(try Data(contentsOf: imageURL) == png)
+        #expect(restored.model.draftID == id)
+        #expect(reopened.composer(for: .work(local)).draft.isEmpty)
+
+        workWindow.deck.setMode(.tui, for: address, model: nil)
+        let open = try #require(workWindow.notices.current?.action)
+        #expect(open.title == "Open")
+        open.perform()
+        #expect(workWindow.canvas == .work(work))
+        #expect(workWindow.restoringVisit.focus == .composer)
+        #expect(workWindow.deck.mode(for: address) == .chat)
+        #expect(workWindow.deck.existingPanes(for: .work(work))?.focused == address)
+    }
+
+    @Test(arguments: [false, true])
+    func sidebarDropJoinsSavedDraftWithoutOverwritingUnreadableStorage(damaged: Bool) async throws {
+        try await withLiveFixture { window, _ in
+            let projection = window.store.projection
+            let work = try #require(projection.waiting.first?.work)
+            let selection = ViewAddress.Place.work(work)
+            let sessions = projection.chatSessions(for: selection)
+            let first = try #require(sessions.first)
+            let second = try #require(sessions.dropFirst().first)
+            let panes = try #require(window.deck.panes(for: selection, sessions: sessions))
+            panes.openBeside(second, from: first)
+            window.navigate(to: .init(place: selection))
+            let key = window.deck.transcriptKey(for: second, in: projection)
+            let directory = window.store.imageDirectory.deletingLastPathComponent()
+            let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let saved = try JSONEncoder().encode(SavedChatDraft(id: "D1", text: "v1", confirmedRevision: "R1"))
+            let corrupt = Data("damaged".utf8)
+            try (damaged ? corrupt : saved).write(to: url)
+            let composer = window.composer(for: selection)
+            composer.edit("carry", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
+            try await window.stageDrop(.text("v2"), onto: work)
+            let transcript = try #require(window.deck.transcripts.store(for: key))
+            #expect(window.deck.transcripts.store(for: window.deck.transcriptKey(for: first, in: projection)) == nil)
+            #expect(composer.draft.isEmpty)
+            if damaged {
+                let warning = try #require(transcript.draftFile.warning)
+                #expect(window.notices.current?.text.contains(warning) == true)
+                #expect(try Data(contentsOf: url) == corrupt)
+                try saved.write(to: url)
+                transcript.draftFile.retryStorage()
+            }
+            let joined = try JSONDecoder().decode(SavedChatDraft.self, from: Data(contentsOf: url))
+            #expect(joined.text == (damaged ? "carry\n\nv2\n\nv1" : "v1\n\ncarry\n\nv2"))
+            #expect(joined.id == "D1" && joined.confirmedRevision == nil)
+            await #expect(throws: WorkDrop.Failure.tooLarge) {
+                try await window.stageDrop(.text(String(repeating: "é", count: 16_384)), onto: work)
+            }
+            #expect(transcript.model.draft == joined.text)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func unopenedStepLeavesItsDropWithTheWork(endsBeforeOpen: Bool) async throws {
+        try await withLiveFixture { window, fixture in
+            let projection = window.store.projection
+            let work = try #require(projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let selection = ViewAddress.Place.work(work)
+            let sessions = projection.chatSessions(for: selection)
+            let address = try #require(sessions.first)
+            #expect(sessions.count == 1 && projection.primarySession(for: work) == nil)
+            let key = window.deck.transcriptKey(for: address, in: projection)
+            let directory = window.store.imageDirectory.deletingLastPathComponent()
+            let url = key.file(in: directory.appending(path: "session-chat-drafts"))
+            try await window.stageDrop(.text("Review this"), onto: work)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+            let composer = window.composer(for: selection)
+            #expect(composer.draft == "Review this")
+
+            if endsBeforeOpen {
+                try await fixture.removeSessions(from: work)
+                try await awaitWorkChange { window.store.projection.chatSessions(for: selection).isEmpty }
+            }
+            let open = try #require(window.notices.current?.action)
+            open.perform()
+            #expect(window.canvas == selection)
+            #expect(window.composer(for: window.canvas).draft == "Review this")
+            guard !endsBeforeOpen else { return }
+
+            let transcript = await window.deck.transcripts.open(key, query: window.deck.query)
+            try composer.moveDraft(to: transcript)
+            #expect(composer.draft.isEmpty && transcript.model.draft == "Review this")
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

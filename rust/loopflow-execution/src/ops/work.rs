@@ -50,9 +50,10 @@ pub fn review(
         let root = super::review_evidence::work_dir(&home, row.work_id.as_str())?;
         row.pages = crate::observe::scratch_pages(&root)?
             .into_iter()
-            .map(|(path, modified)| RetainedPageRow {
-                path,
-                modified_at: UnixSeconds(modified),
+            .map(|page| RetainedPageRow {
+                path: page.path,
+                title: page.title,
+                modified_at: UnixSeconds(page.modified),
             })
             .collect();
         row.pages.sort_by(|a, b| {
@@ -62,14 +63,15 @@ pub fn review(
         });
     }
     for workspace in workspaces {
-        for (path, modified) in crate::observe::scratch_pages(&workspace.path)? {
+        for page in crate::observe::scratch_pages(&workspace.path)? {
             review.pages.push(ReviewPageRow {
                 work_id: workspace.work_id.clone(),
                 work_title: workspace.title.clone(),
                 workspace_id: workspace.workspace_id.clone(),
                 workspace_branch: workspace.branch.clone(),
-                path,
-                modified_at: UnixSeconds(modified),
+                path: page.path,
+                title: page.title,
+                modified_at: UnixSeconds(page.modified),
             });
         }
     }

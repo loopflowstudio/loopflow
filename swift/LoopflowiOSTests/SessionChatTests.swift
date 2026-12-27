@@ -120,47 +120,119 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
-    func testCompanionLoadsLatestCompiledPage() async throws {
+    func testRepositoryCompanionShowsOverviewAndReviewWithoutShell() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let placement = try XCTUnwrap(fixture.feed.row(WorkId(fixture.task.id))?.workspace)
-        let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
-        var rendered: (path: String, html: String)?
-        let pages = CompanionPages(query: fixture.client.query, address: address, checkpoints: [],
-                                   requested: .constant(nil)) { path, html in
-            Text(path).onAppear { rendered = (path, html) }
+        let repository = try XCTUnwrap(fixture.feed.row(WorkId(HeldServer.repository)))
+        XCTAssertEqual(MobileCompanion.items(for: repository.id).map(\.id), [.mode(.brief), .mode(.review)])
+        XCTAssertEqual(MobileCompanion.items(for: WorkId(fixture.task.id)).map(\.id),
+                       CompanionMode.allCases.map(MobileCompanion.mode) + [.shell])
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let root = fixture.root
+            root.deck.select(MobileTask(repository))
+            root.deck.mode = .workflow
+            root.deck.rest(on: .companion)
+            try await capture(root.scene(theme), name: "mobile-overview-\(theme.name)", width: 375)
         }
-        ViewHosting.host(view: pages)
-        defer { ViewHosting.expel() }
-        try await Self.until { rendered != nil }
-        let page = try XCTUnwrap(rendered)
-        XCTAssertEqual(page.path, "study.html")
-        XCTAssertTrue(page.html.contains("<h1>Draft recovery</h1>"))
-        let reads = await fixture.server.fileReads
-        XCTAssertEqual(reads, ["study.html"])
     }
 
-    func testMobilePagesScreenshot() async throws {
-        let fixture = try await Fixture(waiting: true)
+    func testRepositoryReviewOpensWithoutAWorkspaceAndReadsPagesOnlyOnDemand() async throws {
+        let fixture = try await Fixture()
         defer { fixture.forget() }
-        await fixture.server.showTranscript(try fixture.page(message:
-            "I kept the draft on this device and checked that it survives a reconnect. The reply is sent only once."))
+        let repository = try XCTUnwrap(fixture.feed.row(WorkId(HeldServer.repository)))
+        XCTAssertNil(repository.workspace)
         let root = fixture.root
-        root.deck.homePage = .work
-        root.deck.select(fixture.task)
+        root.deck.select(MobileTask(repository))
         root.deck.mode = .review
-        root.deck.rest(on: .companion)
-        try await capture(root.scene(.light), name: "mobile-pages", width: 375) { window in
-            var loaded: WKWebView?
-            try await Self.until {
-                guard let page = window.firstView(WKWebView.self), page.url != nil, !page.isLoading else { return false }
-                loaded = page
-                return true
-            }
-            let page = try XCTUnwrap(loaded)
-            let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
-            XCTAssertEqual(heading as? String, "Draft recovery")
+        ViewHosting.host(view: root.scene(.light))
+        defer { ViewHosting.expel() }
+        try await Self.until { await !fixture.server.reviewReads.isEmpty }
+        let reads = await fixture.server.reviewReads
+        XCTAssertTrue(reads.allSatisfy { $0["work_id"] == .string(HeldServer.repository) && $0["kind"] == .string("work.review") })
+        let files = await fixture.server.fileReads
+        XCTAssertTrue(files.isEmpty)
+    }
+
+    func testMobileReviewSkipsOfflineMachinesAndKeepsTheCursorWhenFiling() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        await fixture.server.addOfflinePeer()
+        try await Self.until { fixture.feed.machineLabels["mini"] != nil }
+        let tree = try XCTUnwrap(fixture.feed.tree)
+        let root = WorkId(HeldServer.repository)
+        let query = fixture.client.query
+        var review = await ReviewContents.load(
+            machines: tree.machineLabels.keys, isLive: tree.liveMachines.contains, local: fixture.client.machineID,
+            checkpoints: tree.reviewCheckpoints(in: root), parentName: { tree.rows[$0]?.displayName }
+        ) { machine in
+            try await query.workReview(root, after: nil, on: machine)
         }
+        let reads = await fixture.server.reviewReads
+        XCTAssertEqual(reads.map { $0["machine"] }, [.string(fixture.client.machineID)])
+        XCTAssertEqual(review.unavailableMachines, ["mini"])
+        let page = try XCTUnwrap(review.pages.first)
+        XCTAssertEqual(page.work, WorkId(fixture.task.id))
+        XCTAssertEqual(page.title, "Draft recovery")
+        let file = try await query.workspaceFile(page.address.workspace, machine: page.address.machine, path: page.path)
+        XCTAssertTrue(file.content?.contains("<h1>Draft recovery</h1>") == true)
+        let groups = ReviewGroups(review.landed, completed: { _ in false }, next: review.next)
+        XCTAssertEqual(groups.openMerged.map(\.id), [WorkId(HeldServer.task(2))])
+        let landing = try XCTUnwrap(groups.landed.first)
+        XCTAssertEqual(landing.parent, "fixture")
+        XCTAssertEqual(landing.retainedPages.first?.title, "Retained QA")
+        let note = try XCTUnwrap(FollowUpSubmission(item: landing, kind: .followUp, note: "Check offline recovery",
+                                                    id: UUID().uuidString))
+        let receipt = try await query.fileFollowUp(note)
+        review.record(note, receipt: receipt)
+        let commands = await fixture.server.commands
+        XCTAssertEqual(commands.first?["follows"]["work_id"], .string("merged"))
+        XCTAssertEqual(commands.first?["creation_id"], .string(note.id))
+        XCTAssertEqual(review.landed.last?.followUps.first?.title, "Check offline recovery")
+        XCTAssertEqual(review.next?.workId, landing.id)
+    }
+
+    func testMobileReviewScreens() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let root = WorkId(HeldServer.repository)
+        let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
+        let live = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
+        let retained = ViewAddress.Target.retainedPage(machineId: placement.machine, work: WorkId("merged"), path: "qa.html")
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            for (scene, target) in [("list", ViewAddress.Target.review), ("landing", .landed(work: WorkId("merged"))),
+                                    ("page", live), ("retained", retained)] {
+                let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
+                                              connectionRetry: 0, openWork: { _ in }, openDeepLink: { _ in })
+                let view = review.background(theme.palette.stage)
+                    .environment(\.theme, theme).environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+                try await capture(view, name: "mobile-review-\(scene)-\(theme.name)", width: 375) { window in
+                    guard target == live || target == retained else { return }
+                    try await Self.until {
+                        guard let page = window.firstView(WKWebView.self) else { return false }
+                        return page.url != nil && !page.isLoading
+                    }
+                    let page = try XCTUnwrap(window.firstView(WKWebView.self))
+                    let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
+                    XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
+                    let bridge = "window.webkit?.messageHandlers?.loopflow"
+                    let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
+                    XCTAssertEqual(registered as? Bool, target == live)
+                    if target == live {
+                        _ = try await page.callAsyncJavaScript("""
+                            await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
+                            """, arguments: [:], in: nil, contentWorld: .page)
+                        XCTAssertEqual(feed.reviewComments(for: WorkId(fixture.task.id)).items.count, 1)
+                        XCTAssertTrue(feed.reviewComments(for: root).items.isEmpty)
+                    }
+                }
+            }
+        }
+        let reads = await fixture.server.reviewReads
+        XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(placement.machine) })
+        XCTAssertEqual(reads.filter { $0["kind"] == .string("work.review.page") }.count, 3)
     }
 
     func testCheckoutSnapshotsUseTheConversationRoute() async throws {

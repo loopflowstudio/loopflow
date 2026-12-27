@@ -253,10 +253,11 @@ struct SessionContinuityControllerTests {
         machine.loseNextSave = lost
         let save = Task { try await mac.controller.flushDraft() }
         try await until { phone.controller.remoteDraft?.id == id }
+        let firstRevision = try #require(phone.controller.remoteDraft?.revision)
         mac.model.draft = "v2"
         if claimed {
             try await phone.controller.claimDraft()
-            try await until { mac.controller.remoteDraft?.id == id }
+            try await until { mac.controller.remoteDraft?.holder == phone.controller.seat }
         }
         gate.continuation.finish()
         if lost {
@@ -268,6 +269,12 @@ struct SessionContinuityControllerTests {
         #expect((mac.model.draftID != id) == claimed)
         if !claimed {
             try await mac.controller.flushDraft()
+            // Both edits share a draft ID. Wait for the watch to deliver v2
+            // before claiming so the v2 frame cannot overtake the claim reply.
+            try await until {
+                guard let remote = phone.controller.remoteDraft else { return false }
+                return remote.id == id && remote.revision != firstRevision
+            }
             try await phone.controller.claimDraft()
             #expect(phone.model.draft == "v2")
         }

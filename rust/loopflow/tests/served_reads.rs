@@ -4302,8 +4302,19 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         [&root],
     )
     .unwrap();
-    repo.create_file(".lf/scratch/check/review.html", "<h1>Check</h1>");
-    repo.create_file(".lf/scratch/review.page.html", "Source");
+    for (name, body) in [
+        ("plan", "<h1>Review everywhere</h1>"),
+        ("notes", "<p>Notes</p>"),
+    ] {
+        let source = format!(".lf/scratch/{name}.page.html");
+        repo.create_file(&source, body);
+        read(
+            repo.path(),
+            home.path(),
+            &["page", "build", &source, "--base", "HEAD"],
+            None,
+        );
+    }
     repo.create_file(".lf/scratch/notes.md", "Notes");
     let _server = Server::start(repo.path(), home.path());
     let review = |after| -> WorkReview {
@@ -4316,8 +4327,14 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         .unwrap()
     };
     let first = review(None);
-    assert_eq!(first.pages.len(), 1);
-    assert_eq!(first.pages[0].path, ".lf/scratch/check/review.html");
+    let titles = first
+        .pages
+        .iter()
+        .map(|page| (page.path.as_str(), page.title.as_deref()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(titles[".lf/scratch/plan.html"], Some("Review everywhere"));
+    assert_eq!(titles[".lf/scratch/notes.html"], None);
+    assert_eq!(first.pages.len(), 2);
     let second = review(first.landed_next);
     assert_eq!(first.landed[0].work_id.as_str(), open[1].as_str());
     assert_eq!(second.landed[0].work_id.as_str(), open[0].as_str());
@@ -4375,6 +4392,11 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
         &["work", "review", root.as_str()],
         None,
     );
+    assert!(
+        text.contains("  Review everywhere · .lf/scratch/plan.html · "),
+        "{text}"
+    );
+    assert!(text.contains("  .lf/scratch/notes.html · "), "{text}");
     assert!(text.contains(&format!(
         "Open merged (2)\n  #45 Synced only · https://example.com/pull/45 · {}\n  #44 Synced only · https://example.com/pull/44 · {}\nLanded (5)\n  #43 Synced only · https://example.com/pull/43\n",
         open[1], open[0]
@@ -4450,7 +4472,7 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     db.execute("UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
         github_url='https://github.com/loopflowstudio/loopflow/pull/42',pr_title='Local detail',pr_body='Local summary',pr_copy_head_sha='def' WHERE task_id=?1",[&root]).unwrap();
     let path = ".lf/scratch/qa.html";
-    let html = r#"<img src="data:image/png;base64,aGVsbG8=">"#;
+    let html = r#"<title>QA &amp; checks</title><img src="data:image/png;base64,aGVsbG8=">"#;
     fs::create_dir_all(checkout.join(".lf/scratch")).unwrap();
     fs::write(checkout.join(path), html).unwrap();
     let origin = |url: &str| {
@@ -4533,7 +4555,19 @@ echo "{\"number\":$n,\"html_url\":\"https://github.com/loopflowstudio/loopflow/p
     assert_eq!(landed["pages"], serde_json::json!([]));
     let pages = landed["landed"][0]["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 2, "{landed}");
-    assert!(pages.iter().any(|page| page["path"] == path));
+    assert!(pages
+        .iter()
+        .any(|page| page["path"] == path && page["title"] == "QA & checks"));
+    let text = read(
+        repo.path(),
+        home.path(),
+        &["work", "review", root.as_str()],
+        None,
+    );
+    assert!(
+        text.contains("Page · QA & checks · .lf/scratch/qa.html"),
+        "{text}"
+    );
     let page = compare(Read::WorkReviewPage {
         work_id: root.clone(),
         path: path.into(),

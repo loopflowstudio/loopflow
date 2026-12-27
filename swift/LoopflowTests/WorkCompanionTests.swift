@@ -20,6 +20,36 @@ struct WorkCompanionTests {
         return window
     }
 
+    @Test func restoredChangesReturnWhenTheWorkspaceBindingArrives() async throws {
+        let transport = try WorkFixtureTransport()
+        let snapshot = await transport.snapshot()
+        let (machine, report) = try #require(snapshot.machines.first { entry in
+            entry.value.state?.works.contains { !$0.workspaces.isEmpty } == true
+        })
+        let workspace = try #require(report.state?.works.flatMap(\.workspaces).first)
+        let place = ViewAddress.Place.workspace(machineId: machine, id: workspace.id)
+        let changes = ViewAddress.Target.changes(machineId: machine, turn: .init(before: "a", after: "b"))
+        var state = WorkWindowState()
+        state.visits.record(WorkVisit(canvas: place, target: changes))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: nil)
+        let window = WorkWindow(store: store, state: state, deck: WorkSessionDeckStore())
+        let companion = window.companion(for: place)
+        #expect(companion.shownTarget(for: window.companionWork) == .brief)
+        #expect(CompanionMode.items(for: window.companionWork).map(\.id) == [.brief, .files])
+        #expect(!WorkAction.modes[1].perform(window))
+        #expect(window.restoringVisit.target == changes)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { window.companionWork != nil }
+            #expect(companion.shownTarget(for: window.companionWork) == changes)
+            #expect(CompanionMode.items(for: window.companionWork).map(\.id) == CompanionMode.allCases)
+        }
+    }
+
     @Test func changesChoosesMachinesAndRefusesSiblingRepositories() {
         let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
         let remote = WorkspaceAddress(workspace: files.workspace, machine: "remote")
@@ -261,7 +291,7 @@ struct WorkCompanionTests {
                 VStack {
                     Button("Reload") { attempt += 1 }
                     PageReader(query: query, address: files, path: ".lf/scratch/review.html", attempt: $attempt) { _, html in
-                        Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
+                        Text(html.contains("<h1>Reconnect review</h1>") ? "Rendered review" : "Unexpected page")
                     }
                 }
             }
@@ -513,9 +543,12 @@ struct WorkCompanionTests {
         #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
     }
 
-    @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
+    @Test func compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() {
         let path = ".lf/scratch/review.html"
-        #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
+        #expect(ReviewPageItem.isCompiledPath(path))
+        for invalid in ["plan.md", "raw.page.html", "../outside.html", "/absolute.html"] {
+            #expect(!ReviewPageItem.isCompiledPath(invalid))
+        }
         #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
         #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
     }
@@ -609,7 +642,7 @@ enum CompanionFixture {
                     <!doctype html><title>Reconnect review</title>
                     <style>html {color-scheme:light dark} body {margin:24px;font:16px/1.5 system-ui}
                     h1 {font-size:24px} h2 {font-size:18px;margin-top:32px}</style>
-                    <h1>Resume after sleep</h1>
+                    <h1>Reconnect review</h1>
                     <p>The laptop now waits for the server to acknowledge the conversation before sending its saved draft.</p>
                     <h2>Interrupted handshake</h2>
                     <p>Put the laptop offline while the second Mac stays connected. Wake it twice. The draft stays in the composer until the handshake completes.</p>

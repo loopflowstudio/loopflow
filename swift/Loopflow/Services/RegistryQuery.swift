@@ -479,8 +479,24 @@ public struct RegistryQuery: Sendable {
         try await serve(.sessionTurnDiffs(session: session, task: task, machine: machine)).decode([SessionTurnDiff].self)
     }
 
-    public func workProof(work: String) async throws -> WorkProof {
-        try await serve(.workProof(work: work, machine: nil)).decode(WorkProof.self)
+    public func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {
+        try await serve(.workReview(work: work, limit: nil, after: after, machine: machine)).decode(WorkReview.self)
+    }
+
+    public func workReviewPr(_ work: WorkId, on machine: String?) async throws -> LandedPr {
+        try await serve(.workReviewPr(work: work, machine: machine)).decode(LandedPr.self)
+    }
+
+    public func workReviewPage(_ work: WorkId, path: String, on machine: String) async throws -> RetainedReviewPage {
+        try await serve(.workReviewPage(work: work, path: path, machine: machine)).decode(RetainedReviewPage.self)
+    }
+
+    public func fileFollowUp(_ submission: FollowUpSubmission) async throws -> TaskCreateReceipt {
+        try await change(submission.write, submission.id).result.decode(TaskCreateReceipt.self)
+    }
+
+    public func workProof(work: String, machine: String? = nil) async throws -> WorkProof {
+        try await serve(.workProof(work: work, machine: machine)).decode(WorkProof.self)
     }
 
     public func subscribeSessionTranscript(

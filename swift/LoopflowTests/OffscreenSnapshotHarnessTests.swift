@@ -87,6 +87,8 @@ struct OffscreenSnapshotHarnessTests {
         case clean = "LoopflowMac.WorkWindowView · Empty Changes"
         case changes = "LoopflowMac.WorkWindowView · Checkpoint and Changes"
         case land = "LoopflowMac.WorkWindowView · Ready to land"
+        case overview = "LoopflowMac.WorkWindowView · Repository Overview"
+        case unboundSession = "LoopflowMac.WorkWindowView · Unbound Session"
         case review = "LoopflowMac.WorkWindowView · Review"
         case reviewRevert = "LoopflowMac.WorkWindowView · Review revert"
         case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
@@ -180,6 +182,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
             desktop(.workflow, "work-workflow", .narrow),
+            desktop(.overview, "work-overview"),
+            desktop(.unboundSession, "work-unbound-session"),
             Surface(group: "desktop", name: "work-review", scene: .review,
                     viewports: WorkWindowViewport.allCases.map(\.dimensions)),
             Surface(group: "desktop", name: "work-review-revert", scene: .reviewRevert,
@@ -300,7 +304,8 @@ struct OffscreenSnapshotHarnessTests {
         LoopflowDesign.bootstrapLoopflowApp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots = previous
-        try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil || surface.scene == .reviewUnavailable, stage: surface.stage) { fixture in
+        let includePage = surface.stage != nil || [.overview, .unboundSession, .reviewUnavailable].contains(surface.scene)
+        try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
             }
@@ -317,6 +322,14 @@ struct OffscreenSnapshotHarnessTests {
                 fixture.page?.navigate(to: .init(place: .portfolio))
             case .changes:
                 try await fixture.seedSentNote()
+            case .overview:
+                let window = try #require(fixture.page)
+                let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
+                window.navigate(to: .init(place: .work(repository.id), target: .brief))
+            case .unboundSession:
+                let window = try #require(fixture.page)
+                let session = try #require(window.store.projection.unboundSessions.first)
+                window.navigate(to: .init(place: .session(machineId: session.machine, id: session.value.id), target: .brief))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
             case .repoScope, .workScope, .nestedScope, .collapsedScope:
@@ -369,6 +382,13 @@ struct OffscreenSnapshotHarnessTests {
                             press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                             alsoVisible: "api, south/api")
                         workWindow.switcher.cancel()
+                    } else if [.overview, .unboundSession].contains(surface.scene) {
+                        let window = try #require(fixture.page)
+                        await fixture.seedTranscripts(in: window)
+                        let repository = surface.scene == .overview
+                        bitmap = try await renderMounted(WorkWindowView(window: window),
+                            press: nil, visible: repository ? "Overview" : "Brief", size: size,
+                            theme: theme, density: density, alsoVisible: repository ? "Review" : "Files")
                     } else if [.agents, .agentsExpanded, .children].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
@@ -1118,6 +1138,7 @@ final class WorkWindowSnapshotFixture {
             row["body"] = NSNull()
             row["brief"] = "Keep unsent drafts across reconnects."
             var page = try #require((fields["pages"] as? [Fields])?.first)
+            page["title"] = "Reconnect review"
             page["work_title"] = "Resume after sleep"
             page["workspace_branch"] = "resume-after-sleep"
             var link = try #require((fields["follow_ups"] as? [Fields])?.first)

@@ -34,13 +34,17 @@ final class WorkSessionDeckStore {
         return review
     }
 
+    func transcriptKey(for address: WorkTreeProjection.SessionAddress, in projection: WorkTreeProjection) -> SessionTranscriptKey {
+        let work = projection.work(for: address)
+        let owner = work.flatMap { projection.work($0)?.owner?.machineId }
+        return SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
+                                    sessionId: address.id, task: work?.rawValue)
+    }
+
     func presentation(for address: WorkTreeProjection.SessionAddress, reading: Session?,
                       in projection: WorkTreeProjection) -> WorkSessionPresentation? {
         guard let status = projection.sessionStatus(at: address) else { return nil }
-        let work = projection.work(for: address)
-        let owner = work.flatMap { projection.work($0)?.owner?.machineId }
-        let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                       sessionId: address.id, task: work?.rawValue)
+        let key = transcriptKey(for: address, in: projection)
         return WorkSessionPresentation(key: key, status: status, reading: reading,
                                         transcript: transcripts.store(for: key), mode: mode(for: address),
                                         holdsTerminal: surfaces.hasSurface(address.terminal))
@@ -156,7 +160,6 @@ struct WorkPage: View {
     @Environment(\.interfaceDensity) private var density
     @State private var pendingTerminalFocus: Address?
     @State private var checkpointFocus: Int?
-    @State private var dropHost = UUID()
 
     private var workspace: WorkPanes? { deck.existingPanes(for: selection) }
 
@@ -210,11 +213,6 @@ struct WorkPage: View {
                 deck.focusCheckpoint(checkpoint, in: selection, presentations: panes)
                 checkpointFocus = window.navigationGeneration
             }
-            if focus == .composer, let pending = composer.pendingDrop?.session,
-               let pane = panes.first(where: { $0.address == pending }), !pane.isEndedHeadless {
-                deck.setMode(.chat, for: pending, model: pane.transcript?.model)
-                deck.panes(for: selection, sessions: sessions)?.show(pending)
-            }
             if case .terminal(let address) = focus {
                 pendingTerminalFocus = address
                 restoreTerminalFocus(in: panes.first { $0.address == address })
@@ -250,11 +248,7 @@ struct WorkPage: View {
         if let shell { frames[shell] = layout.frames[.shell] }
         let editable = panes.filter { frames[.session($0.address)] != nil && $0.ownsChatComposer }.map(\.address)
         let preferredChat = editable.first { $0 == workspace?.focused } ?? editable.first
-        let dropPane = composer.pendingDrop.flatMap { drop in
-            if let session = drop.session { return editable.first { $0 == session } }
-            return preferredChat
-        }
-        let composerFocus = window.visitFocus == .composer && composer.receipt == nil ? dropPane ?? preferredChat : nil
+        let composerFocus = window.visitFocus == .composer && composer.receipt == nil ? preferredChat : nil
         var destinations: [ModeStrip<CanvasLayout.Slot>.Item] = []
         if !conversations.isEmpty { destinations.append(.init(.conversation, "Conversation", symbol: "bubble.left")) }
         destinations.append(.init(.companion, "Companion", symbol: "doc.text"))
@@ -301,7 +295,7 @@ struct WorkPage: View {
                     WorkSessionPane(window: window, workspace: workspace,
                         presentation: presentation, checkpoint: pane == active ? checkpoint : nil,
                         selection: selection, work: window.store.projection.workID(for: selection),
-                        dropComposer: address == dropPane ? composer : nil,
+                        preferredChat: address == preferredChat && !composer.busy,
                         zoomed: zoomed, toggleZoom: { toggleZoom(pane) },
                         focused: lit, terminalFocused: lit && window.visitFocus != .composer && window.visitFocus != .checkpoint,
                         visible: visible, destinationSwitcher: switcher, canOpenBeside: layout.canOpenBeside,
@@ -321,10 +315,6 @@ struct WorkPage: View {
         .onChange(of: composerFocus, initial: true) { _, address in
             if let address { workspace?.focus(address) }
         }
-        .onChange(of: preferredChat, initial: true) { _, address in
-            composer.offerChatDropTarget(address, host: dropHost)
-        }
-        .onDisappear { composer.offerChatDropTarget(nil, host: dropHost) }
         .onChange(of: workspace?.hidden) { _, _ in endWorkspaceAction() }
         .onChange(of: layout.narrow, initial: true) { _, narrow in window.narrowCanvas = narrow }
         .onChange(of: zoomed) { _, _ in endWorkspaceAction() }
@@ -421,7 +411,7 @@ private struct WorkSessionPane: View {
     let checkpoint: WaitingStop?
     let selection: ViewAddress.Place
     let work: WorkId?
-    let dropComposer: WorkComposer?
+    let preferredChat: Bool
     let zoomed: Bool
     let toggleZoom: () -> Void
     let focused: Bool
@@ -503,8 +493,14 @@ private struct WorkSessionPane: View {
                     }
                 } else if let transcript {
                     chat(transcript)
-                        .task(id: dropComposer?.busy == false ? dropComposer?.pendingDrop : nil) {
-                            await dropComposer?.consumePendingDrop(into: transcript.model, at: address)
+                        .onChange(of: presentation.isEndedHeadless, initial: true) { _, ended in
+                            guard ended, case .work(let id) = selection,
+                                  let work = window.store.projection.work(id) else { return }
+                            let target = WorkSteerTarget(.work(workId: id), title: work.title, machine: nil)
+                            window.composer(for: selection).recoverDraft(from: transcript, to: target)
+                        }
+                        .onChange(of: preferredChat, initial: true) { _, preferred in
+                            if preferred { try? window.composer(for: selection).moveDraft(to: transcript) }
                         }
                         .onChange(of: composerFocus, initial: true) { _, request in
                             if request != nil { transcript.model.focusComposer() }

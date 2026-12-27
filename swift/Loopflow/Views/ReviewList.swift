@@ -5,24 +5,19 @@ public struct ReviewPageItem: Identifiable, Sendable {
     public let address: WorkspaceAddress
     public let path: String
     public let work: WorkId
-    public let title: String
+    public let workTitle: String
+    public let title: String?
     public let branch: String
     public let modified: UnixSeconds?
-    public var waiting: Bool
+    public internal(set) var waiting: Bool
+
+    public static func isCompiledPath(_ path: String) -> Bool {
+        path.hasSuffix(".html") && !path.hasSuffix(".page.html")
+            && !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
+    }
 
     public var id: ViewAddress.Target {
         .page(machineId: address.machine, workspace: address.workspace, path: path)
-    }
-
-    public init(address: WorkspaceAddress, path: String, work: WorkId, title: String,
-                branch: String, modified: UnixSeconds?, waiting: Bool) {
-        self.address = address
-        self.path = path
-        self.work = work
-        self.title = title
-        self.branch = branch
-        self.modified = modified
-        self.waiting = waiting
     }
 }
 
@@ -40,12 +35,21 @@ extension LandedRow {
 }
 
 public struct ReviewLanding: Identifiable, Sendable {
+    public struct RetainedPage: Identifiable, Sendable {
+        public let machine: String
+        public let work: WorkId
+        public let path: String
+        public let title: String?
+
+        public var id: ViewAddress.Target { .retainedPage(machineId: machine, work: work, path: path) }
+    }
+
     public let row: LandedRow
     public let parent: String?
     public let proofMachine: String?
-    public let retainedPages: [ViewAddress.Target]
     public internal(set) var mergeCommit: String?
-    public var followUps: [FollowUp]
+    public let retainedPages: [RetainedPage]
+    public internal(set) var followUps: [FollowUp]
 
     public var id: WorkId { row.workId }
     public var target: ViewAddress.Target { .landed(work: id) }
@@ -60,16 +64,6 @@ public struct ReviewLanding: Identifiable, Sendable {
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(date: .abbreviated, time: .omitted)
     }
-
-    public init(row: LandedRow, parent: String?, proofMachine: String?, mergeCommit: String?,
-                retainedPages: [ViewAddress.Target], followUps: [FollowUp]) {
-        self.row = row
-        self.parent = parent
-        self.proofMachine = proofMachine
-        self.mergeCommit = mergeCommit
-        self.retainedPages = retainedPages
-        self.followUps = followUps
-    }
 }
 
 public struct ReviewGroups {
@@ -77,12 +71,12 @@ public struct ReviewGroups {
     public private(set) var landed: [ReviewLanding] = []
     public let resumeAfter: WorkId?
 
-    public init(_ rows: [ReviewLanding], completed: Set<WorkId>, next: LandedRow?) {
+    public init(_ rows: [ReviewLanding], completed: (WorkId) -> Bool, next: LandedRow?) {
         // Merge confirmed completions from the open prefix into the server's landing order.
         var moved: ArraySlice<ReviewLanding> = []
         for item in rows {
             if item.row.open {
-                if completed.contains(item.id) { moved.append(item) }
+                if completed(item.id) { moved.append(item) }
                 else { openMerged.append(item) }
                 continue
             }
@@ -135,13 +129,14 @@ public struct ReviewList: View {
                     ForEach(pages) { page in
                         let machine = machineName(page.address.machine)
                         let filename = (page.path as NSString).lastPathComponent
-                        SidebarRow(title: filename,
-                                   subtitle: MetaLine.plainText([page.title, machine, page.branch]),
+                        let title = page.title ?? filename
+                        let metadata = [page.title == nil ? nil : filename, page.workTitle, machine, page.branch]
+                        SidebarRow(title: title, subtitle: MetaLine.plainText(metadata),
                                    selected: page.id == selected, action: { select(page.id) }, trailing: {
                             if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
                         })
-                        .accessibilityLabel(filename)
-                        .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil, page.title, machine, page.branch]))
+                        .accessibilityLabel(title)
+                        .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil] + metadata))
                         .help(MetaLine.plainText([machine, page.branch, page.path]))
                     }
                 }
@@ -176,7 +171,7 @@ public struct ReviewList: View {
 
     private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
         SidebarRow(title: item.row.title, subtitle: MetaLine.plainText(item.metadata),
-                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
+                   selected: item.target == selected || item.retainedPages.contains { $0.id == selected },
                    action: { select(item.target) }, actions: actions)
     }
 }

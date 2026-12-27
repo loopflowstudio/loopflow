@@ -16,6 +16,7 @@ final class WorkStore {
     private let cache: DesktopSnapshotCache
     let preferences: DesktopPreferencesStore
     let imageDirectory: URL
+    private let transcripts: SessionTranscriptRegistry
     private let attentionNotifications: AttentionNotificationService?
     private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
@@ -90,7 +91,7 @@ final class WorkStore {
     private func register(_ state: WorkWindowState, deck: WorkSessionDeckStore? = nil) -> WorkWindow {
         var state = state
         state.seedExpansion(in: projection)
-        let window = WorkWindow(store: self, state: state, deck: deck ?? WorkSessionDeckStore())
+        let window = WorkWindow(store: self, state: state, deck: deck ?? WorkSessionDeckStore(transcripts: transcripts))
         windows[state.id] = WindowReference(window: window)
         save(window)
         return window
@@ -216,6 +217,7 @@ final class WorkStore {
         self.attentionNotifications = attentionNotifications
         cache = DesktopSnapshotCache(directory: directory, snapshot: snapshot)
         preferences = DesktopPreferencesStore(directory: directory)
+        transcripts = directory == DesktopPaths.homeDirectory ? .shared : SessionTranscriptRegistry(directory: directory)
         imageDirectory = directory.appending(path: "work-drops", directoryHint: .isDirectory)
 
         let cachedMachines = snapshot?.machines ?? [:]

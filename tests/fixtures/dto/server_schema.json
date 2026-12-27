@@ -10470,10 +10470,17 @@
         },
         "path": {
           "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "path",
+        "title",
         "modified_at"
       ],
       "type": "object"
@@ -10536,6 +10543,12 @@
         "path": {
           "type": "string"
         },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "work_id": {
           "$ref": "#/$defs/WorkId"
         },
@@ -10555,6 +10568,7 @@
         "workspace_id",
         "workspace_branch",
         "path",
+        "title",
         "modified_at"
       ],
       "type": "object"
@@ -22054,8 +22068,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 44,
-  "x-revision": 44,
+  "x-min-revision": 45,
+  "x-revision": 45,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

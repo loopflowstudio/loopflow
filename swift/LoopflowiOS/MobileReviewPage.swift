@@ -7,9 +7,8 @@ import WebKit
 struct MobileReviewPage: View {
     let html: String
     let path: String
-    let comments: ReviewComments
     let client: RemoteMobileClient
-    let readImage: ReviewPageBridge.ReadImage
+    let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
     let openDeepLink: (URL) -> Void
 
     @State private var rules: WKContentRuleList?
@@ -25,8 +24,8 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, comments: comments, readImage: readImage, openDeepLink: openDeepLink,
-                        state: comments.savedPageState(path: path), operation: runOperation)
+                Browser(html: html, rules: rules, path: path, interaction: interaction, openDeepLink: openDeepLink,
+                        state: interaction?.comments.savedPageState(path: path), operation: runOperation)
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
@@ -78,22 +77,23 @@ struct MobileReviewPage: View {
         let html: String
         let rules: WKContentRuleList
         let path: String
-        let comments: ReviewComments
-        let readImage: ReviewPageBridge.ReadImage
+        let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
         let openDeepLink: (URL) -> Void
         let state: JSONValue?
         let operation: @MainActor ([String: Any]) async -> [String: Any]
 
         func makeCoordinator() -> Coordinator {
-            Coordinator(bridge: ReviewPageBridge(comments: comments, path: path, html: html, readImage: readImage),
-                        openDeepLink: openDeepLink, operation: operation)
+            let bridge = interaction.map {
+                ReviewPageBridge(comments: $0.comments, path: path, html: html, readImage: $0.readImage)
+            }
+            return Coordinator(bridge: bridge, openDeepLink: openDeepLink, operation: operation)
         }
 
         func makeUIView(context: Context) -> WKWebView {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.add(rules)
-            if html.contains(ReviewPageBridge.stamp) {
+            if context.coordinator.bridge != nil, html.contains(ReviewPageBridge.stamp) {
                 configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page,
                                                                             name: ReviewPageBridge.handlerName)
             }
@@ -116,12 +116,12 @@ struct MobileReviewPage: View {
     }
 
     private final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
-        let bridge: ReviewPageBridge
+        let bridge: ReviewPageBridge?
         let openDeepLink: (URL) -> Void
         let operation: @MainActor ([String: Any]) async -> [String: Any]
         var state: JSONValue?
 
-        init(bridge: ReviewPageBridge, openDeepLink: @escaping (URL) -> Void,
+        init(bridge: ReviewPageBridge?, openDeepLink: @escaping (URL) -> Void,
              operation: @escaping @MainActor ([String: Any]) async -> [String: Any]) {
             self.bridge = bridge
             self.openDeepLink = openDeepLink
@@ -130,7 +130,7 @@ struct MobileReviewPage: View {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) async -> (Any?, String?) {
-            guard message.frameInfo.isMainFrame, let payload = message.body as? [String: Any] else {
+            guard let bridge, message.frameInfo.isMainFrame, let payload = message.body as? [String: Any] else {
                 return (NSNull(), nil)
             }
             if payload["type"] as? String == "operation" {

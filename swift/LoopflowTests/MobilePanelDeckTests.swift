@@ -36,6 +36,21 @@ struct MobilePanelDeckTests {
         #expect(deck.mode == .workflow)
     }
 
+    @Test func repositoryShowsOverviewForHiddenModesAndRestoresReview() {
+        let deck = MobilePanelDeck()
+        let repository = MobileTask(MobileTaskRow(id: WorkId("repo_studio"), title: "Studio"))
+        deck.select(repository)
+        deck.mode = .files
+        #expect(deck.mode == .brief)
+        deck.mode = .review
+        deck.select(task())
+        deck.mode = .changes
+        deck.select(repository)
+        #expect(deck.mode == .review)
+        deck.select(task())
+        #expect(deck.mode == .changes)
+    }
+
     @Test func resizingDuringADragPreservesTravelAlreadyMade() {
         let deck = MobilePanelDeck()
         deck.select(task())

@@ -458,7 +458,7 @@ final class SessionChatTests: XCTestCase {
             try folded.find(button: "Agents").tap()
             try await Self.until { list.indexPathsForVisibleItems.count == foldedRows + 1 }
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
-            XCTAssertFalse(root.deck.agentsOpen)
+            XCTAssertFalse(root.deck.agentsExpanded)
             try await Self.until { first.isLive && bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
             let subscriptions = await fixture.server.transcriptSubscriptions
             root.deck.drag(deltaX: 300, width: 390)
@@ -469,8 +469,9 @@ final class SessionChatTests: XCTestCase {
             let workspace = try root.inspect().find(TaskWorkspaceView.self)
             try workspace.find(button: fixture.task.title).tap()
             try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
-            XCTAssertTrue(root.deck.agentsOpen)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
+            let fromTitle = try root.inspect().find(AgentsGrid.self)
+            XCTAssertNoThrow(try fromTitle.find(button: fixture.task.title))
+            try fromTitle.find(button: "Agents").tap()
             XCTAssertThrowsError(try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title))
             fixture.feed.search = "LOO-2"
             XCTAssertTrue(fixture.feed.shown(in: nil).agents.isEmpty)
@@ -478,7 +479,7 @@ final class SessionChatTests: XCTestCase {
             try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
             XCTAssertEqual(fixture.feed.search, "")
             let grid = try root.inspect().find(AgentsGrid.self)
-            XCTAssertEqual(try grid.actualView().cards.map(\.row.primarySession), [fixture.sessionID])
+            XCTAssertEqual(try grid.actualView().agents.map(\.primarySession), [fixture.sessionID])
             XCTAssertEqual(try grid.actualView().active, fixture.task.id)
             XCTAssertNoThrow(try grid.find(button: fixture.task.title))
             XCTAssertEqual(root.deck.resting, .list)
@@ -486,13 +487,13 @@ final class SessionChatTests: XCTestCase {
             XCTAssertEqual(after, subscriptions)
             try root.inspect().find(button: "fixture").tap()
             try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
-            XCTAssertFalse(root.deck.agentsOpen)
+            XCTAssertFalse(root.deck.agentsExpanded)
             navigation.popViewController(animated: true)
             try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
-            XCTAssertFalse(root.deck.agentsOpen)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
+            let afterBack = try root.inspect().find(AgentsGrid.self)
+            XCTAssertThrowsError(try afterBack.find(button: fixture.task.title))
+            try afterBack.find(button: "Agents").tap()
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
-            XCTAssertFalse(root.deck.agentsOpen)
             XCTAssertEqual(root.deck.resting, .chat)
             try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
             XCTAssertThrowsError(try workspace.find(TerminalView.self))
@@ -561,7 +562,7 @@ final class SessionChatTests: XCTestCase {
                 let active = try XCTUnwrap(feed.shown(in: nil).agents.first)
                 root.deck.select(MobileTask(active))
                 root.deck.rest(on: .list)
-                root.deck.agentsOpen = true
+                root.deck.agentsExpanded = true
             }
             let view = root.scene(theme).environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
             let name = scene == "agents" ? "work-agents-" + theme.name : "work-" + scene

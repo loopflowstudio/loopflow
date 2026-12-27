@@ -246,14 +246,11 @@ and a parent shows its children.
   open the parent.
 - **Filter or search.** `TaskFeed` lists matching descendants. All results open
   directly, without counts or chevrons.
-- **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` summary row
-  (`› Agents  2 waiting · 1 failed · 3 working`) at every level, with live
-  descendants below it when unfolded, most pressing first. The root includes
-  live repositories. Stepping scopes or opening any Work folds **Agents** again
-  when search clears; jumping via the switcher (grid button, active title tap,
-  pinch, or **⌘O**) lands on **All repositories** unfolded with the active tile
-  selected. Hide the row and grid during search or when no tiles qualify.
-  Status filters leave **Agents** visible.
+- **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` at every level.
+  Expand it to see live descendants, most pressing first, including live
+  repositories at the root. Changing scope or opening Work folds the grid.
+  The switcher expands it at the root with the active tile selected. Hide
+  **Agents** during search or when empty. Status filters keep it visible.
 
 Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
 with a neutral selection underline. The scrollable Companion `ModeStrip` sits

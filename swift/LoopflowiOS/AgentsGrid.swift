@@ -5,71 +5,76 @@ import SwiftUI
 
 /// Keep tile pairs as separate List rows so only visible tiles read the transcript cache.
 struct AgentsGrid: View {
-    let cards: [AgentCard]
+    let agents: [MobileTaskRow]
+    let feed: TaskFeed
     @Binding var expanded: Bool
     let active: String?
-    let chats: SessionChats
     let open: (MobileTask) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let columns = typeSize.isAccessibilitySize ? 1 : 2
         Section {
             Button { expanded.toggle() } label: {
-                AgentsHeading(facts: AgentCard.statusFacts(for: cards), expanded: expanded)
+                AgentsHeading(facts: agents.agentStatusFacts, expanded: expanded)
             }
             .listRowBackground(palette.stage)
             .listRowSeparator(expanded ? .hidden : .visible)
 
-            if expanded {
-                ForEach(Array(stride(from: 0, to: cards.count, by: columns)), id: \.self) { start in
-                    let pair = cards[start..<min(start + columns, cards.count)]
-                    HStack(alignment: .top, spacing: Spacing.sm) {
-                        ForEach(pair) { card in
-                            AgentTile(card: card, active: card.id.rawValue == active, chats: chats) {
-                                open(MobileTask(card.row))
-                            }
-                        }
-                        if pair.count < columns { Color.clear.frame(maxWidth: .infinity) }
+            if expanded { tileRows }
+        }
+    }
+
+    private var tileRows: some View {
+        let columns = typeSize.isAccessibilitySize ? 1 : 2
+        return ForEach(Array(stride(from: 0, to: agents.count, by: columns)), id: \.self) { start in
+            let pair = agents[start...].prefix(columns)
+            HStack(alignment: .top, spacing: Spacing.sm) {
+                ForEach(pair) { row in
+                    let machine = row.agentMachineLabel(pairedMachine: feed.client.savedMachine.machineID,
+                                                        labels: feed.machineLabels)
+                    AgentTile(row: row, machine: machine, active: row.id.rawValue == active, chats: feed.sessionChats) {
+                        open(MobileTask(row))
                     }
-                    .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg, bottom: Spacing.xs, trailing: Spacing.lg))
-                    .listRowBackground(palette.stage)
-                    .listRowSeparator(.hidden)
                 }
+                if pair.count < columns { Color.clear.frame(maxWidth: .infinity) }
             }
+            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg, bottom: Spacing.xs, trailing: Spacing.lg))
+            .listRowBackground(palette.stage)
+            .listRowSeparator(.hidden)
         }
     }
 }
 
 private struct AgentTile: View {
-    let card: AgentCard
+    let row: MobileTaskRow
+    let machine: String?
     let active: Bool
     let chats: SessionChats
     let open: () -> Void
-    @State private var cached = AgentCard.Snippet.none
+    @State private var cached = AgentSnippet.none
     @Environment(\.palette) private var palette
 
     private var secondary: Color { palette.textSecondary }
 
     var body: some View {
-        let session = card.row.primarySession
+        let session = row.primarySession
         let live = session.map { chats.liveSnippet(for: $0) } ?? .none
-        let status = card.row.status
+        let status = row.status
         return Button(action: open) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 HStack(spacing: Spacing.xs) {
-                    StatusDot(status?.tone.map { .filled($0) } ?? (card.row.state == .working ? .hollow : .muted))
+                    StatusDot(status?.tone.map { .filled($0) } ?? (row.state == .working ? .hollow : .muted))
                     Text(status?.word ?? "Status unavailable")
                         .font(Typography.meta)
                         .foregroundStyle(status?.tone?.ink(in: palette) ?? secondary)
                         .accessibilityHint(status?.detail ?? "")
                 }
-                Text(card.row.title)
+                Text(row.title)
                     .font(Typography.textStrong)
                     .foregroundStyle(palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                if let machine = card.machine {
+                if let machine {
                     Label(machine, systemImage: "desktopcomputer")
                         .font(Typography.meta)
                         .foregroundStyle(secondary)
@@ -91,10 +96,10 @@ private struct AgentTile: View {
         }
     }
 
-    @ViewBuilder private func snippet(_ snippet: AgentCard.Snippet, status: String?) -> some View {
+    @ViewBuilder private func snippet(_ snippet: AgentSnippet, status: String?) -> some View {
         switch snippet {
         case .none:
-            if let step = card.row.context, step != status { preview(step) }
+            if let step = row.context, step != status { preview(step) }
         case .live(let text):
             preview(text)
         case .cached(let text, let asOf):

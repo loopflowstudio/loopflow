@@ -305,9 +305,7 @@ struct TaskListView: View {
         let title = current?.displayName ?? "All repositories"
         return List {
             if !shown.agents.isEmpty {
-                AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
-                                                  labels: feed.machineLabels),
-                           expanded: $agentsExpanded, active: active, chats: feed.sessionChats, open: open)
+                AgentsGrid(agents: shown.agents, feed: feed, expanded: $agentsExpanded, active: active, open: open)
             }
             if !pending.isEmpty {
                 Section {

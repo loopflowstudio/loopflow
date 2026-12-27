@@ -1,12 +1,12 @@
 import SwiftUI
 
 public extension MetaLine.Fact {
-    static func agentStatus(waiting: Int, failed: Int, working: Int, stopped: Int) -> [Self] {
+    static func agentStatus(waiting: Int, working: Int, stopped: Int, failed: Int) -> [Self] {
         var facts: [Self] = []
         if waiting > 0 { facts.append(.init("\(waiting) waiting", tone: .warning)) }
         if failed > 0 { facts.append(.init("\(failed) failed", tone: .failure)) }
         if working > 0 { facts.append(.init("\(working) working")) }
-        if stopped > 0 { facts.append(.init("\(stopped) stopped")) }
+        if stopped > failed { facts.append(.init("\(stopped - failed) stopped")) }
         return facts
     }
 }

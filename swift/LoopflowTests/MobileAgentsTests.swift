@@ -4,8 +4,8 @@ import Foundation
 import Testing
 @testable import LoopflowMobile
 
-struct AgentCardTests {
-    @Test func liveWorkNeedsNoSessionAndOnlyOtherMachinesHaveLabels() throws {
+struct MobileAgentsTests {
+    @Test func onlyOtherMachinesHaveLabels() throws {
         let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
         let local = try row(1, session: "s-local", machine: paired)
         let remote = try row(2, session: "s-remote", machine: "remote")
@@ -13,11 +13,8 @@ struct AgentCardTests {
         let unknown = try row(4, session: "s-unknown", machine: "unlabelled")
         let owner = MobileTaskRow(id: WorkId("owner"), title: "Setup", owner: "remote")
         let rows = [local, notStarted, remote, unknown, owner]
-        let cards = AgentCard.cards(for: rows, pairedMachine: paired.uppercased(), labels: ["remote": "Workshop"])
-        #expect(cards.map(\.row) == rows)
-        #expect(cards[1].row.primarySession == nil)
-        #expect(cards[1].row.context == "Running.")
-        #expect(cards.map(\.machine) == [nil, nil, "Workshop", "unlabelled", "Workshop"])
+        let labels = rows.map { $0.agentMachineLabel(pairedMachine: paired.uppercased(), labels: ["remote": "Workshop"]) }
+        #expect(labels == [nil, nil, "Workshop", "unlabelled", "Workshop"])
     }
 
     @Test func headingCountsEachTileOnceAndSeparatesFailuresFromOtherStops() throws {
@@ -28,11 +25,10 @@ struct AgentCardTests {
             row(4, session: nil, machine: "local", status: .waiting),
             row(5, session: nil, machine: "local", status: .waiting),
         ]
-        let cards = AgentCard.cards(for: rows, pairedMachine: "local", labels: [:])
-        let facts = AgentCard.statusFacts(for: cards)
+        let facts = rows.agentStatusFacts
         #expect(facts.map(\.text) == ["2 waiting", "1 failed", "1 working", "1 stopped"])
         #expect(facts.map(\.tone) == [.warning, .failure, nil, nil])
-        #expect(AgentCard.statusFacts(for: [cards[2]]).map(\.text) == ["1 failed"])
+        #expect([rows[2]].agentStatusFacts.map(\.text) == ["1 failed"])
     }
 
     @Test func ownerWinsSessionAndWorkspaceSelectionAcrossMachines() throws {

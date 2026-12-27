@@ -41,8 +41,7 @@ enum UsageWindow: String, CaseIterable {
 
 extension WorkTreeProjection.Rollup {
     var statusFacts: [MetaLine.Fact] {
-        var facts = MetaLine.Fact.agentStatus(waiting: waiting, failed: failed, working: working,
-                                              stopped: stopped - failed)
+        var facts = MetaLine.Fact.agentStatus(waiting: waiting, working: working, stopped: stopped, failed: failed)
         if !staleMachines.isEmpty { facts.append(.init("Last known activity")) }
         return facts
     }

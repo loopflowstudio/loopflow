@@ -1,0 +1,15 @@
+at: b705e6c47a593c52ad38bc7f80296f510813af9b
+first:
+  - path: docs/work.md
+    why: Behavior and outcome in prose
+  - path: rust/loopflow-model/src/plan.rs
+    why: Wire shape for follows and merged_at
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Hub send and apply paths
+  - path: rust/loopflow-storage/src/sqlite/work_review.rs
+    why: Review ordering by merge time
+  - path: rust/loopflow-storage/src/migration_runner.rs
+    why: Frozen v5 upload conversion
+hide:
+  - path: tests/fixtures/dto/
+    why: Regenerated wire fixtures

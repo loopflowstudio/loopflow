@@ -1232,7 +1232,6 @@ fn scope<T>(reading: Option<Reading>, read: impl FnOnce() -> T) -> T {
 
 /// Publish a file change to existing served reads before returning to the writer.
 pub(crate) fn invalidate_path(path: &Path) {
-    let cache = &*PROCESS_CACHE;
     let path = absolute(path);
     let facts = [
         Some(Fact::File(path.clone())),
@@ -1241,8 +1240,17 @@ pub(crate) fn invalidate_path(path: &Path) {
         path.parent()
             .map(|parent| Fact::Directory(parent.to_owned())),
     ];
+    refresh_cached(facts.into_iter().flatten());
+}
+
+pub(crate) fn invalidate_scratch_pages(root: &Path) {
+    refresh_cached([Fact::ScratchPages(absolute(root))]);
+}
+
+fn refresh_cached(facts: impl IntoIterator<Item = Fact>) {
+    let cache = &*PROCESS_CACHE;
     let now = SystemTime::now();
-    for fact in facts.into_iter().flatten() {
+    for fact in facts {
         let slot = cache
             .entries
             .lock()

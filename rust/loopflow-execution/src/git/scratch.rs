@@ -168,7 +168,7 @@ fn reserved(path: &Path) -> bool {
     })
 }
 
-fn check_directories(root: &Path, relative: &Path) -> io::Result<()> {
+pub(crate) fn check_directories(root: &Path, relative: &Path) -> io::Result<()> {
     let mut path = root.to_path_buf();
     for part in relative.components() {
         path.push(part);

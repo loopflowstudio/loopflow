@@ -270,6 +270,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     }) {
         return Ok(());
     }
+    crate::ops::review_evidence::retain_from_checkout(&task.id, Path::new(&intent.checkout));
     crate::ops::wt::apply_delete(deletion, &NullProgress)?;
     store
         .sqlite

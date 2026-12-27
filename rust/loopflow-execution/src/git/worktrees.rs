@@ -1130,6 +1130,7 @@ pub(crate) fn require_no_running_session(path: &Path, closing: &[String]) -> Res
 fn remove_worktree_target(
     repo: &Path,
     target: &WorktreePruneTarget,
+    before_remove: impl Fn(&Path),
 ) -> Result<Option<String>, GitError> {
     let lease = acquire_worktree_lease(repo, &target.path, "worktree pruning")?;
     // A process may have entered the checkout during the remote lookup.
@@ -1163,6 +1164,7 @@ fn remove_worktree_target(
             ),
         })?;
     }
+    before_remove(&target.path);
     worktree_remove_owned(repo, &target.path, true, &lease)?;
     if let Some(branch) = &target.branch {
         delete_local_branch_at(repo, branch, &target.head)?;
@@ -1321,6 +1323,17 @@ pub fn prune_worktrees(
     all: bool,
     dry_run: bool,
 ) -> Result<WorktreePruneReport, GitError> {
+    prune_worktrees_with(repo, current_path, ownership, all, dry_run, |_| {})
+}
+
+pub(crate) fn prune_worktrees_with(
+    repo: &Path,
+    current_path: &Path,
+    ownership: &WorktreeOwnership,
+    all: bool,
+    dry_run: bool,
+    before_remove: impl Fn(&Path),
+) -> Result<WorktreePruneReport, GitError> {
     if !dry_run {
         prune_stale_worktree_metadata(repo)?;
     }
@@ -1387,7 +1400,7 @@ pub fn prune_worktrees(
     }
 
     for target in report.candidates.clone() {
-        match remove_worktree_target(repo, &target) {
+        match remove_worktree_target(repo, &target, &before_remove) {
             Ok(saved_ref) => report.removed.push(WorktreePruneTarget {
                 saved_ref,
                 ..target
@@ -2077,7 +2090,7 @@ mod tests {
             .unwrap();
         let refused = |error: String| assert!(error.contains("Session late"), "{error}");
         refused(
-            super::remove_worktree_target(repo, &target)
+            super::remove_worktree_target(repo, &target, |_| {})
                 .unwrap_err()
                 .to_string(),
         );
@@ -2160,7 +2173,7 @@ mod tests {
                 }
                 _ => unreachable!(),
             }
-            let error = super::remove_worktree_target(fixture.path(), &target).unwrap_err();
+            let error = super::remove_worktree_target(fixture.path(), &target, |_| {}).unwrap_err();
             if change == "symlink" {
                 assert!(
                     error.to_string().contains("lf worktree rm --force"),
@@ -2198,7 +2211,7 @@ mod tests {
         };
         let _lease =
             crate::git::acquire_worktree_lease(fixture.path(), &path, "live operation").unwrap();
-        assert!(super::remove_worktree_target(fixture.path(), &target).is_err());
+        assert!(super::remove_worktree_target(fixture.path(), &target, |_| {}).is_err());
         assert!(path.exists());
     }
 

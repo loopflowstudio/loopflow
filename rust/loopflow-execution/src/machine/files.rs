@@ -111,15 +111,33 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Create directories and publish a new file without following symlinks or
 /// replacing an existing file. Keep each directory pinned through the write.
 pub(crate) fn create_file(root: &Path, relative: &Path, bytes: &[u8]) -> io::Result<()> {
-    let (parent, name) = walk_parent(File::open(root)?, relative, true)?;
+    publish_file(&File::open(root)?, relative, bytes, None)
+}
+
+/// Atomically refresh a snapshot while preserving the source timestamp.
+pub(crate) fn publish_file(
+    root: &File,
+    relative: &Path,
+    bytes: &[u8],
+    replace_at: Option<std::time::SystemTime>,
+) -> io::Result<()> {
+    let (parent, name) = walk_parent(root.try_clone()?, relative, true)?;
     let temporary = format!(".{}", uuid::Uuid::new_v4().simple());
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
     let private = Mode::from_raw_mode(0o600);
     let mut file = File::from(openat(&parent, &temporary, flags, private)?);
-    let publish = || linkat(&parent, &temporary, &parent, &name, AtFlags::empty());
-    let result = file
-        .write_all(bytes)
-        .and_then(|()| publish().map_err(io::Error::from));
+    let result = file.write_all(bytes).and_then(|()| {
+        if let Some(timestamp) = replace_at {
+            file.set_modified(timestamp)?;
+            rustix::fs::renameat(&parent, &temporary, &parent, &name)?;
+        } else {
+            linkat(&parent, &temporary, &parent, &name, AtFlags::empty())?;
+        }
+        Ok(())
+    });
+    if result.is_ok() && replace_at.is_some() {
+        return result;
+    }
     if let Err(error) = unlinkat(&parent, &temporary, AtFlags::empty()) {
         tracing::warn!(%error, "could not remove staged file");
     }

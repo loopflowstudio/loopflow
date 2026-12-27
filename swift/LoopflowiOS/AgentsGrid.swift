@@ -18,6 +18,7 @@ struct AgentsGrid: View {
             Button { expanded.toggle() } label: {
                 AgentsHeading(facts: agents.agentStatusFacts, expanded: expanded)
             }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .listRowBackground(palette.stage)
             .listRowSeparator(expanded ? .hidden : .visible)
 

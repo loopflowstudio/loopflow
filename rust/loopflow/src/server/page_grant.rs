@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::lf::commands::page::images::StampedImage;
 use crate::lf::commands::write::Write;
 use loopflow_model::contract::SteerTarget;
 use loopflow_model::id::WorkId;
@@ -22,6 +23,8 @@ pub(crate) struct PageActions {
     pub(crate) steer: Option<SteerTarget>,
     #[serde(default)]
     pub(crate) operations: Vec<Value>,
+    #[serde(default)]
+    pub(crate) images: Vec<StampedImage>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -238,6 +241,7 @@ mod tests {
                 work: WorkStamp::Repository,
                 steer: None,
                 operations,
+                images: Vec::new(),
             };
             assert!(!page(Vec::new()).allows(&operation), "unstamped: {value}");
             if page(vec![value.clone()]).allows(&operation) {

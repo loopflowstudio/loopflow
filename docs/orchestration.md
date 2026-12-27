@@ -642,8 +642,9 @@ stay at 860 px:
   `base`), `rev="base"` combined with `changes`, or a path absent at the base.
 - Any non-`data:` `<img src>` that uses a remote URL (`http://`, `https://`,
   `file://`, `//`) or absolute path, resolves outside `.lf/scratch/` (including
-  through symlinks), is missing, exceeds 16 MiB, or is not valid PNG or JPEG
-  bytes.
+  through symlinks), is missing, exceeds 16 MiB, or lacks a PNG or JPEG
+  header with dimensions. Use one source per capture. An `<img>` or
+  `<source>` with `srcset` could swap the pixels under a mark and fails the build.
 - Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
   out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
   `<head>` tag.

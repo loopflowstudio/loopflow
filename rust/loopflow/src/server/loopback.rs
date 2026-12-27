@@ -5,7 +5,7 @@
 //! `GET /<token>/machine` into the Machine protocol. Never writes the token to
 //! disk and never exposes CORS headers, `OPTIONS`, or `/ticket`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +27,7 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -77,20 +78,14 @@ impl Handle {
                 format!("page path contains invalid UTF-8: {}", path.display()),
             )
         })?;
-        let bytes = read_page(&path).await.map_err(page_error(&path))?;
-        let html = content_type_for(&path).starts_with("text/html");
-        let digest = Sha256::digest(&bytes).into();
-        // The grant reads this Machine's plan.
-        let actions = loopflow_execution::journal::request::spawn_blocking(move || {
-            html.then(|| PageActions::from_html(&bytes)).flatten()
+        let bytes = read_file(&path, MAX_BULK)
+            .await
+            .map_err(page_error(&path))?;
+        let grant = loopflow_execution::journal::request::spawn_blocking(move || {
+            Arc::new(PageGrant::new(path, &bytes))
         })
         .await
         .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))?;
-        let grant = Arc::new(PageGrant {
-            path,
-            digest,
-            actions,
-        });
         let token = random_token();
         let mut grants = self.grants.lock().expect("page grants lock");
         if grants.len() == MAX_GRANTS {
@@ -123,13 +118,62 @@ impl Handle {
     }
 }
 
+struct GrantedFile {
+    sha256: String,
+    content_type: String,
+    limit: usize,
+}
+
 pub(super) struct PageGrant {
-    path: PathBuf,
-    digest: [u8; 32],
+    files: HashMap<PathBuf, GrantedFile>,
     actions: Option<PageActions>,
 }
 
 impl PageGrant {
+    fn new(path: PathBuf, bytes: &[u8]) -> Self {
+        let content_type = content_type_for(&path);
+        let mut actions = content_type
+            .starts_with("text/html")
+            .then(|| PageActions::from_html(bytes))
+            .flatten();
+        let mut files = HashMap::new();
+        // A stamp is authored data. Bind only real scratch captures in the
+        // document's checkout, with a MIME type derived from the bytes.
+        if let Some(page) = &mut actions {
+            let images = std::mem::take(&mut page.images);
+            if path.starts_with(&page.directory)
+                && page.directory.canonicalize().ok().as_ref() == Some(&page.directory)
+            {
+                for image in images {
+                    let absolute = page.directory.join(&image.path);
+                    if !image.path.starts_with(scratch::DIRECTORY) || files.contains_key(&absolute)
+                    {
+                        continue;
+                    }
+                    if let Some(content_type) = image.verified_mime(&page.directory) {
+                        files.insert(
+                            absolute,
+                            GrantedFile {
+                                sha256: image.sha256,
+                                content_type,
+                                limit: MAX_BINARY_DATA_BYTES,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        files.insert(
+            path,
+            GrantedFile {
+                sha256: hex::encode(Sha256::digest(bytes)),
+                content_type: content_type.into(),
+                limit: MAX_BULK,
+            },
+        );
+        Self { files, actions }
+    }
+
     pub(super) fn allows(&self, operation: &super::wire::Operation) -> bool {
         self.actions
             .as_ref()
@@ -370,27 +414,25 @@ where
     ended
 }
 
-async fn read_page(path: &Path) -> io::Result<Vec<u8>> {
+async fn read_file(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     let file = tokio::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
         .open(path)
         .await?;
     let metadata = file.metadata().await?;
-    if !metadata.is_file() || metadata.len() > MAX_BULK as u64 {
+    if !metadata.is_file() || metadata.len() > limit as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "expected a regular file no larger than 32 MiB",
+            format!("expected a regular file no larger than {} MiB", limit >> 20),
         ));
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BULK as u64 + 1)
-        .read_to_end(&mut bytes)
-        .await?;
-    if bytes.len() > MAX_BULK {
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "page exceeds 32 MiB",
+            "file exceeds size limit",
         ));
     }
     Ok(bytes)
@@ -403,18 +445,17 @@ async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> 
     let Ok(path) = tokio::fs::canonicalize(path).await else {
         return empty(StatusCode::NOT_FOUND);
     };
-    if path != grant.path {
-        return empty(StatusCode::NOT_FOUND);
-    }
-    let Ok(bytes) = read_page(&path).await else {
+    let Some(file) = grant.files.get(&path) else {
         return empty(StatusCode::NOT_FOUND);
     };
-    // Serve the document that supplied this grant, even if the path was
-    // replaced between canonicalization and opening it.
-    if Sha256::digest(&bytes)[..] != grant.digest {
+    let Ok(bytes) = read_file(&path, file.limit).await else {
+        return empty(StatusCode::NOT_FOUND);
+    };
+    // A grant covers only the exact bytes present when it was minted.
+    if hex::encode(Sha256::digest(&bytes)) != file.sha256 {
         return empty(StatusCode::NOT_FOUND);
     }
-    let content_type = content_type_for(&path);
+    let content_type = file.content_type.as_str();
     let mut builder = Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, content_type)

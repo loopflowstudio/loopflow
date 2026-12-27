@@ -11,6 +11,7 @@ import WebKit
 struct TaskHTMLBridge {
     let comments: ReviewComments
     let path: String
+    let readImage: ReviewPageBridge.ReadImage
     var localDirectoryOverride: @MainActor () async throws -> String? = { nil }
     var sendOperation: @MainActor (JSONValue, String?) async throws -> RawJSON = { operation, requestID in
         try await ServerClient.rawOperation(operation, requestID: requestID)
@@ -18,12 +19,13 @@ struct TaskHTMLBridge {
 
     var savedState: JSONValue? { comments.savedPageState(path: path) }
 
-    func makeMessageHandler() -> any WKScriptMessageHandlerWithReply {
-        LoopflowScriptMessageHandler(bridge: self)
+    func makeMessageHandler(html: String) -> any WKScriptMessageHandlerWithReply {
+        let page = ReviewPageBridge(comments: comments, path: path, html: html, readImage: readImage)
+        return LoopflowScriptMessageHandler(bridge: self, page: page)
     }
 
     func handle(
-        _ body: Any,
+        _ body: Any, page: ReviewPageBridge,
         confirm: @MainActor (JSONValue) async -> Bool = { _ in false }
     ) async -> (Any?, String?) {
         guard let payload = body as? [String: Any],
@@ -31,8 +33,8 @@ struct TaskHTMLBridge {
             return (nil, "Invalid bridge message")
         }
         switch type {
-        case "ready", "sync":
-            return (ReviewPageBridge(comments: comments, path: path).reply(to: payload), nil)
+        case "ready", "sync", "image":
+            return (await page.reply(to: payload), nil)
 
         case "operation":
             guard let rawOperation = payload["operation"],
@@ -95,8 +97,10 @@ struct TaskHTMLBridge {
 
 private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
     let bridge: TaskHTMLBridge
+    let page: ReviewPageBridge
 
-    init(bridge: TaskHTMLBridge) {
+    init(bridge: TaskHTMLBridge, page: ReviewPageBridge) {
+        self.page = page
         self.bridge = bridge
     }
 
@@ -105,7 +109,7 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
         didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
         guard message.frameInfo.isMainFrame else { return (NSNull(), nil) }
-        return await bridge.handle(message.body) { operation in
+        return await bridge.handle(message.body, page: page) { operation in
             await TaskHTMLBridge.confirmOperation(operation, in: message.webView?.window)
         }
     }
@@ -158,22 +162,21 @@ struct TaskHTMLView: View {
         if page != nil {
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
         }
-        if page == nil {
-            guard let rules = await ReviewPageRules.offline() else {
-                rulesUnavailable = true
-                return
-            }
-            guard !Task.isCancelled else { return }
-            let configuration = WebPage.Configuration()
-            configuration.userContentController.add(rules)
-            configuration.userContentController.keepEmbeddedPageFocusLocal()
-            if let bridge {
-                configuration.userContentController.addScriptMessageHandler(
-                    bridge.makeMessageHandler(), contentWorld: .page, name: ReviewPageBridge.handlerName)
-            }
-            page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        // A rewritten document gets its own handler and image manifest.
+        guard let rules = await ReviewPageRules.offline() else {
+            rulesUnavailable = true
+            return
         }
-        guard let page else { return }
+        guard !Task.isCancelled else { return }
+        let configuration = WebPage.Configuration()
+        configuration.userContentController.add(rules)
+        configuration.userContentController.keepEmbeddedPageFocusLocal()
+        if let bridge {
+            configuration.userContentController.addScriptMessageHandler(
+                bridge.makeMessageHandler(html: html), contentWorld: .page, name: ReviewPageBridge.handlerName)
+        }
+        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        self.page = page
         let restore = offset
         loading = true
         defer { if loadToken == token { loading = false } }

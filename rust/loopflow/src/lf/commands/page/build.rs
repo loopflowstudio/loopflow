@@ -24,7 +24,7 @@ use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
     validate_repo_relative,
 };
-use super::{components, controls, diff, is_page_source, map, operations};
+use super::{components, controls, diff, images, is_page_source, map, operations};
 
 static FORBIDDEN_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<\s*(html|head|style|script)\b").expect("static tag regex"));
@@ -62,6 +62,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     check_forbidden_tags(&source_text)?;
     let mut component_styles = BTreeMap::new();
     let expanded = components::expand(&repo_root, &source_text, &mut component_styles)?;
+    let (expanded, images) = images::expand(&repo_root, &start_dir, &expanded)?;
     let body = map::expand_and_check_panels(&expanded)?;
 
     let base = resolve_diff_base(&repo_root, base_override)?;
@@ -101,17 +102,24 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
     let path = rel_output.to_string_lossy().replace('\\', "/");
     let controls = controls::extract(&body_html, &path);
+    // Marks belong to the exact captures, even after a same-size replacement.
+    let mut build = Sha256::new();
+    build.update(&body_html);
+    for image in &images {
+        build.update(&image.sha256);
+    }
     let stamp = PageStamp {
         actions: PageActions {
             steer,
             work,
             directory: repo_root,
             operations,
+            images,
         },
         base,
         head,
         path,
-        build_id: short_sha256(&body_html),
+        build_id: hex::encode(&build.finalize()[..8]),
         controls,
         protocol: ProtocolStamp {
             revision: crate::server::wire::REVISION,
@@ -298,10 +306,6 @@ fn readable_task_identifier(raw: &str) -> Option<String> {
 fn is_standalone_interactive_session(session_id: &loopflow_model::id::LfSessionId) -> bool {
     super::load_session(session_id)
         .is_some_and(|session| session.interactive && session.graph_lf_process_id.is_none())
-}
-
-fn short_sha256(text: &str) -> String {
-    hex::encode(Sha256::digest(text.as_bytes()))[..16].to_owned()
 }
 
 /// Reject `<html`, `<head`, `<style`, or `<script` tags in body fragments.

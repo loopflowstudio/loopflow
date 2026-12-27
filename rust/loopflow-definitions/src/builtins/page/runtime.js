@@ -27,6 +27,45 @@
     window.webkit.messageHandlers &&
     window.webkit.messageHandlers.loopflow;
 
+  // WebKit pages may have a file: base or no base at all. Load each capture
+  // once from its Workspace and use an origin-clean URL for canvas export.
+  async function loadImages() {
+    const groups = new Map();
+    for (const img of mainEl.querySelectorAll("img[data-lf-src]")) {
+      const src = img.dataset.lfSrc;
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(img);
+    }
+    function unavailable(img) {
+      const notice = document.createElement("p");
+      notice.className = "lf-image-error";
+      notice.textContent = (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.";
+      img.replaceWith(notice);
+    }
+    for (const {src, mime} of stamp.images || []) {
+      const images = groups.get(src);
+      if (!images) continue;
+      let url = src;
+      if (desktopHandler) {
+        try {
+          const reply = await desktopHandler.postMessage({type: "image", src});
+          if (!reply?.content_base64) throw new Error(reply?.error);
+          const raw = atob(reply.content_base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+          url = URL.createObjectURL(new Blob([bytes], {type: mime}));
+        } catch (_) {
+          images.forEach(unavailable);
+          continue;
+        }
+      }
+      for (const img of images) {
+        img.addEventListener("error", () => unavailable(img), {once: true});
+        img.src = url;
+      }
+    }
+  }
+
   let hostMode = desktopHandler ? "desktop" : "clipboard";
   let socket = null;
   let nextReqId = 1;
@@ -1973,6 +2012,7 @@
     }
   });
 
+  loadImages();
   const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();

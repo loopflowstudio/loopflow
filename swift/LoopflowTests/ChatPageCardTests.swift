@@ -9,16 +9,18 @@ struct ChatPageCardTests {
     @Test func cardAndWebViewShareStateAndSendOneNote() async throws {
         let page = try #require(ReviewPage.read(snapshot(stamp)))
         let comments = ReviewComments()
-        let bridge = ReviewPageBridge(comments: comments, path: path)
+        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(stamp).content)) { _ in
+            throw URLError(.fileDoesNotExist)
+        }
         let choice = try #require(page.controls.first)
 
         comments.select(["draft  B"], for: choice, on: page)
-        let restored = try #require(bridge.reply(to: ["type": "ready", "build_id": "build-1"]) as? [String: Any])
+        let restored = try #require(await bridge.reply(to: ["type": "ready", "build_id": "build-1"]) as? [String: Any])
         let choices = try #require(restored["choices"] as? [String: [String: String]])
         #expect(choices["design"] == ["value": "draft  B", "label": "Design"])
         #expect(ReviewComment.message(comments.items) == "`\(path)` § Design: draft B ")
 
-        _ = bridge.reply(to: [
+        _ = await bridge.reply(to: [
             "type": "sync", "build_id": "build-1",
             "state": ["choices": ["design": ["value": "draft-A", "label": "Design"]],
                       "notes": [["text": "Keep this margin"]],
@@ -45,6 +47,37 @@ struct ChatPageCardTests {
         #expect(comments.items.isEmpty)
         #expect(comments.savedPageState(path: path)?["choices"] == .null)
         #expect(comments.savedPageState(path: path)?["receipts"] != .null)
+    }
+
+    @Test func webViewReadsOnlyUnchangedStampedScratchImages() async throws {
+        let encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let digest = "431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460"
+        let manifest = """
+        {"images":[
+          {"src":"x.png","path":".lf/scratch/x.png","sha256":"\(digest)","mime":"image/png"},
+          {"src":"outside","path":".lf/scratch/../elsewhere","sha256":"\(digest)","mime":"image/png"}
+        ]}
+        """
+        let html = String(repeating: " ", count: 300_000) + ReviewPageBridge.stamp + manifest + "</script>"
+        var reads = [String]()
+        var bytes = try #require(Data(base64Encoded: encoded))
+        let bridge = ReviewPageBridge(comments: ReviewComments(), path: path, html: html) { path in
+            reads.append(path)
+            return TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path,
+                                    content: nil, data: bytes, state: .binary, revision: nil, readOnlyReason: nil,
+                                    sizeBytes: UInt64(bytes.count))
+        }
+        func reply(_ src: String) async throws -> [String: String] {
+            let value = await bridge.reply(to: ["type": "image", "src": src])
+            return try #require(value as? [String: String])
+        }
+        #expect(try await reply("missing")["error"] != nil)
+        #expect(try await reply("outside")["error"] != nil)
+        #expect(reads.isEmpty)
+        #expect(try await reply("x.png")["content_base64"] == encoded)
+        #expect(reads == [".lf/scratch/x.png"])
+        bytes.append(0)
+        #expect(try await reply("x.png")["error"] != nil)
     }
 
     @Test func previousPageBuildsAndOversizePagesDoNotCreateControls() {

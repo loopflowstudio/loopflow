@@ -12,6 +12,7 @@ mod components;
 mod controls;
 mod diff;
 mod html;
+pub(crate) mod images;
 mod map;
 mod operations;
 mod panels;

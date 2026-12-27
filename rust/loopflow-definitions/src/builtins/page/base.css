@@ -18,6 +18,9 @@ main.lf-page {
   padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
 }
 
+main.lf-page img { max-width: 100%; height: auto; display: block; }
+.lf-image-error { color: var(--lf-text-secondary); font-size: 13px; }
+
 h1 {
   font-family: var(--lf-font-serif);
   font-size: 32px;

@@ -749,8 +749,8 @@ private struct WorkSessionPane: View {
     }
 
     private func openLink(_ link: TerminalHyperlink) {
-        window.openLink(link, in: selection, machine: address.machine,
-                        workspace: presentation.reading?.workspaceId)
+        window.openLink(link, files: .workspace(place: selection, machine: address.machine,
+                                                workspace: presentation.reading?.workspaceId))
     }
 
     private func openReference(_ reference: MarkdownReference) {

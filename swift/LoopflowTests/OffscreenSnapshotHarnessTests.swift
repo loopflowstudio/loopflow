@@ -11,6 +11,19 @@ import Testing
 @testable import LoopflowMac
 
 extension NSView {
+    func waitForReviewPage(title: String? = nil) async throws -> WKWebView {
+        func webView(in view: NSView) -> WKWebView? {
+            if let web = view as? WKWebView { return web }
+            return view.subviews.lazy.compactMap { webView(in: $0) }.first
+        }
+        try await eventually("embedded review page", timeout: .seconds(5)) {
+            self.window?.layoutIfNeeded()
+            guard let web = webView(in: self) else { return false }
+            return web.url != nil && (title == nil || web.title == title) && !web.isLoading && !web.bounds.isEmpty
+        }
+        return try #require(webView(in: self))
+    }
+
     func axElement(_ label: String) -> NSObject? {
         func find(in root: NSObject) -> NSObject? {
             for name in ["accessibilityLabel", "accessibilityValue"] where root.responds(to: NSSelectorFromString(name)) {
@@ -639,16 +652,7 @@ struct OffscreenSnapshotHarnessTests {
         if let capture { return try await capture(host) }
         guard page else { return try OffscreenSnapshot.bitmap(of: host) }
         // AppKit's cacheDisplay cannot see the WebKit rendering process.
-        func webView(in view: NSView) -> WKWebView? {
-            if let web = view as? WKWebView { return web }
-            return view.subviews.lazy.compactMap { webView(in: $0) }.first
-        }
-        try await eventually("embedded review page", timeout: .seconds(5)) {
-            window.layoutIfNeeded()
-            guard let web = webView(in: host) else { return false }
-            return web.title == "Reconnect review" && !web.isLoading && !web.bounds.isEmpty
-        }
-        let web = try #require(webView(in: host))
+        let web = try await host.waitForReviewPage(title: "Reconnect review")
         let image = try await web.takeSnapshot(configuration: nil)
         return try composited(image, over: web, in: host)
     }

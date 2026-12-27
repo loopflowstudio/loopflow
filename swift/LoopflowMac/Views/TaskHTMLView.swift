@@ -10,11 +10,8 @@ import WebKit
 @MainActor
 struct TaskHTMLBridge {
     let comments: ReviewComments
-    let path: String
     let readImage: ReviewPageBridge.ReadImage
     let localDirectoryOverride: @MainActor () async throws -> String?
-
-    var savedState: JSONValue? { comments.savedPageState(path: path) }
 }
 
 @MainActor
@@ -22,8 +19,8 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
     let page: ReviewPageBridge
     let localDirectoryOverride: @MainActor () async throws -> String?
 
-    init(bridge: TaskHTMLBridge, html: String) {
-        page = ReviewPageBridge(comments: bridge.comments, path: bridge.path, html: html, readImage: bridge.readImage)
+    init(bridge: TaskHTMLBridge, path: String, html: String) {
+        page = ReviewPageBridge(comments: bridge.comments, path: path, html: html, readImage: bridge.readImage)
         localDirectoryOverride = bridge.localDirectoryOverride
     }
 
@@ -101,13 +98,14 @@ private final class LoopflowScriptMessageHandler: NSObject, WKScriptMessageHandl
     }
 }
 
-/// Pages run their scripts but never reach the network; links open in the browser.
+/// Pages run their scripts offline. Only in-page anchors stay in WebKit.
 /// A rewrite reloads in place at the same scroll position.
 struct TaskHTMLView: View {
+    let path: String
     let html: String
     let baseURL: URL?
     var bridge: TaskHTMLBridge? = nil
-    var onOpenDeepLink: (@MainActor (URL) -> Void)?
+    let openLink: @MainActor (TerminalHyperlink) -> Void
 
     @State private var page: WebPage?
     @State private var rulesUnavailable = false
@@ -132,7 +130,7 @@ struct TaskHTMLView: View {
             }
         }
         .task(id: html) { await show() }
-        .onChange(of: bridge?.savedState) { _, state in
+        .onChange(of: bridge?.comments.savedPageState(path: path)) { _, state in
             guard let page, bridge != nil else { return }
             Task {
                 _ = try? await page.callJavaScript(
@@ -157,26 +155,22 @@ struct TaskHTMLView: View {
         let configuration = WebPage.Configuration()
         configuration.userContentController.add(rules)
         configuration.userContentController.keepEmbeddedPageFocusLocal()
+        let links = ReviewPageLinks(path: path, baseURL: baseURL, openLink: openLink)
+        links.install(in: configuration.userContentController)
         if let bridge {
             configuration.userContentController.addScriptMessageHandler(
-                LoopflowScriptMessageHandler(bridge: bridge, html: html), contentWorld: .page, name: ReviewPageBridge.handlerName)
+                LoopflowScriptMessageHandler(bridge: bridge, path: path, html: html),
+                contentWorld: .page, name: ReviewPageBridge.handlerName)
         }
-        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(openDeepLink: onOpenDeepLink))
+        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(links: links))
         self.page = page
         let restore = offset
         loading = true
         defer { if loadToken == token { loading = false } }
-        guard await Self.load(page, html: html, baseURL: baseURL), !Task.isCancelled else { return }
-        position.scrollTo(point: restore)
-    }
-
-    /// Whether the page finished loading; a superseded or failed load reports false.
-    @discardableResult
-    private static func load(_ page: WebPage, html: String, baseURL: URL?) async -> Bool {
         do {
-            for try await _ in page.load(html: html, baseURL: baseURL ?? URL(string: "about:blank")!) {}
-            return true
-        } catch { return false }
+            for try await _ in page.load(html: html, baseURL: links.document) {}
+            if !Task.isCancelled { position.scrollTo(point: restore) }
+        } catch { return }
     }
 }
 
@@ -220,20 +214,13 @@ private extension WKUserContentController {
     }
 }
 
-/// Links leave the page for the browser; everything else loads in place.
 private struct TaskHTMLLinks: WebPage.NavigationDeciding {
-    let openDeepLink: (@MainActor (URL) -> Void)?
+    let links: ReviewPageLinks
 
     func decidePolicy(for action: WebPage.NavigationAction,
                       preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        guard action.navigationType == .linkActivated, let url = action.request.url,
-              ["http", "https", "mailto", "loopflow"].contains(url.scheme?.lowercased() ?? "") else { return .allow }
-        if url.scheme?.lowercased() == "loopflow", let openDeepLink {
-            openDeepLink(url)
-        } else {
-            NSWorkspace.shared.open(url)
-        }
-        return .cancel
+        guard action.navigationType == .linkActivated else { return .allow }
+        return links.activate(action.request.url)
     }
 }
 

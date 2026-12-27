@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct PlaceRow: View {
+public struct RepositoryRow: View {
     let title: String
     let facts: [MetaLine.Fact]
     private let spark: UsageButterfly?
@@ -19,7 +19,7 @@ public struct PlaceRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Spacing.sm) {
                     Text(verbatim: title)
-                        .serif(.place)
+                        .serif(.repository)
                         .foregroundStyle(palette.text)
                         .lineLimit(1)
                     if let spark {

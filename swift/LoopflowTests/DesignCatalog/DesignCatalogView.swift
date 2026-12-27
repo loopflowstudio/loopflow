@@ -142,7 +142,7 @@ struct DesignCatalogView: View {
 
     private var chrome: some View {
         VStack(spacing: Spacing.lg) {
-            frame(location: .runningHead([.init("all", "Portfolio"), .init("delivery", "Delivery")], title: "Record one Run"))
+            frame(location: .runningHead([.init("all", "All repositories"), .init("delivery", "Delivery")], title: "Record one Run"))
             frame(location: .alert("Work list unavailable · Stream closed."))
         }
     }
@@ -207,16 +207,16 @@ struct DesignCatalogView: View {
             }
             HStack(spacing: Spacing.md) {
                 RowChrome(raised: true, select: {}) {
-                    PlaceRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")],
-                             bars: Array(month.prefix(24)))
+                    RepositoryRow("loopflow", facts: [.init("1 waiting", tone: .warning), .init("3 working")],
+                                  bars: Array(month.prefix(24)))
                 }
                 RowChrome(select: {}) {
-                    InitiativeRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {
+                    WorkSummaryRow("delivery", facts: [.init("1 failed", tone: .failure), .init("1 stopped"), .init("9 open")]) {
                         StatusDot(.filled(.failure))
                     }
                 }
             }
-            TreeRow("Release notes", depth: 1, expanded: nil, selected: true, select: {}, disclose: {}) {
+            WorkRow("Release notes", depth: 1, parent: true, expanded: false, selected: true, select: {}, disclose: {}) {
                 StatusDot(.hollow)
             } facts: {
                 MetaLine([.init("Working"), .init("Studio Mac")]).fixedSize()
@@ -236,12 +236,12 @@ struct DesignCatalogView: View {
                 }
                 .padding(Spacing.sm)
             }
-            CrewDrawer(["Release notes", "Build Desktop"], id: \.self,
+            AgentsDrawer(["Release notes", "Build Desktop"], id: \.self,
                        facts: [.init("1 waiting", tone: .warning), .init("1 working")], expanded: .constant(true)) { title in
                 if title == "Release notes" {
-                    CrewRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
+                    AgentRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
                 } else {
-                    CrewRow(title, mark: .hollow, sentence: "Running tests.", machine: "Studio Mac") {}
+                    AgentRow(title, mark: .hollow, sentence: "Running tests.", machine: "Studio Mac") {}
                 }
             }
             CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}

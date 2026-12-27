@@ -190,10 +190,11 @@ final class WorkPaletteController {
 
         for visit in visits.prefix(5) { catalog.append(visit) }
         for action in commands {
-            let mode = CompanionMode(rawValue: action.title)
-            let row = PaletteShell.Row(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display)
+            let title = action.title(in: workWindow)
+            let mode = CompanionMode(rawValue: title)
+            let row = PaletteShell.Row(title, symbol: mode?.symbol ?? "command", detail: action.key.display)
             let prefix = mode == nil ? "Command" : "Companion"
-            catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(action.title)"))
+            catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(title)"))
         }
         if workWindow.store.openRepositoriesWindow != nil {
             let title = "Open Repositories"

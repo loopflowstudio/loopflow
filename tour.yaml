@@ -1,0 +1,17 @@
+at: d72a646e2597d4f954980c9661258b8ac0e04749
+first:
+  - path: docs/surfaces.md
+    why: user-facing behavior of the Agents row
+  - path: rust/loopflow-model/src/contract/machine_state.rs
+    why: WorkAgent wire type on WorkExecution
+  - path: rust/loopflow-storage/src/sqlite/machine_state.rs
+    why: current-step query joins its Session
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: rule: only a running step shows an agent
+  - path: swift/Loopflow/Models/Contract/MachineState.swift
+    why: Swift mirror
+  - path: swift/LoopflowDesign/Data/AgentsDrawer.swift
+    why: row layout with harness label
+hide:
+  - path: tests/fixtures/dto/
+    why: fixture additions of the agent key

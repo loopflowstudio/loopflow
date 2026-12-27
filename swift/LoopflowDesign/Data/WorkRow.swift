@@ -1,9 +1,10 @@
 import SwiftUI
 
-public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
+public struct WorkRow<MarkView: View, Facts: View, Actions: View>: View {
     let title: String
     let titleHelp: String
     let depth: Int
+    let parent: Bool
     let expanded: Bool?
     let selected: Bool
     let emphasized: Bool
@@ -16,7 +17,7 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     let actions: (HoverFlag) -> Actions
     @Environment(\.palette) private var palette
 
-    public init(_ title: String, titleHelp: String? = nil, depth: Int, expanded: Bool?,
+    public init(_ title: String, titleHelp: String? = nil, depth: Int, parent: Bool = false, expanded: Bool?,
                 selected: Bool, emphasized: Bool = false, containsSelection: Bool = false,
                 keyboardCursor: Bool = false, select: @escaping () -> Void, disclose: @escaping () -> Void,
                 @ViewBuilder mark: () -> MarkView, @ViewBuilder facts: () -> Facts,
@@ -24,6 +25,7 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
         self.title = title
         self.titleHelp = titleHelp ?? title
         self.depth = depth
+        self.parent = parent
         self.expanded = expanded
         self.selected = selected
         self.emphasized = emphasized
@@ -45,7 +47,7 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
         } label: {
             HStack(spacing: Spacing.xs) {
                 Text(verbatim: title)
-                    .font(Typography.text)
+                    .font(parent ? Typography.textStrong : Typography.text)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)

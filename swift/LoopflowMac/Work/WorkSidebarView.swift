@@ -345,18 +345,19 @@ private struct WorkSidebarRow: View {
                       highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
                 if entry.work.isRepository {
                     let usage = window.store.usageByRepository[entry.id]
-                    PlaceRow(entry.title, facts: entry.activity.repositoryStatus(usage: usage),
-                             bars: usage?.series.hours24.bars ?? [])
+                    RepositoryRow(entry.title, facts: entry.activity.repositoryStatus(usage: usage),
+                                  bars: usage?.series.hours24.bars ?? [])
                         .help(entry.title)
                 } else {
-                    InitiativeRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
+                    WorkSummaryRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
                         .help(entry.work.displayHelp)
                 }
             } actions: { hover in
                 actions(hover)
             }
         } else {
-            TreeRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth, expanded: entry.expanded,
+            WorkRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth,
+                    parent: window.store.projection.hasOpenChildren(entry.id), expanded: entry.expanded,
                     selected: selected || marked, emphasized: dropTargeted, containsSelection: containsSelection,
                     keyboardCursor: keyboardCursor, select: select, disclose: { window.toggleBranch(entry.id) }) {
                 sidebarStatus(entry.execution)

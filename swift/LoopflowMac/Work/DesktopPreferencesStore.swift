@@ -16,7 +16,7 @@ struct WorkWindowState: Codable, Equatable {
     var shellHeightRatio: Double?
     var zoomed = false
     var sidebarCollapsed = false
-    var crewExpanded = false
+    var agentsExpanded = false
     var sidebarFilter = WorkSidebarFilter()
     var expandedWork: Set<WorkId>?
     var portfolioRecords = PortfolioRecords.repositories
@@ -41,14 +41,14 @@ struct WorkWindowState: Codable, Equatable {
         shellHeightRatio = try fields.decodeIfPresent(Double.self, forKey: .shellHeightRatio)
         zoomed = try fields.decodeIfPresent(Bool.self, forKey: .zoomed) ?? false
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
-        crewExpanded = try fields.decodeIfPresent(Bool.self, forKey: .crewExpanded) ?? false
+        agentsExpanded = try fields.decodeIfPresent(Bool.self, forKey: .agentsExpanded) ?? false
         sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
         expandedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .expandedWork)
         portfolioRecords = try fields.decodeIfPresent(PortfolioRecords.self, forKey: .portfolioRecords) ?? .repositories
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, sidebarFilter, expandedWork, visits, sidebarCollapsed, crewExpanded, primarySplitRatio, shellHeightRatio, zoomed
+        case id, sidebarFilter, expandedWork, visits, sidebarCollapsed, agentsExpanded, primarySplitRatio, shellHeightRatio, zoomed
         case portfolioRecords = "portfolioScope"
     }
 }

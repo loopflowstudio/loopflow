@@ -31,8 +31,8 @@ struct ChromaBudgetTests {
             if scoped {
                 let tree = workWindow.store.projection
                 let task = try #require(tree.workID(for: workWindow.canvas))
-                let wave = try #require(tree.scopeParent(of: task))
-                workWindow.setScope(wave)
+                let parent = try #require(tree.scopeParent(of: task))
+                workWindow.setScope(parent)
             } else {
                 try await fixture.seedSidebarUsage()
             }
@@ -49,7 +49,7 @@ struct ChromaBudgetTests {
             if scoped {
                 try #require(working.contains { sidebar.contains($0) })
             } else {
-                // Repository count, Wave dot and Wave count.
+                // Repository count, parent dot and parent count.
                 try #require(warning.count { sidebar.contains($0) } >= 3)
             }
             #expect(capture.anchors[.failureMark] == nil)

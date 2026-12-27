@@ -22,11 +22,11 @@ struct WorkScopeTests {
         scoped.navigate(to: .init(place: task))
         scoped.state.primarySplitRatio = 0.42
         scoped.state.sidebarCollapsed = true
-        scoped.state.crewExpanded = true
+        scoped.state.agentsExpanded = true
         all.navigate(to: .init(place: .work(wave)))
         all.step(.back)
         #expect(all.scope == nil && all.canvas == .portfolio && all.canStep(.forward))
-        #expect(!all.state.crewExpanded)
+        #expect(!all.state.agentsExpanded)
         #expect(!all.state.sidebarCollapsed && all.state.primarySplitRatio == nil)
         #expect(scoped.canvas == task && scoped.scope == wave && !scoped.canStep(.forward))
         #expect(all.deck.surfaces !== scoped.deck.surfaces)

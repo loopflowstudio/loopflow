@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct InitiativeRow<Status: View>: View {
+public struct WorkSummaryRow<Status: View>: View {
     let title: String
     let facts: [MetaLine.Fact]
     let status: Status

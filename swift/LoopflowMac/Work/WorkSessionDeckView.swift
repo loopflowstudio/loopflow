@@ -519,7 +519,7 @@ private struct WorkSessionPane: View {
                     fallbackFooter
                 }
                 if workspace.focused == address, let work {
-                    WorkCrewDrawer(window: window, scope: work)
+                    WorkAgentsDrawer(window: window, scope: work)
                 }
             }
         }

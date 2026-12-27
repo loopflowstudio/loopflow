@@ -1,16 +1,16 @@
 import SwiftUI
 
-public struct CrewDrawer<Member, ID: Hashable>: View {
+public struct AgentsDrawer<Member, ID: Hashable>: View {
     let members: [Member]
     let id: KeyPath<Member, ID>
     let facts: [MetaLine.Fact]
     @Binding var expanded: Bool
-    let row: (Member) -> CrewRow
+    let row: (Member) -> AgentRow
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
     public init(_ members: [Member], id: KeyPath<Member, ID>, facts: [MetaLine.Fact],
-                expanded: Binding<Bool>, row: @escaping (Member) -> CrewRow) {
+                expanded: Binding<Bool>, row: @escaping (Member) -> AgentRow) {
         self.members = members
         self.id = id
         self.facts = facts
@@ -29,13 +29,13 @@ public struct CrewDrawer<Member, ID: Hashable>: View {
                             .foregroundStyle(palette.textSecondary)
                             .frame(width: Spacing.md)
                             .accessibilityHidden(true)
-                        Text("Crew").font(Typography.textStrong).foregroundStyle(palette.text)
+                        Text("Agents").font(Typography.textStrong).foregroundStyle(palette.text)
                             .fixedSize()
                         MetaLine(facts)
                     }
                 }
                 .padding(.horizontal, Spacing.paneInset)
-                .accessibilityLabel("Crew")
+                .accessibilityLabel("Agents")
                 .accessibilityValue(([expanded ? "Expanded" : "Collapsed"] + facts.map(\.text)).joined(separator: ", "))
                 if expanded {
                     ScrollView {
@@ -52,7 +52,7 @@ public struct CrewDrawer<Member, ID: Hashable>: View {
     }
 }
 
-public struct CrewRow: View {
+public struct AgentRow: View {
     let title: String
     let mark: StatusDot.Mark
     let sentence: String

@@ -51,9 +51,10 @@ struct OffscreenSnapshotHarnessTests {
         case work = "LoopflowMac.WorkWindowView"
         case indexAll = "LoopflowMac.WorkWindowView · All repositories"
         case repoScope = "LoopflowMac.WorkWindowView · Repository scope"
-        case waveScope = "LoopflowMac.WorkWindowView · Wave scope"
-        case crew = "LoopflowMac.WorkWindowView · Wave Crew"
-        case crewExpanded = "LoopflowMac.WorkWindowView · Expanded Wave Crew"
+        case workScope = "LoopflowMac.WorkWindowView · Work scope"
+        case nestedScope = "LoopflowMac.WorkWindowView · Nested Work scope"
+        case agents = "LoopflowMac.WorkWindowView · Agents"
+        case agentsExpanded = "LoopflowMac.WorkWindowView · Expanded Agents"
         case collapsedScope = "LoopflowMac.WorkWindowView · Collapsed scoped sidebar"
         case repositories = "LoopflowMac.RepositoriesWindowView"
         case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
@@ -63,7 +64,7 @@ struct OffscreenSnapshotHarnessTests {
         case checkoutShared = "LoopflowMac.RepositoriesWindowView · Remove shared checkout"
         case checkoutLast = "LoopflowMac.RepositoriesWindowView · Remove last checkout"
         case repositoriesEmpty = "LoopflowMac.RepositoriesWindowView · Empty"
-        case portfolio = "LoopflowMac.WorkWindowView · Portfolio"
+        case portfolio = "LoopflowMac.WorkWindowView · All repositories table"
         case allRecords = "LoopflowMac.WorkWindowView · All records"
         case unread = "LoopflowMac.WorkWindowView · Nothing set aside"
         case children = "LoopflowMac.WorkWindowView · Brief children"
@@ -122,7 +123,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges: .review
             case .reviewEmpty: .live
@@ -164,9 +165,10 @@ struct OffscreenSnapshotHarnessTests {
         static let companion = [
             desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
-            desktop(.waveScope, "scope-wave"),
-            desktop(.crew, "wave-crew"),
-            desktop(.crewExpanded, "wave-crew-expanded"),
+            desktop(.workScope, "scope-work"),
+            desktop(.nestedScope, "scope-nested"),
+            desktop(.agents, "work-agents"),
+            desktop(.agentsExpanded, "work-agents-expanded"),
             desktop(.collapsedScope, "scope-collapsed", .narrow),
             desktop(.fresh, WorkflowStage.fresh.rawValue),
             desktop(.live, WorkflowStage.live.rawValue),
@@ -227,23 +229,30 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(surface, in: directory, themes: themes, density: density, previous: previous)
     }
 
-    @Test func crewOpensWaitingWorkWithoutChangingScope() async throws {
+    @Test func agentsDrawerOpensWaitingWorkWithoutChangingScope() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use(includePage: false) { fixture in
-            try await fixture.seedCrew()
+            try await fixture.seedAgents()
             let window = try #require(fixture.page)
             await fixture.seedTranscripts(in: window)
             let waiting = try #require(window.store.projection.waiting.first)
-            let wave = window.canvas
-            _ = try await renderMounted(WorkWindowView(window: window), press: "Crew",
+            let parent = window.canvas
+            _ = try await renderMounted(WorkWindowView(window: window), press: "Agents",
                 visible: "Implement is running. · Studio Mac", size: WorkWindowViewport.wide.size,
                 theme: .dark, density: .compact, alsoVisible: "No verification commands recorded", capture: { host in
-                #expect(window.state.crewExpanded)
+                #expect(window.state.agentsExpanded)
                 try await host.pressAX("Waiting for review.")
-                try await eventually("Crew opens the waiting Task") { window.canvas == .work(waiting.work) }
+                try await eventually("Agents opens the waiting Work") { window.canvas == .work(waiting.work) }
+                let nested = try #require(window.store.projection.agents(under: waiting.work).first)
+                try await host.pressAX("Implement is running. · Studio Mac")
+                try await eventually("Open the working child from its parent's Agents drawer") {
+                    window.canvas == .work(nested.value.workId)
+                }
                 #expect(window.scope == nil)
                 window.step(.back)
-                #expect(window.canvas == wave && window.state.crewExpanded)
+                #expect(window.canvas == .work(waiting.work))
+                window.step(.back)
+                #expect(window.canvas == parent && window.state.agentsExpanded)
                 return try OffscreenSnapshot.bitmap(of: host)
             })
         }
@@ -291,19 +300,28 @@ struct OffscreenSnapshotHarnessTests {
                 try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
             case .portfolio, .allRecords, .unread, .children, .disambiguated:
                 try await fixture.seedPortfolio(surface.scene)
-            case .crew, .crewExpanded:
-                try await fixture.seedCrew()
-                fixture.page?.state.crewExpanded = surface.scene == .crewExpanded
+            case .agents, .agentsExpanded:
+                try await fixture.seedAgents()
+                fixture.page?.state.agentsExpanded = surface.scene == .agentsExpanded
             case .indexAll:
                 try await fixture.seedSidebarUsage()
+                fixture.page?.navigate(to: .init(place: .portfolio))
             case .review, .reviewRevert, .reviewEmpty, .reviewUnavailable:
                 try await fixture.seedReview(surface.scene)
-            case .repoScope, .waveScope, .collapsedScope:
+            case .repoScope, .workScope, .nestedScope, .collapsedScope:
                 let workWindow = try #require(fixture.page)
                 let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
-                let wave = try #require(workWindow.store.projection.scopeParent(of: task))
-                let repo = try #require(workWindow.store.projection.scopeParent(of: wave))
-                workWindow.setScope(surface.scene == .repoScope ? repo : wave)
+                let parent = try #require(workWindow.store.projection.scopeParent(of: task))
+                switch surface.scene {
+                case .repoScope:
+                    let repository = try #require(workWindow.store.projection.scopeParent(of: parent))
+                    workWindow.setScope(repository)
+                case .nestedScope:
+                    workWindow.setScope(task)
+                default:
+                    workWindow.setScope(parent)
+                    workWindow.revealChildren(of: task)
+                }
                 workWindow.state.sidebarCollapsed = surface.scene == .collapsedScope
             case .workArea:
                 let workWindow = try #require(fixture.page)
@@ -324,6 +342,9 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density)
+                    } else if surface.scene == .indexAll {
+                        let view = WorkWindowView(window: try #require(fixture.page))
+                        bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)
                     } else if [.portfolio, .allRecords, .unread].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         let view = WorkWindowView(window: workWindow)
@@ -337,12 +358,12 @@ struct OffscreenSnapshotHarnessTests {
                             press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                             alsoVisible: "api, south/api")
                         workWindow.switcher.cancel()
-                    } else if [.crew, .crewExpanded, .children].contains(surface.scene) {
+                    } else if [.agents, .agentsExpanded, .children].contains(surface.scene) {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
                         let visible = switch surface.scene {
-                        case .crew: "Crew"
-                        case .crewExpanded: "Implement is running. · Studio Mac"
+                        case .agents: "Agents"
+                        case .agentsExpanded: "Implement is running. · Studio Mac"
                         default: "All children"
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
@@ -375,7 +396,7 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                         }
                         switch surface.scene {
-                        case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
+                        case .work, .repoScope, .workScope, .nestedScope, .collapsedScope, .fresh, .live, .kickoff, .land:
                             workWindow.showCompanion(.brief)
                             visible = stage.brief
                         case .clean: workWindow.showCompanion(.changes); visible = "No changes"
@@ -434,7 +455,7 @@ struct OffscreenSnapshotHarnessTests {
             if let label = view as? NSTextField, label.stringValue == row, !label.visibleRect.isEmpty { return true }
             return view.subviews.contains { containsRow($0) }
         }
-        try #require(containsRow(host), "Missing Portfolio row \(row)")
+        try #require(containsRow(host), "Missing Work row \(row)")
         return bitmap
     }
 
@@ -923,15 +944,15 @@ final class WorkWindowSnapshotFixture {
         await store.settings?.load()
     }
 
-    func seedCrew() async throws {
-        let transport = try WorkFixtureTransport(lowDisk: false, providerLimited: false, workCount: 6)
+    func seedAgents() async throws {
+        let transport = try WorkFixtureTransport(lowDisk: false, providerLimited: false, workCount: 6, nestedTail: true)
         let local = await transport.localMachine()
         let snapshot = await transport.snapshot()
-        let wave = try #require(snapshot.work?.works.first { $0.shortName == "delivery" })
+        let parent = try #require(snapshot.work?.works.first { $0.shortName == "delivery" })
         let session = try #require(snapshot.machines[local]?.state?.unboundSessions.first)
-        try await transport.bindSession(session.id, on: local, to: wave.id)
+        try await transport.bindSession(session.id, on: local, to: parent.id)
         try seedWorkCache(await transport.snapshot(), in: directory)
-        page = try await open(transport, places: [.portfolio, .work(wave.id)], failure: nil)
+        page = try await open(transport, places: [.portfolio, .work(parent.id)], failure: nil)
         try await seedSidebarUsage()
     }
 

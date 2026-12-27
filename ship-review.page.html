@@ -1,0 +1,92 @@
+<h1>Ship review: Align Choose Theme selected-row preview with real sidebar <code>selectionFill</code></h1>
+<p>Task <code>1166e2</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2299">#2299</a> · Branch <code>jack-heart/1166e2-align-choose-theme</code> at <code>64db6ea8db</code> (base <code>9c65a6b0a7</code>). Concept review passed with all review targets met; CI checks are running on GitHub with no failures so far.</p>
+
+<h2>What changes for the person</h2>
+<p>In Desktop <strong>Settings → Appearance</strong>, every theme card’s <strong>Selected row</strong> swatch now paints <code>palette.text</code> over translucent <code>palette.selectionFill</code> directly on the card ground (<code>palette.background</code>) instead of solid native text-selection colors (<code>workSelectedFill</code> / <code>workSelectedText</code>). Dragging <strong>Row selection opacity</strong> or changing <strong>Row selection tint</strong> moves the theme card preview and real sidebar, tab, and list selection together; editing native text-selection colors leaves the card alone.</p>
+<p>In <strong>Customize</strong>, the old <strong>Work selection</strong> group and detached <strong>File selection opacity</strong> slider are combined into one <strong>Selection</strong> disclosure group: <strong>Row selection tint</strong> and <strong>Row selection opacity</strong> first, then <strong>Text selection fill</strong> and <strong>Selected text</strong>. The unused <strong>Selected secondary text</strong> picker and its readability check are removed so an invisible role can no longer disable <strong>Apply</strong>.</p>
+<pre><code>uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark,Loopflow Light,Terracotta"</code></pre>
+
+<h3>Visual verification (Dark, Light, and Terracotta)</h3>
+<p>Inspected the rendered QA captures in <code>.lf/scratch/screenshots/</code> alongside the before/after 5% row-opacity renders across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (non-default bundled theme):</p>
+<ul>
+<li><strong>Pane alignment &amp; hierarchy:</strong> Settings sidebar and Appearance detail pane align cleanly in all three themes; on every theme card, the quiet translucent <strong>Selected row</strong> fill matches the real selected sidebar row (<strong>Appearance</strong> in Settings, <strong>connections</strong> in Work), letting the theme title and accent <strong>Run</strong> button lead the card.</li>
+<li><strong>Design/ controls &amp; hygiene:</strong> All controls come from <code>LoopflowDesign</code> (segmented Appearance/Density pickers, bordered <strong>Customize</strong> button, <code>DisclosureGroup</code> + <code>SettingRow</code>, clean background fill + ink with zero leading accent bars, extra borders, or capsules). No internal IDs or raw filesystem paths appear.</li>
+<li><strong>Dark-theme card fidelity:</strong> Because the Settings window fixture lists light cards in all three app themes, dark cards (<strong>Loopflow Dark</strong> and <strong>Terracotta</strong>) are verified in the card-over-row captures below: left as shipped, right after applying 5% row opacity through the slider. Card swatch and real selected row track together cleanly in all three themes.</li>
+</ul>
+
+<h4>Settings window — Loopflow Dark, Loopflow Light, Terracotta</h4>
+<img src="screenshots/desktop-settings-window-loopflow-dark.png" alt="Settings Appearance in Loopflow Dark showing Selected row swatches painted with selectionFill">
+<img src="screenshots/desktop-settings-window-loopflow-light.png" alt="Settings Appearance in Loopflow Light showing Selected row swatches painted with selectionFill">
+<img src="screenshots/desktop-settings-window-terracotta.png" alt="Settings Appearance in Terracotta showing Selected row swatches painted with selectionFill">
+
+<h4>Work sidebar — Loopflow Dark, Loopflow Light, Terracotta</h4>
+<img src="screenshots/desktop-work-wide-loopflow-dark.png" alt="Work window in Loopflow Dark showing real selected sidebar row using selectionFill">
+<img src="screenshots/desktop-work-wide-loopflow-light.png" alt="Work window in Loopflow Light showing real selected sidebar row using selectionFill">
+<img src="screenshots/desktop-work-wide-terracotta.png" alt="Work window in Terracotta showing real selected sidebar row using selectionFill">
+
+<h4>Card swatch vs. real selected row (as shipped vs. 5% row opacity)</h4>
+<img src="preview-loopflow-dark.png" alt="Loopflow Dark ThemeCard and selected row as shipped on left and at 5% opacity on right">
+<img src="preview-loopflow-light.png" alt="Loopflow Light ThemeCard and selected row as shipped on left and at 5% opacity on right">
+<img src="preview-terracotta.png" alt="Terracotta ThemeCard and selected row as shipped on left and at 5% opacity on right">
+
+<h2>How it works</h2>
+<p>Three focused Swift edits keep the preview, editor controls, and validation rules aligned with the two real selection concepts in Desktop:</p>
+
+<lf-diff path="swift/LoopflowMac/Views/ThemeChooser.swift">
+  <lf-note line="199">Swaps solid <code>workSelectedText</code> / <code>workSelectedFill</code> for <code>palette.text</code> on <code>palette.selectionFill</code> directly over the card’s <code>palette.background</code>, matching real rows without adding a <code>desk</code> underlay or raising the <code>paletteReference</code> ratchet.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Views/ThemeEditor.swift">
+  <lf-note line="34">Replaces "Work selection" and the detached opacity slider with one <strong>Selection</strong> disclosure group: row controls first, native text-selection controls second, and the unused <code>workSelectedSecondaryText</code> picker removed.</lf-note>
+  <lf-note line="101">Shared <code>paletteField</code> binding helper removes duplicated getter/setter closures across color pickers and the opacity slider.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/BrandColors.swift">
+  <lf-note old-line="90">Removes the unused SwiftUI projection <code>LoopflowPalette.workSelectedSecondaryText</code> (lowering <code>LoopflowMac/paletteReference</code> from 111 to 109). <code>PaletteDefinition.workSelectedSecondaryText</code> and <code>ThemeFile</code> parsing/export remain intact so existing theme files round-trip unchanged.</lf-note>
+  <lf-note line="162">Row readability errors now say <code>selected row text</code> / <code>selected row secondary text</code>, separating them from native <code>selected text</code> (<code>workSelectedText</code> on <code>workSelectedFill</code>).</lf-note>
+  <lf-note old-line="173">Drops the readability check for invisible <code>workSelectedSecondaryText</code> so a role painted nowhere cannot disable <strong>Apply</strong>.</lf-note>
+</lf-diff>
+
+<h3>Selection role contract</h3>
+<table>
+<thead><tr><th>Concept</th><th>Swift role</th><th>Theme file keys</th><th>Painters</th><th>Editor control</th></tr></thead>
+<tbody>
+<tr><td>Row, tab, list &amp; card preview selection</td><td><code>PaletteDefinition.selectionFill</code> + <code>text</code></td><td><code>loopflow-selection-fill</code>, <code>loopflow-selection-opacity</code></td><td><code>RowChrome</code>, <code>WorkOutlinerTable</code>, <code>ThemeCard</code>, etc.</td><td>Selection → Row selection tint, Row selection opacity</td></tr>
+<tr><td>Native text selection</td><td><code>workSelectedFill</code>, <code>workSelectedText</code></td><td><code>loopflow-work-selected-fill</code>, <code>loopflow-work-selected-text</code></td><td><code>NativeTextPalette.swift</code> (<code>NSTextView.selectedTextAttributes</code>)</td><td>Selection → Text selection fill, Selected text</td></tr>
+<tr><td>Retired-in-UI secondary text selection</td><td><code>PaletteDefinition.workSelectedSecondaryText</code> (stored only)</td><td><code>loopflow-work-selected-secondary-text</code> (parsed &amp; exported)</td><td>None</td><td>Removed</td></tr>
+</tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+<li><strong>Direct <code>selectionFill</code> on card <code>background</code> instead of a <code>desk</code> underlay:</strong> Measuring all 24 bundled themes showed layering <code>selectionFill</code> over <code>palette.desk</code> collapses dark-theme card contrast to <code>1.05:1–1.20:1</code> (Graphite <code>1.05:1</code>, Folio Night <code>1.07:1</code>, Terracotta <code>1.15:1</code>) and increments <code>LoopflowMac/paletteReference</code> from 111 to 112, failing <code>DesignRatchetTests</code>. Painting <code>selectionFill</code> directly over <code>background</code> yields <code>1.26:1–1.43:1</code> separation and <code>8.32:1–16.56:1</code> text contrast across all 24 themes while lowering the ratchet baseline to 109.</li>
+<li><strong>Card ground not added to <code>readabilityErrors</code>:</strong> Row selection stays validated on <code>desk</code>, <code>stage</code>, and <code>stageUnfocused</code>. All 24 bundled themes pass on <code>background</code>, and a preview swatch should not reject a hand-edited personal theme whose real rows are readable.</li>
+<li><strong>Keep <code>loopflow-work-selected-secondary-text</code> parse/export for now:</strong> Removing the file key and renaming <code>workSelected*</code> touches 24 bundled catalogue files, <code>scripts/theme_catalogue.py</code>, and personal <code>~/.lf/themes</code> exports, so file-format retirement stays separate from this UI alignment fix.</li>
+<li><strong>Security &amp; architecture reviews:</strong> Pure SwiftUI token and label change with no auth, secrets, credential forwarding, telemetry, outbound data, wire/storage schema, or release-path changes — neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Rename workSelected* to text-selection names and retire loopflow-work-selected-secondary-text" recommendation="File Task">
+<p>After this PR, Settings calls native text selection <strong>Text selection fill</strong> / <strong>Selected text</strong>, while Swift still says <code>workSelectedFill</code> / <code>workSelectedText</code> and theme files say <code>loopflow-work-selected-fill</code> / <code>-text</code>. Meanwhile <code>workSelectedSecondaryText</code> is still stored in <code>PaletteDefinition</code>, parsed and exported by <code>ThemeFile.swift</code>, generated into all 24 catalogue files by <code>scripts/theme_catalogue.py</code>, and derived in <code>GhosttyThemeMapping.swift:114</code> for no painter. Renaming the pair and retiring the dead key together (~40 Swift lines across 8 files, 24 catalogue files, and a <code>loopflow-titlebar</code>-style retired-key import fallback) is irreversible once exported personal themes carry the new keys.</p>
+<button data-lf='{"kind":"work.create","title":"Rename workSelected theme keys to text-selection and retire workSelectedSecondaryText"}'>File follow-up Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+<li><strong>No Settings preview for native text selection:</strong> Dropped — editing <strong>Text selection fill</strong> is visible by selecting text in any pane; no complaint justifies extra card chrome.</li>
+<li><strong>Card ground (<code>background</code>) unchecked by <code>readabilityErrors</code>:</strong> Dropped — deliberate trade-off; all 24 bundled themes pass and a preview should not block applying a valid personal theme.</li>
+<li><strong>Similar error labels (<code>App selected row text</code> vs. <code>App selected text</code>):</strong> Dropped — each mirrors its editor control and <code>ThemeTests</code> pins <code>App selected text</code>.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. Follow-up Task for workSelected* rename and dead-key retirement">
+  <p><strong>1.</strong> Should we file one follow-up Task to rename <code>workSelected*</code> to text-selection names and retire <code>loopflow-work-selected-secondary-text</code>?</p>
+  <button data-value="1a">1a. File follow-up Task (Recommended)</button>
+  <button data-value="1b">1b. Drop — keep existing Swift/file keys as-is</button>
+</div>
+<div data-choice="q2" data-label="2. Bundled editor relabels and removed secondary picker">
+  <p><strong>2.</strong> Keep the <strong>Selection</strong> group relabels (<code>Row selection tint/opacity</code>, <code>Text selection fill</code>, <code>Selected text</code>) and deletion of the unused <code>Selected secondary text</code> picker?</p>
+  <button data-value="2a">2a. Keep relabels and dead-picker removal (Recommended)</button>
+  <button data-value="2b">2b. Restore original labels or secondary picker</button>
+</div>

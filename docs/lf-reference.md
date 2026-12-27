@@ -175,9 +175,13 @@ Read commands print concise plain text by default. Use `--json` for structured o
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
 - `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists compiled
-  `.lf/scratch/*.html` review pages in live Workspaces under `<work>` on the
+  `.lf/scratch/**/*.html` review pages in live Workspaces under `<work>` on the
   answering Machine alongside every Work in the subtree whose synced PR merged
-  and any locally filed follow-ups or reverts (honors `--machine`).
+  (including retained pages from `~/.lf/review/<work_id>/` once a checkout is
+  pruned) and any locally filed follow-ups or reverts (honors `--machine`).
+  Pass `--page <path>` to read a single retained page unchanged, or `--pr` to
+  fetch a landed PR's title, merge commit, and body (reading local records first
+  and falling back to GitHub on demand).
 - `lf session ls --finished [--limit N] [--since D]` pages newest-first
   finished Sessions; `lf session show <id>` prints a plain summary for live,
   dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus

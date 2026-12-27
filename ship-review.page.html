@@ -1,0 +1,246 @@
+<h1>Ship review: Running harness and model on <code>WorkExecution</code></h1>
+
+<p>
+  PR #2294 · Task 285706 · <code>c9013582d2</code>. Carries the live harness and model of each Work's
+  running step on <code>WorkExecution.agent</code> and displays it in Desktop's <strong>Agents</strong> drawer.
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Each running row in Desktop's <strong>Agents</strong> drawer now shows the step's harness and model after
+  the status sentence and before any remote Machine name (for example,
+  <code>Codex · gpt-6.2-sol · Studio Mac</code>). When the harness runs its default model, only the harness
+  name appears (<code>Claude</code>). Waiting, stopped, between-steps, and idle rows show no agent fact, even
+  when the Work's primary conversation is open.
+</p>
+
+<p>Try it from a checkout while a step runs:</p>
+<pre>$ lf work show 285706 --json | jq '.execution | {status, sentence, agent}'
+{
+  "status": "working",
+  "sentence": "Running ship-review on desktop.",
+  "agent": {
+    "harness": "agy",
+    "label": "Antigravity · gemini-4-neon-high",
+    "model": "gemini-4-neon-high",
+    "session_id": "session_bb898d7fd34d441282887ff99c41f377"
+  }
+}</pre>
+
+<h3>Desktop visual verification</h3>
+
+<p>
+  Verified rendered screenshots across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+  <strong>Terracotta</strong> in both the full Work window (wide) and the Design Catalog (wide + 400 pt
+  constrained drawer):
+</p>
+<ul>
+  <li><strong>Pane alignment &amp; controls:</strong> Drawer uses existing <code>LoopflowDesign</code> controls
+    (<code>AgentsDrawer</code>, <code>AgentRow</code>, <code>RowChrome</code>, <code>StatusDot</code>,
+    <code>MetaText</code>, <code>MetaLine</code>) with a 1 pt hairline and unchanged row heights and inset.</li>
+  <li><strong>Hierarchy &amp; tight-width behavior:</strong> Title dominates in <code>palette.text</code>,
+    followed by status sentence and <code>harness · machine</code> in neutral <code>textSecondary</code> (no
+    capsules, accent bars, or monospace). At 400 pt, the long harness label
+    (<code>Antigravity · gemini-4-neon-high</code>) drops whole so <code>Studio Mac</code> stays unclipped
+    while the sentence truncates cleanly with <code>…</code>; hover tooltip and VoiceOver keep every fact.</li>
+  <li><strong>Clean copy:</strong> Running row shows <code>Implement is running. Codex · gpt-6.2-sol · Studio Mac</code>;
+    waiting row ends at <code>Waiting for review.</code>; zero leaked internal IDs or raw paths.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Work window — expanded Agents drawer (Loopflow Dark)</h4>
+  <img src="screenshots/desktop-work-agents-expanded-wide-loopflow-dark.png" width="900" alt="Desktop Work window with expanded Agents drawer in Loopflow Dark">
+  <h4>Design Catalog — wide &amp; 400 pt tight Agents rows (Loopflow Dark)</h4>
+  <img src="screenshots/catalog/controls-loopflow-dark-comfortable.png" width="720" alt="Design Catalog Controls showing AgentsDrawer specimens in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h4>Work window — expanded Agents drawer (Loopflow Light)</h4>
+  <img src="screenshots/desktop-work-agents-expanded-wide-loopflow-light.png" width="900" alt="Desktop Work window with expanded Agents drawer in Loopflow Light">
+  <h4>Design Catalog — wide &amp; 400 pt tight Agents rows (Loopflow Light)</h4>
+  <img src="screenshots/catalog/controls-loopflow-light-comfortable.png" width="720" alt="Design Catalog Controls showing AgentsDrawer specimens in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Work window — expanded Agents drawer (Terracotta)</h4>
+  <img src="screenshots/desktop-work-agents-expanded-wide-terracotta.png" width="900" alt="Desktop Work window with expanded Agents drawer in Terracotta">
+  <h4>Design Catalog — wide &amp; 400 pt tight Agents rows (Terracotta)</h4>
+  <img src="screenshots/catalog/controls-terracotta-comfortable.png" width="720" alt="Design Catalog Controls showing AgentsDrawer specimens in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="layer">
+      <lf-node key="storage" title="SQLite snapshot" kicker="loopflow-storage" diff="changed">Joins the current unended step to its Session row.</lf-node>
+      <lf-node key="projection" title="Execution rule" kicker="loopflow-execution" diff="changed">Gates on working + running non-stop step + live Session.</lf-node>
+      <lf-node key="wire" title="Wire contract" kicker="model &amp; Swift" diff="changed">Adds WorkAgent and required-nullable WorkExecution.agent.</lf-node>
+      <lf-node key="desktop" title="Agents drawer" kicker="LoopflowDesign &amp; Mac" diff="changed">Appends harness · machine and drops harness whole when tight.</lf-node>
+      <lf-tier label="Storage">storage</lf-tier>
+      <lf-tier label="Projection">projection</lf-tier>
+      <lf-tier label="Contract">wire</lf-tier>
+      <lf-tier label="Desktop">desktop</lf-tier>
+      <lf-edge from="storage" to="projection" diff="changed"></lf-edge>
+      <lf-edge from="projection" to="wire" diff="changed"></lf-edge>
+      <lf-edge from="wire" to="desktop" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="layer:storage">
+      <h3>1. Storage: primary-key join on the current step</h3>
+      <p>
+        No SQLite schema migration is needed. All five harnesses already persist
+        <code>agent_sessions.provider</code> and <code>model</code> before spawning the OS process, and
+        <code>run_step_register_session</code> populates <code>run_steps.session_id</code> in the same
+        claim transaction. <code>work_facts_in</code> joins <code>agent_sessions</code> by primary key onto
+        the existing current-step lookup and replaces the <code>(RunStepId, bool)</code> tuple with
+        <code>CurrentStepFacts</code>.
+      </p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/machine_state.rs" lines="37-50">
+        <lf-note line="40">Carries the current step's Session ID, provider, and model without scanning all Sessions.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/machine_state.rs" lines="275-315">
+        <lf-note line="292">Single PK join on agent_sessions; verified no growing scan in the query-plan test.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:projection">
+      <h3>2. Projection: live step Session only</h3>
+      <p>
+        <code>project_execution</code> emits <code>WorkAgent</code> only when the Work is
+        <code>working</code>, its primary Run is <code>running</code>, the current step is not a stop, and
+        the step's Session is live under <code>session::is_running</code> (reusing the existing OS PID +
+        birth-time check so crashed processes and recycled PIDs clear immediately). Rust formats
+        <code>label</code> once so CLI JSON, Desktop, and Mobile share one display string.
+      </p>
+      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="397-416">
+        <lf-note line="408">Waiting, stopped, between-step, and idle Works always report agent: null.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="455-486">
+        <lf-note line="463">Matches the step's Session ID against this Work's live statuses via session::is_running.</lf-note>
+        <lf-note line="474">Unknown harness IDs keep their raw string; null or empty model omits the separator.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:wire">
+      <h3>3. Wire contract: <code>WorkExecution.agent</code> and <code>WorkAgent</code></h3>
+      <p>
+        <code>WorkExecution.agent</code> is a required-nullable wire key on both Rust
+        (<code>#[serde(deserialize_with = "Option::deserialize")]</code>) and Swift
+        (<code>decode(WorkAgent?.self, forKey:)</code>), with zero defaults.
+      </p>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>session_id</code></td><td><code>LfSessionId</code></td><td>Key of the step's live Session in <code>sessions</code>.</td></tr>
+          <tr><td><code>harness</code></td><td><code>string</code></td><td>Recorded harness ID (for example <code>codex</code>, <code>claude</code>, <code>agy</code>).</td></tr>
+          <tr><td><code>model</code></td><td><code>string | null</code></td><td>Recorded model ID, or <code>null</code> when the harness ran its default.</td></tr>
+          <tr><td><code>label</code></td><td><code>string</code></td><td>Rust-formatted display label (<code>"Codex · gpt-6.2-sol"</code> or <code>"Claude"</code>).</td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="rust/loopflow-model/src/contract/machine_state.rs" lines="125-152">
+        <lf-note line="127">Aligned in this pass to match project_execution and docs/server.md.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="layer:desktop">
+      <h3>4. Desktop: <code>AgentRow(harness:)</code></h3>
+      <p>
+        <code>WorkAgentsDrawer</code> passes <code>execution.agent?.label</code> into
+        <code>AgentRow(harness:)</code>. <code>ViewThatFits(in: .horizontal)</code> tries the full row
+        with <code>harness · machine</code> first, then drops <code>harness</code> whole before crushing
+        <code>sentence</code> or clipping <code>machine</code>. Hover tooltips and VoiceOver always carry
+        every present fact.
+      </p>
+      <lf-diff path="swift/LoopflowDesign/Data/AgentsDrawer.swift" lines="72-99">
+        <lf-note line="76">Whole-row ViewThatFits measures title + sentence before choosing to drop harness.</lf-note>
+        <lf-note line="93">MetaLine keeps layoutPriority(1) so remote Machine never truncates.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkAgentsDrawer.swift" lines="14-21"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No primary-conversation fallback:</strong> Probing 30 days of live store history found 0 of
+    13,013 step Sessions ran in a primary Session, while running Tasks routinely held a different harness
+    on their open conversation. Falling back would misreport which agent is doing the Run's work.</li>
+  <li><strong>Recorded model ID over catalog labels:</strong> Formatting from the recorded
+    <code>agent_sessions.model</code> avoids per-Machine CLI probes on hot state reads. Moving to a
+    cached display label later changes only Rust's <code>WorkAgent.label</code> formatter.</li>
+  <li><strong>Strict wire decoding (version skew):</strong> Older peer Machines omitting
+    <code>agent</code> fail to decode until upgraded (Machines move together; no fallback defaults).</li>
+  <li><strong>Security &amp; architecture reviews:</strong> <code>lf security-review</code> is not needed
+    — this surfaces already-persisted local Session metadata on the existing authenticated Machine-state
+    payload with no auth, credential-forwarding, telemetry, or release changes. Run
+    <code>lf tech-review</code> if a follow-up extends <code>WorkAgent</code> across Mobile, CLI text, and
+    interactive Session formatting.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Aligned the <code>WorkExecution.agent</code> doc comment in
+    <code>rust/loopflow-model/src/contract/machine_state.rs</code>,
+    <code>swift/Loopflow/Models/Contract/MachineState.swift</code>,
+    <code>rust/loopflow-model/README.md</code>, and
+    <code>tests/fixtures/dto/server_schema.json</code> to state the <code>working</code>-status gate
+    (matching <code>project_execution</code> and <code>docs/server.md</code>).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Unify Harness · model formatting and adopt WorkAgent on Mobile &amp; CLI text" recommendation="File Task">
+  <p>
+    Interactive conversations format <code>Harness · model</code> in Swift via
+    <code>TranscriptSession.agentTitle(in:)</code> (using per-Machine catalog labels), while step rows use
+    Rust's <code>WorkAgent.label</code> (using the recorded model ID). They never describe the same Session
+    today, and Mobile's Agents tile and <code>lf machine state</code> plain-text output do not display
+    <code>WorkExecution.agent</code> yet. Bundle unification and the remaining surfaces into one follow-up Task.
+  </p>
+  <button data-lf='{"kind":"work.create","title":"Unify harness/model formatting and show WorkAgent on Mobile and CLI text"}'>File bundled Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Waiting and stopped rows show no harness" recommendation="Drop">
+  <p>
+    Rows that are waiting for a reply, blocked on landing, or stopped report <code>agent: null</code> and end
+    at the status sentence, even if a previous step ran or a primary conversation is open. If a future view
+    wants the last step's agent or the open conversation's harness, model it as its own named field rather
+    than a fallback inside <code>agent</code>.
+  </p>
+</lf-component>
+
+<ul>
+  <li><strong>Drop — <code>RunStatus</code> as owner:</strong> <code>ops/run/read.rs</code> builds
+    <code>RunStatus</code> without Session liveness, and <code>WorkExecution</code> is the Task's wire target.</li>
+  <li><strong>Drop — <code>WorkAgent.session_id</code> has no UI reader yet:</strong> Kept on the wire as
+    the fact's key into <code>sessions</code> for JSON callers and future step-Session actions.</li>
+  <li><strong>Drop — Inner <code>·</code> tone inside <code>label</code> vs <code>MetaLine</code>'s separator:</strong>
+    Splitting the label in Swift would duplicate Rust's formatter for a minor tint difference.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Waiting and stopped rows">
+  <p>1. A row that is waiting for a reply or stopped has no running step. Should it show anything after the sentence?</p>
+  <button data-value="a">1a. Nothing (shipped on this branch)</button>
+  <button data-value="b">1b. The harness that ran the last step, in a separate named field</button>
+  <button data-value="c">1c. The open conversation's harness, in a separate named field</button>
+</div>
+
+<div data-choice="q2" data-label="2. Formatter &amp; Mobile/CLI follow-up">
+  <p>2. Should we file one bundled Task now for Mobile Agents display, <code>lf machine state</code> text, and unified <code>Harness · model</code> formatting?</p>
+  <button data-value="a">2a. File one bundled Task</button>
+  <button data-value="b">2b. Drop for now until Mobile adopts the drawer</button>
+</div>

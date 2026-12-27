@@ -1,27 +1,34 @@
 # Open questions — Task 092086
 
-Assumptions taken headless; each is reversible before implementation.
+Assumptions and choices settled headless during kickoff; each is reversible before implementation.
 
-1. **Keystone is image marks; element marks follow.** The brief lists clicking an
-   HTML element first. The plan ships images first because prose cannot address a
-   region of a PNG, while an element can be named by selector, and because pages'
-   embedded screenshots do not load in most hosts today. Element marks are
-   runtime-only and could join the same PR if the size allows.
-2. **No picture for marked HTML in the browser.** A browser cannot rasterize its
-   own DOM without a third-party library or a screen-capture prompt. The plan
-   sends selector + rect as text there and leaves a WebKit-snapshot composite as
-   a Desktop/Mobile follow-up. Is a picture of marked HTML wanted in the browser
-   at all?
-3. **"Structured Markdown" vs the one-line reply.** The brief asks for Markdown
-   notes; today both carriers flatten every item to one line. The plan keeps one
-   line and puts the structure in the item grammar (`#3 [Iterate] … box x … y …`).
-   Why the carrier is one line was not established from code.
-4. **Tags on every note or only marks.** The tag buttons go in the shared note
-   editor, so prose and line notes get them too, and a tag with no text counts as
-   a note. Narrow to marks if tags on prose are noise.
-5. **Touch.** Tap drops a pin; a drag scrolls, so boxes are pointer-only on Mobile.
-6. **Composite size.** Long edge capped at 2048 px. Unmeasured against what
-   agents can actually read off a 2880×1800 capture.
-7. **Unverified:** whether local Desktop currently renders sibling images through
-   its file base URL. The loopback 404 and the Mobile/remote nil base are read
-   from code, not observed.
+1. **Loopback uploads use HTTP `POST /<token>/attachments`, not a new `scratch.image.save` WebSocket op.**
+   - *Why:* `service.rs` caps control WebSocket messages at `MAX_MESSAGE` (1 MiB) and closes the socket if exceeded, while `Admission::Page` forbids `ClientMessage::Attach` upload tickets. A 2048 px composite PNG easily exceeds 1 MiB once base64-encoded. Desktop and Mobile already save images via `ChatImagePayload.save(in:)` and `session.image.save` (protocol revision 39). HTTP `POST /<token>/attachments` sends raw PNG bytes (≤ 20 MiB), enforces `Host` + `Origin` + token + steer-grant, avoids base64 bloat, and keeps protocol revision at 39 with zero wire/DTO churn.
+   - *Passed over:* Adding `scratch.image.save` + bumping protocol to revision 40 + enabling `request.upload` tickets on `Admission::Page`.
+2. **Both image marks and HTML element marks ship together in this Task.**
+   - *Why:* The Task title and brief explicitly ask for both gestures ("Add visual region and element markup to lf page and Desktop review surfaces"). Element marks are runtime-only (~120 lines of JS + CSS, zero Rust/Swift/wire changes) once the `kind: "mark"` note model and tag editor exist.
+   - *Passed over:* Deferring HTML element marks to a separate follow-up Task.
+3. **Tag buttons (`Incorporate`, `Like`, `Iterate`, `Cut`) appear on visual/element marks only, not prose or code-line notes.**
+   - *Why:* Keeps diff and prose review chrome quiet; a tag alone is a complete note on marks. Easily broadened with one flag in `buildNoteEditor` if wanted on prose later.
+   - *Passed over:* Adding tag buttons to all prose and code-line comment editors.
+4. **One-line reply carrier preserved.**
+   - *Why:* `formatReplyMessage` and `ReviewComment.message` flatten items to one line so TUI PTY insertion and multi-source review notes share one carrier. Structure lives in each item's grammar (`#3 [Iterate] \`screenshots/x.png\` box x 0.12–0.48 y 0.30–0.55 — …`).
+   - *Passed over:* Splitting review replies into multi-line Markdown blocks (would break TUI single-line insertion and existing `ReviewComment.message` tests).
+5. **No picture for marked HTML elements; `<lf-mark>` multi-round carry-forward deferred.**
+   - *Why:* Agents author the HTML and locate `data-region` / CSS selectors directly, while browsers cannot rasterize arbitrary DOM without third-party libraries. `<lf-mark>` carry-forward adds an unexercised authoring tag schema; round-2 rebuilds already clear stale marks cleanly via `build_id`.
+   - *Passed over:* Bundling a DOM-to-canvas library or inventing `<lf-mark>` before real multi-round review usage.
+6. **Touch behavior on Mobile:** tap drops a numbered pin; dragging scrolls natively, so marquee boxes are pointer/mouse-only on Mobile.
+7. **Composite sizing:** long edge capped at `2048 px` with double-stroked outlines (1 px white halo + burgundy `#8b1e2d`) for legibility on both dark and light screenshots. Revisit if agents miss fine detail on dense 2880×1800 captures.
+8. **Desktop local `baseURL`:** `TaskHTMLView` keeps `baseURL` behavior unchanged, while `runtime.js` always swaps stamped images to bridge-fetched `blob:` URLs on Desktop/Mobile so `<canvas>` is never tainted by `file://` opaque origins.
+
+## Settled in concept review (reversible)
+
+9. **Composites ride on `sync`, not a separate `composites` bridge message.**
+   - *Why:* one pending reply per page build, one store, one eviction path; text and picture cannot disagree on which `#N` exist.
+   - *Passed over:* a second message with its own `pageComposites` dictionary and `syncComposites` eviction.
+10. **Loopback sends the message shape Desktop already sends** (saved paths as leading paragraphs, blank line, one-line items).
+   - *Why:* the agent reads one format whichever host sent it; `ChatDraft.wire` already defines it.
+   - *Passed over:* appending ``marked-up `<src>`: <path>`` to the end of the one-line body on loopback only.
+11. **A mark needs a tag or text to save; cancelling takes no number.**
+   - *Why:* images are markable without a mode, so a stray click must not ship a bare box or burn `#N`.
+   - *Passed over:* creating the mark on pointer-up and letting the editor decorate it.

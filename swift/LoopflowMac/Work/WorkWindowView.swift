@@ -19,6 +19,7 @@ struct WorkWindowView: View {
             canvas
         }
         .ignoresSafeArea(.container, edges: .top)
+        .navigationTitle(store.projection.windowTitle(for: store.scope))
         .measuredWindowMetrics()
         .font(Typography.text)
         .foregroundStyle(palette.text)

@@ -10,7 +10,7 @@ struct DesktopPreferences: Codable, Equatable {
     var sidebarCollapsed = false
     var sidebarFilter = WorkSidebarFilter()
     var expandedWork: Set<WorkId>?
-    var portfolioScope = PortfolioScope.repositories
+    var portfolioRecords = PortfolioRecords.repositories
     private var legacyCollapsed: Set<WorkId> = []
 
     mutating func seedExpansion(in projection: WorkTreeProjection) {
@@ -38,14 +38,15 @@ struct DesktopPreferences: Codable, Equatable {
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
         sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
         expandedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .expandedWork)
-        portfolioScope = try fields.decodeIfPresent(PortfolioScope.self, forKey: .portfolioScope) ?? .repositories
+        portfolioRecords = try fields.decodeIfPresent(PortfolioRecords.self, forKey: .portfolioRecords) ?? .repositories
         if expandedWork == nil {
             legacyCollapsed = try legacy.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sidebarFilter, expandedWork, portfolioScope, visits, sidebarCollapsed, primarySplitRatio, shellHeightRatio, shellTabs, zoomed
+        case sidebarFilter, expandedWork, visits, sidebarCollapsed, primarySplitRatio, shellHeightRatio, shellTabs, zoomed
+        case portfolioRecords = "portfolioScope"
     }
 
     private enum LegacyKeys: String, CodingKey { case selection, collapsedWork }

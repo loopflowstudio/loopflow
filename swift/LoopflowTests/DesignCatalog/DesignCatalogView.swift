@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 700)
+            case .controls: CGSize(width: 720, height: 750)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -182,6 +182,11 @@ struct DesignCatalogView: View {
                 Button("Continue") {}.buttonStyle(LoopflowButtonStyle(.accent))
                 Button("Complete") {}.buttonStyle(LoopflowButtonStyle(.success))
                 Button("Remove") {}.buttonStyle(LoopflowButtonStyle(.destructive))
+            }
+            HStack(spacing: Spacing.md) {
+                ScopeHeader("All repositories") { Text("All repositories") }
+                ScopeHeader("loopflow", monogram: "L") { Text("loopflow") }
+                ScopeHeader("platform", selected: true) { StatusDot(.hollow) } menu: { Text("platform") }
             }
             HStack(spacing: Spacing.sm) {
                 FilterChip("Waiting", count: 3, selected: true) {}

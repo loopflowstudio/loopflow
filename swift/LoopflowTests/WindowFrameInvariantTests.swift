@@ -95,8 +95,8 @@ struct WindowFrameInvariantTests {
                                 #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm, "\(name)")
                                 #expect(header.contains(toggle), "\(name)")
                             } else {
-                                let search = try frame.rect(.sidebarFirstControl)
-                                #expect(search.minY == firstStageY, "\(name)")
+                                let control = try frame.rect(.sidebarFirstControl)
+                                #expect(control.minY == firstStageY, "\(name)")
                                 let sidebarGutter = CGRect(x: stage.minX - Spacing.gutter, y: firstStageY,
                                                            width: Spacing.gutter, height: stage.height)
                                 #expect(try frame.matchesDesk(in: sidebarGutter), "Sidebar: \(name)")
@@ -111,6 +111,29 @@ struct WindowFrameInvariantTests {
         }
     }
 
+    @Test func scopeHeaderMeetsTheStageAtBothDensities() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let task = try #require(store.projection.workID(for: store.canvas))
+            let wave = try #require(store.projection.scopeParent(of: task))
+            let repo = try #require(store.projection.scopeParent(of: wave))
+            for scope in [repo, wave] {
+                store.setScope(scope)
+                for density in InterfaceDensity.allCases {
+                    let view = WorkWindowView(store: store, deck: fixture.deck)
+                    let frame = try FrameCapture(view, size: WorkWindowViewport.narrow.size, theme: .dark, density: density)
+                    let control = try frame.rect(.sidebarFirstControl)
+                    let stage = try #require(frame.anchors[.stage]?.first)
+                    #expect(control.minY == stage.minY)
+                    let toggle = try frame.rect(.sidebarToggle)
+                    #expect(toggle.minX >= OffscreenSnapshot.windowMetrics.leadingControlsMaxX + Spacing.sm)
+                    #expect(toggle.maxY <= control.minY)
+                }
+            }
+        }
+    }
+
     @Test func shellSpansBothPanesAndParksWithoutLeavingAStage() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
@@ -120,8 +143,8 @@ struct WindowFrameInvariantTests {
             @MainActor func stages(_ viewport: WorkWindowViewport) throws -> [CGRect] {
                 let frame = try FrameCapture(window, size: viewport.size, theme: .dark, density: .compact)
                 let panes = try #require(frame.anchors[.stage])
-                let search = try frame.rect(.sidebarFirstControl)
-                #expect(search.minY == panes.map(\.minY).min())
+                let control = try frame.rect(.sidebarFirstControl)
+                #expect(control.minY == panes.map(\.minY).min())
                 return panes.sorted { $0.minY < $1.minY }
             }
             WorkAction.shell.perform(store)

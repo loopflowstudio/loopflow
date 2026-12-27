@@ -49,6 +49,9 @@ extension NSView {
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
+        case repoScope = "LoopflowMac.WorkWindowView · Repository scope"
+        case waveScope = "LoopflowMac.WorkWindowView · Wave scope"
+        case collapsedScope = "LoopflowMac.WorkWindowView · Collapsed scoped sidebar"
         case repositories = "LoopflowMac.RepositoriesWindowView"
         case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
         case checkoutPeer = "LoopflowMac.RepositoriesWindowView · Locate on peer"
@@ -113,7 +116,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .pages, .staleChanges: .review
             case .land: .land
@@ -152,6 +155,9 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
         }
         static let companion = [
+            desktop(.repoScope, "scope-repository", .narrow),
+            desktop(.waveScope, "scope-wave"),
+            desktop(.collapsedScope, "scope-collapsed", .narrow),
             desktop(.fresh, WorkflowStage.fresh.rawValue),
             desktop(.live, WorkflowStage.live.rawValue),
             desktop(.kickoff, WorkflowStage.kickoff.rawValue),
@@ -243,6 +249,13 @@ struct OffscreenSnapshotHarnessTests {
                     try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
                 case .portfolio, .allRecords, .unread, .children, .disambiguated:
                     try await fixture.seedPortfolio(surface.scene)
+                case .repoScope, .waveScope, .collapsedScope:
+                    let store = try #require(fixture.page)
+                    let task = try #require(store.projection.workID(for: store.canvas))
+                    let wave = try #require(store.projection.scopeParent(of: task))
+                    let repo = try #require(store.projection.scopeParent(of: wave))
+                    store.setScope(surface.scene == .repoScope ? repo : wave)
+                    store.preferences.sidebarCollapsed = surface.scene == .collapsedScope
                 case .workArea:
                     let store = try #require(fixture.page)
                     store.navigate(to: .init(place: .portfolio))
@@ -293,7 +306,7 @@ struct OffscreenSnapshotHarnessTests {
                                 if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                             }
                             switch surface.scene {
-                            case .work, .fresh, .live, .kickoff, .land:
+                            case .work, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
                                 store.showCompanion(.brief)
                                 visible = stage.brief
                             case .clean: store.showCompanion(.changes); visible = "No changes"
@@ -933,7 +946,7 @@ final class WorkWindowSnapshotFixture {
             snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         }
         let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
-        if scene == .allRecords { store.preferences.portfolioScope = .allRecords }
+        if scene == .allRecords { store.preferences.portfolioRecords = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })
             store.navigate(to: .init(place: .work(area.id), target: .brief))

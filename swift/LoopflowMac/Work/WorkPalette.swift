@@ -256,9 +256,12 @@ final class WorkPaletteController {
             cancel()
             return
         }
+        let recent = mode == .held || mode == .picker
         dismiss()
         switch destination {
-        case .visit(let address): store.navigate(to: address)
+        case .visit(let address):
+            if recent { store.revisit(address.place) }
+            else { store.navigate(to: address) }
         case .shell(let checkout):
             if place == store.canvas { store.openShell(in: checkout) }
         case .command(let action): action.choose(in: store)

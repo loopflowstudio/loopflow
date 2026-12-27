@@ -7,6 +7,19 @@ import Testing
 
 @MainActor
 struct ChromaBudgetTests {
+    @Test func repositoryHeaderStaysNeutralInEveryTheme() throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        let size = CGSize(width: 244, height: 32)
+        for theme in ThemeDefinition.builtins {
+            let view = ScopeHeader("loopflow", monogram: "L", selected: true) { Text("All repositories") }
+                .background(theme.palette.desk)
+            let bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: .compact)
+            let budget = ChromaBudget(theme.palette.definition)
+            let excess = try budget.firstExcess(in: bitmap, region: CGRect(origin: .zero, size: size))
+            #expect(excess == nil, "\(theme.name) unexpected color at \(String(describing: excess))")
+        }
+    }
+
     @Test(arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
     func workChromeKeepsColorInsideSemanticMarks(theme name: String) async throws {
         LoopflowDesign.bootstrapLoopflowApp()

@@ -80,6 +80,7 @@ final class WorkStore {
     private(set) var workListError: String?
     private(set) var fleetError: String?
     var canvas: ViewAddress.Place { restoringVisit.canvas }
+    var scope: WorkId? { projection.resolvedScope(restoringVisit.scope, at: canvas) }
     var restoringVisit: WorkVisit { preferences.visits.current }
     var preferences: DesktopPreferences {
         didSet {
@@ -141,7 +142,7 @@ final class WorkStore {
             await reader?.value
             guard !Task.isCancelled else { break }
             reader = Task {
-                async let workTree: Void = observeWorkTreeScope()
+                async let workTree: Void = observeWorkTree()
                 async let fleet: Void = observeFleet()
                 _ = await (workTree, fleet)
             }
@@ -162,7 +163,7 @@ final class WorkStore {
     var portfolioFocus: WorkId?
 
     var portfolioQuery: PortfolioQuery {
-        PortfolioQuery(scope: preferences.portfolioScope, filter: portfolioFilter, attended: attendedWork,
+        PortfolioQuery(root: scope, records: preferences.portfolioRecords, filter: portfolioFilter, attended: attendedWork,
                        search: portfolioSearch.trimmingCharacters(in: .whitespacesAndNewlines),
                        expanded: preferences.expandedWork ?? [], focusBranch: portfolioFocus)
     }
@@ -176,13 +177,13 @@ final class WorkStore {
     func showAllRecords(search: String = "", filter: WorkStatusFilter = .all) {
         portfolioFilter = filter
         portfolioSearch = search
-        preferences.portfolioScope = .allRecords
-        WorkAction.portfolio.perform(self)
+        preferences.portfolioRecords = .allRecords
+        navigate(to: .init(place: .portfolio), in: nil)
     }
 
     var sidebarQuery: PortfolioQuery {
         let filter = preferences.sidebarFilter
-        return PortfolioQuery(filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,
+        return PortfolioQuery(root: scope, filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,
                               machine: machines.count > 1 ? filter.machine : nil, expanded: preferences.expandedWork ?? [])
     }
 
@@ -356,15 +357,32 @@ final class WorkStore {
         navigate(to: .init(place: place, target: companion(for: place).destination(mode)))
     }
 
+    func setScope(_ id: WorkId?) {
+        let place = projection.scope(id, contains: canvas) ? canvas : .portfolio
+        navigate(to: .init(place: place), in: id)
+    }
+
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
+        var root = scope
+        while let id = root, !projection.scope(id, contains: address.place) {
+            root = projection.scopeParent(of: id)
+        }
+        navigate(to: address, in: root, focus: focus)
+    }
+
+    private func navigate(to address: ViewAddress, in scope: WorkId?, focus: PaneFocus? = nil) {
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .companion
-        guard canvas != self.canvas || focus != nil else { return }
-        navigationGeneration += 1
-        waitingSelection = nil
+        guard canvas != self.canvas || scope != restoringVisit.scope || focus != nil else { return }
         var log = capturedVisits
         let target = address.target ?? companions[canvas]?.target
-        log.record(WorkVisit(canvas: canvas, target: target, focus: focus))
+        var visit = WorkVisit(canvas: canvas, scope: scope, target: target, focus: focus)
+        if canvas == self.canvas, scope != restoringVisit.scope, canvas != .portfolio {
+            visit.target = target ?? restoringVisit.target
+            visit.focus = focus ?? visitFocus
+            visit.scrollOffsetY = scrollOffsetY
+        }
+        log.record(visit)
         restore(log)
     }
 
@@ -385,8 +403,12 @@ final class WorkStore {
     func step(_ direction: WorkHistoryDirection) {
         var log = capturedVisits
         guard log.step(direction) else { return }
-        navigationGeneration += 1
-        waitingSelection = nil
+        restore(log)
+    }
+
+    func revisit(_ place: ViewAddress.Place) {
+        var log = capturedVisits
+        log.revisit(place)
         restore(log)
     }
 
@@ -454,6 +476,12 @@ final class WorkStore {
     }
 
     private func restore(_ log: WorkVisitLog) {
+        navigationGeneration += 1
+        waitingSelection = nil
+        if restoringVisit.scope != log.current.scope {
+            portfolioFocus = nil
+            clearSidebarSelection()
+        }
         if let place = log.current.canvas.selection {
             if let id = projection.workID(for: place) { reveal(id) }
             companion(for: place).select(log.current.target ?? .brief)
@@ -824,15 +852,15 @@ final class WorkStore {
         try await transport.openViewer(viewer, session: address.id, on: address.machine)
     }
 
-    private func observeWorkTreeScope() async {
-        var scope: Bool?
+    private func observeWorkTree() async {
+        var previous: Bool?
         var reader: Task<Void, Never>?
-        let scopes = Observations { self.preferences.sidebarFilter.run == .done }
-        for await includeEnded in scopes where includeEnded != scope {
+        let changes = Observations { self.preferences.sidebarFilter.run == .done }
+        for await includeEnded in changes where includeEnded != previous {
             reader?.cancel()
             await reader?.value
             guard !Task.isCancelled else { break }
-            scope = includeEnded
+            previous = includeEnded
             reader = Task { await observeWorkList(includeEnded: includeEnded) }
         }
         reader?.cancel()

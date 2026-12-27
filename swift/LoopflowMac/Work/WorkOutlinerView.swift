@@ -52,7 +52,7 @@ struct WorkOutlinerView: View {
                 .padding(.horizontal, Spacing.paneInset)
                 .padding(.top, Spacing.md)
 
-            if let missing {
+            if query.root == nil, let missing {
                 InlineCallout("Nothing set aside", detail: missing)
                     .padding(.horizontal, Spacing.paneInset)
             }
@@ -69,6 +69,7 @@ struct WorkOutlinerView: View {
                         .padding(.horizontal, Spacing.paneInset)
                     WorkOutlinerTable(store: store, rows: rows, unbound: unbound, layout: layout,
                                       rowHeight: density.rowHeight, palette: OutlinerTablePalette.cached(palette))
+                        .id(store.restoringVisit.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .opacity(empty ? 0 : 1)
@@ -93,20 +94,23 @@ struct WorkOutlinerView: View {
     }
 
     private var controls: some View {
+        let activity = store.projection.activity(for: store.portfolioQuery)
         let statuses = WorkStatusFilter.allCases.filter { $0 != .done }
         @Bindable var store = store
         return HStack(spacing: Spacing.sm) {
-            SegmentedSwitch(items: [.init(.repositories, "Repositories"), .init(.allRecords, "All records")],
-                            selection: store.preferences.portfolioScope, compact: true) {
-                store.portfolioFocus = nil
-                store.preferences.portfolioScope = $0
+            if store.scope == nil {
+                SegmentedSwitch(items: [.init(.repositories, "Repositories"), .init(.allRecords, "All records")],
+                                selection: store.preferences.portfolioRecords, compact: true) {
+                    store.portfolioFocus = nil
+                    store.preferences.portfolioRecords = $0
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.xxs) {
                     ForEach(statuses, id: \.self) { status in
                         let count: Int? = switch status {
-                        case .waiting: store.projection.waitingWorkCount
-                        case .working: store.projection.workingWorkCount
+                        case .waiting: activity.waiting
+                        case .working: activity.working
                         default: nil
                         }
                         FilterChip(status.title, count: count, selected: store.portfolioFilter == status) {
@@ -131,7 +135,7 @@ struct WorkOutlinerView: View {
     }
 
     private func unboundRows(search: String) -> [UnboundRow] {
-        guard store.portfolioFilter == .all else { return [] }
+        guard store.scope == nil, store.portfolioFilter == .all else { return [] }
         let prepared = search.isEmpty ? nil : PreparedQuery(search)
         let workspaces = store.projection.unboundWorkspaces.compactMap { report -> UnboundRow? in
             let workspace = report.value

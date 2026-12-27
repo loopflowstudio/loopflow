@@ -104,11 +104,11 @@ struct WorkDesktopNavigationTests {
 
         let live = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(live.portfolioRows(.init(filter: .working)).last?.id == work.workId)
-        #expect(live.workingWorkCount == 1)
+        #expect(live.activity(in: nil).working == 1)
         #expect(live.waiting.isEmpty)
 
         machine.stateReach = .cached(at: nil)
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingWorkCount == 0)
+        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).activity(in: nil).working == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
@@ -152,7 +152,7 @@ struct WorkDesktopNavigationTests {
     func runningWorkThatAsksIsNotWorking() async throws {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
-        #expect(projection.workingWorkCount == 0)
+        #expect(projection.activity(in: nil).working == 0)
         #expect(projection.portfolioRows(.init(filter: .waiting))
             .last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .working)).isEmpty)

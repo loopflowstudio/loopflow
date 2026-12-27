@@ -16,13 +16,18 @@ struct WorkSidebarView: View {
     var body: some View {
         @Bindable var store = store
         let entries = store.sidebarEntries
+        let activity = store.projection.activity(for: store.sidebarQuery)
         let ids = entries.map(\.id)
         let selection = ids.filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
+            scopeHeader
+                .frameAnchor(.sidebarFirstControl)
+                .padding(.horizontal, Spacing.xs)
+                .padding(.bottom, Spacing.xs)
+
             InputField.trigger("Search", leadingIcon: "magnifyingglass", shortcut: WorkAction.search.key.display) {
                 WorkAction.search.perform(store)
             }
-                .frameAnchor(.sidebarFirstControl)
                 .padding(.horizontal, Spacing.sm)
                 .padding(.bottom, Spacing.xs)
 
@@ -37,10 +42,10 @@ struct WorkSidebarView: View {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 let filter = store.preferences.sidebarFilter
                 let statuses = HStack(spacing: Spacing.xs) {
-                    FilterChip("Waiting", count: store.projection.waitingWorkCount, selected: filter.run == .waiting) {
+                    FilterChip("Waiting", count: activity.waiting, selected: filter.run == .waiting) {
                         store.preferences.sidebarFilter.run = filter.run == .waiting ? .all : .waiting
                     }
-                    FilterChip("Working", count: store.projection.workingWorkCount, selected: filter.run == .working) {
+                    FilterChip("Working", count: activity.working, selected: filter.run == .working) {
                         store.preferences.sidebarFilter.run = filter.run == .working ? .all : .working
                     }
                 }
@@ -94,27 +99,55 @@ struct WorkSidebarView: View {
             HStack {
                 RexIconButton("gearshape", "Settings (⌘,)") { openSettings() }
                 Spacer(minLength: 0)
-                let missing = store.projection.unreportedDetail
-                let count = store.projection.setAsideIDs(attended: store.attendedWork).count
-                if let detail = missing {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text("Nothing set aside")
-                        Text(detail).lineLimit(1)
+                if store.scope == nil {
+                    let missing = store.projection.unreportedDetail
+                    let count = store.projection.setAsideIDs(attended: store.attendedWork).count
+                    if let detail = missing {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text("Nothing set aside")
+                            Text(detail).lineLimit(1)
+                        }
+                        .metadataStyle(palette)
+                        .help(detail)
+                    } else if count > 0 {
+                        Button("\(count) set aside") {
+                            store.showAllRecords()
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .help("Show all records in Portfolio")
                     }
-                    .metadataStyle(palette)
-                    .help(detail)
-                } else if count > 0 {
-                    Button("\(count) set aside") {
-                        store.showAllRecords()
-                    }
-                    .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .help("Show all records in Portfolio")
                 }
             }
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.xs)
         }
         .background(palette.desk)
+    }
+
+    private var scopeHeader: some View {
+        let tree = store.projection
+        let scope = store.scope
+        let work = scope.flatMap(tree.work)
+        let title = work?.displayName ?? "All repositories"
+        let selected = scope.map { store.canvas == .work($0) } ?? false
+        return ScopeHeader(title, monogram: work?.isRepository == true ? title.prefix(1).uppercased() : nil,
+                           selected: selected) {
+            if let scope { sidebarStatus(tree.execution(for: scope)) }
+        } menu: {
+            if let scope, !selected {
+                Button("Open “\(title)”") { store.navigate(to: .init(place: .work(scope))) }
+                Divider()
+            }
+            Picker("Scope", selection: Binding(get: { store.scope }, set: { store.setScope($0) })) {
+                Text("All repositories").tag(nil as WorkId?)
+                ForEach(tree.scopeChoices(attended: store.attendedWork, including: scope), id: \.work.id) { choice in
+                    Text(verbatim: String(repeating: " ", count: choice.depth) + choice.label)
+                        .tag(Optional(choice.work.id))
+                }
+            }
+            .pickerStyle(.inline)
+        }
+        .accessibilityIdentifier("work-scope")
     }
 
     private func tree(_ entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> some View {
@@ -125,6 +158,8 @@ struct WorkSidebarView: View {
                     let title = switch filter {
                     case .waiting: "Nothing waiting."
                     case .working: "Nothing working."
+                    case .all where !store.sidebarQuery.filtered:
+                        store.scope.flatMap(store.projection.work).map { "No Work in \($0.displayName)." } ?? "No Work."
                     default: "No matching Work."
                     }
                     Text(title).metadataStyle(palette)
@@ -224,6 +259,18 @@ struct WorkSidebarHeader: View {
                 WorkAction.sidebar.perform(store)
             }
             .frameAnchor(.sidebarToggle)
+            if let scope = store.scope {
+                let parent = store.projection.scopeParent(of: scope)
+                let name = parent.flatMap(store.projection.work)?.displayName ?? "All repositories"
+                Button { store.setScope(parent) } label: {
+                    HStack(spacing: Spacing.xxs) {
+                        Image(systemName: "chevron.left")
+                        Text(verbatim: name).truncationMode(.tail)
+                    }
+                }
+                .buttonStyle(LoopflowButtonStyle(.quiet))
+                .help(name)
+            }
             Spacer(minLength: 0)
         }
         .padding(.leading, metrics.leadingControlsMaxX + Spacing.sm)
@@ -246,7 +293,7 @@ private struct WorkSidebarRow: View {
                 depth: entry.depth, expanded: entry.expanded,
                 selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
                 keyboardCursor: keyboardCursor, select: select, disclose: { store.toggleBranch(entry.id) }) {
-            status
+            sidebarStatus(entry.execution)
         } facts: {
             if let label = entry.disambiguator {
                 Text(label).metadataStyle(palette).lineLimit(1)
@@ -307,15 +354,15 @@ private struct WorkSidebarRow: View {
             Color.clear.frame(width: HitTarget.minimum, height: 0)
         }
     }
+}
 
-    @ViewBuilder private var status: some View {
-        if let report = entry.execution, report.value.status != .idle {
-            let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
-            StatusDot(report.value.statusMark)
-                .help(sentence)
-                .accessibilityLabel(sentence)
-        } else {
-            StatusDot(.none).accessibilityHidden(true)
-        }
+@MainActor @ViewBuilder private func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
+    if let report, report.value.status != .idle {
+        let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+        StatusDot(report.value.statusMark)
+            .help(sentence)
+            .accessibilityLabel(sentence)
+    } else {
+        StatusDot(.none).accessibilityHidden(true)
     }
 }

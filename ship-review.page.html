@@ -1,0 +1,91 @@
+<h1>Ship review: derive Mobile Agents fold state from deck scope level</h1>
+
+<p>PR #2316 (<code>7356a3777</code>, compressed in <code>ecd128750</code>) replaces Mobile's boolean <code>MobilePanelDeck.agentsExpanded</code> with a private scope-keyed <code>agentsLevel: WorkId??</code>. No visual, layout, or design-token code changed.</p>
+
+<p><strong>Verification boundary:</strong> this Machine runs macOS 15.5 with Xcode 16.4 / Swift 6.1.2, while <code>swift/Package.swift</code> requires Swift 6.2 / <code>.macOS(.v26)</code> (Xcode 26.2). Local Swift compilation and Simulator screenshot capture could not run here, so <code>.lf/scratch/screenshots/</code> is absent and Light / Dark / Terracotta render inspection is deferred. <code>scripts/check_swift_multiplatform_boundaries.py</code> and <code>scripts/check_repo_rules.py</code> passed locally; <code>CI/macos / swift-test</code> and <code>CI/macos / loopflow-ui-test</code> (running <code>scripts/test_ios.py</code> on <code>macos-26</code>) are the compile and Simulator proof.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+<li><strong>Remote scope expiry stays folded.</strong> When the repository or Work you are scoped into ends remotely and <code>MobileDeckView.scope</code> falls back to <strong>All repositories</strong> without invoking the setter, root Agents stays folded instead of popping open.</li>
+<li><strong>Switcher jumps are order-independent.</strong> <code>showAgents()</code> still opens root Agents and centers the active tile regardless of whether <code>prepareWorkList(scope: nil)</code> runs before or after <code>deck.jumpToAgents(...)</code>.</li>
+<li><strong>Changing levels or opening Work still folds.</strong> Stepping from root into a repository and tapping Back leaves root folded (covered by <code>testBackToRootKeepsAgentsFolded</code>), and opening any Work folds Agents even within the same scope.</li>
+<li><strong>Deep link to the already-open scope preserves expansion.</strong> Opening a Work-list link to the level already shown is not a level change, so Agents stays as you left it.</li>
+</ul>
+
+<p>To run the Swift package and iOS Simulator checks on an Xcode 26.2 host:</p>
+
+<pre><code>scripts/test_desktop.sh --filter MobilePanelDeckTests
+uv run python scripts/test_ios.py \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testChatTitleReturnsToRootAndOnlyLiveAgentsGetTiles \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testAgentsJumpScrollsToActiveTile \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testBackToRootKeepsAgentsFolded \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testWorkScopesAcrossThemes</code></pre>
+
+<h3>Visual verification status</h3>
+
+<p>No rendered PNGs exist in <code>.lf/scratch/screenshots/</code> because Xcode 26.2 is unavailable on this Machine and this Task ran on the <code>code</code> flow rather than <code>mobile</code>. Zero tokens, spacing, chrome, or view structure changed — only the state binding in <code>MobileDeckView</code>. Visually verifying Light, Dark, and Terracotta captures (<code>work-agents-*</code>, <code>work-agents-jump-*</code>, <code>work-agents-back</code>) remains open in <strong>Finding 1</strong> below.</p>
+
+<h2>How it works</h2>
+
+<p>Previously the deck stored a single <code>Bool</code> and <code>MobileDeckView</code> multiplied in <code>level == scope</code> on read while unconditionally resetting the flag in <code>scope.set</code>. Now the deck owns which level (if any) is expanded, and views query <code>agentsExpanded(at:)</code>.</p>
+
+<table>
+<thead><tr><th><code>agentsLevel</code> value</th><th>Meaning</th><th>Written by</th></tr></thead>
+<tbody>
+<tr><td><code>nil</code> (outer <code>.none</code>)</td><td>Folded at every level</td><td>Initial state, <code>setAgentsExpanded(false, at:)</code>, <code>foldAgents(outside:)</code> on mismatch, <code>select(_:)</code></td></tr>
+<tr><td><code>.some(nil)</code></td><td>Expanded at root (<strong>All repositories</strong>)</td><td><code>setAgentsExpanded(true, at: nil)</code>, <code>jumpToAgents(replacingWorkNavigation:)</code></td></tr>
+<tr><td><code>.some(id)</code></td><td>Expanded at scope <code>id</code></td><td><code>setAgentsExpanded(true, at: id)</code></td></tr>
+</tbody>
+</table>
+
+<lf-component name="before-after">
+<div slot="before">
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="218-225" rev="base"></lf-file>
+</div>
+<div slot="after">
+<lf-file path="swift/LoopflowiOS/MobileDeckView.swift" lines="218-225"></lf-file>
+</div>
+</lf-component>
+
+<lf-diff path="swift/LoopflowMobile/MobilePanelDeck.swift">
+<lf-note line="12">Private double optional: outer nil folds everywhere, inner nil names root. Never exposed outside the deck.</lf-note>
+<lf-note line="43">Simplified in <code>ecd128750</code>: collapsing always clears to <code>nil</code> since <code>AgentsGrid</code> only toggles the visible expanded heading.</lf-note>
+<lf-note line="47">Folds only when moving to a different scope; leaves <code>.some(nil)</code> intact if <code>scope = nil</code> runs after <code>jumpToAgents()</code>.</lf-note>
+<lf-note line="57">Opening any Work folds Agents even when its enclosing scope matches the current level.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowiOS/MobileDeckView.swift">
+<lf-note line="57">Only seam between <code>@AppStorage("scope")</code> and the deck. No-op when re-setting the same scope.</lf-note>
+<lf-note line="221"><code>level == scope &amp;&amp;</code> dropped: each stack level reads its own match directly from the deck.</lf-note>
+<lf-note line="251"><code>⌘O</code> checks root expansion directly without repeating <code>scope == nil</code>.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Kept <code>foldAgents(outside:)</code> in <code>MobileDeckView.scope</code> setter.</strong> Removing the setter hook entirely would leave <code>agentsLevel == .some(nil)</code> across root → repository → Back, re-opening root Agents on pop and keeping root tiles mounted underneath in <code>NavigationStack</code>, contradicting <code>docs/surfaces.md</code> and <code>docs/view-ontology.md</code>.</li>
+<li><strong>Dropped <code>level == scope &amp;&amp;</code> from <code>workList</code>'s binding getter.</strong> An ended scope's view keeps its tiles only for the length of its pop animation while root reads folded immediately. If CI captures or device use ever show lingering tiles past a pop, restoring <code>level == scope &amp;&amp;</code> in <code>MobileDeckView.swift</code> is a one-line view-only fallback.</li>
+<li><strong>Sibling platform untouched.</strong> Loopflow Desktop's <code>WorkWindowState.agentsExpanded</code> (<code>swift/LoopflowMac/</code>) is a persisted per-window drawer preference that intentionally stays open across navigation.</li>
+<li><strong>Security &amp; contracts.</strong> Pure in-memory client UI state; zero auth, credential, telemetry, persistence, SQLite, or wire DTO changes. <code>lf security-review</code> and <code>lf tech-review</code> are not needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Swift 6.2 build and Simulator screenshot gate deferred from this Machine" recommendation="Drop">
+<p>This Machine (macOS 15.5 / Xcode 16.4 / Swift 6.1.2) cannot compile the Swift 6.2 package or capture Simulator PNGs, and this Task ran on <code>code</code> rather than <code>mobile</code>. The change touches <code>swift/LoopflowiOS/MobileDeckView.swift</code> but makes zero visual, layout, or token edits; PR #2316 runs both <code>CI/macos / swift-test</code> (<code>MobilePanelDeckTests</code>) and <code>CI/macos / loopflow-ui-test</code> (<code>scripts/test_ios.py</code> across Light, Dark, and Terracotta) on <code>macos-26</code>.</p>
+<div data-choice="q1" data-label="Visual QA gate for state-only Swift refactor">
+<p>How should we settle the missing local Simulator screenshot inspection before landing PR #2316?</p>
+<button data-value="1a">1a. Accept green CI (macos / swift-test + macos / loopflow-ui-test) for this state-only refactor and land (Recommended)</button>
+<button data-value="1b">1b. Hold landing until scripts/test_ios.py renders (Light, Dark, Terracotta) are inspected on an Xcode 26.2 host</button>
+</div>
+</lf-component>
+
+<h3>Dropped</h3>
+
+<ul>
+<li><strong>Unreachable collapse guard in <code>setAgentsExpanded(false, at:)</code></strong> — already simplified in <code>ecd128750</code> (<code>lf compress</code>) and removed from <code>.lf/scratch/plan.md</code>.</li>
+<li><strong>Deep link to the already-open scope keeping Agents unfolded</strong> — consistent with <code>docs/surfaces.md</code> ("Changing levels or opening Work folds it again").</li>
+<li><strong><code>MobileDeckView.scope</code> setter still calling <code>deck.foldAgents(outside:)</code></strong> — removing the call would require moving <code>@AppStorage("scope")</code> into <code>MobilePanelDeck</code> or changing documented Back behavior.</li>
+<li><strong>Speculative edge cases</strong> (<code>jumpToAgents()</code> without <code>scope = nil</code>; un-ending a previously ended <code>savedScope</code> with the list untouched) — no production path reaches them.</li>
+</ul>

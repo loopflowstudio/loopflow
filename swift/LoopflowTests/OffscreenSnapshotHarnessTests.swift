@@ -728,7 +728,7 @@ struct OffscreenSnapshotHarnessTests {
                 model.apply(.available(ChatTranscript(source: .read, session: session, turns: [turn])))
                 let actions = SessionChatActions(
                     steer: { _, _, _ in throw CancellationError() },
-                    loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                    loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in },
                     reviewComments: comments,
                     readPage: page.map { file in
                         { path, maxBytes in
@@ -870,7 +870,7 @@ struct OffscreenSnapshotHarnessTests {
             let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             return SessionChatView(model: model, actions: SessionChatActions(
                 steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openTerminal: {}, openReference: { _ in },
+                loadEarlier: {}, loadMore: { _ in }, retry: {}, openTerminal: {}, openReference: { _ in }, openLink: { _ in },
                 modelSwitcher: (machine: "snapshot-machine", load: { _ in catalog },
                                 switchAgent: { _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot switch") })
             ), waitingInTerminal: terminalPrompt ? status.blockedPrompt : nil)

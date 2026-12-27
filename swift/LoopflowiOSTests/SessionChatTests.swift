@@ -35,7 +35,7 @@ final class SessionChatTests: XCTestCase {
             }
             show(20...99)
             let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openReference: { _ in })
+                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
             let chat = SessionChatView(model: model, actions: actions)
                 .background(theme.palette.surface)
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
@@ -846,6 +846,53 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(reads.contains(path))
     }
 
+    func testChatLinksRefuseAppsAndConfirmBeforeLeaving() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await captureChatLink(theme, confirm: false)
+            try await captureChatLink(theme, confirm: true)
+        }
+    }
+
+    private func captureChatLink(_ theme: ThemeDefinition, confirm: Bool) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let page = try fixture.page(message: """
+            Check [Slack](slack://channel) or [the guide](https://bücher.example/a). See [the parser](src/parser.rs:12).
+            """)
+        fixture.save(page)
+        await fixture.server.showTranscript(page)
+        let workspace = try fixture.openWorkspace()
+        var opened: [URL] = []
+        let view = fixture.root.scene(theme)
+            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        let chat = try view.inspect().find(SessionChatView.self).actualView()
+        let reply = try chat.inspect().find(text: "Check Slack or the guide. See the parser.").attributedString()
+        let urls = reply.runs.compactMap(\.link)
+        XCTAssertEqual(urls.count, 3)
+        let tap = try chat.body.inspect().vStack().environment(\.openURL)
+        let destination = try XCTUnwrap(urls.dropFirst(confirm ? 1 : 0).first)
+        tap(destination)
+        let notice = try XCTUnwrap(fixture.feed.notices.current)
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        let scene = confirm ? "confirm" : "refusal"
+        try await capture(view, name: "chat-\(scene)-\(theme.name)", width: 375) { _ in
+            try await Self.until { stream.isLive }
+        }
+        XCTAssertTrue(opened.isEmpty)
+        if confirm {
+            XCTAssertEqual(notice.text, "xn--bcher-kva.example/a")
+            XCTAssertEqual(notice.action?.title, "Open link")
+            notice.action?.perform()
+            XCTAssertEqual(opened, [destination])
+        } else {
+            XCTAssertEqual(notice.text, "App link blocked · slack://channel")
+            XCTAssertNil(notice.action)
+        }
+        tap(try XCTUnwrap(urls.last))
+        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "src/parser.rs", line: 12))
+    }
+
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -1009,7 +1056,7 @@ final class SessionChatTests: XCTestCase {
         let server = try HeldServer(machineID: fixture.cache.machineID)
         let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
-        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in })
+        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
         XCTAssertNoThrow(try waiting.inspect().find(text: XCTUnwrap(feed.ready.warning)))
         try saved.write(to: file)
         try waiting.inspect().find(button: "Retry").tap()

@@ -336,6 +336,27 @@ final class WorkWindow {
         return composer
     }
 
+    func openLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
+                  workspace: WorkspaceId?) {
+        switch link {
+        case .defaultApp(let url):
+            if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
+        case .externalScheme(let url):
+            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
+        case .work(let url):
+            openDeepLink(url, using: deck.query)
+        case .file(let file):
+            do {
+                let checkout = store.activeCheckout(machine: machine, workspace: workspace)
+                try openFileLink(file, in: place, machine: machine, checkout: checkout) {
+                    NSWorkspace.shared.activateFileViewerSelecting([$0])
+                }
+            } catch { notices.post(Notice(error.localizedDescription)) }
+        case .refused(let reason):
+            notices.post(Notice(reason))
+        }
+    }
+
     func openDeepLink(_ url: URL, using query: RegistryQuery) {
         Task {
             do { try await openChatLink(url, using: query) }
@@ -351,8 +372,8 @@ final class WorkWindow {
         navigate(to: address)
     }
 
-    func openTerminalFile(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                          checkout: Workspace?, reveal: (URL) -> Void) throws {
+    func openFileLink(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
+                      checkout: Workspace?, reveal: (URL) -> Void) throws {
         let local = machine == store.localMachineId
         if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
 

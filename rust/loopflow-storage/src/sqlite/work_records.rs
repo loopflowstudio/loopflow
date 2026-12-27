@@ -807,11 +807,11 @@ pub(super) fn apply_work(
                 "parent Work is not known to this Machine".into(),
             ));
         }
-        let identifier = format!("lf-{}", id.trim_start_matches("task_").replace('-', ""));
         conn.prepare_cached(
-            "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at,updated_at)
-             VALUES(?1,?2,?3,?4,unixepoch(),unixepoch())",
-        )?.execute(params![id, repository_id, parent, identifier])?;
+            "INSERT INTO tasks(id,repository_id,parent_task_id,created_at,updated_at)
+             VALUES(?1,?2,?3,unixepoch(),unixepoch())",
+        )?
+        .execute(params![id, repository_id, parent])?;
     }
     if let Some(parent) = parent.as_ref().filter(|_| {
         !created
@@ -1022,7 +1022,7 @@ pub(super) fn queue_creation(
 ) -> StoreResult<()> {
     let inserted = conn.prepare_cached(
             "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
-             SELECT w.id,w.project_id,COALESCE(w.issue_title,w.issue_identifier),COALESCE(w.issue_description,''),
+             SELECT w.id,w.project_id,COALESCE(w.issue_title,w.id),COALESCE(w.issue_description,''),
                     w.planning_due_date,w.repository_id,
                     CASE WHEN parent.id<>parent.repository_id AND
                         (parent.short_name IS NULL OR parent.external_issue_id IS NOT NULL) THEN parent.id END
@@ -1340,8 +1340,7 @@ pub(super) fn project_link(
             let previous = super::children::short_task_id(conn, &task)?;
             conn.prepare_cached(
                 "UPDATE tasks AS w SET external_issue_id=l.external_id,
-                        issue_identifier=COALESCE(l.external_identifier,'lf-' || replace(
-                            CASE WHEN w.id LIKE 'task_%' THEN substr(w.id,6) ELSE w.id END,'-','')),
+                        issue_identifier=l.external_identifier,
                         planning_url=l.external_url,planning_team_id=l.external_scope_id
                  FROM (SELECT 1) LEFT JOIN work_links l ON l.work_id=?1 AND l.domain='tracker'
                     AND l.provider=?2 AND l.external_kind=?3 AND l.unlinked_at IS NULL

@@ -116,7 +116,7 @@ impl Mapping<'_> {
         if !db.prepare(
             "SELECT 1 FROM tasks s JOIN tasks t ON t.id=?2 AND t.sync_channel=t.id
              WHERE s.id=?1 AND s.sync_channel=s.id AND s.parent_task_id=?3 AND s.issue_title=?4
-               AND s.issue_identifier=s.id AND coalesce(s.issue_description,'')=''
+               AND s.issue_identifier IS NULL AND coalesce(s.issue_description,'')=''
                AND s.short_name IS NULL AND s.project_id IS NULL AND s.external_issue_id IS NULL
                AND s.superseded_by_id IS NULL AND s.abandoned_at IS NULL AND s.abandon_reason IS NULL
                AND s.planning_rank=0 AND s.planning_assignee IS NULL AND s.planning_state='planned'

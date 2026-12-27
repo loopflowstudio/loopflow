@@ -1515,7 +1515,7 @@ fn unplaced_issue(
             &fixture.registered.task.identifier,
         );
     observation.item.id = "unplaced-issue".into();
-    observation.item.identifier = "INF-124".into();
+    observation.item.identifier = Some("INF-124".into());
     observation.item.name = "Graph chosen at first run".into();
     observation.item.branch_name = branch.map(String::from);
     runtime

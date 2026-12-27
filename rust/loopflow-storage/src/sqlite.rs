@@ -955,34 +955,33 @@ impl SqliteStore {
              UNION ALL
              SELECT 1, id, wave_id, project_slug, external_project_id FROM projects
              UNION ALL
-             SELECT 2, id, project_id, issue_identifier, external_issue_id FROM tasks
+             SELECT 2, id, project_id, NULL, external_issue_id FROM tasks
              WHERE id<>repository_id AND short_name IS NULL
              ORDER BY kind",
         )?;
-        let rows = statement.query_map([], |row| {
-            let kind = match row.get::<_, u8>(0)? {
-                0 => "wave",
-                1 => "project",
-                2 => "task",
+        let identifiers = children::TaskIdentifiers::read(&conn)?;
+        let rows = statement.query_and_then([], |row| {
+            let work: WorkId = row.get(1)?;
+            let (kind, subject) = match row.get::<_, u8>(0)? {
+                0 => ("wave", row.get(3)?),
+                1 => ("project", row.get(3)?),
+                2 => (
+                    "task",
+                    identifiers
+                        .short(&TaskId::from_raw(work.as_str()))
+                        .ok_or(StoreError::NotFound)?,
+                ),
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };
             Ok(WorkIdentity {
-                work: row.get(1)?,
+                work,
                 parent: row.get(2)?,
                 kind,
-                subject: row.get(3)?,
+                subject,
                 external_id: row.get(4)?,
             })
         })?;
-        let mut identities = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        for identity in &mut identities {
-            if identity.kind == "task" {
-                let id = TaskId::from_raw(identity.work.as_str());
-                identity.subject =
-                    children::short_task_id(&conn, &id)?.ok_or(StoreError::NotFound)?;
-            }
-        }
-        Ok(identities)
+        rows.collect()
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1709,7 +1708,7 @@ mod fixture_tests {
              INSERT INTO waves VALUES ('00000000-0000-0000-0000-000000000001', 'product', 1, NULL);
              INSERT INTO projects VALUES ('proj_00000000000040008000000000000002', '00000000-0000-0000-0000-000000000001', 'desktop', 'linear-project', 2);
              INSERT INTO tasks VALUES ('task_00000000000040008000000000000003', 'proj_00000000000040008000000000000002', 'LOO-293', 'linear-issue', 3, 'root', NULL);
-             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, 'lf-abcdef10000000000000000000000001', NULL, 4, 'root', NULL);",
+             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, NULL, NULL, 4, 'root', NULL);",
         ).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let reference = crate::test_fixture::open(&directory.path().join("reference.db")).unwrap();

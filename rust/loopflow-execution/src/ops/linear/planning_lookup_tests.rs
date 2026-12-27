@@ -762,7 +762,7 @@ async fn provider_revisions_and_change_receipts_converge_without_execution() {
                 .unwrap();
             let mut uncached = original;
             uncached.item.id = "issue-2".into();
-            uncached.item.identifier = "FIX-2".into();
+            uncached.item.identifier = Some("FIX-2".into());
             fixture
                 .store
                 .seed_issue(&scope, "linear", uncached, None)
@@ -1244,7 +1244,7 @@ async fn delayed_absence_preserves_a_newer_accepted_task() {
                 .await
                 .unwrap();
             confirmed.item.revision = Some("2026-10-05T12:00:00Z".into());
-            confirmed.item.identifier = "FIX-2".into();
+            confirmed.item.identifier = Some("FIX-2".into());
             let (inspection, ()) = tokio::join!(
                 inspect_task_planning_async(&repo, "FIX-1", LinearRefresh::Force),
                 async {
@@ -1265,8 +1265,12 @@ async fn delayed_absence_preserves_a_newer_accepted_task() {
                 .unwrap();
             assert_eq!(stored.state, crate::store::PlanningState::Available);
             assert_eq!(
-                fixture.retained_task(&repo, "issue-1").item.identifier,
-                "FIX-2"
+                fixture
+                    .retained_task(&repo, "issue-1")
+                    .item
+                    .identifier
+                    .as_deref(),
+                Some("FIX-2")
             );
             let inspection = inspection.unwrap();
             assert!(

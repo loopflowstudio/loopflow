@@ -197,7 +197,7 @@ struct ChatTurnDiffFile: View {
             TextField("Note for your next message", text: $comments.draft, axis: .vertical)
                 .font(Typography.text)
             HStack {
-                Button("Pin note") { comments.add(anchor: selection.excerpt(in: file)) }
+                Button("Pin note") { comments.pin(in: file) }
                     .disabled(comments.draft.allSatisfy(\.isWhitespace))
                 Button("Cancel") { comments.selection = nil }
             }

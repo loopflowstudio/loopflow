@@ -507,13 +507,20 @@ workflow alongside it.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
-    line, Shift-click the end of the range, then choose **Pin note**.
-    Draft and pinned notes tint the range in both Changes and Chat when they
-    show the same snapshot. Changed words stay highlighted, and long lines
-    scroll horizontally and copy in full. The grey cursor
-    marks your place across **Whole file** and **Back to diff**. Choose a
-    Machine for Work on several Machines. Changes needs a bound Work and cannot
-    distinguish two of its active Workspaces on the same Machine.
+    line, Shift-click the end of the range, write a note, and choose **Pin note**.
+    Draft and pinned notes tint matching lines in Changes and Chat. Changes
+    also shows the tint for notes the Machine saves from any open Session of
+    this Work. The note text and time stay in Chat. Failed or unconfirmed
+    messages leave no tint. **Dismiss** on the receipt or relaunching Desktop
+    clears the sent tint.
+
+    After **Refresh changes**, pinned and sent tints follow lines that moved
+    and clear if the lines were rewritten or their new location is ambiguous.
+    Changed words stay highlighted, and long lines scroll horizontally and copy
+    in full. The grey cursor marks your place across **Whole file** and **Back
+    to diff**. Choose a Machine for Work on several Machines. Changes needs a
+    bound Work and cannot distinguish two of its active Workspaces on the same
+    Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags

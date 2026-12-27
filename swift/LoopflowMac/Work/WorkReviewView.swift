@@ -19,7 +19,7 @@ struct WorkReviewView: View {
 
     var body: some View {
         let reach = store.machines.mapValues { $0.stateReach.isLive }
-        let pointers = Set(store.projection.reviewCheckpoints(in: work).map(\.id))
+        let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(store.machineName).formatted()
@@ -49,10 +49,10 @@ struct WorkReviewView: View {
         }
         .onChange(of: reach) { reload() }
         .onChange(of: store.localMachineId) { reload() }
-        .onChange(of: pointers) { reload() }
+        .onChange(of: Set(checkpoints.map(\.id))) { reload() }
         .task(id: request) { [request] in
             loading = true
-            let window = await store.review(work, after: request.after)
+            let window = await store.review(work, after: request.after, checkpoints: checkpoints)
             guard !Task.isCancelled else { return }
             review.apply(window, after: request.after)
             loading = false
@@ -143,7 +143,7 @@ struct WorkReviewView: View {
     private func linkedOwner(_ workspace: Workspace?, path: String) -> WorkId? {
         guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,
               !TaskFileInventory.compiledPages([path]).isEmpty,
-              owner == work || store.projection.ancestors(of: owner).contains(where: { $0.id == work }) else { return nil }
+              store.projection.includes(owner, under: work) else { return nil }
         return owner
     }
 

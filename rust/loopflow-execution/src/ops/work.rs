@@ -6,7 +6,8 @@ use std::path::Path;
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkSpend,
+    ReviewPageRow, SyncStatus, UnixSeconds, WorkAttendance, WorkDetail, WorkExecution,
+    WorkExecutionStatus, WorkList, WorkReview, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -26,8 +27,7 @@ pub fn review(
     address: &str,
     limit: Option<u32>,
     after: Option<&WorkId>,
-) -> anyhow::Result<Option<loopflow_model::contract::WorkReview>> {
-    use loopflow_model::contract::{ReviewPageRow, UnixSeconds};
+) -> anyhow::Result<Option<WorkReview>> {
     let Some(store) = work_reader()? else {
         return Ok(None);
     };

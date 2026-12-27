@@ -43,7 +43,7 @@ struct ReviewContents {
 }
 
 extension WorkStore {
-    func review(_ work: WorkId, after: WorkId?) async -> ReviewContents {
+    func review(_ work: WorkId, after: WorkId?, checkpoints: [ReviewPageItem]) async -> ReviewContents {
         let local = localMachineId
         let ids = machines.keys.sorted()
         let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in
@@ -66,7 +66,7 @@ extension WorkStore {
         }
         guard let primary = reports.first?.review else { return result }
         result.hasAnswer = true
-        result.pages = projection.reviewPages(work, reports: reports)
+        result.pages = reviewPages(replies, checkpoints: checkpoints)
         result.next = primary.landedNext
 
         // The primary Machine owns the window. Other Machines can supply
@@ -87,6 +87,30 @@ extension WorkStore {
         }
         return result
     }
+
+    private func reviewPages(_ replies: [String: WorkReview], checkpoints: [ReviewPageItem]) -> [ReviewPageItem] {
+        var pages: [ViewAddress.Target: ReviewPageItem] = [:]
+        for (machine, report) in replies {
+            for row in report.pages {
+                let item = ReviewPageItem(address: .init(workspace: row.workspaceId, machine: machine),
+                                          path: row.path, work: row.workId, title: row.workTitle,
+                                          branch: row.workspaceBranch, modified: row.modifiedAt, waiting: false)
+                pages[item.id] = item
+            }
+        }
+
+        // A checkpoint can name a page beyond the bounded scratch walk.
+        for pointer in checkpoints where replies[pointer.address.machine] != nil {
+            pages[pointer.id, default: pointer].waiting = true
+        }
+        return pages.values.sorted { a, b in
+            let first = a.modified?.rawValue ?? .min
+            let second = b.modified?.rawValue ?? .min
+            if first != second { return first > second }
+            return (a.path, a.address.machine, a.address.workspace.rawValue)
+                < (b.path, b.address.machine, b.address.workspace.rawValue)
+        }
+    }
 }
 
 extension WorkTreeProjection {
@@ -94,8 +118,8 @@ extension WorkTreeProjection {
         var pointers: [ReviewPageItem] = []
         for (id, reports) in states {
             for report in reports where report.cachedAt == nil && !report.value.checkpoints.isEmpty {
-                guard id == root || ancestors(of: id).contains(where: { $0.id == root }) else { continue }
-                let paths = report.value.checkpoints.filter { $0.answer == nil }.compactMap(\.pagePath)
+                let paths = report.value.checkpoints.compactMap { $0.answer == nil ? $0.pagePath : nil }
+                guard !paths.isEmpty, includes(id, under: root) else { continue }
                 for path in TaskFileInventory.compiledPages(paths) {
                     for workspace in report.value.workspaces where workspace.endedAt == nil {
                         pointers.append(ReviewPageItem(
@@ -106,30 +130,5 @@ extension WorkTreeProjection {
             }
         }
         return pointers
-    }
-
-    func reviewPages(_ root: WorkId, reports: [(String, WorkReview)]) -> [ReviewPageItem] {
-        var pages: [ViewAddress.Target: ReviewPageItem] = [:]
-        let machines = Set(reports.map(\.0))
-        for (machine, report) in reports {
-            for row in report.pages {
-                let item = ReviewPageItem(address: .init(workspace: row.workspaceId, machine: machine),
-                                          path: row.path, work: row.workId, title: row.workTitle,
-                                          branch: row.workspaceBranch, modified: row.modifiedAt, waiting: false)
-                pages[item.id] = item
-            }
-        }
-
-        // A checkpoint can name a page beyond the bounded scratch walk.
-        for pointer in reviewCheckpoints(in: root) where machines.contains(pointer.address.machine) {
-            pages[pointer.id, default: pointer].waiting = true
-        }
-        return pages.values.sorted { a, b in
-            let first = a.modified?.rawValue ?? .min
-            let second = b.modified?.rawValue ?? .min
-            if first != second { return first > second }
-            return (a.path, a.address.machine, a.address.workspace.rawValue)
-                < (b.path, b.address.machine, b.address.workspace.rawValue)
-        }
     }
 }

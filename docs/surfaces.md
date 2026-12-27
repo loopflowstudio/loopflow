@@ -391,8 +391,9 @@ beside your conversation.
     - **Review pages** lists compiled HTML from `.lf/scratch` newest first.
       An amber dot marks an unanswered checkpoint. Pages open offline.
       Comments, choices and confirmed actions go to the page’s Task.
-    - **Landed** lists merged PRs newest first. **Show earlier** loads older
-      landings. Select a PR to read its summary and verification receipts
+    - **Landed** lists merged PRs for open Work first, then completed Work
+      by most recent completion, then undated Work. **Show earlier** loads
+      more. Select a PR to read its summary and verification receipts
       from the Machine that supplied it. If the summary is missing, Review
       shows the Work’s brief and checks the local Machine for receipts.
     - **File follow-up** files your note under the same parent or, if absent,

@@ -62,7 +62,8 @@ struct WorkReviewTests {
                 if after == cursor { return second }
                 return machine == local ? first : remote
             }
-            var review = await store.review(wave, after: nil)
+            let checkpoints = store.projection.reviewCheckpoints(in: wave)
+            var review = await store.review(wave, after: nil, checkpoints: checkpoints)
             #expect(review.pages.map(\.address.machine) == [peer, local])
             #expect(review.pages.map(\.waiting) == [false, true])
             #expect(review.selection(.review, wide: false) == nil)
@@ -76,7 +77,7 @@ struct WorkReviewTests {
             #expect(item.mergeCommit == "abc")
             #expect(item.followUps == first.followUps)
             #expect(review.next == cursor)
-            review.apply(await store.review(wave, after: cursor), after: cursor)
+            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), after: cursor)
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
@@ -97,14 +98,15 @@ struct WorkReviewTests {
                 if machine == peer { throw RegistryQueryError("Unavailable") }
                 return first
             }
-            var partial = await store.review(repository, after: nil)
+            let checkpoints = store.projection.reviewCheckpoints(in: repository)
+            var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(partial.unavailableMachines == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
             #expect(partial.landed.map(\.row) == first.landed)
             #expect(partial.landed.first?.proofMachine == local)
             await transport.disconnect(local)
             try await awaitWorkChange { !store.isLive(local) }
-            let failure = await store.review(repository, after: nil)
+            let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
             partial.apply(failure, after: nil)
             #expect(Set(partial.unavailableMachines) == [peer, local])
@@ -127,8 +129,7 @@ struct WorkReviewTests {
                 #expect(read == expected)
                 throw RegistryQueryError("Remote page unavailable")
             }
-            let window = Self.reviewWindow(store, deck: WorkSessionDeckStore(query: query), width: 920)
-            let host = try #require(window.contentView)
+            let (window, host) = Self.reviewWindow(store, deck: WorkSessionDeckStore(query: query), width: 920)
             defer { window.contentView = nil }
             try await host.waitForAX("Remote page unavailable")
             try await host.waitForAX("Review pages")
@@ -145,8 +146,7 @@ struct WorkReviewTests {
             let wave = try #require(sample.landed.first?.parentId)
             store.navigate(to: .init(place: .work(wave)))
             store.showCompanion(.review)
-            let window = Self.reviewWindow(store, deck: fixture.deck, width: 640)
-            let host = try #require(window.contentView)
+            let (window, host) = Self.reviewWindow(store, deck: fixture.deck, width: 640)
             defer { window.contentView = nil }
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
@@ -218,8 +218,7 @@ struct WorkReviewTests {
                 return machine == peer ? remote : local
             }
             store.navigate(to: .init(place: .work(wave), target: .review))
-            let window = Self.reviewWindow(store, deck: fixture.deck, width: 640)
-            let host = try #require(window.contentView)
+            let (window, host) = Self.reviewWindow(store, deck: fixture.deck, width: 640)
             defer { window.contentView = nil }
             try await host.pressAX("Show earlier")
             try await host.pressAX("Older landing")
@@ -263,12 +262,8 @@ struct WorkReviewTests {
         }
     }
 
-    private static func reviewWindow(_ store: WorkStore, deck: WorkSessionDeckStore, width: CGFloat) -> NSWindow {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: 720),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas, deck: deck))
-        return window
+    private static func reviewWindow(_ store: WorkStore, deck: WorkSessionDeckStore, width: CGFloat) -> (NSWindow, NSView) {
+        CompanionFixture.mount(WorkDetailView(store: store, selection: store.canvas, deck: deck), width: width, height: 720)
     }
 
     private typealias Fields = [String: Any]

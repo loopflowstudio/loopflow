@@ -65,14 +65,14 @@ pub(crate) fn is_compiled_page(path: &Path) -> bool {
 }
 
 pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
-    let (paths, _) = paths(root)?;
+    let (files, _) = relative_files(root)?;
     let mut pages = Vec::new();
-    for path in paths
-        .into_iter()
-        .filter(|path| is_compiled_page(Path::new(path)))
-    {
+    for file in files.into_iter().filter(|file| is_compiled_page(file)) {
+        let path = Path::new(DIRECTORY).join(file);
         match fs::symlink_metadata(root.join(&path)) {
-            Ok(meta) if meta.is_file() => pages.push((path, meta.mtime())),
+            Ok(meta) if meta.is_file() => {
+                pages.push((path.to_string_lossy().into_owned(), meta.mtime()))
+            }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),

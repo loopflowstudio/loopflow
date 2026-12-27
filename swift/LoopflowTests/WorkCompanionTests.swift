@@ -32,11 +32,8 @@ struct WorkCompanionTests {
                                                      path: Fixture.path, line: 3))
             let log = CheckoutReadLog()
             let query = Fixture.query { await log.append($0) }
-            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-            let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = host
+            let view = WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
+            let (window, host) = Fixture.mount(view, width: 644, height: 670)
             defer { window.contentView = nil }
             try await host.waitForAX("Sources")
             let listing = ServedRead.workspaceFilesLs(remote.value.id, machine: remote.machine,
@@ -133,10 +130,7 @@ struct WorkCompanionTests {
             let target = ViewAddress.Target.changes(machineId: checkout.machine, turn: .init(before: "aaa", after: "bbb"))
             store.navigate(to: .init(place: place, target: target))
             let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
-            let frame = NSRect(x: 0, y: 0, width: 500, height: 650)
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: view)
-            window.contentView = host
+            let (window, host) = Fixture.mount(view, width: 500, height: 650)
             defer { window.contentView = nil }
             var calls: [ServedRead] = []
             window.layoutIfNeeded()
@@ -156,10 +150,9 @@ struct WorkCompanionTests {
         let query = Fixture.query { try await outage.read($0) }
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
-            let window = mount(WorkFilesView(store: store, companion: WorkCompanionStore(),
-                                             files: files, query: query, bound: false))
+            let view = WorkFilesView(store: store, companion: WorkCompanionStore(), files: files, query: query, bound: false)
+            let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             try await host.waitForAX("README.md")
             await outage.fail(.folder)
             try await host.pressAX("Show more")
@@ -189,9 +182,9 @@ struct WorkCompanionTests {
             let outage = CheckoutOutage()
             let query = Fixture.query { try await outage.read($0) }
             store.navigate(to: .init(place: place, target: .changes(machineId: machine)))
-            let window = mount(WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
+            let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             let line = "func reconnect(to machine: Machine) async throws -> Connection {"
             try await host.waitForAX(line)
             await outage.fail(.patch)
@@ -220,9 +213,8 @@ struct WorkCompanionTests {
             let query = Fixture.query { try await outage.read($0) }
             store.navigate(to: .init(place: place, target: .changes(machineId: checkout.machine)))
             let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
-            let window = mount(view)
+            let (window, host) = Fixture.mount(view)
             defer { window.contentView = nil }
-            let host = try #require(window.contentView)
             let line = "func reconnect(to machine: Machine) async throws -> Connection {"
             try await host.waitForAX(line)
             await outage.fail(.patch)
@@ -266,9 +258,8 @@ struct WorkCompanionTests {
                 }
             }
         }
-        let window = mount(Reader(query: query, files: files))
+        let (window, host) = Fixture.mount(Reader(query: query, files: files))
         defer { window.contentView = nil }
-        let host = try #require(window.contentView)
         try await host.waitForAX("Rendered review")
         await outage.fail(.file)
         try await host.pressAX("Reload")
@@ -280,14 +271,6 @@ struct WorkCompanionTests {
             window.layoutIfNeeded()
             return host.axElement("Page unavailable") == nil && host.axElement("Rendered review") != nil
         }
-    }
-
-    private func mount(_ view: some View) -> NSWindow {
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 650, height: 760),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: view)
-        return window
     }
 
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
@@ -311,10 +294,9 @@ struct WorkCompanionTests {
             default: throw RegistryQueryError("Unexpected history read \(read)")
             }
         })
-        let window = mount(WorkflowHistory(query: query, work: Fixture.work,
+        let (window, host) = Fixture.mount(WorkflowHistory(query: query, work: Fixture.work,
             machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
         defer { window.contentView = nil }
-        let host = try #require(window.contentView)
         try await host.waitForAX("Previous run")
         await outage.fail(.history)
         try await host.pressAX("Show more")
@@ -390,6 +372,15 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
+    @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: view)
+        window.contentView = host
+        return (window, host)
+    }
+
     static let earlierRuns = ReadOutput("""
         {"entries":[{"run_id":"run_00000000000000000000000000000002","state":"ended","sentence":"The one-off Flow finished."}],"next":null}
         """)

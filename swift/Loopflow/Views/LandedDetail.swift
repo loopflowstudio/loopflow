@@ -4,14 +4,18 @@ import SwiftUI
 public struct FollowUpSubmission: Sendable {
     public let id: String
     public let parent: WorkId
-    public let write: ServedWrite
+    private let title: String?
+    private let request: String
     let follows: WorkFollows
+
+    public var write: ServedWrite {
+        .workCreate(creationID: id, parent: parent, title: title, request: request,
+                    flow: nil, session: nil, run: follows.kind == .revert, follows: follows)
+    }
 
     init?(item: ReviewLanding, kind: FollowUpKind, note: String, id: String) {
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let row = item.row
-        let title: String?
-        let request: String
         switch kind {
         case .followUp:
             guard !note.isEmpty else { return nil }
@@ -32,8 +36,6 @@ public struct FollowUpSubmission: Sendable {
         self.id = id
         parent = row.parentId ?? row.repositoryId
         follows = WorkFollows(workId: row.workId, kind: kind)
-        write = .workCreate(creationID: id, parent: parent, title: title,
-                            request: request, flow: nil, session: nil, run: kind == .revert, follows: follows)
     }
 }
 

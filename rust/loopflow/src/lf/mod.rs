@@ -2093,7 +2093,7 @@ pub struct TaskListArgs {
 }
 
 const WORK_GROUPS: &[(&str, &[&str])] = &[
-    ("Inspect", &["ls", "show", "diff", "wait"]),
+    ("Inspect", &["ls", "show", "review", "diff", "wait"]),
     ("Create & edit", &["create", "update", "link"]),
     ("Lifecycle", &["complete", "reopen", "abandon"]),
     (
@@ -2101,6 +2101,43 @@ const WORK_GROUPS: &[(&str, &[&str])] = &[
         &["attend", "unattend", "claim", "unassign", "move"],
     ),
 ];
+
+// Compile-time check: adding a TaskCommand variant fails compilation right next
+// to WORK_GROUPS so public subcommands are registered before CI runs
+// navigation::work_groups_cover_public_commands_once.
+const _: fn(&TaskCommand) = |cmd| match cmd {
+    // Public commands — keep in sync with WORK_GROUPS above.
+    TaskCommand::List(_)
+    | TaskCommand::Show { .. }
+    | TaskCommand::Review { .. }
+    | TaskCommand::Diff { .. }
+    | TaskCommand::Wait { .. }
+    | TaskCommand::Create(_)
+    | TaskCommand::Update { .. }
+    | TaskCommand::Link { .. }
+    | TaskCommand::Complete { .. }
+    | TaskCommand::Reopen { .. }
+    | TaskCommand::Abandon { .. }
+    | TaskCommand::Attend { .. }
+    | TaskCommand::Unattend { .. }
+    | TaskCommand::Claim { .. }
+    | TaskCommand::Unassign { .. }
+    | TaskCommand::Move { .. } => {}
+    // Hidden or internal commands.
+    TaskCommand::SyncStatus {}
+    | TaskCommand::Detail { .. }
+    | TaskCommand::ClosedTasks { .. }
+    | TaskCommand::Pane { .. }
+    | TaskCommand::Checkout { .. }
+    | TaskCommand::Reply(_)
+    | TaskCommand::Admit { .. }
+    | TaskCommand::Run(_)
+    | TaskCommand::Location { .. }
+    | TaskCommand::Status { .. }
+    | TaskCommand::Pause { .. }
+    | TaskCommand::PauseRun { .. }
+    | TaskCommand::Interrupt { .. } => {}
+};
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {

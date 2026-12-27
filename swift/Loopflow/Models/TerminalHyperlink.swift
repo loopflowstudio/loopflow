@@ -13,6 +13,54 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case externalScheme(URL)
     case refused(String)
 
+    /// Only a fragment on the current document stays in WebKit.
+    public init?(pageLink url: URL, from path: String, in document: URL) {
+        let target = url.absoluteString
+        guard let decoded = target.removingPercentEncoding, !Self.hasUnsafeCharacters(decoded) else {
+            self = .refused("Invalid link.")
+            return
+        }
+        let blank = document.absoluteString == "about:blank"
+        if target.hasPrefix(document.absoluteString + "#") || target.hasPrefix("#")
+            || (blank && target.hasPrefix("about:blank%23")) { return nil }
+
+        // WebKit adds about:/ to relative links after a jump on about:blank.
+        let aboutPath = blank && target.hasPrefix("about:/") && !target.hasPrefix("about://")
+        guard aboutPath || url.scheme == nil || url.isFileURL else {
+            self.init(url: url)
+            return
+        }
+        let fileTarget = aboutPath ? String(target.dropFirst("about:/".count)) : target
+        guard var parts = URLComponents(string: fileTarget), !parts.path.isEmpty, parts.query == nil,
+              !aboutPath || parts.scheme == nil else {
+            self = .refused("Invalid file link.")
+            return
+        }
+        // Other pages' view state (e.g. #topic:7) isn't a source line.
+        if parts.fragment?.hasPrefix("L") != true { parts.fragment = nil }
+        guard let fileURL = parts.url else {
+            self = .refused("Invalid link.")
+            return
+        }
+        let link = Self(url: fileURL)
+        guard case .file(let file) = link, file.host == nil else {
+            self = link
+            return
+        }
+        let suffix: String
+        if !file.path.hasPrefix("/") {
+            suffix = file.path
+        } else if document.isFileURL, url.isFileURL,
+                  let local = checkoutRelativePath(file.path, in: document.deletingLastPathComponent().path) {
+            suffix = local
+        } else {
+            self = link
+            return
+        }
+        let directory = (path as NSString).deletingLastPathComponent
+        self.init(path: directory.isEmpty ? suffix : directory + "/" + suffix, line: file.line)
+    }
+
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.
     public init(url: URL) {
         if url.scheme != nil {

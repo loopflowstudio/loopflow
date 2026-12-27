@@ -21,6 +21,10 @@ public struct MobileLinks {
         self.leave = leave
     }
 
+    public func withFiles(_ files: Files) -> Self {
+        Self(notices: notices, files: files, openWork: openWork, leave: leave)
+    }
+
     public func open(_ link: TerminalHyperlink) {
         switch link {
         case .file(let file):

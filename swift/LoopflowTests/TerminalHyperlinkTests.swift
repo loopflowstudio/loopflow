@@ -65,6 +65,59 @@ struct TerminalHyperlinkTests {
         #expect(TerminalHyperlink(url: url).refusal != nil)
     }
 
+    @Test(arguments: [
+        ("about:blank", "about:blank%23end"),
+        ("about:blank", "about:blank#end"),
+        ("file:///co/page.html", "file:///co/page.html#end"),
+    ])
+    func onlyPageAnchorsStayInWebKit(_ base: String, _ target: String) throws {
+        let document = try #require(URL(string: base))
+        let url = try #require(URL(string: target))
+        #expect(TerminalHyperlink(pageLink: url, from: "page.html", in: document) == nil)
+    }
+
+    @Test(arguments: [
+        ("file:///co/.lf/scratch/tech-map.html", "file:///co/.lf/scratch/tech-topics.html#topic:7"),
+        ("about:blank", "tech-topics.html#topic:7"),
+        ("about:blank", "about:/tech-topics.html#topic:7"),
+    ])
+    func siblingPagesResolveBesideThePageOnEveryHost(_ base: String, _ target: String) throws {
+        let document = try #require(URL(string: base))
+        let url = try #require(URL(string: target))
+        let link = TerminalHyperlink(pageLink: url, from: ".lf/scratch/tech-map.html", in: document)
+        #expect(link == .file(.init(path: ".lf/scratch/tech-topics.html", host: nil, line: nil)))
+    }
+
+    @Test(arguments: ["sub/a%20b.rs#L3", "about:/sub/a%20b.rs#L3"])
+    func pageFilesKeepTheirLineAcrossAnchorJumps(_ target: String) throws {
+        let url = try #require(URL(string: target))
+        let document = try #require(URL(string: "about:blank"))
+        let link = TerminalHyperlink(pageLink: url, from: "dir/index.html", in: document)
+        #expect(link == .file(.init(path: "dir/sub/a b.rs", host: nil, line: 3)))
+    }
+
+    @Test(arguments: [
+        "https://user@example.com", "https://example.com/#end", "mailto:team@example.com",
+        "loopflow://open/task/LOO-1", "slack://x", "data:text/plain,hello", "file:///co/other.rs#L3",
+        "../outside.rs", "sub/%2e%2e/file.rs", "notes.txt#L0", "about:blanket%23end",
+    ])
+    func pageLinksKeepTheSharedChecks(_ target: String) throws {
+        let url = try #require(URL(string: target))
+        let document = try #require(URL(string: "about:blank"))
+        #expect(TerminalHyperlink(pageLink: url, from: "dir/page.html", in: document) == TerminalHyperlink(url: url))
+    }
+
+    @Test(arguments: [
+        "about:/https://example.com", "file://user@host/file.md#topic:7", "file:///co/file.md?query#topic:7",
+        "page.html#%E2%80%AE", "about:/sub/%2e%2e/file.rs", "//host/file.md",
+    ])
+    func pageResolutionCannotTurnInvalidPathsIntoLinks(_ target: String) throws {
+        let url = try #require(URL(string: target))
+        let document = try #require(URL(string: "about:blank"))
+        let link = TerminalHyperlink(pageLink: url, from: "dir/page.html", in: document)
+        #expect(link?.refusal != nil)
+    }
+
     @Test func printedPathsStayLiteralAndUseTheSameFileChecks() {
         #expect(TerminalHyperlink(path: "src/a%20b.rs", line: 8) == TerminalHyperlink(target: "src/a%20b.rs:8"))
         for path in ["src/../x", "src/fi\0le", "src/\u{202e}file"] {

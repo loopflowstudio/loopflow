@@ -21,3 +21,51 @@ public enum ReviewPageRules {
         return result
     }
 }
+
+/// Preserve the authored path before WebKit normalizes ../, rewrites absolute
+/// paths on about:blank, or discards file: and javascript: clicks altogether.
+@MainActor
+public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
+    private let path: String
+    public let document: URL
+    public var openLink: @MainActor (TerminalHyperlink) -> Void
+
+    public init(path: String, baseURL: URL?, openLink: @escaping @MainActor (TerminalHyperlink) -> Void) {
+        self.path = path
+        document = baseURL ?? URL(string: "about:blank")!
+        self.openLink = openLink
+    }
+
+    public func install(in controller: WKUserContentController) {
+        controller.add(self, contentWorld: .defaultClient, name: "reviewLink")
+        controller.addUserScript(WKUserScript(source: #"""
+        window.addEventListener("click", event => {
+            if (event.defaultPrevented) return;
+            const link = event.composedPath().find(node => node.matches?.("a[href], area[href]"));
+            if (!link) return;
+            const href = link.getAttribute("href").trim();
+            if (href.startsWith("#")) return;
+            if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^(file|javascript):/i.test(href)) return;
+            if (href.includes("#") && typeof link.href === "string" &&
+                link.href.split("#")[0] === location.href.split("#")[0]) return;
+            event.preventDefault();
+            window.webkit.messageHandlers.reviewLink.postMessage(href);
+        });
+        """#, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
+
+    public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let href = message.body as? String else { return }
+        _ = activate(URL(string: href))
+    }
+
+    public func activate(_ url: URL?) -> WKNavigationActionPolicy {
+        guard let url else {
+            openLink(.refused("Invalid link."))
+            return .cancel
+        }
+        guard let link = TerminalHyperlink(pageLink: url, from: path, in: document) else { return .allow }
+        openLink(link)
+        return .cancel
+    }
+}

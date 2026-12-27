@@ -73,6 +73,27 @@ struct SessionLinksTests {
         #expect(sheet.pages == [.fileReference(path: "README.md", line: 8), .fileReference(path: "src/parser.rs", line: 12)])
     }
 
+    @MainActor @Test func retainedPagesOnlyChangeFileHandling() throws {
+        let notices = NoticeCenter()
+        let sheet = MobileSheetStack()
+        var opened: [URL] = []
+        var work: URL?
+        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
+                                openWork: { work = $0 }, leave: { opened.append($0) })
+        let retained = links.withFiles(.unavailable(ReviewLanding.filesUnavailable))
+        retained.open(.init(target: "/co/file.txt"))
+        #expect(sheet.pages.isEmpty)
+        #expect(notices.current?.text == ReviewLanding.filesUnavailable)
+        let deepLink = try #require(URL(string: "loopflow://open/task/LOO-1"))
+        retained.open(.init(url: deepLink))
+        #expect(work == deepLink)
+        let web = try #require(URL(string: "https://example.com"))
+        retained.open(.init(url: web))
+        #expect(opened.isEmpty)
+        notices.current?.action?.perform()
+        #expect(opened == [web])
+    }
+
     @MainActor @Test(arguments: ["No Workspace yet.", "Choose Open Work to view files."])
     func unavailableFilesExplainWhereToGo(_ reason: String) {
         let notices = NoticeCenter()

@@ -50,7 +50,7 @@ Editorial warmth and developer minimalism share one instrument by owning distinc
 
 | Content | Bundled Typeface | Exact Uses |
 |---|---|---|
-| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Full-width reading pages, About, Licenses and the website use `title`. Only Repository names in the Desktop sidebar use `place`. The active Work title appears once in `WindowHeader` in Atkinson `headerTitle`. The docked `Brief` opens with a `MetaLine`. Keep serif out of companion panes, Portfolio, empty states, errors and prompts. |
+| **Editorial title** | `Old Standard TT` (`OldStandardTT-Regular`) | Full-width reading pages, About, Licenses and the website use `title`. Only Repository names in the Desktop sidebar use `repository`. The active Work title appears once in `WindowHeader` in Atkinson `headerTitle`. The docked `Brief` opens with a `MetaLine`. Keep serif out of companion panes, **All repositories** / **All Work** tables, empty states, errors and prompts. |
 | **Interface & counts** | `Atkinson Hyperlegible Next` (Regular `400` / SemiBold `600`) | Every Loopflow label, heading, state sentence, button, `StateView` title, and UI count. Numeric counts and aligned columns apply `.monospacedDigit()` (Atkinson defaults to proportional figures; `.monospacedDigit()` equalizes digit advances on both macOS and iOS). |
 | **Machine bytes** | `Spline Sans Mono` (Regular `400` / Bold `700`) | Terminal-pasteable bytes only: paths, IDs, SHAs, commands, diffs, code, terminal cells, and verbatim machine errors. |
 
@@ -104,7 +104,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 | Step | Size | Face | Uses |
 |---|---|---|---|
 | `title` | 26 pt | `Old Standard TT` (`.serif(.title)`) | Standalone/full-canvas editorial views only (`emphasisInk`, intrinsic multiline height, ligatures off, `-3%` tracking) |
-| `place` | 17 pt | `Old Standard TT` (`.serif(.place)`) | Repository titles in `PlaceRow` only (`text` ink, ligatures off, `-3%` tracking) |
+| `repository` | 17 pt | `Old Standard TT` (`.serif(.repository)`) | Repository titles in `RepositoryRow` only (`text` ink, ligatures off, `-3%` tracking) |
 | `lede` | 17 pt | `Atkinson 600` | Markdown H1, New Work prompt, `StateView` title |
 | `heading` | 15 pt | `Atkinson 600` (`-1%` tracking) | Markdown H2, sheet title |
 | `headerTitle` | 14.5 pt | `Atkinson 600` (`-1.5%` tracking) | Active Work title in the `32 pt` `WindowHeader` (`text` ink) |
@@ -147,10 +147,10 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 - **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
 - **`RowChrome`** shares hover, selection fill, corner clipping and keyboard focus across a row’s primary button and independent controls. Selection never adds a stripe or changes weight.
-- **`PlaceRow`** pairs a `MonogramTile` and `SerifStep.place` title with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
-- **`InitiativeRow`** pairs the branch’s strongest `StatusDot` with a `textStrong` title on `desk`. The optional second line shows nonzero counts and the remote Machine. Inset the hairline between Waves to the title. Scope into Waves without disclosure triangles.
-- **`TreeRow`** uses `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]`. Parent and leaf titles both use `palette.text`.
-- **`CrewDrawer`** puts a `1 pt` hairline above a one-row summary. Expand to show up to five rows before scrolling. Hide when empty.
+- **`RepositoryRow`** pairs a `MonogramTile` and `SerifStep.repository` title with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
+- **`WorkSummaryRow`** pairs the branch’s strongest `StatusDot` with a `textStrong` title on `desk` for direct parents beneath a repository at **All repositories**. The optional second line shows nonzero counts and the remote Machine. Inset the hairline between consecutive rows to the title; rows at the root index scope in without disclosure triangles.
+- **`WorkRow`** uses `[indent 12/level][disclosure 16][mark 8][title][facts][hover/focus actions]`. Parents with open children (`parent: true`) use `Typography.textStrong` in `palette.text`; leaves use `Typography.text` in `palette.text`.
+- **`AgentsDrawer`** puts a `1 pt` hairline above a one-row summary (`Agents`) with `AgentRow` items. Expand to show up to five rows before scrolling. Hide when empty.
 - **`UsageButterfly`** mirrors token counts across one baseline. Heights are `176 pt` (full), `40 pt` (card) and `16 pt` (spark, without ticks or hover). Unmetered buckets stay blank.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.
 - **`Composer`:** Scoped `72–76 pt` resting footer (`+`/attach icon, trailing model switcher, `Steer | Queue`, accent `arrow.up` send button), unmounted under TUI.
@@ -158,9 +158,9 @@ Signals render inside the declared slot of the smallest scope containing their c
 
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
-- **`MonogramTile`:** `18×18 pt` neutral one-letter tile (`surfaceElement`, `CornerRadius.control`, `Typography.meta.bold()`) shared by `ScopeHeader` and `PlaceRow`.
-- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a `MonogramTile` for Repositories. The whole row opens the picker. Show the scope Work's `StatusDot` and apply `selectionFill` when that Work is open.
-- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
+- **`MonogramTile`:** `18×18 pt` neutral one-letter tile (`surfaceElement`, `CornerRadius.control`, `Typography.meta.bold()`) shared by `ScopeHeader` and `RepositoryRow`.
+- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a `MonogramTile` for Repositories. The whole row opens the picker. Show the scope Work's `StatusDot` and apply `selectionFill` when that Work—or **All repositories** at the root—is open.
+- **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Review` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
@@ -170,7 +170,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
 
 The chroma check samples rendered Work header and sidebar pixels at both **All
-repositories** (`PlaceRow` + `InitiativeRow`) and **Wave scope** (leaf `TreeRow`)
+repositories** (`RepositoryRow` + `WorkSummaryRow`) and a scoped **Work** outline (`WorkRow`)
 in Loopflow Dark, Loopflow Light, and Terracotta. Its neutral range comes from
 each theme's ground, ink, and fills. The check excludes individual semantic
 marks with a one-device-pixel margin (ignoring zero-size anchors from dropped
@@ -188,7 +188,7 @@ count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
 | Stage focus lift, mode cross-fade | `160 ms` ease-in-out | Exits at `120 ms`. Never animates frame or terminal geometry. |
 | Keyboard-initiated navigation | Instant (`0 ms`) | `⌘K`, `⌃Tab`, pane/mode focus, Next Waiting respond immediately. |
 | Popover / Palette entrance | `120 ms` ease-out (`0.98 → 1.0` scale) | Sheets never bounce. |
-| Split seams, pane frames & `CrewDrawer` | Never animate geometry | Instant snap (`0 ms`) so Ghostty TUI resizes in one pass; color/opacity animate only. |
+| Split seams, pane frames & `AgentsDrawer` | Never animate geometry | Instant snap (`0 ms`) so Ghostty TUI resizes in one pass; color/opacity animate only. |
 | Loading indicator | Silent for `180 ms` | Avoids flash on fast local reads. |
 
 - **Haptics:** On Mac, play `MacHaptics.seamSnap` (`.alignment`) only when a dragged split seam hits a snap point — never on routine pane focus changes. `Reduce Motion` zeroes all animations and Mac haptics.
@@ -258,7 +258,7 @@ Every rule below holds on Desktop and Mobile. `DesignDisciplineTests` enforces t
 - Unframed panes or bare text placed directly on `desk`.
 - Small tracked uppercase labels/kickers (only acronyms use caps).
 - Monospace for prose, titles, links, captions, UI counts, or buttons.
-- Serif on `Portfolio`, `StateView`, empty states, errors, or product prompts.
+- Serif on **All repositories** / **All Work** tables, `StateView`, empty states, errors, or product prompts.
 - Leading-edge stripes of any kind, decorative chips and pills, or tinted Working dots in the Work index.
 - Hand-built HTML/SVG drawings of the product or "coming soon" over a drawing.
 - Duplicate components doing the same job across platforms.

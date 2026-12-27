@@ -197,6 +197,7 @@ struct MobileDeckView: View {
                      scope: level, active: deck.task?.id,
                      agentsExpanded: Binding(get: { level == scope && deck.agentsExpanded },
                                              set: { deck.agentsExpanded = $0 }),
+                     agentsJump: level == nil ? deck.agentsJump : 0,
                      stepIn: { scope = $0 })
     }
 
@@ -313,7 +314,7 @@ struct MobileDeckView: View {
 
     private func showAgents() {
         show(scope: nil)
-        deck.agentsExpanded = true
+        deck.jumpToAgents()
     }
 
     private func show(scope: WorkId?) {

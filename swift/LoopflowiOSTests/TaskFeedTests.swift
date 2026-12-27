@@ -101,6 +101,17 @@ actor HeldServer: ServerCarrier {
         self.executions = executions
     }
 
+    func addTasks(_ count: Int, working: Bool = true) {
+        for _ in 0..<count {
+            let number = works.count + 1
+            works.append(Self.work(Self.task(number), parent: Self.repository, title: "Review change \(number)",
+                                   owner: machineID))
+            executions.append(Self.execution(number, status: working ? "working" : "idle",
+                                             session: "session_fixture_\(number)", workspace: nil,
+                                             sentence: working ? "Running checks." : "Idle."))
+        }
+    }
+
     func nestWork(quiet: Bool = false) {
         let project = "project_flow"
         let parent = Self.task(5)
@@ -783,7 +794,8 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
-                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
+                                open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false),
+                                agentsJump: 0, stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 
@@ -799,7 +811,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(parent.context, "Waiting for approval.")
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, scope: WorkId("project_flow"), active: nil,
-                                agentsExpanded: .constant(false), stepIn: { _ in })
+                                agentsExpanded: .constant(false), agentsJump: 0, stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
         XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
     }

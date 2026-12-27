@@ -264,7 +264,9 @@ struct TaskListView: View {
     let scope: WorkId?
     let active: String?
     @Binding var agentsExpanded: Bool
+    let agentsJump: Int
     let stepIn: (WorkId) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -303,39 +305,45 @@ struct TaskListView: View {
         let (visible, quiet) = grouped(shown.rows)
         let current = self.current
         let title = current?.displayName ?? "All repositories"
-        return List {
-            if !shown.agents.isEmpty {
-                AgentsGrid(agents: shown.agents, feed: feed, expanded: $agentsExpanded, active: active, open: open)
-            }
-            if !pending.isEmpty {
-                Section {
-                    ForEach(pending) { pendingRow($0) }
+        return ScrollViewReader { scroll in
+            List {
+                if !shown.agents.isEmpty {
+                    AgentsGrid(agents: shown.agents, feed: feed, expanded: $agentsExpanded, active: active, open: open)
                 }
-            }
-            Section {
-                ForEach(visible) { link($0) }
-                if !quiet.isEmpty {
-                    DisclosureGroup("\(quiet.count) without a conversation") {
-                        ForEach(quiet) { link($0) }
+                if !pending.isEmpty {
+                    Section {
+                        ForEach(pending) { pendingRow($0) }
                     }
-                    .font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
-                    .listRowBackground(theme.palette.stage)
                 }
-                if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
-                    emptyState(title)
+                Section {
+                    ForEach(visible) { link($0) }
+                    if !quiet.isEmpty {
+                        DisclosureGroup("\(quiet.count) without a conversation") {
+                            ForEach(quiet) { link($0) }
+                        }
+                        .font(Typography.meta)
+                        .foregroundStyle(theme.palette.textSecondary)
                         .listRowBackground(theme.palette.stage)
-                        .listRowSeparator(.hidden)
+                    }
+                    if pending.isEmpty && shown.rows.isEmpty && feed.loaded {
+                        emptyState(title)
+                            .listRowBackground(theme.palette.stage)
+                            .listRowSeparator(.hidden)
+                    }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(theme.palette.stage)
+            .overlay {
+                if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
+            }
+            .refreshable { await feed.refresh() }
+            .onChange(of: agentsJump) {
+                let target = shown.agents.agentJumpTarget(active: active, columns: AgentsGrid.columns(typeSize))
+                scroll.scrollTo(target, anchor: .center)
+            }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(theme.palette.stage)
-        .overlay {
-            if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
-        }
-        .refreshable { await feed.refresh() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $feed.search, prompt: "Search Work")

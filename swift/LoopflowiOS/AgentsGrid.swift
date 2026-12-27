@@ -18,6 +18,7 @@ struct AgentsGrid: View {
             Button { expanded.toggle() } label: {
                 AgentsHeading(facts: agents.agentStatusFacts, expanded: expanded)
             }
+            .id(AgentGridRow.heading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .listRowBackground(palette.stage)
             .listRowSeparator(expanded ? .hidden : .visible)
@@ -26,9 +27,13 @@ struct AgentsGrid: View {
         }
     }
 
+    static func columns(_ size: DynamicTypeSize) -> Int {
+        size.isAccessibilitySize ? 1 : 2
+    }
+
     private var tileRows: some View {
-        let columns = typeSize.isAccessibilitySize ? 1 : 2
-        return ForEach(Array(stride(from: 0, to: agents.count, by: columns)), id: \.self) { start in
+        let columns = Self.columns(typeSize)
+        return ForEach(Array(stride(from: 0, to: agents.count, by: columns)), id: \.agentGridRow) { start in
             let pair = agents[start...].prefix(columns)
             HStack(alignment: .top, spacing: Spacing.sm) {
                 ForEach(pair) { row in
@@ -45,6 +50,10 @@ struct AgentsGrid: View {
             .listRowSeparator(.hidden)
         }
     }
+}
+
+private extension Int {
+    var agentGridRow: AgentGridRow { .tiles(self) }
 }
 
 private struct AgentTile: View {

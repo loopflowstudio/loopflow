@@ -500,6 +500,120 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    func testAgentsJumpScrollsToActiveTile() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "scope")
+        defer { defaults.set(saved, forKey: "scope") }
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for (theme, size, index, name) in [
+            (ThemeDefinition.light, DynamicTypeSize.large, 17, "Light"),
+            (.dark, .large, 17, "Dark"),
+            (terracotta, .large, 17, "Terracotta"),
+            (.light, .large, 30, "last"),
+            (.dark, .accessibility3, 17, "large"),
+        ] {
+            defaults.set(HeldServer.repository, forKey: "scope")
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+            await server.addTasks(30)
+            let feed = TaskFeed(client: server.client())
+            defer { try? feed.forget() }
+            await feed.start()
+            try await Self.until { feed.loaded }
+            let agents = feed.shown(in: nil).agents
+            let active = try XCTUnwrap(agents.dropFirst(index).first)
+            let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+            root.deck.select(MobileTask(active))
+            let view = root.scene(theme).environment(\.dynamicTypeSize, size)
+            try await capture(view, name: "work-agents-jump-" + name) { window in
+                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
+                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+                try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
+                let workspace = try root.inspect().find(TaskWorkspaceView.self)
+                try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
+                try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
+                let list = try XCTUnwrap(window.firstView(UICollectionView.self))
+                let target = IndexPath(item: 1 + (size.isAccessibilitySize ? index : index / 2), section: 0)
+                try await Self.until { list.indexPathsForVisibleItems.contains(target) }
+                XCTAssertGreaterThan(list.contentOffset.y, 0)
+                let row = try XCTUnwrap(list.cellForItem(at: target))
+                let viewport = list.bounds.inset(by: list.adjustedContentInset)
+                XCTAssertTrue(viewport.contains(row.center))
+                if index < agents.count - 1 {
+                    XCTAssertEqual(row.center.y, viewport.midY, accuracy: row.bounds.height / 2)
+                }
+            }
+        }
+    }
+
+    func testOnlyASwitcherJumpScrollsTheFoldedRoot() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "scope")
+        defer { defaults.set(saved, forKey: "scope") }
+        defaults.removeObject(forKey: "scope")
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        await server.addTasks(30)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        let active = try XCTUnwrap(feed.shown(in: nil).agents.dropFirst(16).first)
+        root.deck.select(MobileTask(active))
+        root.deck.rest(on: .list)
+        try await capture(root.scene(.light), name: "work-agents-root") { window in
+            let list = try XCTUnwrap(window.firstView(UICollectionView.self))
+            let start = list.contentOffset.y
+            let target = IndexPath(item: 9, section: 0)
+            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
+            try await Self.until { list.numberOfItems(inSection: 0) > target.item }
+            XCTAssertEqual(list.contentOffset.y, start)
+            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
+            try await Self.until { list.numberOfItems(inSection: 0) == 1 }
+            XCTAssertEqual(list.contentOffset.y, start)
+            root.deck.jumpToAgents()
+            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
+            XCTAssertGreaterThan(list.contentOffset.y, start)
+        }
+    }
+
+    func testJumpWithoutAnActiveTileScrollsOnlyIfThereIsAnAgentsHeading() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "scope")
+        defer { defaults.set(saved, forKey: "scope") }
+        defaults.removeObject(forKey: "scope")
+        for working in [true, false] {
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+            if !working { await server.nestWork(quiet: true) }
+            await server.addTasks(30, working: working)
+            let feed = TaskFeed(client: server.client())
+            defer { try? feed.forget() }
+            feed.filter = working ? .working : .idle
+            await feed.start()
+            try await Self.until { feed.loaded }
+            XCTAssertEqual(feed.shown(in: nil).agents.isEmpty, !working)
+            let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+            let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(3))))
+            root.deck.select(MobileTask(idle))
+            XCTAssertEqual(root.deck.resting, .companion)
+            try await capture(root.scene(.light), name: working ? "work-agents-heading" : "work-no-agents") { window in
+                let list = try XCTUnwrap(window.firstView(UICollectionView.self))
+                let first = IndexPath(item: 0, section: 0)
+                list.setContentOffset(CGPoint(x: 0, y: 700), animated: false)
+                list.layoutIfNeeded()
+                XCTAssertFalse(list.indexPathsForVisibleItems.contains(first))
+                let offset = list.contentOffset.y
+                let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+                workspace.showAgents()
+                try await Self.until { abs(list.convert(list.bounds, to: window).midX - window.bounds.midX) < 1 }
+                if working {
+                    try await Self.until { list.indexPathsForVisibleItems.contains(first) }
+                } else {
+                    XCTAssertEqual(list.contentOffset.y, offset)
+                }
+            }
+        }
+    }
+
     func testParentStepsInAndAFilteredParentOpensItsWork() async throws {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
                                     openChildren: [0: 1], leadingRepository: ("studio", ["Release notes"]))
@@ -515,7 +629,8 @@ final class SessionChatTests: XCTestCase {
         var opened: MobileTask?
         var scope: WorkId?
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
-                                scope: repository, active: nil, agentsExpanded: .constant(false), stepIn: { scope = $0 })
+                                scope: repository, active: nil, agentsExpanded: .constant(false),
+                                agentsJump: 0, stepIn: { scope = $0 })
         let row = try XCTUnwrap(feed.row(project))
         try list.link(row).inspect().find(button: row.title).tap()
         XCTAssertEqual(scope, project)
@@ -530,7 +645,7 @@ final class SessionChatTests: XCTestCase {
         feed.filter = .working
         let live = try XCTUnwrap(feed.shown(in: nil).rows.first)
         let results = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { opened = $0 },
-                                   scope: nil, active: nil, agentsExpanded: .constant(false),
+                                   scope: nil, active: nil, agentsExpanded: .constant(false), agentsJump: 0,
                                    stepIn: { _ in XCTFail("A filtered row stepped in") })
         try results.link(live).inspect().find(button: live.title).tap()
         XCTAssertEqual(opened?.id, live.id.rawValue)
@@ -628,7 +743,8 @@ final class SessionChatTests: XCTestCase {
         await feed.start()
         try await Self.until { feed.loaded }
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in },
-                                scope: WorkId("project_delivery"), active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
+                                scope: WorkId("project_delivery"), active: nil, agentsExpanded: .constant(false),
+                                agentsJump: 0, stepIn: { _ in })
             .environment(\.dynamicTypeSize, .accessibility3)
         try await capture(list, name: "work-scrolled-large-text") { window in
             let rows = try XCTUnwrap(window.firstView(UICollectionView.self))

@@ -17,7 +17,17 @@ public extension MobileTaskRow {
     }
 }
 
+public enum AgentGridRow: Hashable, Sendable {
+    case heading
+    case tiles(Int)
+}
+
 public extension Array where Element == MobileTaskRow {
+    func agentJumpTarget(active: String?, columns: Int) -> AgentGridRow {
+        guard let active, let index = firstIndex(where: { $0.id.rawValue == active }) else { return .heading }
+        return .tiles(index - index % Swift.max(1, columns))
+    }
+
     var agentStatusFacts: [MetaLine.Fact] {
         var waiting = 0, working = 0, stopped = 0, failed = 0
         for row in self {

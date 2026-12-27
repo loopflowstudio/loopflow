@@ -1,0 +1,132 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/7] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:595:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 593 |                                alsoVisible: String? = nil,
+ 594 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 595 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 596 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 597 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1011:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1009 |             return nil
+1010 |         }
+1011 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1012 |     }
+1013 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[6/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1043:24: warning: no calls to throwing functions occur within 'try' expression
+1041 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1042 |             }
+1043 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1044 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1045 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/aa151f-paint-sent-line/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (6.84s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.chat, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.work, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "settings", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.settings, viewports: [(name: "window", width: 960, height: 620)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.portfolio, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-all-records", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.allRecords, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "portfolio-unread", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.unread, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "brief-children", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.children, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.repositories, viewports: [(name: "wide", width: 1440, height: 900), (name: "narrow", width: 820, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.repositoriesEmpty, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-missing", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutLocal, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-locate", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutPeer, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-reconnect", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutReconnect, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-candidates", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutCandidates, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-shared", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutShared, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "repositories-last", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkoutLast, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkpoint, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "checkpoint", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.checkpoint, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.pageCard, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.pageCard, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.pinnedDiff, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "pinned-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.pinnedDiff, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.provenance, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "provenance", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.provenance, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "index-all", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.indexAll, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-repository", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.repoScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-work", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.workScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-nested", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.nestedScope, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.agents, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-agents-expanded", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.agentsExpanded, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "scope-collapsed", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.collapsedScope, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-1-fresh-repo", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.fresh, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-2-live-workspace", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.live, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-task-kickoff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.kickoff, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-3-empty-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.clean, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-4-mid-task-checkpoint-diff", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.changes, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stage-5-ready-to-land", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.land, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-files", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.files, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-workflow", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.workflow, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.review, viewports: [(name: "narrow", width: 900, height: 720), (name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-revert", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.reviewRevert, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-empty", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.reviewEmpty, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-review-unavailable", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.reviewUnavailable, viewports: [(name: "narrow", width: 900, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.palette, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-palette-disambiguated", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.disambiguated, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.shell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-tui", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.staleTUI, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.staleShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "ended-shell", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.endedShell, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "stale-changes", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.staleChanges, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "work-area", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.workArea, viewports: [(name: "wide", width: 1440, height: 900)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "file-access", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.fileAccess, viewports: [(name: "per-folder", width: 760, height: 560), (name: "granted", width: 760, height: 560), (name: "binary", width: 760, height: 560)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "chat", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.chat, viewports: [(name: "narrow", width: 520, height: 720), (name: "wide", width: 960, height: 720), (name: "terminal-prompt", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "shortcuts", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.shortcuts, viewports: [(name: "window", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.picker, viewports: [(name: "popover", width: 360, height: 520)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "switcher", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.picker, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "task-rows", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $1114af7cc).Scene.taskRows, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 56 test cases passed after 66.844 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 66.844 seconds.
+✔ Test run with 1 test in 1 suite passed after 66.844 seconds.

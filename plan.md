@@ -117,19 +117,7 @@ No storage or SQLite migration pieces.
 
 ## Passes
 
-Single cohesive pass (~35 lines of product code + unit tests + snapshot seed):
-
-1. Widen `SessionChatModel.sentLineNotes` to `public` (`swift/Loopflow/Views/Chat/SessionChatModel.swift`).
-2. Add `SessionTranscriptRegistry.sentLineNotes(for:)` (`swift/LoopflowMac/SessionTranscriptStore.swift`).
-3. Make the original position win in `ReviewComment.anchored(in:)` (`swift/Loopflow/Models/ReviewComments.swift`).
-4. Replace `CompanionPatch.selected(by:)` with `selected(by:sent:)` (with `matches(range)` + `anchored(in:)`) and pass `window.deck.transcripts.sentLineNotes(for: work)` in `WorkChangesView.preview` (`swift/LoopflowMac/Work/WorkChangesView.swift`).
-5. Add unit tests in `WorkCompanionTests` covering:
-   - Pin + submit via `SessionChatModel` → `comments.items` empty, `patch.selected(by: comments, sent:)` retains the exact tinted row set.
-   - Same sent note against a `CompanionPatch` with same path/revision but rewritten lines → `[]`; with one line inserted above → the same lines, one row down.
-   - A one-line note on a line whose text repeats in the diff (`}`) stays attached and tinted after `reconcile`; moved away from its range with a duplicate present → detached.
-   - `.unconfirmed` submission contributes nothing until reconciled with a receipt.
-   - `SessionTranscriptRegistry.sentLineNotes(for:)` aggregates across transcripts of the Work and ignores other Works.
-6. Seed a sent note in the `.changes` snapshot scene (`swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift`), run `swift test --package-path swift --filter 'WorkCompanionTests|ChatTurnDiffTests'`, and render + inspect `Loopflow Dark`, `Loopflow Light`, and `Terracotta` PNGs via `uv run python scripts/loopflow-dev.py screenshots`.
+Built in `43531cb599`. All 23 WorkCompanion and ChatTurnDiff tests passed, plus the focused old-side revision check. Review the sent tint on Transport.swift L4–5 in `.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-*.png`.
 
 ## Docs
 

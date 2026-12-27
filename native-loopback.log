@@ -1,0 +1,10 @@
+upload 429
+First submit 64 images saved. Reopen with lf page show .lf/scratch/demo.html
+upload 200
+upload 200
+Saved 7bb6a1bf-4ab6-4ccf-914e-8241259e0c99 · nothing reads it until 6233aa runs
+(1) `.lf/scratch/demo.html` #4 [Like] `data-region="header"` (`main.lf-page > section > h1`) “Review captures” (2) `.lf/scratch/demo.html` #1 [Iterate] `dev.png` box x 0.12–0.48 y 0.3–0.55 — gutter too tight (3) `.lf/scratch/demo.html` #3 [Cut] `other.jpg` pin x 0.5 y 0.5
+Loopback OK
+['`.lf/scratch/demo.html` #2 [Cut] `data-region="header"` (`main.lf-page > section > h1`) “Review captures”', '`.lf/scratch/demo.html` #1 [Like] `dev.png` pin x 0.495 y 0.5']
+WebKit tap OK
+Offline OK

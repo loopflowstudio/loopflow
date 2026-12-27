@@ -48,3 +48,9 @@ Assumptions and choices settled headless during kickoff; each is reversible befo
 
 17. Element outlines and number buttons are document overlays. Inserting them into the marked element would change labels and selectors and fail on inputs. Jump reveals the authored element's panel and scrolls to the marked box. Replies include up to 60 characters of the accessible label or visible text for context.
 18. Mark mode stays on across saves. Escape cancels the active drag or editor first, then exits Mark mode. Touch drags scroll on HTML just as on captures.
+
+## Pass 4 implementation choices
+
+19. Omit the independent remove button on the composite chip. Deleting the last mark in Comments removes the image and its reference together. The chip tooltip explains how.
+20. Export already loaded WebKit captures synchronously on geometry/number changes. Posting one ordered edit prevents a slower export from replacing a newer note or arriving after Send. Typing answers and changing tags transfer no PNG data. Loopback still awaits image decode on send.
+21. If the draft or review changes during a save, preserve the current edits and ask for a fresh Send. A composer reset invalidates the pending save. Successfully written scratch files can remain after a later failure or edit.

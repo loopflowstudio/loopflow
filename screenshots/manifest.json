@@ -1,0 +1,68 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-page-card-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-page-card",
+    "theme" : "Loopflow Dark",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-page-card-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-page-card",
+    "theme" : "Loopflow Light",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-page-card-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-page-card",
+    "theme" : "Terracotta",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 1040
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-page-card-compact-loopflow-dark.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-page-card",
+    "theme" : "Loopflow Dark",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 780
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-page-card-compact-loopflow-light.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-page-card",
+    "theme" : "Loopflow Light",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 780
+  },
+  {
+    "density" : "compact",
+    "file" : "mobile-page-card-compact-terracotta.png",
+    "group" : "mobile",
+    "height" : 1688,
+    "host" : "appkit",
+    "surface" : "mobile-page-card",
+    "theme" : "Terracotta",
+    "view" : "Loopflow.SessionChatView · Review page",
+    "width" : 780
+  }
+]

@@ -142,24 +142,20 @@ Migration-only pieces: **none** (no SQLite schema change, no wire protocol revis
 
 Land as one coherent PR across four end-to-end passes, riskiest first:
 
-- Pass 1 complete in `3ed0d2b0a9`. The runtime sets `img.src` asynchronously from `data-lf-src` (one load per source on WebKit), so wait for image decode before exporting. Verified 10 Rust page tests, 5 ChatPageCardTests, Chrome loopback and narrow WebKit with a simulated bridge in `.lf/scratch/check-images.py`. Native screenshots remain for pass 4.
+- Pass 1 complete in `3ed0d2b0a9`. The runtime sets `img.src` asynchronously from `data-lf-src` (one load per source on WebKit), so wait for image decode before exporting. Verified 10 Rust page tests, 5 ChatPageCardTests, Chrome loopback and narrow WebKit with a simulated bridge in `.lf/scratch/check-images.py`. Native screenshots are recorded below.
 
-- Pass 2 complete in `8ef03dca86`. Image boxes, pins, tags, composite export and loopback upload before steer passed 3 storage tests, the focused loopback integration test, and `uv run --with playwright --with pillow python .lf/scratch/check-marks.py` (Chrome Task steer, failed upload, mid-send edit, offline copy, simulated WebKit tap). Reuse `composeMark`, `drawMark`, `normalizedRect` and `positionMark` for elements. Extend `renderMarks` and `markTarget` while keeping `imageMarks` specific to captures. Pass 4 must retain `nextMark` after native send.
+- Pass 2 complete in `8ef03dca86`. Image boxes, pins, tags, composite export and loopback upload before steer passed 3 storage tests, the focused loopback integration test, and `uv run --with playwright --with pillow python .lf/scratch/check-marks.py` (Chrome Task steer, failed upload, mid-send edit, offline copy, simulated WebKit tap). Reuse `composeMark`, `drawMark`, `normalizedRect` and `positionMark` for elements. Extend `renderMarks` and `markTarget` while keeping `imageMarks` specific to captures. Native send retains `nextMark`.
 
 - Pass 3 complete in `c1134876da`. HTML clicks and boxes passed `uv run --with playwright python .lf/qa/review-marks.py` and mixed loopback + simulated WebKit touch QA in `.lf/scratch/check-elements.py`. Inspected light/dark and narrow screenshots plus both PNGs. Reply order follows document order (#4 heading, #1 box, #3 pin), so use `imageMarks` for native composites and retain the original numbers. The private Task saved the steer without a running recipient.
 
-### Pass 4 — Desktop & Mobile composite delivery, docs, and verification
-- Add `PageComposite` to the per-`PageKey` record in `ReviewComments.swift`. Preserve `nextMark` alongside receipts in `sentPageState` even when receipts are empty, so remounting the same build cannot reuse numbers. Read `composites` off `sync` in `ReviewPageBridge.swift`, chip rendering in `ChatComposerView.swift`, and save-before-insert in `SessionChatModel.swift` (+ `ChatComposerInputMac.swift` / `ChatComposerInputIOS.swift`).
-- In `runtime.js`: on desktop/mobile hosts, `saveState` awaits the composite render and includes `composites` on `sync` whenever image marks changed.
-- Update `lf help page` (`rust/loopflow/src/lf/mod.rs`), `.lf/skills/ship-review.md`, `docs/surfaces.md`, `docs/orchestration.md`, and `docs/security.md`.
-- **Proof:** Swift tests in `ChatPageCardTests` / `WorkCompanionTests` covering composite sync, single-drain on submit, failure preservation (nothing lost when `attachImage` throws or is nil), chip removal, and stale `build_id` eviction; Desktop screenshot inspection across Loopflow Dark, Loopflow Light, and Terracotta; `lf security-review`.
+- Pass 4 complete in `aa42dd5554`. Native chips, save-before-send, reset protection and numbering passed 21 focused Swift tests and a follow-up macOS WKWebView probe with `.lf/scratch/marks-demo.html` and two actual PNG saves (`.lf/scratch/native-proof.log`). Both numbers match the captured Chat body. Chrome loopback, WebKit touch and offline checks passed. Inspected the six page-card renders in `.lf/scratch/screenshots/`. See `.lf/scratch/security-review.md`. Defer live remote and iOS device delivery to QA.
 
 ## Deferred findings
 
 For `ship-review`; none blocks the outcome.
 
 - **Two numbers per mark line.** `ReviewComment.message` and `formatReplyMessage` prefix every item with its position `(n)`; a mark also carries its page-stable `#N`. A line reads `(2) \`page.html\` #1 [Iterate] …`, and "2" can mean either. Lettered badges (`A`, `B`) would separate them but the brief asks for numbered pins. Check in QA whether agents answer by `#N`.
-- **Per-grant cap of 64 saves.** A guard that fails a long review (5 marked images × 13 sends) on a grant that lives until 256 newer ones evict it. `security-review` decides whether it stays; if it does, the dock error names the cap and that reopening with `lf page show` resets it.
+- **Per-grant cap of 64 saves.** Retained to bound automated uploads. The dock names the cap and explains how to reopen the page.
 - **Images markable without Mark mode, elements only inside it.** One rule ("press `M`, then mark anything") is simpler to explain; mode-less images are one step shorter for the main use. Kept as planned. Watch for stray pins on Mobile taps.
 - **Save location differs by host.** Loopback writes under the page's `directory`; Desktop and Mobile write under the steered Session's checkout. Both hand the agent a path it can read on that Machine. A Work target whose Session moved to another Machine would receive an unreadable absolute path; no real case found.
 - **`PageActions.images` uses `#[serde(default)]`.** Matches `operations` and keeps pages compiled before this change steering. Not a wire DTO, so the zero-defaults rule does not reach it.
@@ -173,7 +169,3 @@ Updated in place before implementation:
 - `docs/security.md` — loopback `GET /<token>/f/<path>` stamped-image scoping, `POST /<token>/attachments` constraints, and Desktop/Mobile bridge image verification.
 - `rust/loopflow/src/lf/mod.rs` — `lf help page` authoring contract and build checks.
 - `.lf/skills/ship-review.md` — `"embed or link"` → `"embed"` for Swift QA PNGs.
-
-### Open question from `write-docs`
-
-- **Composite chip `×` action in Desktop/Mobile Chat composer:** `ChatAttachmentChip` renders a remove (`×`) button on every attachment chip. When a marked screenshot from **Companion → Review** appears in that row, should clicking `×` drop only the pending composite PNG (leaving the numbered `#N` text marks queued until the next edit on that image), delete the marks on that image in the page, or omit `×` so deleting marks on the page remains the single source of truth?

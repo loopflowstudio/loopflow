@@ -1,0 +1,18 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "desktop", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110dcc99c).Scene.pageCard, viewports: [(name: "narrow", width: 520, height: 720)]) to captureRequestedSnapshots(surface:) started.
+◇ Test case passing 1 argument surface → Surface(group: "mobile", name: "page-card", scene: LoopflowTests.OffscreenSnapshotHarnessTests.(unknown context at $110dcc99c).Scene.pageCard, viewports: [(name: "compact", width: 390, height: 844)]) to captureRequestedSnapshots(surface:) started.
+✔ Test captureRequestedSnapshots(surface:) with 2 test cases passed after 0.825 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 0.825 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.826 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/scratch/screenshots/manifest.json

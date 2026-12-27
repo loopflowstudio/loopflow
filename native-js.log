@@ -1,0 +1,70 @@
+Traceback (most recent call last):
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/qa/review-marks.py", line 152, in <module>
+    _check()
+    ~~~~~~^^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/qa/review-marks.py", line 147, in _check
+    _check_native(browser)
+    ~~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/.lf/qa/review-marks.py", line 61, in _check_native
+    page.locator(".lf-comments-toggle").tap()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/sync_api/_generated.py", line 13629, in tap
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.tap(
+        ^^^^^^^^^^^^^^^^^^^
+    ...<7 lines>...
+        )
+        ^
+    )
+    ^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/_sync_base.py", line 125, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/locator.py", line 875, in tap
+    return await self._frame.tap(
+           ^^^^^^^^^^^^^^^^^^^^^^
+    ...<9 lines>...
+    )
+    ^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/frame.py", line 704, in tap
+    return await self._channel.tap(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<8 lines>...
+    )
+    ^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/channel_owner.py", line 394, in finish
+    raise e from None
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/channel_owner.py", line 353, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jack/.cache/uv/archive-v0/Sp4YAd6Sx8oClXnjzpl4M/lib/python3.14/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Locator.tap: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator(".lf-comments-toggle")
+    - locator resolved to <button type="button" aria-expanded="true" class="lf-comments-toggle">…</button>
+  - attempting tap action
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <button type="button" class="lf-btn-quiet">Close</button> from <aside class="lf-sidebar is-open" aria-label="Comments sidebar">…</aside> subtree intercepts pointer events
+    - retrying tap action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is visible, enabled and stable
+      - scrolling into view if needed
+      - done scrolling
+      - <button type="button" class="lf-btn-quiet">Close</button> from <aside class="lf-sidebar is-open" aria-label="Comments sidebar">…</aside> subtree intercepts pointer events
+    - retrying tap action
+      - waiting 100ms
+    50 × waiting for element to be visible, enabled and stable
+       - element is visible, enabled and stable
+       - scrolling into view if needed
+       - done scrolling
+       - <button type="button" class="lf-btn-quiet">Close</button> from <aside class="lf-sidebar is-open" aria-label="Comments sidebar">…</aside> subtree intercepts pointer events
+     - retrying tap action
+       - waiting 500ms
+

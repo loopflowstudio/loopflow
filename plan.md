@@ -2,7 +2,14 @@
 
 ## Outcome & demo
 
-`DESIGN.md` states the exact contrast contract enforced by `PaletteDefinition.readabilityErrors`, `WorkPaletteTests`, `GhosttyThemeMapping`, and `scripts/theme_catalogue.py`: `text`, `textSecondary`, and `textTertiary` hold ≥ 4.5:1 on all seven static grounds (`desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`); `textTertiary` holds ≥ 4.5:1 on inset tints (`codeWell` / `commandBarBase` and `requestTint`); and on selected rows (`selectionFill` over `desk`, `stage`, and `stageUnfocused`), `text` and `textSecondary` hold ≥ 4.5:1 while status glyphs hold ≥ 3:1 — with readable text on selected rows using `text` or `textSecondary`, never `textTertiary`.
+`DESIGN.md` claims only what `PaletteDefinition.readabilityErrors` gates, and tells a view author which ink to pick. The `### Colour invariants` bullet reads:
+
+> **≥ 4.5:1 for all readable text.** `PaletteDefinition.readabilityErrors` is the contract for every built-in and personal theme. `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold at least 4.5:1 WCAG contrast on every static ground — `desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused` — and `textTertiary` also holds it on the inset tints (`codeWell`, `commandBarBase`, `requestTint`). On a selected row (`selectionFill` over `desk`, `stage`, or `stageUnfocused`) only `text` and `textSecondary` hold 4.5:1; tone inks hold 3:1. Words on a row that can be hovered or selected use `text` or `textSecondary`; `textTertiary` there is for separators and glyphs only.
+
+Concept review (plan pass) changed three things from the first draft of this sentence:
+- **It names the gate as the owner.** The contract lives in five places (`readabilityErrors`, `WorkPaletteTests`, `GhosttyThemeMapping`, `scripts/theme_catalogue.py`, `DESIGN.md`); this Task exists because the fifth copy drifted. The doc points at the gate so the next drift has an obvious winner.
+- **It says "tone inks", not "status glyphs".** The gate audits the six tone inks at 3:1 on selected rows. The Stopped dot (`StatusDot.muted`), the `MetaLine` `·`, and the attended bell draw in `textTertiary`, which nothing gates on selected rows (see Deferred findings). They measure ≥ 3.65:1 on all 24 built-ins, so the doc gives them a usage rule and no ratio.
+- **The usage rule covers hover.** `hoverFill` is `selectionFill` at half strength; `textTertiary` on a hovered row measures < 4.5:1 in 10 of 24 themes (worst 4.14:1, `Graphite Light` and `Tannin Light`). No row draws words in `textTertiary` today, so the rule costs nothing.
 
 **Decision (headless choice):** Correct the claim in `DESIGN.md` rather than adding `textTertiary` on selected rows to `PaletteDefinition.readabilityErrors`.
 
@@ -14,8 +21,13 @@ Why enforcing `textTertiary` ≥ 4.5:1 on selected rows was passed over (probe r
 **Demo (headless acceptance check):**
 
 ```bash
-uv run python scripts/check_repo_rules.py && uv run python scripts/check_architecture.py && rg -n "≥ 4\.5:1 for all readable text" -A 3 DESIGN.md
+uv run python scripts/check_repo_rules.py && uv run python scripts/check_architecture.py \
+  && ! rg -q "selected rows on both" DESIGN.md \
+  && rg -n "Words on a row that can be hovered or selected" DESIGN.md \
+  && uv run python .lf/scratch/probe.py | tail -12
 ```
+
+The `! rg` clause fails on today's `DESIGN.md`, so the check cannot pass before the edit. `.lf/scratch/probe.py` re-measures all 24 theme files (`t3/sel` = `textTertiary` on selected rows, `t3/hov` on hovered rows, `t2/sel` = `textSecondary` on selected rows); expect `t3/sel <4.5: 21`, `t3/hov <4.5: 10`, and every `t2/sel` ≥ 5.28.
 
 (If running on macOS with Swift tests available, `swift test --package-path swift --filter WorkPaletteTests` confirms the enforced Swift contract matches the updated sentence.)
 
@@ -27,7 +39,9 @@ uv run python scripts/check_repo_rules.py && uv run python scripts/check_archite
 | `text`, `textSecondary`, `textTertiary` | survives | Three distinct ink tiers: `text`/`textSecondary` carry readable text on static grounds and selected rows; `textTertiary` carries quieter text on static grounds and inset wells (`codeWell`, `commandBarBase`, `requestTint`), disabled controls, placeholders, and non-text glyphs/separators. |
 | Selected-row ground (`selectionFill` over `desk`, `stage`, `stageUnfocused`) | survives | Audited for `text` and `textSecondary` (≥ 4.5:1) and status glyphs / focus / selection edge (≥ 3:1). `DESIGN.md` previously omitted `desk` and misattributed `textTertiary` here. |
 | Inset tint (`codeWell` / `commandBarBase`, `requestTint`) | survives | 5% and 8.5% `text` over `stage`; explicitly audited for `textTertiary` ≥ 4.5:1 in `readabilityErrors` and `WorkPaletteTests`. |
-| `DESIGN.md` Colour invariants bullet | survives (edited) | Human-facing specification that must match `readabilityErrors` and `WorkPaletteTests`. |
+| `DESIGN.md` Colour invariants bullet | survives (edited) | Human-facing usage rule. Names `readabilityErrors` as the contract instead of standing as a fifth independent copy. |
+| Hovered-row ground (`hoverFill` = `selectionFill` × 0.5) | collapses into the selected-row rule | No separate audit: every ink that holds on the selected ground holds on the weaker hover tint. The doc's usage rule names both states. |
+| "Status glyph" on a selected row | split, flagged | The gate's noun is *tone ink* (six tones at 3:1). The Stopped dot draws `textTertiary` via `StatusDot.muted`, while the gate audits `stoppedTone.ink`, which no row draws. The doc uses the gate's noun; merging the two is a deferred finding. |
 
 ## Source of truth & affected surfaces
 
@@ -36,7 +50,7 @@ uv run python scripts/check_repo_rules.py && uv run python scripts/check_archite
   - `swift/LoopflowTests/WorkPaletteTests.swift` (`WorkPaletteTests.contrast`, lines 11–88)
   - `swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift` (`palette(...)`, lines 81–82: `secondary` targets `textGrounds + selected`; `tertiary` targets `grounds + insets`)
   - `scripts/theme_catalogue.py` (`generate(...)`, lines 209–221: `secondary` targets `grounds + selection`; `tertiary` targets `grounds + insets`)
-- **Affected documentation:**
+- **Affected documentation (edited):**
   - `DESIGN.md` line 92 (`### Colour invariants` → `≥ 4.5:1 for all readable text.`).
 - **Checked and already accurate (no edits needed):**
   - `swift/LoopflowDesign/Themes/README.md` (lines 74–79, 103–105 already accurately describe `loopflow-text` on selected rows and `text`/`textSecondary` on diff fills).
@@ -52,8 +66,15 @@ uv run python scripts/check_repo_rules.py && uv run python scripts/check_archite
 
 ### Pass 1: Reconcile `DESIGN.md` line 92 with `readabilityErrors`
 
-1. Update the `≥ 4.5:1 for all readable text.` bullet in `DESIGN.md` (`### Colour invariants`) so it accurately separates:
-   - Static grounds (`desk`, `background`, `surface`, `surfaceMuted`, `surfaceElement`, `stage`, `stageUnfocused`): `text`, `textSecondary`, and `textTertiary` (including meaningful enabled placeholders) hold ≥ 4.5:1 across all 24 themes.
-   - Inset tints (`codeWell` / `commandBarBase` and `requestTint` over `stage`): `textTertiary` holds ≥ 4.5:1 across all 24 themes.
-   - Selected rows (`selectionFill` over `desk`, `stage`, and `stageUnfocused`): `text` and `textSecondary` hold ≥ 4.5:1 and status glyphs hold ≥ 3:1; readable text on selected rows uses `text` or `textSecondary`, not `textTertiary`.
+1. Replace the `≥ 4.5:1 for all readable text.` bullet in `DESIGN.md` (`### Colour invariants`) with the sentence quoted under **Outcome & demo**, verbatim.
 2. Run `uv run python scripts/check_repo_rules.py` and `uv run python scripts/check_architecture.py` to confirm all repo and architecture checks pass.
+3. Run the demo command; all five clauses pass.
+
+## Deferred findings
+
+For `ship-review`. None blocks this Task.
+
+- **The Stopped dot is drawn in an ink the gate does not audit** (separate outcome, small). `WorkExecution.statusMark` returns `.muted` for a stopped Run; `StatusDot.muted` fills with `textTertiary`. `readabilityErrors` and `WorkPaletteTests` audit `stoppedTone.ink` at 3:1 on selected rows, and no row draws that ink (`WorkTone.stopped.ink` returns `textSecondary`). All 24 built-ins measure ≥ 3.65:1, so nothing is unreadable today; a personal theme with a strong `selection-fill` has no floor. Options: add `check("selected row glyph", textTertiary, on: selected, ratio: 3)` to `readabilityErrors` plus the matching line in `WorkPaletteTests` (one line each, passes every built-in; the six adversarial imports in `WorkPaletteTests` need a run to confirm), or draw the Stopped dot in `stoppedTone.ink` and delete `.muted` (a Swift UI change, `desktop` flow). Challenges this plan's "no changes to `BrandColors.swift`" exclusion, which stays.
+- **Selection over floating grounds is ungated** (note). `selectionFill` also renders over `surface` inside popovers (`HarnessModelSwitcherView` paints its list on `surface`); the gate composes it only over `desk`, `stage`, `stageUnfocused`. In dark themes `stage` is `background`, so the popover ground is unaudited. Built-ins hold (`textSecondary` ≥ 5.15:1 on selected `surface`); the only sub-4.5 cell is selected `surfaceElement` (`Loopflow Dark` 4.33:1, `Fjord` 4.48:1), which no view composes.
+- **Five copies of one contrast matrix** (note). `WorkPaletteTests.contrast` re-derives the matrix from rendered colours instead of asserting `readabilityErrors.isEmpty`, and the two generators carry their own target lists. The test's independence is deliberate (it checks composited `Color`s, not `ThemeRGB` math); the generators could read their targets from one list. Not worth a Task until the matrix changes again.
+- **Enforcing `textTertiary` ≥ 4.5:1 on selected rows** stays rejected for the reasons above; recorded in `.lf/scratch/questions.md`.

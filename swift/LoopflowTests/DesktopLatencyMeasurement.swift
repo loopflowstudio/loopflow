@@ -82,75 +82,74 @@ final class DesktopLatencyMeasurement {
         let seeded = try #require(cacheModified(at: cacheURL))
         let start = ProcessInfo.processInfo.systemUptime
         let snapshot = DesktopSnapshotCache.load(from: directory)
-        let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot)
-        let deck = deck(in: directory)
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot).window(deck: deck(in: directory))
         let window = makeWindow()
         defer { window.contentView = nil; window.close() }
         _ = window.measureFrame {
-            window.contentView = NSHostingView(rootView: WorkWindowView(store: store, deck: deck)
+            window.contentView = NSHostingView(rootView: WorkWindowView(window: workWindow)
                 .transaction { $0.disablesAnimations = true })
             window.orderFront(nil)
         }
         let drawn = ProcessInfo.processInfo.systemUptime
-        let cached = store.projection.catalog.count
+        let cached = workWindow.store.projection.catalog.count
         try #require(cached == trial.cachedWorks && cached > 0)
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
         result.measurements["cached_tree_draw"] = (drawn - start) * 1000
 
-        let observation = Task { await store.observe() }
+        let observation = Task { await workWindow.store.observe() }
         defer { observation.cancel() }
         try await wait(for: "live Work and Machine readings") {
-            store.isLive(trial.machine) && store.canSetAttended(trial.work)
-                && store.projection.work(trial.work) != nil
+            workWindow.store.isLive(trial.machine) && workWindow.store.canSetAttended(trial.work)
+                && workWindow.store.projection.work(trial.work) != nil
         }
         window.makeKey()
-        try await attendance(trial.work, store: store, window: window, directory: directory)
+        try await attendance(trial.work, workWindow: workWindow, window: window, directory: directory)
         try await wait(for: "updated Desktop cache") {
             cacheModified(at: cacheURL).map { $0 > seeded } == true
         }
-        try await outliner(trial.work, store: store, window: window)
-        try await replies(trial, store: store, window: window)
+        try await outliner(trial.work, workWindow: workWindow, window: window)
+        try await replies(trial, workWindow: workWindow, window: window)
 
         #if canImport(GhosttyKit)
-        try await measureStreamingSwitch(trial, in: directory, store: store, window: window)
+        try await measureStreamingSwitch(trial, in: directory, workWindow: workWindow, window: window)
         try await measureToggle(in: directory.appending(path: "toggle"))
         #endif
     }
 
-    private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow, directory: URL) async throws {
+    private func attendance(_ work: WorkId, workWindow: WorkWindow, window: NSWindow, directory: URL) async throws {
         let target = ViewAddress.Place.work(work)
-        store.navigate(to: .init(place: target))
+        workWindow.navigate(to: .init(place: target))
         for attend in [true, false] {
             let metric = attend ? "open_echo" : "close_echo"
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
-                write = store.setAttended(attend, for: work)
-                echoed = store.isAttended(work) == attend && store.canvas == target
+                write = workWindow.store.setAttended(attend, for: work, notices: workWindow.notices)
+                echoed = workWindow.store.isAttended(work) == attend && workWindow.canvas == target
             }
             try #require(echoed)
             result.measurements["\(metric)_action"] = timing.action
             result.measurements["\(metric)_draw"] = timing.total
             try #require(await write?.value == true)
             try await wait(for: "committed attendance") {
-                (store.projection.attendedOwners[work] != nil) == attend && store.canSetAttended(work)
+                (workWindow.store.projection.attendedOwners[work] != nil) == attend && workWindow.store.canSetAttended(work)
             }
-            await store.flushPreferences()
-            try #require(DesktopPreferencesStore.load(from: directory).visits.current.canvas == target)
+            await workWindow.store.preferences.flush()
+            try #require(DesktopPreferencesStore.load(from: directory).windows.first?.visits.current.canvas == target)
             if attend {
-                let returned = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
-                try #require(store.canvas == .portfolio && store.isAttended(work))
+                let returned = window.measureFrame { workWindow.navigate(to: .init(place: .portfolio)) }
+                try #require(workWindow.canvas == .portfolio && workWindow.store.isAttended(work))
                 result.measurements["outliner_return_draw"] = returned
-                let switched = window.measureFrame { store.navigate(to: .init(place: target)) }
-                try #require(store.canvas == target && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
+                let switched = window.measureFrame { workWindow.navigate(to: .init(place: target)) }
+                try #require(workWindow.canvas == target && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
                 result.measurements["work_page_switch_draw"] = switched
             }
         }
     }
 
-    private func outliner(_ work: WorkId, store: WorkStore, window: NSWindow) async throws {
-        _ = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
+    private func outliner(_ work: WorkId, workWindow: WorkWindow, window: NSWindow) async throws {
+        _ = window.measureFrame { workWindow.navigate(to: .init(place: .portfolio)) }
         let content = try #require(window.contentView)
         let scroll = try #require(content.tallestScrollView)
         let document = try #require(scroll.documentView)
@@ -181,35 +180,35 @@ final class DesktopLatencyMeasurement {
             window.makeFirstResponder(nil)
         }
 
-        let monitor = WorkKeyMonitor.Coordinator(store: store)
+        let monitor = WorkKeyMonitor.Coordinator(workWindow: workWindow)
         let search = try terminalKeyEvent("k", 40, .command, windowNumber: window.windowNumber)
         try #require(monitor.handle(search, in: window))
         try await wait(for: "focused command palette") {
-            store.switcher.mode == .search && window.firstResponder is NSTextView && filter.currentEditor() == nil
+            workWindow.switcher.mode == .search && window.firstResponder is NSTextView && filter.currentEditor() == nil
         }
         let field = try #require(window.firstResponder as? NSTextView)
-        let count = store.switcher.results.count
+        let count = workWindow.switcher.results.count
         let query = window.measureFrame {
             field.insertText(work.rawValue, replacementRange: NSRange(location: 0, length: 0))
         }
-        try #require(store.switcher.results.count < count && store.switcher.highlighted == .work(work))
+        try #require(workWindow.switcher.results.count < count && workWindow.switcher.highlighted == .work(work))
         result.measurements["palette_query_draw"] = query
         let escape = try terminalKeyEvent("\u{1b}", 53, windowNumber: window.windowNumber)
         try #require(monitor.handle(escape, in: window))
-        try #require(store.switcher.mode == nil)
+        try #require(workWindow.switcher.mode == nil)
     }
 
-    private func replies(_ trial: Trial, store: WorkStore, window: NSWindow) async throws {
+    private func replies(_ trial: Trial, workWindow: WorkWindow, window: NSWindow) async throws {
         let selection = ViewAddress.Place.work(trial.work)
-        let composer = store.composer(for: selection)
-        try #require(store.projection.chatSessions(for: selection).isEmpty)
+        let composer = workWindow.composer(for: selection)
+        try #require(workWindow.store.projection.chatSessions(for: selection).isEmpty)
         _ = window.measureFrame {
-            store.navigate(to: .init(place: selection), focus: .composer)
+            workWindow.navigate(to: .init(place: selection), focus: .composer)
             composer.edit("Desktop benchmark steer", to: .init(.session(sessionId: trial.session),
                 title: "Desktop benchmark Session", machine: trial.machine))
         }
         try await measureReply("steer", window: window) {
-            await composer.submit(to: store)
+            await composer.submit(to: workWindow)
         } sending: {
             composer.busy
         } accepted: {
@@ -217,18 +216,18 @@ final class DesktopLatencyMeasurement {
         }
 
         try await wait(for: "waiting checkpoint") {
-            store.projection.answeringCheckpoint(for: trial.checkpointWork)?.machine == trial.machine
+            workWindow.store.projection.answeringCheckpoint(for: trial.checkpointWork)?.machine == trial.machine
         }
-        let stop = try #require(store.projection.answeringCheckpoint(for: trial.checkpointWork))
-        _ = window.measureFrame { store.focusCheckpoint(stop) }
-        try #require(store.checkpointTarget(for: stop.work)?.id == stop.id)
+        let stop = try #require(workWindow.store.projection.answeringCheckpoint(for: trial.checkpointWork))
+        _ = window.measureFrame { workWindow.focusCheckpoint(stop) }
+        try #require(workWindow.checkpointTarget(for: stop.work)?.id == stop.id)
         try #require(window.contentView?.axElement(stop.checkpoint.question) != nil)
         try await measureReply("checkpoint", window: window) {
-            await store.answerCheckpoint("continue", at: stop)
+            await workWindow.store.answerCheckpoint("continue", at: stop, notices: workWindow.notices)
         } sending: {
-            store.checkpointReply(for: stop)?.state == .sending("continue")
+            workWindow.store.checkpointReply(for: stop)?.state == .sending("continue")
         } accepted: {
-            guard case .submitted(.accepted(let answer)) = store.checkpointReply(for: stop)?.state else { return false }
+            guard case .submitted(.accepted(let answer)) = workWindow.store.checkpointReply(for: stop)?.state else { return false }
             return answer.answeredValue == "continue"
         }
     }
@@ -266,7 +265,7 @@ final class DesktopLatencyMeasurement {
         """#]
     }
 
-    private func measureStreamingSwitch(_ trial: Trial, in directory: URL, store: WorkStore,
+    private func measureStreamingSwitch(_ trial: Trial, in directory: URL, workWindow: WorkWindow,
                                         window: NSWindow) async throws {
         try #require(trial.terminalCount == 6)
         let manager = GhosttyManager.shared
@@ -300,17 +299,17 @@ final class DesktopLatencyMeasurement {
             return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("desktop-output-") }
         }
 
-        let attendance = store.attendedWork
-        store.reveal(trial.work)
-        store.reveal(trial.checkpointWork)
-        let ordered = store.sidebarEntries.map(\.id)
+        let attendance = workWindow.store.attendedWork
+        workWindow.reveal(trial.work)
+        workWindow.reveal(trial.checkpointWork)
+        let ordered = workWindow.sidebarEntries.map(\.id)
         try #require(ordered.contains(trial.work) && ordered.contains(trial.checkpointWork))
-        _ = window.measureFrame { store.navigate(to: .init(place: .work(trial.checkpointWork))) }
+        _ = window.measureFrame { workWindow.navigate(to: .init(place: .work(trial.checkpointWork))) }
         let before = views.map(terminalViewport)
         let elapsed = window.measureFrame {
-            store.selectSidebarWork(trial.work, ordered: ordered, extending: false, toggling: false)
+            workWindow.selectSidebarWork(trial.work, ordered: ordered, extending: false, toggling: false)
         }
-        try #require(store.canvas == .work(trial.work) && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
+        try #require(workWindow.canvas == .work(trial.work) && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
         try await wait(for: "all owned PTYs to advance during the navigation trial") {
             GhosttyManager.shared.tick()
             return zip(views, before).allSatisfy { view, prior in
@@ -319,26 +318,26 @@ final class DesktopLatencyMeasurement {
             }
         }
         result.measurements["streaming_work_switch_draw"] = elapsed
-        try #require(store.attendedWork == attendance)
+        try #require(workWindow.store.attendedWork == attendance)
     }
 
     private func measureToggle(in directory: URL) async throws {
         // The fixture supplies an interactive Session and an owned shell running
         // cat. No viewer attaches to a Session from the source Machine.
         let fixture = try WorkFixtureTransport()
-        let store = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot())
-        let observation = Task { await store.observe() }
+        let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot()).window(deck: deck(in: directory))
+        let observation = Task { await workWindow.store.observe() }
         defer { observation.cancel() }
         try await wait(for: "live fixture Session") {
-            store.projection.retainedSessions.contains { $0.id == "session_work_fixture" && store.isLive($0.machine) }
+            workWindow.store.projection.retainedSessions.contains { $0.id == "session_work_fixture" && workWindow.store.isLive($0.machine) }
         }
-        let address = try #require(store.projection.retainedSessions.first { $0.id == "session_work_fixture" })
-        let work = try #require(store.projection.work(for: address))
-        let deck = deck(in: directory)
-        let key = try #require(deck.presentation(for: address, reading: nil, in: store.projection)?.key)
+        let address = try #require(workWindow.store.projection.retainedSessions.first { $0.id == "session_work_fixture" })
+        let work = try #require(workWindow.store.projection.work(for: address))
+        let deck = workWindow.deck
+        let key = try #require(deck.presentation(for: address, reading: nil, in: workWindow.store.projection)?.key)
         let transcript = await deck.transcripts.open(key, query: deck.query)
         deck.setMode(.tui, for: address, model: transcript.model)
-        store.navigate(to: .init(place: .work(work)), focus: .terminal(address))
+        workWindow.navigate(to: .init(place: .work(work)), focus: .terminal(address))
         let id = TerminalIdentity.session(address.id, machineId: address.machine)
         let window = makeWindow()
         defer {
@@ -347,7 +346,7 @@ final class DesktopLatencyMeasurement {
             deck.surfaces.release(id)
         }
         _ = window.measureFrame {
-            window.contentView = NSHostingView(rootView: WorkWindowView(store: store, deck: deck)
+            window.contentView = NSHostingView(rootView: WorkWindowView(window: workWindow)
                 .transaction { $0.disablesAnimations = true })
             window.makeKeyAndOrderFront(nil)
         }

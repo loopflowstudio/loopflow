@@ -29,7 +29,8 @@ struct WorkReviewTests {
 
     @Test func waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
@@ -88,7 +89,8 @@ struct WorkReviewTests {
 
     @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
@@ -116,37 +118,40 @@ struct WorkReviewTests {
 
     @Test func wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
+            let source = try #require(fixture.page)
+            let store = source.store
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
             let sample = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(sample.landed.first?.parentId)
             let page = try #require(sample.pages.first)
             let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
-            store.navigate(to: .init(place: .work(wave), target: target))
             let expected = ServedRead.workspaceFileRead(page.workspaceId, machine: peer, path: page.path,
                                                         at: nil, maxBytes: nil)
             let query = CompanionFixture.query { read in
                 #expect(read == expected)
                 throw RegistryQueryError("Remote page unavailable")
             }
-            let (window, host) = Self.reviewWindow(store, deck: WorkSessionDeckStore(query: query), width: 920)
+            let workWindow = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            workWindow.navigate(to: .init(place: .work(wave), target: target))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
             defer { window.contentView = nil }
             try await host.waitForAX("Remote page unavailable")
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
-            store.navigate(to: .init(place: .work(wave), target: .page(machineId: peer, workspace: nil, path: "missing.html")))
+            workWindow.navigate(to: .init(place: .work(wave), target: .page(machineId: peer, workspace: nil, path: "missing.html")))
             try await host.waitForAX("This page is no longer available")
         }
     }
 
     @Test func narrowReviewOpensLandedWorkAndReturnsToTheWaveList() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
-            let store = try #require(fixture.page)
+            let workWindow = try #require(fixture.page)
             let sample = try WorkFixtureTransport.reviewWindow()
             let wave = try #require(sample.landed.first?.parentId)
-            store.navigate(to: .init(place: .work(wave)))
-            store.showCompanion(.review)
-            let (window, host) = Self.reviewWindow(store, deck: fixture.deck, width: 640)
+            workWindow.navigate(to: .init(place: .work(wave)))
+            workWindow.setScope(wave)
+            workWindow.showCompanion(.review)
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
             defer { window.contentView = nil }
             try await host.waitForAX("Review pages")
             try await host.waitForAX("Landed")
@@ -154,11 +159,12 @@ struct WorkReviewTests {
             try await host.waitForAX("Preserve earlier runs.")
             try await host.pressAX("All 2")
             try await host.waitForAX("Review pages")
-            #expect(store.restoringVisit.target == .review)
+            #expect(workWindow.restoringVisit.target == .review)
+            #expect(workWindow.scope == wave)
             try await host.pressAX("Keep run history")
             try await host.pressAX("Follow-up filed · Record the run")
             let followUp = try #require(sample.followUps.first)
-            try await awaitWorkChange { store.canvas == .work(followUp.workId) }
+            try await awaitWorkChange { workWindow.canvas == .work(followUp.workId) }
         }
     }
 
@@ -191,7 +197,8 @@ struct WorkReviewTests {
 
     @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
             let first = try WorkFixtureTransport.reviewWindow()
@@ -217,8 +224,8 @@ struct WorkReviewTests {
                 if after == nil { return first }
                 return machine == peer ? remote : local
             }
-            store.navigate(to: .init(place: .work(wave), target: .review))
-            let (window, host) = Self.reviewWindow(store, deck: fixture.deck, width: 640)
+            workWindow.navigate(to: .init(place: .work(wave), target: .review))
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
             defer { window.contentView = nil }
             try await host.pressAX("Show earlier")
             try await host.pressAX("Older landing")
@@ -242,8 +249,8 @@ struct WorkReviewTests {
             await transport.onFollowUp { _ in receipt }
             try await host.pressAX("Open revert PR")
             try await host.waitForAX("Revert opened · \(receipt.task.title)")
-            #expect(store.preferences.expandedWork?.contains(wave) == true)
-            #expect(store.restoringVisit.target == .landed(work: older))
+            #expect(workWindow.state.expandedWork?.contains(wave) == true)
+            #expect(workWindow.restoringVisit.target == .landed(work: older))
             let writes = await transport.submissions
             #expect(writes.count == 2)
             let sent = try #require(writes.first)
@@ -262,8 +269,8 @@ struct WorkReviewTests {
         }
     }
 
-    private static func reviewWindow(_ store: WorkStore, deck: WorkSessionDeckStore, width: CGFloat) -> (NSWindow, NSView) {
-        CompanionFixture.mount(WorkDetailView(store: store, selection: store.canvas, deck: deck), width: width, height: 720)
+    private static func reviewWindow(_ workWindow: WorkWindow, width: CGFloat) -> (NSWindow, NSView) {
+        CompanionFixture.mount(WorkDetailView(window: workWindow, selection: workWindow.canvas), width: width, height: 720)
     }
 
     private typealias Fields = [String: Any]

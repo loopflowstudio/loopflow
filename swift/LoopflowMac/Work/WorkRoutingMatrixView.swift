@@ -3,33 +3,33 @@ import Loopflow
 import SwiftUI
 
 struct WorkRoutingMatrixView: View {
-    let store: WorkStore
+    let window: WorkWindow
     @State private var scope: WorkId
     @State private var selectScope = false
     @State private var expanded = false
 
-    init(store: WorkStore, work: WorkId) {
-        self.store = store
+    init(window: WorkWindow, work: WorkId) {
+        self.window = window
         _scope = State(initialValue: work)
     }
 
     var body: some View {
         DisclosureGroup("Settings & Routing", isExpanded: $expanded) {
             if expanded {
-                Button("Scope · \(store.projection.work(scope)?.title ?? scope.rawValue)") { selectScope = true }
+                Button("Scope · \(window.store.projection.work(scope)?.title ?? scope.rawValue)") { selectScope = true }
                     .buttonStyle(LoopflowButtonStyle())
-                WorkRoutingScopeView(store: store, scope: scope)
+                WorkRoutingScopeView(window: window, scope: scope)
                     .id(scope)
             }
         }
         .sheet(isPresented: $selectScope) {
-            WorkRoutingScopeSheet(store: store, scope: $scope)
+            WorkRoutingScopeSheet(window: window, scope: $scope)
         }
     }
 }
 
 private struct WorkRoutingScopeView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let scope: WorkId
     @State private var routes: [ConfigExplain] = []
     @State private var usage: UsageReport?
@@ -39,21 +39,21 @@ private struct WorkRoutingScopeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            WorkRoutingTable(store: store, routes: routes, usage: usage) { editing = $0 }
+            WorkRoutingTable(window: window, routes: routes, usage: usage) { editing = $0 }
             if let routingError { Text("Routing unavailable · \(routingError)") }
             if let usageError { Text("Spend unavailable · \(usageError)") }
         }
         .task {
-            do { routes = try await store.transport.routing(for: scope) }
+            do { routes = try await window.store.transport.routing(for: scope) }
             catch { if !Task.isCancelled { routingError = error.localizedDescription } }
         }
         .task {
-            do { usage = try await store.transport.usage(for: scope) }
+            do { usage = try await window.store.transport.usage(for: scope) }
             catch { if !Task.isCancelled { usageError = error.localizedDescription } }
         }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             if let route = routes.first(where: { $0.key == editing }) {
-                WorkRoutingEditSheet(store: store, scope: scope, route: route) { updated in
+                WorkRoutingEditSheet(window: window, scope: scope, route: route) { updated in
                     if let index = routes.firstIndex(where: { $0.key == updated.key }) {
                         routes[index] = updated
                     }
@@ -64,7 +64,7 @@ private struct WorkRoutingScopeView: View {
 }
 
 struct WorkRoutingTable: View {
-    let store: WorkStore
+    let window: WorkWindow
     let routes: [ConfigExplain]
     let usage: UsageReport?
     let edit: (String) -> Void
@@ -104,7 +104,7 @@ struct WorkRoutingTable: View {
                             Text(skill).font(Typography.textStrong)
                             Text(workAgent(route?.value)).font(Typography.mono)
                             Text(route?.winningLayer
-                                .map { "Set by \(store.routingSource($0.source))" } ?? "—")
+                                .map { "Set by \(window.store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
                             Text(tokens?.formatted() ?? "—")
                             Text(spend).accessibilityLabel("Spend: \(spend)")
@@ -133,8 +133,8 @@ struct WorkRoutingTable: View {
                     Text("Top 10 Work items by spend").font(Typography.textStrong)
                     ForEach(usage.topWorks, id: \.workId) { task in
                         HStack(spacing: Spacing.sm) {
-                            if let work = store.projection.work(task.workId) {
-                                Button(work.title) { store.navigate(to: .init(place: .work(work.id))) }.buttonStyle(LoopflowButtonStyle(.quiet))
+                            if let work = window.store.projection.work(task.workId) {
+                                Button(work.title) { window.navigate(to: .init(place: .work(work.id))) }.buttonStyle(LoopflowButtonStyle(.quiet))
                             } else {
                                 Text(task.workId.rawValue)
                             }
@@ -150,7 +150,7 @@ struct WorkRoutingTable: View {
 }
 
 struct WorkRoutingLayers: View {
-    let store: WorkStore
+    let window: WorkWindow
     let route: ConfigExplain
     @Environment(\.palette) private var palette
 
@@ -159,7 +159,7 @@ struct WorkRoutingLayers: View {
             ForEach(route.layers.indices, id: \.self) { index in
                 let layer = route.layers[index]
                 GridRow {
-                    Text(store.routingSource(layer.source))
+                    Text(window.store.routingSource(layer.source))
                     switch layer.value {
                     case .inherited: Text("Inherited")
                     case .cleared: Text("Cleared · inherits")
@@ -176,7 +176,7 @@ struct WorkRoutingLayers: View {
 }
 
 private struct WorkRoutingEditSheet: View {
-    let store: WorkStore
+    let window: WorkWindow
     let scope: WorkId
     let route: ConfigExplain
     let updated: (ConfigExplain) -> Void
@@ -189,12 +189,12 @@ private struct WorkRoutingEditSheet: View {
     private var agent: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let title = store.projection.work(scope)?.title ?? scope.rawValue
+        let title = window.store.projection.work(scope)?.title ?? scope.rawValue
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Route \(workSkillName(route.key))").font(Typography.lede)
             Text("Change the personal setting at \(title). It applies to future launches.")
                 .foregroundStyle(palette.textSecondary)
-            WorkRoutingLayers(store: store, route: route)
+            WorkRoutingLayers(window: window, route: route)
             InputField("Agent (for example codex:sol)", text: $draft)
                 .disabled(saving)
             if let error { Text(error).foregroundStyle(palette.failure) }
@@ -221,7 +221,7 @@ private struct WorkRoutingEditSheet: View {
         Task {
             defer { saving = false }
             do {
-                updated(try await store.transport.setSetting(agent, for: route.key, in: scope))
+                updated(try await window.store.transport.setSetting(agent, for: route.key, in: scope))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
@@ -231,7 +231,7 @@ private struct WorkRoutingEditSheet: View {
 }
 
 private struct WorkRoutingScopeSheet: View {
-    let store: WorkStore
+    let window: WorkWindow
     @Binding var scope: WorkId
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -240,7 +240,7 @@ private struct WorkRoutingScopeSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Routing scope").font(Typography.lede)
             InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
-            List(store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
+            List(window.store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
                 Button {
                     scope = entry.id
                     dismiss()

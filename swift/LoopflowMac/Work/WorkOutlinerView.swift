@@ -35,16 +35,16 @@ struct UnboundRow {
 }
 
 struct WorkOutlinerView: View {
-    let store: WorkStore
+    let window: WorkWindow
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
 
     var body: some View {
-        let query = store.portfolioQuery
-        let rows = store.projection.portfolioRows(query)
+        let query = window.portfolioQuery
+        let rows = window.store.projection.portfolioRows(query)
         let unbound = unboundRows(search: query.search)
-        let missing = store.projection.unreportedDetail
-        let limits = Dictionary(grouping: store.projection.providerLimits, by: \.value.sentence)
+        let missing = window.store.projection.unreportedDetail
+        let limits = Dictionary(grouping: window.store.projection.providerLimits, by: \.value.sentence)
         let empty = rows.isEmpty && unbound.isEmpty
 
         VStack(alignment: .leading, spacing: Spacing.md) {
@@ -52,7 +52,7 @@ struct WorkOutlinerView: View {
                 .padding(.horizontal, Spacing.paneInset)
                 .padding(.top, Spacing.md)
 
-            if let missing {
+            if query.root == nil, let missing {
                 InlineCallout("Nothing set aside", detail: missing)
                     .padding(.horizontal, Spacing.paneInset)
             }
@@ -67,8 +67,9 @@ struct WorkOutlinerView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     DataTableHeader(columns: layout.columns)
                         .padding(.horizontal, Spacing.paneInset)
-                    WorkOutlinerTable(store: store, rows: rows, unbound: unbound, layout: layout,
+                    WorkOutlinerTable(window: window, rows: rows, unbound: unbound, layout: layout,
                                       rowHeight: density.rowHeight, palette: OutlinerTablePalette.cached(palette))
+                        .id(window.restoringVisit.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .opacity(empty ? 0 : 1)
@@ -79,9 +80,9 @@ struct WorkOutlinerView: View {
                 if empty {
                     VStack(alignment: .leading, spacing: Spacing.sm) {
                         StateView(query.search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
-                        if let label = store.projection.setAsideMatchLabel(query) {
+                        if let label = window.store.projection.setAsideMatchLabel(query) {
                             Button(label) {
-                                store.showAllRecords(search: store.portfolioSearch, filter: store.portfolioFilter)
+                                window.store.showAllRecords(from: window, search: window.portfolioSearch, filter: window.portfolioFilter)
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                         }
@@ -93,30 +94,33 @@ struct WorkOutlinerView: View {
     }
 
     private var controls: some View {
+        let activity = window.store.projection.activity(for: window.portfolioQuery)
         let statuses = WorkStatusFilter.allCases.filter { $0 != .done }
-        @Bindable var store = store
+        @Bindable var window = window
         return HStack(spacing: Spacing.sm) {
-            SegmentedSwitch(items: [.init(.repositories, "Repositories"), .init(.allRecords, "All records")],
-                            selection: store.preferences.portfolioScope, compact: true) {
-                store.portfolioFocus = nil
-                store.preferences.portfolioScope = $0
+            if window.scope == nil {
+                SegmentedSwitch(items: [.init(.repositories, "Repositories"), .init(.allRecords, "All records")],
+                                selection: window.state.portfolioRecords, compact: true) {
+                    window.portfolioFocus = nil
+                    window.state.portfolioRecords = $0
+                }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.xxs) {
                     ForEach(statuses, id: \.self) { status in
                         let count: Int? = switch status {
-                        case .waiting: store.projection.waitingWorkCount
-                        case .working: store.projection.workingWorkCount
+                        case .waiting: activity.waiting
+                        case .working: activity.working
                         default: nil
                         }
-                        FilterChip(status.title, count: count, selected: store.portfolioFilter == status) {
-                            store.portfolioFilter = status
+                        FilterChip(status.title, count: count, selected: window.portfolioFilter == status) {
+                            window.portfolioFilter = status
                         }
                     }
                 }
                 .fixedSize()
-                DropdownMenu(store.portfolioFilter.title, active: store.portfolioFilter != .all) {
-                    Picker("State", selection: $store.portfolioFilter) {
+                DropdownMenu(window.portfolioFilter.title, active: window.portfolioFilter != .all) {
+                    Picker("State", selection: $window.portfolioFilter) {
                         ForEach(statuses, id: \.self) { status in Text(status.title).tag(status) }
                     }
                     .pickerStyle(.inline)
@@ -124,22 +128,22 @@ struct WorkOutlinerView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            InputField("Filter by title, ID, or Area", text: $store.portfolioSearch, leadingIcon: "magnifyingglass")
+            InputField("Filter by title, ID, or Area", text: $window.portfolioSearch, leadingIcon: "magnifyingglass")
                 .accessibilityIdentifier("work-tree-filter")
                 .frame(minWidth: 124, maxWidth: 320)
         }
     }
 
     private func unboundRows(search: String) -> [UnboundRow] {
-        guard store.portfolioFilter == .all else { return [] }
+        guard window.scope == nil, window.portfolioFilter == .all else { return [] }
         let prepared = search.isEmpty ? nil : PreparedQuery(search)
-        let workspaces = store.projection.unboundWorkspaces.compactMap { report -> UnboundRow? in
+        let workspaces = window.store.projection.unboundWorkspaces.compactMap { report -> UnboundRow? in
             let workspace = report.value
             guard matches(prepared, workspace.branch, workspace.id.rawValue, workspace.path) else { return nil }
             let facts = MetaLine.plainText(["Unbound Workspace", workEvidence(report), workspace.landing?.sentence])
             return .init(place: .workspace(machineId: report.machine, id: workspace.id), title: workspace.branch, detail: facts)
         }
-        let sessions = store.projection.unboundSessions.compactMap { report -> UnboundRow? in
+        let sessions = window.store.projection.unboundSessions.compactMap { report -> UnboundRow? in
             let session = report.value
             guard matches(prepared, session.title, session.id) else { return nil }
             return .init(place: .session(machineId: report.machine, id: session.id), title: session.title,

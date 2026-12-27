@@ -3,10 +3,10 @@ import LoopflowDesign
 import SwiftUI
 
 struct WorkReviewView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let work: WorkId
-    let deck: WorkSessionDeckStore
     let target: ViewAddress.Target
+    private var store: WorkStore { window.store }
     @State private var review = ReviewContents()
     @State private var loading = true
     @State private var request = Request()
@@ -100,7 +100,7 @@ struct WorkReviewView: View {
     }
 
     private func select(_ target: ViewAddress.Target) {
-        store.navigate(to: .init(place: store.canvas, target: target))
+        window.navigate(to: .init(place: window.canvas, target: target))
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
@@ -117,11 +117,11 @@ struct WorkReviewView: View {
             LandedDetail(item: item, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
             }, open: { id in
-                store.navigate(to: .init(place: .work(id)))
+                window.navigate(to: .init(place: .work(id)))
             }, file: { submission in
                 let receipt = try await store.transport.fileFollowUp(submission)
                 review.record(submission, receipt: receipt)
-                store.revealChildren(of: submission.parent)
+                window.revealChildren(of: submission.parent)
             })
             .id(item.id)
         } else if case .landed = selected, let showEarlier {
@@ -153,19 +153,19 @@ struct WorkReviewView: View {
     }
 
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String, owner: WorkId) -> some View {
-        let query = deck.query
+        let query = window.deck.query
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
+                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
                     if base != nil { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
             TaskHTMLView(html: html, baseURL: base, bridge: bridge) { url in
-                store.openDeepLink(url, using: query)
+                window.openDeepLink(url, using: query)
             }
         }
     }

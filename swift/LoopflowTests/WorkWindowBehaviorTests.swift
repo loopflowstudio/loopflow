@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Loopflow
 import LoopflowDesign
 import SwiftUI
 import Testing
@@ -19,12 +20,38 @@ struct WorkWindowBehaviorTests {
         return window
     }
 
-    private func delegate(for window: NSWindow) throws -> DesktopAppDelegate {
+    private func mount(_ window: NSWindow, open: @escaping (WorkWindowID) -> Void) throws -> DesktopAppDelegate {
         let delegate = DesktopAppDelegate()
-        delegate.workStore = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
-                                       directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
-        delegate.workStore.window = window
+        let store = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
+                              directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        delegate.workStore = store
+        let model = store.sceneAppeared(store.defaultWindowID, open: open)
+        window.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: model))
+        window.contentView?.layoutSubtreeIfNeeded()
         return delegate
+    }
+
+    @Test func crossScopeNavigationBringsTheContainingWindowForward() async throws {
+        _ = NSApplication.shared
+        let sample = try PortfolioFixture(largeCatalog: false)
+        try await withPalette(sample.snapshot) { all, _ in
+            let scoped = all.store.window(for: WorkWindowID())
+            scoped.setScope(sample.list.works[2].id)
+            let first = window(), second = window()
+            defer { first.close(); second.close() }
+            first.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: all))
+            second.contentView = NSHostingView(rootView: WorkKeyMonitor(workWindow: scoped))
+            first.contentView?.layoutSubtreeIfNeeded()
+            second.contentView?.layoutSubtreeIfNeeded()
+            try #require(all.nsWindow === first && scoped.nsWindow === second)
+            first.makeKeyAndOrderFront(nil)
+            second.makeKeyAndOrderFront(nil)
+            try #require(second.orderedIndex < first.orderedIndex)
+            let outside = ViewAddress.Place.work(sample.list.works[1].id)
+            scoped.navigate(to: .init(place: outside))
+            #expect(first.orderedIndex < second.orderedIndex)
+            #expect(all.canvas == outside && scoped.canvas == .portfolio)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -32,25 +59,23 @@ struct WorkWindowBehaviorTests {
         let app = NSApplication.shared
         let work = window(), settings = window()
         defer { settings.close(); work.close() }
-        let delegate = try delegate(for: work)
         var opens = 0
-        delegate.openWorkWindow = { opens += 1 }
+        let delegate = try mount(work) { _ in opens += 1 }
         work.makeKeyAndOrderFront(nil)
         if secondaryVisible { settings.makeKeyAndOrderFront(nil) }
         work.miniaturize(nil)
         try await eventually { work.isMiniaturized }
         #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: secondaryVisible))
         try await eventually { work.isVisible && !work.isMiniaturized }
-        #expect(opens == 1)
+        #expect(opens == 0)
     }
 
     @Test func dockReopenPreservesWindowOrderUnlessWorkIsClosed() async throws {
         let app = NSApplication.shared
         let work = window(), settings = window()
         defer { settings.close(); work.close() }
-        let delegate = try delegate(for: work)
         var opens = 0
-        delegate.openWorkWindow = {
+        let delegate = try mount(work) { _ in
             opens += 1
             work.makeKeyAndOrderFront(nil)
         }

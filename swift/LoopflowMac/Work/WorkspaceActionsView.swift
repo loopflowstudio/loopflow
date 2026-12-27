@@ -3,7 +3,7 @@ import Loopflow
 import SwiftUI
 
 struct WorkspaceActionsView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     @Environment(\.palette) private var palette
     @State private var pending: WorkspaceAction?
@@ -12,22 +12,22 @@ struct WorkspaceActionsView: View {
     @State private var error: String?
 
     var body: some View {
-        if let report = store.projection.workspace(selection), report.machine == store.localMachineId {
-            let live = store.canOperateWorkspace(selection)
+        if let report = window.store.projection.workspace(selection), report.machine == window.store.localMachineId {
+            let live = window.store.canOperateWorkspace(selection)
             HStack(spacing: Spacing.sm) {
                 Button(pending == .sync ? "Syncing…" : "Sync") { perform(.sync) }
                 Button(pending == .publish ? "Publishing…" : "Publish") { perform(.publish) }
                     .disabled(report.value.pullRequest?.phase == .publishing)
                 if report.value.workId != nil {
                     Button("Move…") { moving = true }
-                        .disabled(store.workspaceDestinations(from: selection).isEmpty)
+                        .disabled(window.store.workspaceDestinations(from: selection).isEmpty)
                 }
             }
             .buttonStyle(LoopflowButtonStyle())
             .disabled(!live || pending != nil)
             .help(live ? "Actions for this Workspace" : "Workspace actions require a live checkout")
             .sheet(isPresented: $moving) {
-                WorkspaceActionSheet(store: store, selection: selection, workspace: report.value, perform: perform)
+                WorkspaceActionSheet(window: window, selection: selection, workspace: report.value, perform: perform)
             }
             if let error { Text(error).foregroundStyle(palette.failure) }
             else if let receipt { Text(receipt).font(Typography.meta).foregroundStyle(palette.textSecondary) }
@@ -41,11 +41,11 @@ struct WorkspaceActionsView: View {
         Task {
             defer { pending = nil }
             do {
-                let workspace = try await store.perform(action, on: selection)
+                let workspace = try await window.perform(action, on: selection)
                 receipt = switch action {
                 case .sync: "Synced \(workspace.branch)."
                 case .publish: workspace.pullRequest?.number.map { "Published PR #\($0)." } ?? "Publication requested."
-                case .move(let to): "Moved to \(store.machineName(to))."
+                case .move(let to): "Moved to \(window.store.machineName(to))."
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -55,7 +55,7 @@ struct WorkspaceActionsView: View {
 }
 
 private struct WorkspaceActionSheet: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     let workspace: Workspace
     let perform: (WorkspaceAction) -> Void
@@ -64,7 +64,7 @@ private struct WorkspaceActionSheet: View {
     @State private var destination: String?
 
     private var action: WorkspaceAction? {
-        destination.flatMap { store.workspaceDestinations(from: selection).contains($0) ? .move(to: $0) : nil }
+        destination.flatMap { window.store.workspaceDestinations(from: selection).contains($0) ? .move(to: $0) : nil }
     }
 
     var body: some View {
@@ -73,8 +73,8 @@ private struct WorkspaceActionSheet: View {
             Text(workspace.branch).font(Typography.mono)
             Picker("Destination", selection: $destination) {
                 Text("Choose a Machine").tag(nil as String?)
-                ForEach(store.workspaceDestinations(from: selection), id: \.self) { id in
-                    Text(store.machineName(id)).tag(Optional(id))
+                ForEach(window.store.workspaceDestinations(from: selection), id: \.self) { id in
+                    Text(window.store.machineName(id)).tag(Optional(id))
                 }
             }
             HStack {
@@ -88,7 +88,7 @@ private struct WorkspaceActionSheet: View {
                 }
                 .buttonStyle(LoopflowButtonStyle(.accent))
                 .keyboardShortcut(.defaultAction)
-                .disabled(!store.canOperateWorkspace(selection) || action == nil)
+                .disabled(!window.store.canOperateWorkspace(selection) || action == nil)
             }
         }
         .padding(Spacing.xl)

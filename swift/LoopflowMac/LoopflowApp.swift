@@ -18,9 +18,6 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     lazy var workStore = WorkStore(
         transport: LiveWorkTransport(),
         attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
-    var openWorkWindow: (() -> Void)?
-    let workDeck = WorkSessionDeckStore()
-    private var quitting = false
     private var workObservation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,21 +40,17 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     ) async -> UNNotificationPresentationOptions { [.banner, .list] }
 
     private func openNotification(work: WorkId) {
-        workStore.navigate(to: .init(place: .work(work)))
-        showWorkWindow()
-    }
-
-    func showWorkWindow() {
-        if let window = workStore.window, window.isMiniaturized { window.deminiaturize(nil) }
-        openWorkWindow?()
-        NSApp.activate()
+        workStore.route(.init(place: .work(work)))
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // A hidden app also reports invisible windows. Let AppKit restore their order.
-        guard openWorkWindow != nil, !sender.isHidden else { return true }
-        if let window = workStore.window, window.isVisible, !window.isMiniaturized { return true }
-        showWorkWindow()
+        guard workStore.openScene != nil, !sender.isHidden else { return true }
+        let windows = workStore.openWindows
+        if windows.contains(where: { $0.nsWindow?.isVisible == true && $0.nsWindow?.isMiniaturized == false }) {
+            return true
+        }
+        workStore.present(windows.first ?? workStore.window())
         return false
     }
 
@@ -65,15 +58,16 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     /// AppKit's terminate-later loop then runs nested inside that job, where
     /// MainActor tasks never run, so the wait for relays polls a run-loop timer.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !quitting else { return .terminateLater }
-        quitting = true
+        guard !workStore.quitting else { return .terminateLater }
+        workStore.beginQuit()
         workObservation?.cancel()
-        workDeck.surfaces.detachForQuit()
-        guard hasRunningRelays else { return .terminateNow }
+        let pools = workStore.openWindows.map { $0.deck.surfaces }
+        for pool in pools { pool.detachForQuit() }
+        guard workStore.preferences.isSaving || pools.contains(where: \.hasRunningRelays) else { return .terminateNow }
         let deadline = Date().addingTimeInterval(2)
         let timer = Timer(timeInterval: 0.05, repeats: true) { [self] timer in
             let done = MainActor.assumeIsolated {
-                Date() >= deadline || !hasRunningRelays
+                Date() >= deadline || (!workStore.preferences.isSaving && !pools.contains(where: \.hasRunningRelays))
             }
             guard done else { return }
             timer.invalidate()
@@ -82,8 +76,25 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
         RunLoop.main.add(timer, forMode: .common)
         return .terminateLater
     }
+}
 
-    private var hasRunningRelays: Bool { workDeck.surfaces.hasRunningRelays }
+private struct WorkScene: View {
+    let id: WorkWindowID
+    let store: WorkStore
+    @State private var window: WorkWindow?
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        if let window {
+            WorkWindowView(window: window)
+        } else {
+            Color.clear.onAppear {
+                let openWindow = openWindow
+                store.openRepositoriesWindow = { openWindow(id: "repositories") }
+                window = store.sceneAppeared(id) { openWindow(id: "workspace", value: $0) }
+            }
+        }
+    }
 }
 
 @main
@@ -123,27 +134,32 @@ struct LoopflowApp: App {
         }
     }
 
-    var body: some Scene {
-        let launchRepoURL = LaunchArguments.repoURL()
-        Window("Loopflow", id: "workspace") {
-            WorkWindowView(store: delegate.workStore, deck: delegate.workDeck)
-                .persistedInterfaceDensity()
-                .onAppear {
-                    let openWindow = openWindow
-                    delegate.openWorkWindow = { openWindow(id: "workspace") }
-                    delegate.workStore.openRepositoriesWindow = { openWindow(id: "repositories") }
-                }
-                .task { await selectLaunchRepo(launchRepoURL) }
-            .task { openCaptureViewIfNeeded() }
-            .modifier(appAppearance)
-            .onOpenURL { handleDeepLink($0) }
-            .uiTestWindowWidth()
-            .uiTestSnapshot()
+    private var launchRepoURL: URL? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--repo"), let path = arguments.dropFirst(index + 1).first else {
+            return nil
         }
+        return URL(fileURLWithPath: path)
+    }
+
+    var body: some Scene {
+        WindowGroup(id: "workspace", for: WorkWindowID.self) { $id in
+            WorkScene(id: id, store: delegate.workStore)
+                .persistedInterfaceDensity()
+                .task { await selectLaunchRepo(launchRepoURL) }
+                .task { openCaptureViewIfNeeded() }
+                .modifier(appAppearance)
+                .onOpenURL { handleDeepLink($0) }
+                .uiTestWindowWidth()
+                .uiTestSnapshot()
+        } defaultValue: {
+            delegate.workStore.defaultWindowID
+        }
+        .restorationBehavior(.disabled)
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
-            ConsoleCommands(appearance: appearance)
+            ConsoleCommands(appearance: appearance, store: delegate.workStore)
             CommandGroup(replacing: .appInfo) {
                 Button("About Loopflow") { openWindow(id: "about-loopflow") }
             }
@@ -158,8 +174,7 @@ struct LoopflowApp: App {
 
             CommandMenu("Go") {
                 WorkGoActions {
-                    if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
-                    delegate.showWorkWindow()
+                    delegate.workStore.route(.init(place: .portfolio))
                 }
                 Button("Repositories") { openWindow(id: "repositories") }
             }
@@ -194,8 +209,7 @@ struct LoopflowApp: App {
             .defaultSize(width: 540, height: 480)
 
         Window("Repositories", id: "repositories") {
-            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore),
-                                   showWorkWindow: delegate.showWorkWindow, settings: $settings)
+            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore), settings: $settings)
                 .persistedInterfaceDensity()
                 .modifier(appAppearance)
                 .onOpenURL { handleDeepLink($0) }
@@ -224,16 +238,18 @@ struct LoopflowApp: App {
     private func selectLaunchRepo(_ url: URL?) async {
         guard let url, !didSelectLaunchRepo else { return }
         didSelectLaunchRepo = true
-        let workStore = delegate.workStore
-        let navigation = workStore.navigationGeneration
+        let workWindow = delegate.workStore.window()
+        let navigation = workWindow.navigationGeneration
         do {
             let repository = try await RegistryQueryLocal.shared.workDetail(selector: "repository", directory: url.path)
             try Task.checkCancellation()
-            if navigation == workStore.navigationGeneration { workStore.navigate(to: .init(place: .work(repository.work.id))) }
+            if navigation == workWindow.navigationGeneration {
+                delegate.workStore.route(.init(place: .work(repository.work.id)))
+            }
         } catch is CancellationError {
             return
         } catch {
-            workStore.notices.post(Notice(error.localizedDescription))
+            workWindow.notices.post(Notice(error.localizedDescription))
         }
     }
 
@@ -267,8 +283,7 @@ struct LoopflowApp: App {
                     let address = try await delegate.workStore.resolveLink(url, using: RegistryQueryLocal.shared)
                     // A later link wins over a slower earlier one.
                     guard request == linkRequest else { return }
-                    delegate.workStore.navigate(to: address)
-                    delegate.showWorkWindow()
+                    delegate.workStore.route(address)
                 } catch {
                     guard request == linkRequest else { return }
                     reportOpeningError(error)
@@ -289,10 +304,22 @@ struct LoopflowApp: App {
 /// The View and window items every Loopflow window shares.
 private struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
+    let store: WorkStore
+    @FocusedValue(\.workWindow) private var focusedWindow
     @Environment(\.undoManager) private var undoManager
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
 
     var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button(WorkAction.newWindow.title) {
+                if let window = focusedWindow ?? store.openWindows.first {
+                    WorkAction.newWindow.perform(window)
+                } else {
+                    store.present(store.window())
+                }
+            }
+            .keyboardShortcut(WorkAction.newWindow.key)
+        }
         CommandMenu("View") {
             Picker("Appearance", selection: Binding(get: { appearance.selection.mode }, set: { mode in
                 Task { await appearance.applyMode(mode, manager: undoManager) }

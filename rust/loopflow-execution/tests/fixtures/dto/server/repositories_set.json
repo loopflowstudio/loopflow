@@ -2,7 +2,7 @@
   "type": "request",
   "id": "pf-1",
   "operation": {
-    "kind": "portfolio.set",
+    "kind": "repositories.set",
     "change": {
       "action": "add",
       "paths": [

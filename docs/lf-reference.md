@@ -262,8 +262,8 @@ Open Work in Loopflow Desktop with `lf open --work <WORK> --host desktop`.
 Use the **Companion** pane (**Brief**, **Changes**, **Files**, **Workflow**,
 **Review**) beside the conversation, press **⌘J** for a workspace **Shell**, or
 press **⌘K** for the Command Palette.
-Configure the Machine's repository portfolio with
-`lf config get|set|unset portfolio --global` and `repo_root`.
+Configure the Machine's repository selection with
+`lf config get|set|unset repositories --global` and `repo_root`.
 
 ```bash
 lf server status                             # local server readiness (JSON)

@@ -2,7 +2,7 @@
   "type": "request",
   "id": "pf-2",
   "operation": {
-    "kind": "portfolio.set",
+    "kind": "repositories.set",
     "change": {
       "action": "relocate",
       "repository": "repo_30115cfb3a8ecb51494082029703a1fa",

@@ -32,8 +32,8 @@ public protocol WorkTransport: Sendable {
     /// nil means no usage report is available, not that this scope had zero usage.
     func usage(for work: WorkId) async throws -> UsageReport?
     func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries
-    func portfolio() async throws -> Portfolio
-    func changePortfolio(_ change: PortfolioChange, on machine: String?) async throws -> Portfolio
+    func repositories() async throws -> Repositories
+    func changeRepositories(_ change: RepositoryChange, on machine: String?) async throws -> Repositories
     func continueRun(_ work: WorkId, on machine: String) async throws
     func harnessCatalog() async throws -> HarnessCatalog
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus

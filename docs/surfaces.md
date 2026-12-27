@@ -1155,7 +1155,7 @@ connected peer. Open **Go → Repositories** and look for the old path.
   reveals up to four more at a time. Deleted temporary checkouts don't count.
 
 Loopflow checks non-hidden folders directly inside that Machine's
-[portfolio folder](config.md#repository-portfolio) (`repo_root`, default
+[repositories folder](config.md#repositories) (`repo_root`, default
 `~/src`) for the checkout's Git locator. When the row reads
 `Checkout missing at …/payments. Found at …/payments-api.`, choose
 **Reconnect** to reattach the checkout to its repository ID and Work history.
@@ -1180,7 +1180,7 @@ in the error message. Starting a Run never clones a repository.
 - **Add repo** registers one or more checkouts, including empty ones. Adding
   a moved checkout with its original Git locator reconnects it, even after
   **Remove**.
-- **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
+- **Scan** imports authored Waves from the [repositories folder](config.md#repositories).
   Option-click to change folders. **Add them** registers all untracked
   checkouts in the footer. Matches for missing checkouts appear only on
   their **Reconnect** rows.

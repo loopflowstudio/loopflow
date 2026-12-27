@@ -1,7 +1,7 @@
 ### Reconnect a missing checkout
 
 Update Loopflow Desktop and the CLI on each connected Machine together.
-Clients calling `portfolio.set` must now send `machine` on every request.
+Clients calling `repositories.set` must now send `machine` on every request.
 Use `null` for this Machine or the peer's Machine ID for a remote checkout.
 The local store upgrades automatically. No edits to `~/.lf/config.yaml` are needed.
 

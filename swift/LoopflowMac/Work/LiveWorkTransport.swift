@@ -106,12 +106,12 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.usageRepositories(asOf: asOf))
     }
 
-    func portfolio() async throws -> Portfolio {
-        try await read(.portfolioGet)
+    func repositories() async throws -> Repositories {
+        try await read(.repositoriesGet)
     }
 
-    func changePortfolio(_ change: PortfolioChange, on machine: String?) async throws -> Portfolio {
-        try await write(.portfolioSet(change, machine: machine), requestID: UUID().uuidString).decode()
+    func changeRepositories(_ change: RepositoryChange, on machine: String?) async throws -> Repositories {
+        try await write(.repositoriesSet(change, machine: machine), requestID: UUID().uuidString).decode()
     }
 
     func continueRun(_ work: WorkId, on machine: String) async throws {

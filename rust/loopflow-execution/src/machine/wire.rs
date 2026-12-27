@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 42 carries draft identity across saves, handoffs and claims.
-pub const REVISION: u32 = 42;
-pub const MIN_REVISION: u32 = 42;
+/// Revision 43 carries draft identity across saves, handoffs and claims.
+pub const REVISION: u32 = 43;
+pub const MIN_REVISION: u32 = 43;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

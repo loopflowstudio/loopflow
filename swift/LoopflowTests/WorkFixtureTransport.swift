@@ -16,9 +16,9 @@ actor WorkFixtureTransport: WorkTransport {
     private let fixtureUsage: UsageReport
     private var usageRead: (@Sendable () async throws -> RepositoryUsageSeries)?
     private(set) var usageReadCount = 0
-    private var membership: Portfolio?
-    private(set) var portfolioChanges: [(change: PortfolioChange, machine: String?)] = []
-    private var portfolioWrite: (@Sendable () throws -> Portfolio)?
+    private var membership: Repositories?
+    private(set) var repositoryChanges: [(change: RepositoryChange, machine: String?)] = []
+    private var repositoryWrite: (@Sendable () throws -> Repositories)?
     private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
@@ -905,9 +905,9 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
+    func reportUsage(_ series: RepositoryUsageSeries, repositories: Repositories? = nil) {
         usageRead = { series }
-        membership = portfolio
+        membership = repositories
     }
 
     func handleUsageReads(_ read: @escaping @Sendable () async throws -> RepositoryUsageSeries) {
@@ -921,20 +921,20 @@ extension WorkFixtureTransport {
         return try Self.decode(loadFixture("contract_repository_usage.json"))
     }
 
-    func portfolio() throws -> Portfolio {
+    func repositories() throws -> Repositories {
         callCount += 1
         if let membership { return membership }
-        return try Self.decode(loadFixture("portfolio.json"))
+        return try Self.decode(loadFixture("repositories.json"))
     }
 
-    func onPortfolioWrite(_ write: @escaping @Sendable () throws -> Portfolio) {
-        portfolioWrite = write
+    func onRepositoryWrite(_ write: @escaping @Sendable () throws -> Repositories) {
+        repositoryWrite = write
     }
 
-    func changePortfolio(_ change: PortfolioChange, on machine: String?) throws -> Portfolio {
-        portfolioChanges.append((change, machine))
-        if let portfolioWrite { return try portfolioWrite() }
-        return try portfolio()
+    func changeRepositories(_ change: RepositoryChange, on machine: String?) throws -> Repositories {
+        repositoryChanges.append((change, machine))
+        if let repositoryWrite { return try repositoryWrite() }
+        return try repositories()
     }
 
     func continueRun(_ work: WorkId, on machine: String) {

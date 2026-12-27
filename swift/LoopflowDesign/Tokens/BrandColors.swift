@@ -169,8 +169,7 @@ extension PaletteDefinition {
         for opacity in [Self.wellOpacity, Self.requestOpacity] {
             check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
         }
-        check("selected text", workSelectedText, on: workSelectedFill)
-        check("selected secondary text", workSelectedSecondaryText, on: workSelectedFill)
+        check("text selection text", workSelectedText, on: workSelectedFill)
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)

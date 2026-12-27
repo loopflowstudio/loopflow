@@ -31,17 +31,20 @@ struct ThemeEditor: View {
                     ("Button", \.accent), ("Button hover", \.accentHover), ("Button pressed", \.accentPressed),
                     ("Button text", \.accentText), ("Action text and focus", \.accentInk),
                 ])
-                colors("Work selection", fields: [
-                    ("Selected fill", \.workSelectedFill), ("Selected text", \.workSelectedText),
-                    ("Selected secondary text", \.workSelectedSecondaryText), ("File selection tint", \.selectionFill.rgb),
-                ])
-                SettingRow("File selection opacity") {
-                    Slider(value: Binding(get: { appearance.selectedTheme.palette.definition.selectionFill.opacity }, set: { value in
-                        appearance.editTheme { palette, _ in palette.selectionFill.opacity = value }
-                    }), in: 0...1)
-                    .tint(palette.accentInk)
-                    .frame(maxWidth: 220)
-                    .accessibilityLabel("File selection opacity")
+                DisclosureGroup("Selection") {
+                    colorGrid {
+                        colorPicker("Row selection tint", \.selectionFill.rgb)
+                        SettingRow("Row selection opacity") {
+                            Slider(value: Binding(get: { appearance.selectedTheme.palette.definition.selectionFill.opacity }, set: { value in
+                                appearance.editTheme { palette, _ in palette.selectionFill.opacity = value }
+                            }), in: 0...1)
+                            .tint(palette.accentInk)
+                            .frame(maxWidth: 220)
+                            .accessibilityLabel("Row selection opacity")
+                        }
+                        colorPicker("Text selection fill", \.workSelectedFill)
+                        colorPicker("Text selection text", \.workSelectedText)
+                    }
                 }
                 colors("Activity", fields: [
                     ("Working text", \.workingTone.inkRGB), ("Working fill", \.workingTone.fillRGB),
@@ -91,12 +94,16 @@ struct ThemeEditor: View {
         DisclosureGroup(title) {
             colorGrid {
                 ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
-                    ThemeColorPicker(title: field.0, rgb: Binding(get: {
-                        appearance.selectedTheme.palette.definition[keyPath: field.1]
-                    }, set: { value in appearance.editTheme { palette, _ in palette[keyPath: field.1] = value } }))
+                    colorPicker(field.0, field.1)
                 }
             }
         }
+    }
+
+    private func colorPicker(_ title: String, _ field: WritableKeyPath<PaletteDefinition, ThemeRGB>) -> some View {
+        ThemeColorPicker(title: title, rgb: Binding(get: {
+            appearance.selectedTheme.palette.definition[keyPath: field]
+        }, set: { value in appearance.editTheme { palette, _ in palette[keyPath: field] = value } }))
     }
 
     private func indexedColors(_ indices: Range<Int>) -> some View {

@@ -4,9 +4,7 @@ import Loopflow
 import SwiftUI
 import WebKit
 
-/// Connects an interactive review page (`TaskFileReadingView`) to Swift's
-/// `ReviewComments` store and `ServerClient` without exposing any bridge to
-/// read-only Diff views (`ReviewRenderedView`).
+/// Only live, compiled pages receive the comments and operations bridge.
 @MainActor
 struct TaskHTMLBridge {
     let comments: ReviewComments
@@ -162,7 +160,7 @@ struct TaskHTMLView: View {
                 LoopflowScriptMessageHandler(bridge: bridge, path: path, html: html),
                 contentWorld: .page, name: ReviewPageBridge.handlerName)
         }
-        let page = WebPage(configuration: configuration, navigationDecider: TaskHTMLLinks(links: links))
+        let page = WebPage(configuration: configuration, navigationDecider: links)
         self.page = page
         let restore = offset
         loading = true
@@ -211,16 +209,6 @@ private extension WKUserContentController {
             window.addEventListener("pointerdown", release, {capture: true});
         })();
         """#, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-    }
-}
-
-private struct TaskHTMLLinks: WebPage.NavigationDeciding {
-    let links: ReviewPageLinks
-
-    func decidePolicy(for action: WebPage.NavigationAction,
-                      preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        guard action.navigationType == .linkActivated else { return .allow }
-        return links.activate(action.request.url)
     }
 }
 

@@ -192,6 +192,23 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(review.next?.workId, landing.id)
     }
 
+    private static func reviewPage(in window: UIWindow) async throws -> WKWebView {
+        try await until {
+            guard let page = window.firstView(WKWebView.self) else { return false }
+            return page.url != nil && !page.isLoading
+        }
+        return try XCTUnwrap(window.firstView(WKWebView.self))
+    }
+
+    private static func clickLink(_ href: String, in page: WKWebView) async throws {
+        _ = try await page.callAsyncJavaScript("""
+            const link = document.createElement("a");
+            link.setAttribute("href", href);
+            document.body.appendChild(link);
+            link.click();
+            """, arguments: ["href": href], in: nil, contentWorld: .page)
+    }
+
     func testMobileReviewPageLinks() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -203,52 +220,35 @@ final class SessionChatTests: XCTestCase {
                                 openWork: { work = $0 }, leave: { opened.append($0) })
         let html = """
             <meta name="viewport" content="width=device-width">
-            <a href="#end">End</a><div style="height:2000px"></div>
+            <div style="height:2000px"></div>
             <h1 id="end">Review</h1>
-            <a href="tech-topics.html#topic:7">Topics</a>
-            <a href="file:///co/parser.rs#L3">Parser</a>
-            <a href="../x.html">Parent</a>
-            <a href="https://user@example.com">Invalid</a>
-            <a href="slack://channel">Slack</a>
-            <a href="javascript:void(0)">Script</a>
-            <a href="loopflow://open/task/LOO-1">Work</a>
-            <a href="mailto:team@example.com">Email</a>
-            <a href="https://github.com/team/repo/pull/42">PR</a>
             """
         let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", client: fixture.client,
                                     interaction: nil, openLink: links.open)
         try await capture(view, name: "mobile-review-anchors") { window in
-            try await Self.until {
-                guard let page = window.firstView(WKWebView.self) else { return false }
-                return page.url != nil && !page.isLoading
-            }
-            let page = try XCTUnwrap(window.firstView(WKWebView.self))
-            @MainActor func tap(_ text: String) async throws {
-                _ = try await page.callAsyncJavaScript("""
-                    Array.from(document.links).find(a => a.textContent === text).click()
-                    """, arguments: ["text": text], in: nil, contentWorld: .page)
-            }
-            try await tap("End")
+            let page = try await Self.reviewPage(in: window)
+            try await Self.clickLink("#end", in: page)
             try await Self.until { page.scrollView.contentOffset.y > 0 }
-            try await tap("Topics")
+            try await Self.clickLink("tech-topics.html#topic:7", in: page)
             try await Self.until { sheet.top == .fileReference(path: ".lf/scratch/tech-topics.html", line: nil) }
-            try await tap("Parser")
+            try await Self.clickLink("file:///co/parser.rs#L3", in: page)
             try await Self.until { sheet.top == .fileReference(path: "parser.rs", line: 3) }
-            for (label, message) in [
-                ("Parent", "File links need a path without parent-directory segments."),
-                ("Invalid", "Invalid web link."), ("Slack", "App link blocked · slack://channel"),
-                ("Script", "App link blocked · javascript:void(0)"),
+            for (href, message) in [
+                ("../x.html", "File links need a path without parent-directory segments."),
+                ("https://user@example.com", "Invalid web link."),
+                ("slack://channel", "App link blocked · slack://channel"),
+                ("javascript:void(0)", "App link blocked · javascript:void(0)"),
             ] {
-                try await tap(label)
+                try await Self.clickLink(href, in: page)
                 try await Self.until { notices.current?.text == message }
                 XCTAssertNil(notices.current?.action)
             }
-            try await tap("Work")
+            try await Self.clickLink("loopflow://open/task/LOO-1", in: page)
             try await Self.until { work?.absoluteString == "loopflow://open/task/LOO-1" }
-            try await tap("Email")
+            try await Self.clickLink("mailto:team@example.com", in: page)
             try await Self.until { notices.current?.text == "team@example.com" }
             XCTAssertEqual(notices.current?.action?.title, "Open link")
-            try await tap("PR")
+            try await Self.clickLink("https://github.com/team/repo/pull/42", in: page)
             try await Self.until { notices.current?.text == "github.com/team/repo/pull/42" }
             XCTAssertTrue(opened.isEmpty)
             notices.current?.action?.perform()
@@ -263,15 +263,15 @@ final class SessionChatTests: XCTestCase {
         let links = MobileLinks(notices: feed.notices, files: .workspace(checkout: "/co", sheet: MobileSheetStack()),
                                 openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
         let root = WorkId(HeldServer.repository)
-        let placement = try XCTUnwrap(feed.row(WorkId(fixture.task.id))?.workspace)
-        let live = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
+        let machine = fixture.client.machineID
         let query = fixture.client.query
-        let contents = await ReviewContents.load(machines: [placement.machine], isLive: { _ in true },
-                                                 local: placement.machine, checkpoints: [], parentName: { _ in "fixture" }) {
+        let contents = await ReviewContents.load(machines: [machine], isLive: { _ in true },
+                                                 local: machine, checkpoints: [], parentName: { _ in "fixture" }) {
             try await query.workReview(root, after: nil, on: $0)
         }
+        let live = try XCTUnwrap(contents.pages.first).id
         let landing = try XCTUnwrap(contents.landed.first { !$0.row.open })
-        let retained = ViewAddress.Target.retainedPage(machineId: placement.machine, work: WorkId("merged"), path: "qa.html")
+        let retained = try XCTUnwrap(landing.retainedPages.first).id
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             for (scene, target) in [("list", ViewAddress.Target.review), ("landing", landing.target),
@@ -302,22 +302,13 @@ final class SessionChatTests: XCTestCase {
                         return
                     }
                     guard target == live || target == retained else { return }
-                    try await Self.until {
-                        guard let page = window.firstView(WKWebView.self) else { return false }
-                        return page.url != nil && !page.isLoading
-                    }
-                    let page = try XCTUnwrap(window.firstView(WKWebView.self))
+                    let page = try await Self.reviewPage(in: window)
                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
                     let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
                     XCTAssertEqual(registered as? Bool, target == live)
-                    _ = try await page.evaluateJavaScript("""
-                        const file = document.createElement('a')
-                        file.href = 'notes.txt'
-                        document.body.append(file)
-                        file.click()
-                        """)
+                    try await Self.clickLink("notes.txt", in: page)
                     let refusal = target == live ? "Open this page’s Work to view files."
                         : ReviewLanding.filesUnavailable
                     try await Self.until { feed.notices.current?.text == refusal }
@@ -335,7 +326,7 @@ final class SessionChatTests: XCTestCase {
             }
         }
         let reads = await fixture.server.reviewReads
-        XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(placement.machine) })
+        XCTAssertTrue(reads.allSatisfy { $0["machine"] == .string(machine) })
         XCTAssertEqual(reads.filter { $0["kind"] == .string("work.review.page") }.count, 3)
     }
 

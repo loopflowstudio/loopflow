@@ -114,18 +114,22 @@ struct MobileReviewView: View {
         if case .retainedPage(let machine, let owner, let path) = selected {
             PageReader(path: path, attempt: $pageAttempt, message: machineConnectionMessage, load: {
                 try await query.workReviewPage(owner, path: path, on: machine).html
-            }) { _, html in
+            }) { path, html in
                 MobileReviewPage(html: html, path: path, client: feed.client, interaction: nil,
                                  openLink: landedLinks.open)
             }
             .id(selected)
         } else if case .page(let machine, let workspace, let path) = selected {
-            if let workspace, let owner = pageOwner(selected) {
-                let address = WorkspaceAddress(workspace: workspace, machine: machine)
-                let pageLinks = address == currentWorkspace ? links
+            let current = feed.row(work)?.workspace
+            let ownPage = current?.machine == machine && current?.workspace.id == workspace
+            let listed = review.pages.first { $0.id == selected }
+            // Chat can link beyond the bounded scratch walk in the current Workspace.
+            let linkedOwner = ownPage && ReviewPageItem.isCompiledPath(path) ? work : nil
+            if let workspace, let owner = listed?.work ?? linkedOwner {
+                let pageLinks = ownPage ? links
                     : links.withFiles(.unavailable("Open this page’s Work to view files."))
-                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
-                           message: machineConnectionMessage) { _, html in
+                PageReader(query: query, address: WorkspaceAddress(workspace: workspace, machine: machine),
+                           path: path, attempt: $pageAttempt, message: machineConnectionMessage) { path, html in
                     MobileReviewPage(html: html, path: path, client: feed.client,
                                      interaction: (feed.reviewComments(for: owner), {
                         try await query.workspaceFile(workspace, machine: machine, path: $0)
@@ -161,19 +165,6 @@ struct MobileReviewView: View {
 
     private var landedLinks: MobileLinks {
         links.withFiles(.unavailable(ReviewLanding.filesUnavailable))
-    }
-
-    private var currentWorkspace: WorkspaceAddress? {
-        feed.row(work)?.workspace.map { WorkspaceAddress(workspace: $0.workspace.id, machine: $0.machine) }
-    }
-
-    private func pageOwner(_ selected: ViewAddress.Target) -> WorkId? {
-        if let page = review.pages.first(where: { $0.id == selected }) { return page.work }
-        // Chat can link beyond the bounded scratch walk in the current Workspace.
-        guard case .page(let machine, let id, let path) = selected,
-              let current = currentWorkspace, current.machine == machine, current.workspace == id,
-              ReviewPageItem.isCompiledPath(path) else { return nil }
-        return work
     }
 
     private func openFollowUp(_ id: WorkId) {

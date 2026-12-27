@@ -453,25 +453,25 @@ struct WorkReviewTests {
             .environment(\.openURL, OpenURLAction { direct.append($0); return .handled })
         let (window, host) = CompanionFixture.mount(view)
         defer { window.contentView = nil }
-        try await host.waitForAX(row.title)
-        let header = try view.inspect().findAll(ViewType.Link.self)
-        if valid {
-            let link = try #require(header.first)
-            let tap = try link.environment(\.openURL)
-            tap(try link.url())
-            #expect(direct.map(\.absoluteString) == [pr])
-        } else {
-            #expect(header.isEmpty)
-            #expect(host.axElement(item.metadata.joined(separator: ", ")) != nil)
-        }
         try await host.waitForAX("Guide Invalid")
-        let summary = try view.inspect().find(MarkdownBlocks.self)
+        let content = try view.inspect()
+        let summary = try content.find(MarkdownBlocks.self)
         let text = try summary.find(text: "Guide Invalid").attributedString()
         let tap = try summary.environment(\.openURL)
         for url in text.runs.compactMap(\.link) { tap(url) }
         let guide = try #require(URL(string: "https://example.org/guide"))
         #expect(opened == [.defaultApp(guide), .refused("Invalid web link.")])
-        #expect(direct.map(\.absoluteString) == (valid ? [pr] : []))
+        #expect(direct.isEmpty)
+
+        guard valid else {
+            #expect(content.findAll(ViewType.Link.self).isEmpty)
+            #expect(host.axElement(item.metadata.joined(separator: ", ")) != nil)
+            return
+        }
+        let header = try content.find(ViewType.Link.self)
+        let openPR = try header.environment(\.openURL)
+        openPR(try header.url())
+        #expect(direct.map(\.absoluteString) == [pr])
     }
 
     @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {

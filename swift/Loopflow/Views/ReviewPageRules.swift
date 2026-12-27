@@ -59,7 +59,7 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
         _ = activate(URL(string: href))
     }
 
-    public func activate(_ url: URL?) -> WKNavigationActionPolicy {
+    private func activate(_ url: URL?) -> WKNavigationActionPolicy {
         guard let url else {
             openLink(.refused("Invalid link."))
             return .cancel
@@ -69,3 +69,19 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
         return .cancel
     }
 }
+
+#if os(macOS)
+extension ReviewPageLinks: WebPage.NavigationDeciding {
+    public func decidePolicy(for action: WebPage.NavigationAction,
+                             preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
+        action.navigationType == .linkActivated ? activate(action.request.url) : .allow
+    }
+}
+#else
+extension ReviewPageLinks: WKNavigationDelegate {
+    public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if action.navigationType == .linkActivated { return activate(action.request.url) }
+        return action.request.url == document ? .allow : .cancel
+    }
+}
+#endif

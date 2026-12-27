@@ -120,7 +120,7 @@ struct WorkReviewView: View {
             PageReader(path: path, attempt: $pageAttempt, load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
-                TaskHTMLView(path: path, html: html, baseURL: nil, openLink: openLandedLink)
+                TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
             }
             .id(selected)
         } else if case .page(let machine, let id, let path) = selected {
@@ -137,7 +137,7 @@ struct WorkReviewView: View {
                 try await store.transport.workReviewPr(item.id, on: item.proofMachine)
             }, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
-            }, openLink: openLandedLink, open: { id in
+            }, openLink: { window.openLink($0, files: .landed) }, open: { id in
                 window.navigate(to: .init(place: .work(id)))
             }, file: { submission in
                 let receipt = try await store.transport.fileFollowUp(submission)
@@ -153,10 +153,6 @@ struct WorkReviewView: View {
         } else {
             unavailable("This Work is no longer available")
         }
-    }
-
-    private func openLandedLink(_ link: TerminalHyperlink) {
-        window.openLink(link, files: .unavailable(ReviewLanding.filesUnavailable))
     }
 
     private func unavailable(_ message: String) -> some View {

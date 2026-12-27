@@ -100,7 +100,7 @@ struct MobileReviewPage: View {
                                                                             name: ReviewPageBridge.handlerName)
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = context.coordinator
+            view.navigationDelegate = context.coordinator.links
             context.coordinator.state = state
             view.loadHTMLString(html, baseURL: nil)
             return view
@@ -118,7 +118,7 @@ struct MobileReviewPage: View {
         }
     }
 
-    private final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
         let bridge: ReviewPageBridge?
         let links: ReviewPageLinks
         let operation: @MainActor ([String: Any]) async -> [String: Any]
@@ -140,11 +140,6 @@ struct MobileReviewPage: View {
                 return (await operation(payload), nil)
             }
             return (await bridge.reply(to: payload), nil)
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            if action.navigationType == .linkActivated { return links.activate(action.request.url) }
-            return action.request.url == links.document ? .allow : .cancel
         }
     }
 }

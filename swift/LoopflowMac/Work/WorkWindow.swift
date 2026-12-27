@@ -338,7 +338,7 @@ final class WorkWindow {
 
     enum LinkFiles {
         case workspace(place: ViewAddress.Place, machine: String, workspace: WorkspaceId?)
-        case unavailable(String)
+        case landed
     }
 
     func openLink(_ link: TerminalHyperlink, files: LinkFiles) {
@@ -350,17 +350,16 @@ final class WorkWindow {
         case .work(let url):
             openDeepLink(url, using: deck.query)
         case .file(let file):
-            switch files {
-            case .unavailable(let reason):
-                notices.post(Notice(reason))
-            case .workspace(let place, let machine, let workspace):
-                do {
-                    let checkout = store.activeCheckout(machine: machine, workspace: workspace)
-                    try openFileLink(file, in: place, machine: machine, checkout: checkout) {
-                        NSWorkspace.shared.activateFileViewerSelecting([$0])
-                    }
-                } catch { notices.post(Notice(error.localizedDescription)) }
+            guard case .workspace(let place, let machine, let workspace) = files else {
+                notices.post(Notice(ReviewLanding.filesUnavailable))
+                return
             }
+            do {
+                let checkout = store.activeCheckout(machine: machine, workspace: workspace)
+                try openFileLink(file, in: place, machine: machine, checkout: checkout) {
+                    NSWorkspace.shared.activateFileViewerSelecting([$0])
+                }
+            } catch { notices.post(Notice(error.localizedDescription)) }
         case .refused(let reason):
             notices.post(Notice(reason))
         }

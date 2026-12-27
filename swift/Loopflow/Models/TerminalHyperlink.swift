@@ -21,7 +21,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
             return
         }
         let blank = document.absoluteString == "about:blank"
-        if target.hasPrefix(document.absoluteString + "#") || target.hasPrefix("#")
+        // WebKit can encode the anchor separator itself on about:blank.
+        if target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
             || (blank && target.hasPrefix("about:blank%23")) { return nil }
 
         // WebKit adds about:/ to relative links after a jump on about:blank.
@@ -42,23 +43,16 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid link.")
             return
         }
-        let link = Self(url: fileURL)
-        guard case .file(let file) = link, file.host == nil else {
-            self = link
-            return
-        }
-        let suffix: String
-        if !file.path.hasPrefix("/") {
-            suffix = file.path
-        } else if document.isFileURL, url.isFileURL,
-                  let local = checkoutRelativePath(file.path, in: document.deletingLastPathComponent().path) {
-            suffix = local
-        } else {
-            self = link
-            return
+        self.init(url: fileURL)
+        guard case .file(let file) = self, file.host == nil else { return }
+        var relative = file.path
+        if file.path.hasPrefix("/") {
+            guard document.isFileURL, url.isFileURL,
+                  let local = checkoutRelativePath(file.path, in: document.deletingLastPathComponent().path) else { return }
+            relative = local
         }
         let directory = (path as NSString).deletingLastPathComponent
-        self.init(path: directory.isEmpty ? suffix : directory + "/" + suffix, line: file.line)
+        self = Self(path: directory.isEmpty ? relative : directory + "/" + relative, line: file.line)
     }
 
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.

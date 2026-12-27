@@ -101,8 +101,7 @@ final class WorkSessionDeckStore {
     }
 
     func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -> String? {
-        guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }
-        return report.displayText
+        statusSurfaces[address]?.snapshot.blockedPrompt
     }
 
     func trackProgramStatus(_ surface: ProgramStatusSurface, for address: WorkTreeProjection.SessionAddress) {
@@ -719,10 +718,7 @@ private struct WorkSessionPane: View {
     }
 
     private var checkout: Workspace? {
-        guard let id = presentation.reading?.workspaceId,
-              let report = store.projection.workspace(.workspace(machineId: address.machine, id: id)),
-              report.value.endedAt == nil else { return nil }
-        return report.value
+        store.activeCheckout(machine: address.machine, workspace: presentation.reading?.workspaceId)
     }
 
     private func checkoutFiles(_ work: WorkId) -> WorkspaceAddress? {
@@ -767,7 +763,7 @@ private struct WorkSessionPane: View {
         case .file(let path, let line):
             do {
                 let destination = try store.fileAddress(in: selection, machine: address.machine,
-                    workspace: presentation.reading?.workspaceId, path: path, line: line)
+                    checkout: checkout, path: path, line: line)
                 store.navigate(to: destination)
             } catch { store.notices.post(Notice(error.localizedDescription)) }
         }
@@ -786,7 +782,10 @@ private struct WorkSessionPane: View {
                         }
                     },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
-                    onOpenLink: { store.openTerminalLink($0, machine: address.machine, query: deck.query) })
+                    onOpenLink: {
+                        store.openTerminalLink($0, in: selection, machine: address.machine,
+                                               workspace: presentation.reading?.workspaceId, query: deck.query)
+                    })
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)
@@ -869,7 +868,8 @@ struct WorkSessionHeader: View {
 }
 
 extension WorkStore {
-    func openTerminalLink(_ link: TerminalHyperlink, machine: String, query: RegistryQuery) {
+    func openTerminalLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
+                          workspace: WorkspaceId?, query: RegistryQuery) {
         switch link {
         case .defaultApp(let url):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
@@ -878,14 +878,12 @@ extension WorkStore {
         case .work(let url):
             openDeepLink(url, using: query)
         case .file(let file):
-            // A path in a remote Session names a file on that Machine.
-            guard machine == localMachineId else {
-                notices.post(Notice("This file is on \(machineName(machine))."))
-                return
-            }
-            // Reveal rather than launch, so a replaced or command-bearing file never executes.
-            do { NSWorkspace.shared.activateFileViewerSelecting([try file.openableURL()]) }
-            catch { notices.post(Notice(error.localizedDescription)) }
+            do {
+                let checkout = activeCheckout(machine: machine, workspace: workspace)
+                try openTerminalFile(file, in: place, machine: machine, checkout: checkout) {
+                    NSWorkspace.shared.activateFileViewerSelecting([$0])
+                }
+            } catch { notices.post(Notice(error.localizedDescription)) }
         case .refused(let reason):
             notices.post(Notice(reason))
         }

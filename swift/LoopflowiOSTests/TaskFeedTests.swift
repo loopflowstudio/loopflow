@@ -43,6 +43,8 @@ actor HeldServer: ServerCarrier {
 
     func inspectCreation(_ id: UUID) { unconfirmed = id }
 
+    private static let changedPath = "src/changed.swift"
+    private static let changedLines = (4...100).map { "    case step\($0)" }
     static let repository = "repo_fixture"
     static let archive = "repo_archive"
     static let run = "run_00000000000040008000000000000001"
@@ -360,6 +362,8 @@ actor HeldServer: ServerCarrier {
             let path = try XCTUnwrap(operation?["path"] as? String)
             fileReads.append(path)
             let content = switch path {
+            case Self.changedPath:
+                (["// Reconnect", "enum Step {", "    case start"] + Self.changedLines + ["}"]).joined(separator: "\n")
             case "AGENTS.md":
                 """
                 # Session input study
@@ -396,10 +400,18 @@ actor HeldServer: ServerCarrier {
                 .url(forResource: "session_turn_diffs_answer", withExtension: "json", subdirectory: "server"))
             let response = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             answer(id, result: try XCTUnwrap(response["result"]))
+        case "request" where kind == "work.diff" && operation?["path"] as? String == Self.changedPath:
+            let path = Self.changedPath
+            let patch = ["diff --git a/\(path) b/\(path)", "--- a/\(path)", "+++ b/\(path)", "@@ -3,0 +4,97 @@"]
+                + Self.changedLines.map { "+" + $0 }
+            answer(id, result: [
+                "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
+                "path": path, "patch": patch.joined(separator: "\n"), "binary": false, "truncated": false,
+            ])
         case "request" where kind == "work.changes":
             answer(id, result: [
                 "identifier": "LOO-1", "work_id": "task_fixture_1", "base_commit": "base", "head_commit": "head",
-                "commits": [], "files": [["path": "src/changed.swift", "old_path": NSNull(), "committed": true,
+                "commits": [], "files": [["path": Self.changedPath, "old_path": NSNull(), "committed": true,
                     "staged": false, "unstaged": false, "untracked": false, "changes": 1, "lines": NSNull()]],
                 "scratch": [], "scratch_truncated": false,
             ])

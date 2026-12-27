@@ -122,7 +122,7 @@ fn a_turn_the_provider_finishes_succeeds_despite_a_rejected_rate_limit_event() {
 
 struct Fixture {
     /// Task and Wave launches start their agent only once it answers.
-    _server: MachineServer,
+    server: Option<MachineServer>,
     repo: TestRepo,
     home: tempfile::TempDir,
 }
@@ -197,7 +197,7 @@ elif os.path.basename(sys.argv[0]) == 'codex':
             fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
         }
         Self {
-            _server: MachineServer::start_with_env(
+            server: Some(MachineServer::start_with_env(
                 env!("CARGO_BIN_EXE_lf"),
                 &machine,
                 &fixture_path(home.path()),
@@ -206,7 +206,7 @@ elif os.path.basename(sys.argv[0]) == 'codex':
                     ("CLAUDE_CONFIG_DIR", home.path().join(".claude").as_os_str()),
                     ("CODEX_HOME", home.path().join(".codex").as_os_str()),
                 ],
-            ),
+            )),
             repo,
             home,
         }
@@ -1491,13 +1491,15 @@ enum ChatWakeExit {
     Wedged,
 }
 
+const RESUMER_EXIT: i32 = 42;
+
 fn antigravity_chat_wake(exit: ChatWakeExit) {
     use loopflow_execution::process::os_process::OsProcess;
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
     use std::time::{Duration, Instant};
 
-    let fixture = Fixture::new("agy");
+    let mut fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
@@ -1577,7 +1579,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
             }
             assert!(
                 Instant::now() < deadline,
-                "chat did not reach idle: {:?}",
+                "chat did not reach idle after {previous:?}: {:?}",
                 idle()
             );
             std::thread::sleep(Duration::from_millis(20));
@@ -1605,13 +1607,13 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     command.args(["steer", &session, "Wake with PELICAN"]);
     let mut steer = || success(&command.output().unwrap());
     if upgrade {
-        steer_across_upgrade(&db, &session, &entry, exit, steer);
+        steer_across_upgrade(&mut fixture.server, &db, &session, &entry, exit, steer);
     } else {
         steer();
     }
     if exit == ChatWakeExit::Upgrade {
-        // The replacement executable checks the handoff before exiting.
-        success(&wait_for_exit(chat, "exec of upgraded lf"));
+        let output = wait_for_exit(chat, "reader-floor handoff");
+        assert_eq!(output.status.code(), Some(RESUMER_EXIT));
         assert!(OsProcess::read(pid).unwrap().is_none());
         return;
     }
@@ -1682,19 +1684,20 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     assert!(idle().is_none(), "quitting settles the replacement");
 }
 
-// Hold the server's wake at the socket until the old parent is behind
-// the ledger. Both fixture executables share one migration catalog.
+// Capture the wake request, then stop the old server before raising the floor,
+// as installation does.
 fn steer_across_upgrade(
+    server: &mut Option<MachineServer>,
     db: &rusqlite::Connection,
     session: &str,
     entry: &Path,
     exit: ChatWakeExit,
     steer: impl FnOnce(),
 ) {
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let socket: String = db
         .query_row(
@@ -1719,9 +1722,11 @@ fn steer_across_upgrade(
     // SAFETY: one live descriptor and one writable pollfd.
     let ready = unsafe { libc::poll(&mut poll, 1, 10000) };
     assert_eq!(ready, 1, "server never requested a wake");
-    let (mut server, _) = listener.accept().unwrap();
+    let (request, _) = listener.accept().unwrap();
+    drop(server.take());
+    drop(request);
     if exit == ChatWakeExit::Upgrade {
-        install_chat_resumer(entry);
+        install_chat_resumer(entry, session);
     }
     db.execute(
         "INSERT INTO schema_migrations(version,applied_at,reader_floor)
@@ -1735,7 +1740,9 @@ fn steer_across_upgrade(
         .unwrap();
     let mut reply = String::new();
     wake.read_to_string(&mut reply).unwrap();
-    if exit == ChatWakeExit::Stale {
+    if exit == ChatWakeExit::Upgrade {
+        assert_eq!(reply, "cycling\n");
+    } else {
         assert_eq!(reply, "");
         assert!(db
             .query_row(
@@ -1748,46 +1755,29 @@ fn steer_across_upgrade(
             .unwrap());
         db.execute("DELETE FROM schema_migrations WHERE version='future'", [])
             .unwrap();
-        return;
     }
-    assert_eq!(reply, "cycling\n");
-    // The server fixture also uses the original catalog. Keep it inside
-    // its wake until the replacement entry restores that catalog.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='future')",
-            [],
-            |row| row.get::<_, bool>(0),
-        )
-        .unwrap()
-    {
-        assert!(
-            Instant::now() < deadline,
-            "the new entry never resumed this attachment"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    server.write_all(reply.as_bytes()).unwrap();
 }
 
-fn install_chat_resumer(entry: &Path) {
-    // Stand in for the newer build and check the arguments and store at exec.
-    // The other wake cases exercise provider restart and steer delivery.
+fn install_chat_resumer(entry: &Path, session: &str) {
+    // The upgraded executable receives the original process and unread steer.
+    // The other wake cases exercise the provider's next turn.
     let staged = entry.with_extension("new");
-    let script = r#"#!/usr/bin/python3
+    let script = format!(
+        r#"#!/usr/bin/python3
 import os, sqlite3, sys
 if sys.argv[1:] == ['--version']:
     print('lf 99.0.0+future')
     sys.exit(0)
-assert len(sys.argv) == 4 and sys.argv[1:3] == ['session', 'resume'], sys.argv
-with sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db') as db:
-    active = db.execute('''SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL
-                           FROM agent_sessions WHERE id=?''', (os.getpid(), sys.argv[3]))
-    assert active.fetchone() == (1,)
-    assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', (sys.argv[3],)).fetchone()
-    assert db.execute("DELETE FROM schema_migrations WHERE version='future'").rowcount == 1
-"#;
+assert sys.argv[1:] == ['session', 'resume', {session}]
+db = sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db')
+active = db.execute('''SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL
+                       FROM agent_sessions WHERE id=?''', (os.getpid(), {session}))
+assert active.fetchone() == (1,)
+assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', ({session},)).fetchone()
+sys.exit({RESUMER_EXIT})
+"#,
+        session = serde_json::to_string(session).unwrap(),
+    );
     fs::write(&staged, script).unwrap();
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
     fs::rename(staged, entry).unwrap();

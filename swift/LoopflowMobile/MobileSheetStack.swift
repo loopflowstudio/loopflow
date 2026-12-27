@@ -6,10 +6,10 @@ import Observation
 @Observable
 public final class MobileSheetStack {
     public enum Page: Hashable {
-        case fileReference(path: String)
+        case fileReference(path: String, line: Int? = nil)
         case file(path: String, line: Int? = nil)
         case reviewPage(path: String)
-        case diff(path: String)
+        case diff(path: String, line: Int? = nil)
         case directory(path: String)
         case headlessSessions
         case headlessSession(TaskSession)
@@ -27,9 +27,9 @@ public final class MobileSheetStack {
 
     public func present(_ page: Page) { pages = [page] }
     public func push(_ page: Page) { pages.append(page) }
-    public func resolveFileReference(_ path: String, changed: Bool) {
-        guard top == .fileReference(path: path) else { return }
-        pages[pages.count - 1] = changed ? .diff(path: path) : .file(path: path)
+    public func replace(_ page: Page, with replacement: Page) {
+        guard top == page else { return }
+        pages[pages.count - 1] = replacement
     }
     public func pop() { if canGoBack { pages.removeLast() } }
     public func dismissAll() { pages = [] }

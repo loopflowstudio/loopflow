@@ -70,11 +70,11 @@ private struct SessionOverviewTile: View {
     @Environment(\.palette) private var palette
 
     private var secondary: Color { palette.textSecondary }
-    private var stateBar: Color { card.row.status?.tone?.ink(in: palette) ?? palette.textTertiary }
 
     var body: some View {
         let live = link == .connected ? chats.liveSnippet(for: card.sessionID) : .none
         let status = card.row.status
+        let stateBar = status?.tone?.ink(in: palette) ?? palette.textTertiary
         let hasLiveSnippet = live != .none
         return Button(action: open) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -132,12 +132,9 @@ private struct SessionOverviewTile: View {
 
     private func glyph(_ tone: WorkTone?) -> String {
         switch tone {
-        case .running: "play.circle"
-        case .done: "checkmark.circle"
-        case .available: "pause.circle"
         case .warning: "exclamationmark.circle"
         case .failure: "xmark.circle"
-        case .stopped, .neutral, nil: "circle"
+        default: "circle"
         }
     }
 }

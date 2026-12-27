@@ -468,8 +468,8 @@ struct TaskListView: View {
         let status: TaskRowStatus = switch item.state {
         case .sending: .pending("Starting…")
         case .waiting: .pending("Waiting for \(request.machineName)")
-        case .refused(let reason): .pending("Not started", tone: .warning, detail: reason)
-        case .unconfirmed(let explanation): .pending("Start unconfirmed", tone: .warning, detail: explanation)
+        case .refused(let reason): .pending("Not started", reason: reason)
+        case .unconfirmed(let explanation): .pending("Start unconfirmed", reason: explanation)
         }
         let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {

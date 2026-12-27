@@ -101,8 +101,8 @@ struct SessionChatContainerView: View {
 
     private func openReference(_ reference: MarkdownReference) {
         switch reference {
-        case .file(let path, _):
-            guard let page = MobileSheetStack.Page(fileReference: path, checkout: checkout) else {
+        case .file(let path, let line):
+            guard let page = MobileSheetStack.Page(fileReference: path, checkout: checkout, line: line) else {
                 feed.notices.post(Notice(Notice.outsideWorkspace, key: "session-reference"))
                 return
             }
@@ -133,6 +133,8 @@ struct SessionFileReferenceView: View {
     let task: MobileTask
     let sheet: MobileSheetStack
     let path: String
+    let line: Int?
+    let machine: String?
     @State private var failure: String?
 
     var body: some View {
@@ -145,14 +147,17 @@ struct SessionFileReferenceView: View {
                 ProgressView()
             }
         }
-        .task(id: path) { await load() }
+        .task { await load() }
     }
 
     private func load() async {
         failure = nil
         do {
-            let changes = try await client.query.workChanges(work: WorkId(task.id))
-            if !Task.isCancelled { sheet.resolveFileReference(path, changed: changes.files.contains { $0.path == path }) }
+            let changes = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
+            guard !Task.isCancelled else { return }
+            let changed = changes.files.contains { $0.path == path }
+            sheet.replace(.fileReference(path: path, line: line),
+                          with: changed ? .diff(path: path, line: line) : .file(path: path, line: line))
         } catch {
             if !Task.isCancelled { failure = machineConnectionMessage(error) }
         }

@@ -122,7 +122,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     public var status: TaskRowStatus? {
-        if let unread { return .unavailable([unread]) }
+        if let unread { return .unavailable(unread) }
         guard !ended, let execution else { return nil }
         return .execution(execution.status, failed: execution.failed, sentence: execution.sentence)
     }

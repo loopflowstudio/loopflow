@@ -183,7 +183,10 @@ struct WorkShellDockView: View {
                         onSurfaceFailed: { message in Task { failure = message } },
                         recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
                         onFocus: { dock.select(id, in: store) },
-                        onOpenLink: { store.openTerminalLink($0, machine: dock.checkout.machine, query: deck.query) })
+                        onOpenLink: {
+                            store.openTerminalLink($0, in: store.canvas, machine: dock.checkout.machine,
+                                                   workspace: dock.checkout.workspace, query: deck.query)
+                        })
                         .id(attempt)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel("Workspace shell")

@@ -9,12 +9,6 @@ public enum SessionState: String, Codable, Sendable, Hashable {
 
 public enum SessionAvailability: String, Codable, Sendable, Hashable {
     case available
-
-    public var label: String {
-        switch self {
-        case .available: "Available"
-        }
-    }
 }
 
 public struct Session: Codable, Equatable, Sendable {

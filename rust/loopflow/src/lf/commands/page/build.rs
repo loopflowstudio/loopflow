@@ -202,8 +202,11 @@ fn repo_relative_path(output_abs: &Path, repo_root: &Path, fallback: &Path) -> P
 }
 
 fn load_theme_css(repo_root: &Path) -> String {
-    std::fs::read_to_string(repo_root.join(".lf/theme.css"))
-        .unwrap_or_else(|_| PAGE_DEFAULT_THEME_CSS.to_owned())
+    let mut css = PAGE_DEFAULT_THEME_CSS.to_owned();
+    if let Ok(overrides) = std::fs::read_to_string(repo_root.join(".lf/theme.css")) {
+        css.push_str(&overrides);
+    }
+    css
 }
 
 fn resolve_diff_base(repo_root: &Path, override_base: Option<&str>) -> Result<String> {

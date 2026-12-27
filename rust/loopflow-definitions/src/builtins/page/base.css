@@ -46,6 +46,7 @@ h3 {
 p { margin: 0 0 12px; }
 ul, ol { margin: 0 0 12px; padding-left: 22px; }
 li { margin-bottom: 4px; }
+a[href] { color: var(--lf-accent-ink); }
 
 code, pre {
   font-family: var(--lf-font-mono);
@@ -172,7 +173,7 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
 .lf-rail-list [data-show] { width: 100%; }
 :is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show]:hover { color: var(--lf-text); }
 :is(.lf-seg, .lf-tabs, .lf-rail-list) [data-show].is-selected {
-  color: var(--lf-accent);
+  color: var(--lf-accent-ink);
   border-color: var(--lf-border);
   background: var(--lf-surface);
 }
@@ -207,7 +208,7 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
 }
 
 .lf-kicker, .lf-map-tier-label { color: var(--lf-text-secondary); }
-.lf-delta { color: var(--lf-accent); }
+.lf-delta { color: var(--lf-accent-ink); }
 .lf-map { margin-bottom: 14px; }
 .lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
 .lf-topic-links li { margin: 2px 0; }
@@ -274,10 +275,10 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
   overflow-wrap: anywhere;
 }
 
-.lf-map-node:hover { border-color: var(--lf-accent); }
+.lf-map-node:hover { border-color: var(--lf-accent-ink); }
 button.lf-map-node.is-selected {
-  border-color: var(--lf-accent);
-  box-shadow: inset 0 0 0 1px var(--lf-accent);
+  border-color: var(--lf-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--lf-accent-ink);
   background: var(--lf-surface);
   color: var(--lf-text);
 }
@@ -285,8 +286,8 @@ button.lf-map-node.is-selected {
 /* Change marks: a stripe and tint on nodes, color on wires. Selection adds an accent ring on top. */
 .lf-map-node[data-lf-diff] { box-shadow: inset 3px 0 0 var(--diff-ink); background: var(--diff-fill); border-color: var(--diff-ink); }
 button.lf-map-node[data-lf-diff].is-selected,
-.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent); }
-button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent); }
+.lf-map-node[data-lf-diff]:hover { background: var(--diff-fill); border-color: var(--lf-accent-ink); }
+button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--diff-ink), 0 0 0 1px var(--lf-accent-ink); }
 [data-lf-diff="added"] { --diff-ink: var(--lf-success-ink); --diff-fill: var(--lf-success-fill); }
 [data-lf-diff="changed"] { --diff-ink: var(--lf-warning-ink); --diff-fill: var(--lf-warning-fill); }
 [data-lf-diff="removed"] { --diff-ink: var(--lf-failure-ink); --diff-fill: var(--lf-failure-fill); }
@@ -298,7 +299,7 @@ button.lf-map-node[data-lf-diff].is-selected { box-shadow: inset 3px 0 0 var(--d
 
 /* delta:off drops the change marks but keeps every box measurable for the wires. */
 main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] { box-shadow: none; background: var(--lf-surface); border: 1px solid var(--lf-border-strong); }
-main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent); box-shadow: 0 0 0 1px var(--lf-accent); }
+main.lf-page:has([data-show="delta:off"].is-selected) button.lf-map-node[data-lf-diff].is-selected { border-color: var(--lf-accent-ink); box-shadow: 0 0 0 1px var(--lf-accent-ink); }
 main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-node[data-lf-diff] .lf-map-title { text-decoration: none; }
 main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires [data-lf-diff] { stroke: currentColor; stroke-width: 1.25; }
 main.lf-page:has([data-show="delta:off"].is-selected) .lf-map-wires polygon[data-lf-diff] { fill: currentColor; }
@@ -306,7 +307,8 @@ main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-
 .lf-map-title { font-size: 13px; }
 .lf-map-detail { font-size: 12px; color: var(--lf-text-secondary); }
 
-[data-show]:focus-visible { outline: 2px solid var(--lf-accent); outline-offset: 2px; }
+a[href]:focus-visible,
+[data-show]:focus-visible { outline: 2px solid var(--lf-accent-ink); outline-offset: 2px; }
 
 @media (max-width: 750px) {
   .lf-split, .lf-rail-layout { grid-template-columns: minmax(0, 1fr); }
@@ -435,10 +437,13 @@ main.lf-page:has([data-show="delta:off"].is-selected) :is(.lf-map-node, .lf-map-
 }
 
 /* A noted row keeps its diff tint; only the gutter carries the note. */
-.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln { background: var(--lf-highlight-active); }
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln {
+  background: var(--lf-highlight-active);
+  color: var(--lf-text);
+}
 
 .lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
-  box-shadow: inset 3px 0 0 var(--lf-accent);
+  box-shadow: inset 3px 0 0 var(--lf-accent-ink);
 }
 
 .lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
@@ -650,8 +655,9 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 /* Warm-underlined cross-element note highlights */
 .lf-hl {
+  color: var(--lf-text);
   background: var(--lf-highlight);
-  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent));
+  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent-ink));
   border-radius: 2px;
   cursor: pointer;
   transition: background 0.12s ease;
@@ -660,7 +666,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 .lf-hl:hover { background: var(--lf-highlight-active, var(--lf-highlight)); }
 
 .lf-pulse-ring {
-  outline: 2px solid var(--lf-accent);
+  outline: 2px solid var(--lf-accent-ink);
   outline-offset: 2px;
   border-radius: 3px;
 }
@@ -676,7 +682,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   border-radius: 8px;
   background: var(--lf-bubble-bg, var(--lf-text));
   color: var(--lf-bubble-text, var(--lf-bg));
-  border: 1px solid var(--lf-bubble-border, var(--lf-border-strong));
+  border: 1px solid var(--lf-bubble-border, transparent);
   box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.2));
   font-size: 12px;
 }
@@ -783,7 +789,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   box-shadow: var(--lf-shadow-sm, 0 3px 12px rgba(0, 0, 0, 0.08));
 }
 
-.lf-comments-toggle.has-notes { border-color: var(--lf-accent); }
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent-ink); }
 
 .lf-comments-count {
   display: inline-flex;
@@ -857,7 +863,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   gap: 6px;
 }
 
-.lf-sidebar-item:hover { border-color: var(--lf-accent); }
+.lf-sidebar-item:hover { border-color: var(--lf-accent-ink); }
 
 /* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
 .lf-dock {
@@ -903,7 +909,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   cursor: pointer;
 }
 
-.lf-chip:hover { border-color: var(--lf-accent); }
+.lf-chip:hover { border-color: var(--lf-accent-ink); }
 
 .lf-chip-tag {
   font-size: 11px;
@@ -915,7 +921,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   flex-shrink: 0;
 }
 
-.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent); }
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent-ink); }
 .lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
 .lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
 .lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }

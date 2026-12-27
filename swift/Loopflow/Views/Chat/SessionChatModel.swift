@@ -127,10 +127,6 @@ public final class SessionChatModel {
     private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
 
     /// A held message remains an unsent draft on disk until its write begins.
-    public var draftTextForPersistence: String {
-        guard let heldSubmission else { return draft }
-        return ChatDraft.join(heldSubmission.body, draft)
-    }
     var draftForPersistence: (id: String?, draft: ChatDraft, revision: String?) {
         guard let heldSubmission else { return (draftID, composerDraft, confirmedDraftRevision) }
         var combined = composerDraft
@@ -227,7 +223,7 @@ public final class SessionChatModel {
         steerInsteadOf = checkpoint
     }
 
-    public func stageDraft(_ text: String, id: String? = nil) {
+    public func stageDraft(_ text: String, id: String) {
         guard !text.isEmpty else { return }
         if draft.isEmpty { draftID = id }
         if draft != text { draft = ChatDraft.join(draft, text) }

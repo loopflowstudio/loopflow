@@ -9,7 +9,12 @@ public struct PendingSessionSteer: Codable, Equatable, Sendable {
     public let task: String?
     // Older phone records omitted delivery and failure status.
     public let delivery: SteerDeliveryMode?
-    public var failed: Bool?
+    private let failed: Bool?
+    private var failureReason: String?
+    var rejection: String? {
+        get { failureReason ?? (failed == true ? "The Machine rejected this steer." : nil) }
+        set { failureReason = newValue }
+    }
 
     public init(id: String, body: String, machineID: String?, sessionID: String, task: String?,
                 delivery: SteerDeliveryMode? = nil, failed: Bool? = nil) {
@@ -97,9 +102,8 @@ public final class ChatDraftFile {
         local.attachments += value.attachments
         model.restoreDraft(local, id: value.id ?? model.draftID, revision: merged ? nil : value.confirmedRevision)
         for pending in value.pending {
-            model.restoreSubmission(id: pending.id, body: pending.body, state: pending.failed == true
-                ? .failed(reason: "The Machine rejected this steer.")
-                : .unconfirmed(reason: "No receipt was saved on this device."),
+            model.restoreSubmission(id: pending.id, body: pending.body, state: pending.rejection.map { .failed(reason: $0) }
+                ?? .unconfirmed(reason: "No receipt was saved on this device."),
                 delivery: pending.delivery ?? .immediate)
         }
         model.continuityController?.resumePendingWork()
@@ -126,7 +130,7 @@ public final class ChatDraftFile {
         }
         if let pending = next.pending.first(where: { $0.id == requestID }) {
             // Older local steers have no Work. Keep their original local route.
-            guard pending.failed != true, pending.task == nil || pending.task == task,
+            guard pending.rejection == nil, pending.task == nil || pending.task == task,
                   pending.body.utf8.elementsEqual(body.utf8), (pending.delivery ?? .immediate) == delivery else {
                 throw SessionChatModel.SteerRejected("This steer doesn't match the saved request for this Work.")
             }
@@ -147,7 +151,7 @@ public final class ChatDraftFile {
         if let index = next.pending.firstIndex(where: { $0.id == id }) {
             switch state {
             case nil: next.pending.remove(at: index)
-            case .failed: next.pending[index].failed = true
+            case .failed(let reason): next.pending[index].rejection = reason
             default: break
             }
         }
@@ -170,17 +174,7 @@ public final class ChatDraftFile {
                 do { try FileManager.default.removeItem(at: url) }
                 catch let error as CocoaError where error.code == .fileNoSuchFile {}
             } else {
-                let data = try JSONEncoder().encode(next)
-                var directory = url.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                #if os(iOS)
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try directory.setResourceValues(values)
-                try data.write(to: url, options: [.atomic, .completeFileProtection])
-                #else
-                try data.write(to: url, options: .atomic)
-                #endif
+                try saveSessionRecovery(next, to: url)
             }
             warning = nil
             return true
@@ -193,4 +187,19 @@ public final class ChatDraftFile {
             return false
         }
     }
+}
+
+/// Chat, terminal replies and checkpoint answers share the same phone protection policy.
+public func saveSessionRecovery(_ value: some Encodable, to url: URL) throws {
+    let data = try JSONEncoder().encode(value)
+    var directory = url.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    #if os(iOS)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try directory.setResourceValues(values)
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
+    #else
+    try data.write(to: url, options: .atomic)
+    #endif
 }

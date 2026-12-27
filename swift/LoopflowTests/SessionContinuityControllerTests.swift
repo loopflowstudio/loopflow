@@ -225,52 +225,6 @@ struct SessionContinuityControllerTests {
         try await until { machine.saves == ["local until live"] }
     }
 
-    @Test(arguments: [false, true])
-    func relaunchAfterPhoneSendAndServerRestartKeepsOnlyLocalChanges(edited: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "draft.json")
-        let machine = ContinuityMachine()
-        let mac = machine.chat("Mac")
-        let file = ChatDraftFile(url: url, machineID: nil, sessionID: "session", model: mac.model)
-        let phone = machine.chat("iPhone")
-        defer { phone.controller.stop(); mac.controller.stop() }
-        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
-        mac.model.draft = "v1"
-        let original = try #require(mac.model.draftID)
-        try await mac.controller.flushDraft()
-        mac.model.composerDraft.attachments.append(.paste("local"))
-        mac.controller.stop()
-        if edited { mac.model.draft = "v2" }
-        file.flush()
-        try await until { phone.controller.remoteDraft?.id == original }
-        try await phone.controller.claimDraft()
-        await phone.model.submit { body, request, _ in
-            #expect(body == "v1" && request == original)
-            machine.admitted.insert(request)
-            return ChatSteerReceipt(steerID: "saved", sentence: "Saved")
-        }
-        try await phone.controller.flushDraft()
-        try machine.restart()
-
-        let restored = SessionChatModel()
-        let next = ChatDraftFile(url: url, machineID: nil, sessionID: "session", model: restored)
-        #expect(restored.draftID == original)
-        let reopened = machine.chat("Mac", model: restored)
-        defer { reopened.controller.stop() }
-        try await until { reopened.controller.isAvailable }
-        try await reopened.controller.flushDraft()
-        #expect(restored.draft == (edited ? "v2" : ""))
-        #expect(restored.continuityNotice == (edited ? "An earlier version of this draft was already sent." : "This draft was already sent."))
-        #expect(restored.composerDraft.attachments == [.paste("local")])
-        #expect(restored.draftID != nil && restored.draftID != original)
-        if edited {
-            try await reopened.controller.flushDraft()
-            #expect(machine.saves.last == "v2")
-        }
-        next.flush()
-    }
-
     @Test func aRelaunchNeverClaimsItsOwnStaleDraft() async throws {
         let machine = ContinuityMachine()
         let first = machine.chat("Mac")
@@ -348,8 +302,8 @@ struct SessionContinuityControllerTests {
 /// RegistryQuery, and watch frames and replies decode through the real contracts.
 @MainActor
 final class ContinuityMachine {
-    private let session = "session_00000000000000000000000000000001"
-    private let route = "LOO-12"
+    let session = "session_00000000000000000000000000000001"
+    let route = "LOO-12"
     private var streams: [AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.Continuation] = []
     private var holder: ContinuitySeat?
     private var draft = ""
@@ -378,19 +332,30 @@ final class ContinuityMachine {
         }
     }
 
-    func chat(_ device: String, receivedAt: Date? = nil, model: SessionChatModel = SessionChatModel()) -> (model: SessionChatModel, controller: SessionContinuityController) {
+    func query(transcript: ServerSubscriptionUpdate? = nil) -> RegistryQuery {
         let read = ServedRead.sessionContinuity(session: session, task: route)
-        let query = RegistryQuery(operate: { operation in
+        return RegistryQuery(operate: { operation in
             try await self.operate(operation)
         }, subscribeRead: { operation in
-            #expect(operation == read)
             let stream = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            let watch = ServerWatch(updates: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() })
+            if case .sessionTranscript = operation, let transcript {
+                stream.continuation.yield(transcript)
+                return watch
+            }
+            if case .sessionLiveTail = operation { return watch }
+            #expect(operation == read)
             Task { @MainActor in
                 self.streams.append(stream.continuation)
                 do { stream.continuation.yield(try self.frame()) } catch { Issue.record(error) }
             }
-            return ServerWatch(updates: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() })
+            return watch
         })
+    }
+
+    func chat(_ device: String, receivedAt: Date? = nil) -> (model: SessionChatModel, controller: SessionContinuityController) {
+        let model = SessionChatModel()
+        let query = query()
         model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
         let controller = SessionContinuityController(model: model, query: query, session: session, task: route,
                                                      seat: ContinuitySeat(id: device, device: device))

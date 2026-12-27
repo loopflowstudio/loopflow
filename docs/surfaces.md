@@ -509,7 +509,8 @@ workflow alongside it.
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, then choose **Pin note**.
     Draft and pinned notes tint the range in both Changes and Chat when they
-    show the same snapshot. Changed words stay highlighted. The grey cursor
+    show the same snapshot. Changed words stay highlighted, and long lines
+    scroll horizontally and copy in full. The grey cursor
     marks your place across **Whole file** and **Back to diff**. Choose a
     Machine for Work on several Machines. Changes needs a bound Work and cannot
     distinguish two of its active Workspaces on the same Machine.
@@ -771,7 +772,11 @@ Checkpoint · ship-review                         Steer instead
   empty intervals show no card; changes are never attributed to a specific agent
   because the checkout is shared). Expand the card to inspect hunks with
   token-level intraline highlights or choose **Open in Changes** to jump to
-  **Companion → Changes** pinned to that turn's snapshot revisions. Select a line, then Shift-click a second
+  **Companion → Changes** pinned to that turn's snapshot revisions. Wrapped
+  lines over 1,000 UTF-16 units (such as a minified asset or lockfile hash) end
+  with ` …` without word highlights in the card; choose **Open in Changes** on
+  Mac to scroll and copy the full line, while pinned notes still quote the full
+  line. Select a line, then Shift-click a second
   line on Mac or touch and hold it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
   **Diff** and review pages. After the Machine saves the message, the note

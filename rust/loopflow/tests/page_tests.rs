@@ -533,6 +533,13 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .unwrap();
     let edited = reqwest::Url::parse(String::from_utf8(edited.stdout).unwrap().trim()).unwrap();
 
+    fs::write(scratch.join("plain.html"), "<p>Plain</p>").unwrap();
+    let plain = lf_cmd(repo.path(), home.path())
+        .args(["page", "show", "scratch/plain.html", "--print"])
+        .output()
+        .unwrap();
+    let plain = reqwest::Url::parse(String::from_utf8(plain.stdout).unwrap().trim()).unwrap();
+
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
     let parsed_url = reqwest::Url::parse(&url).unwrap();
     let port = parsed_url.port().unwrap();
@@ -581,6 +588,45 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
             assert!(response.text().await.unwrap().is_empty());
         }
+
+        let origin = parsed_url.origin().ascii_serialization();
+        let upload = |url: &reqwest::Url| {
+            let grant = url.path_segments().unwrap().next().unwrap();
+            client.post(format!("{origin}/{grant}/attachments?name=..%2Fpreview-marked"))
+                .header("content-type", "image/png")
+        };
+        for request in [
+            upload(&plain).header("origin", &origin),
+            upload(&edited).header("origin", &origin),
+            upload(&parsed_url),
+            upload(&parsed_url).header("origin", "https://evil.example"),
+            upload(&parsed_url).header("origin", &origin).header("host", "evil.example"),
+            upload(&parsed_url.join("/wrong/f/page").unwrap()).header("origin", &origin),
+        ] {
+            let denied = request.body(capture_png()).send().await.unwrap();
+            assert_eq!(denied.status(), 404);
+            assert!(denied.headers().get("access-control-allow-origin").is_none());
+            assert!(denied.bytes().await.unwrap().is_empty());
+        }
+        let unsupported = client.post(format!("{origin}/{token}/attachments?name=preview"))
+            .header("origin", &origin)
+            .header("content-type", "text/plain")
+            .body(capture_png()).send().await.unwrap();
+        assert_eq!(unsupported.status(), 415);
+        let post = |body| upload(&parsed_url).header("origin", &origin).body(body).send();
+        assert_eq!(post(b"plain".to_vec()).await.unwrap().status(), 400);
+        let mut oversized = capture_png();
+        oversized.resize(20 * 1024 * 1024 + 1, 0);
+        assert_eq!(post(oversized).await.unwrap().status(), 413);
+        assert!(!captures.join("attachments").exists());
+        let response = post(capture_png()).await.unwrap();
+        assert_eq!(response.status(), 200);
+        let saved: serde_json::Value = response.json().await.unwrap();
+        let path = std::path::Path::new(saved["path"].as_str().unwrap());
+        assert_eq!(path.parent().unwrap(), captures.canonicalize().unwrap().join("attachments"));
+        assert!(path.file_name().unwrap().to_str().unwrap().starts_with("preview-marked-"));
+        assert_eq!(fs::read(path).unwrap(), capture_png());
+        assert_eq!(saved["byte_count"], capture_png().len());
 
         // Admission checks: missing Origin, foreign Origin, wrong Host, wrong token → 404.
         let ws_url = format!("ws://127.0.0.1:{port}/{token}/machine");
@@ -679,7 +725,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
                 "delivery": "immediate",
                 "work_id": null,
                 "machine": null,
-                "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
+                "body": format!("{}\n\n(1) `scratch/ship-review.html` #1 [Cut] `preview.png` pin x 0.20 y 0.55", path.display())
             },
             "idempotency_key": "req-page-steer-1"
         });

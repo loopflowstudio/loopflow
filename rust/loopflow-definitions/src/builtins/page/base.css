@@ -738,8 +738,6 @@ button.lf-btn-quiet[aria-pressed="true"] {
 .lf-anchor-quote {
   font-size: 11.5px;
   color: var(--lf-text-secondary);
-  border-left: 2px solid var(--lf-border-strong);
-  padding-left: 7px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -998,10 +996,52 @@ button.lf-btn-quiet[aria-pressed="true"] {
 .lf-dock-status {
   font-size: 12.5px;
   color: var(--lf-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .lf-dock-status.is-error { color: var(--lf-failure-ink); }
 .lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+/* Visual notes use the capture's coordinate space, including after a resize. */
+.lf-capture {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lf-capture img { cursor: crosshair; }
+.lf-mark, .lf-mark-preview { position: absolute; pointer-events: none; }
+.lf-mark.is-box, .lf-mark-preview.is-box {
+  outline: 1.5px solid var(--lf-accent-ink);
+  box-shadow: 0 0 0 2.5px var(--lf-bg), inset 0 0 0 1px var(--lf-bg);
+}
+.lf-mark-preview { background: var(--lf-highlight); }
+.lf-mark-preview:not(.is-box)::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  outline: 1.5px solid var(--lf-accent-ink);
+}
+button.lf-mark-number {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  top: 0;
+  left: 0;
+  padding: 0 2px;
+  min-width: 18px;
+  height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--lf-accent);
+  border: 1px solid var(--lf-bg);
+  border-radius: 1px;
+  color: var(--lf-accent-text);
+}
+.lf-mark:has(button:is(:hover, :focus-visible)) { background: var(--lf-highlight); }
+.lf-mark-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.lf-mark-tags button { flex: auto; }
+.lf-card-actions button:disabled { opacity: 0.5; cursor: default; }

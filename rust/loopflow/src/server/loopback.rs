@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use bytes::Bytes;
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{
     HeaderValue, CACHE_CONTROL, CONNECTION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN,
@@ -27,10 +27,12 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::ops::session::image;
 use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
@@ -42,6 +44,7 @@ use super::ticket::Admission;
 use super::wire::MAX_BULK;
 
 const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+const MAX_ATTACHMENTS: usize = 64;
 const MAX_GRANTS: usize = 256;
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
@@ -127,6 +130,7 @@ struct GrantedFile {
 pub(super) struct PageGrant {
     files: HashMap<PathBuf, GrantedFile>,
     actions: Option<PageActions>,
+    uploads: Option<Arc<Semaphore>>,
 }
 
 impl PageGrant {
@@ -137,6 +141,7 @@ impl PageGrant {
             .then(|| PageActions::from_html(bytes))
             .flatten();
         let mut files = HashMap::new();
+        let mut uploads = None;
         // A stamp is authored data. Bind only real scratch captures in the
         // document's checkout, with a MIME type derived from the bytes.
         if let Some(page) = &mut actions {
@@ -144,6 +149,9 @@ impl PageGrant {
             if path.starts_with(&page.directory)
                 && page.directory.canonicalize().ok().as_ref() == Some(&page.directory)
             {
+                if page.steer.is_some() {
+                    uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
+                }
                 for image in images {
                     let absolute = page.directory.join(&image.path);
                     if !image.path.starts_with(scratch::DIRECTORY) || files.contains_key(&absolute)
@@ -171,7 +179,11 @@ impl PageGrant {
                 limit: MAX_BULK,
             },
         );
-        Self { files, actions }
+        Self {
+            files,
+            actions,
+            uploads,
+        }
     }
 
     pub(super) fn allows(&self, operation: &super::wire::Operation) -> bool {
@@ -292,15 +304,11 @@ fn header_str(req: &Request<Incoming>, name: hyper::header::HeaderName) -> Optio
 }
 
 async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<Full<Bytes>> {
-    if req.method() != Method::GET {
-        return empty(StatusCode::NOT_FOUND);
-    }
     // DNS rebinding defense: Host must be exactly `127.0.0.1:<port>`.
     if header_str(&req, HOST) != Some(state.handle.expected_host().as_str()) {
         return empty(StatusCode::NOT_FOUND);
     }
 
-    // Route structure: `/<token>/machine` or `/<token>/f/<absolute path>`.
     let path = req.uri().path();
     let Some(without_leading) = path.strip_prefix('/') else {
         return empty(StatusCode::NOT_FOUND);
@@ -312,6 +320,16 @@ async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<F
         return empty(StatusCode::NOT_FOUND);
     };
 
+    if req.method() == Method::POST && rest == "attachments" {
+        let origin = state.handle.expected_origin();
+        if header_str(&req, ORIGIN) != Some(&origin) {
+            return empty(StatusCode::NOT_FOUND);
+        }
+        return handle_attachment(req, &grant, &origin).await;
+    }
+    if req.method() != Method::GET {
+        return empty(StatusCode::NOT_FOUND);
+    }
     if rest == "machine" {
         return handle_websocket(req, state, Arc::downgrade(&grant));
     }
@@ -320,6 +338,72 @@ async fn handle_request(req: Request<Incoming>, state: Arc<State>) -> Response<F
     }
 
     empty(StatusCode::NOT_FOUND)
+}
+
+async fn handle_attachment(
+    req: Request<Incoming>,
+    grant: &PageGrant,
+    origin: &str,
+) -> Response<Full<Bytes>> {
+    let (Some(page), Some(uploads)) = (&grant.actions, &grant.uploads) else {
+        return empty(StatusCode::NOT_FOUND);
+    };
+    if !matches!(
+        header_str(&req, CONTENT_TYPE),
+        Some("image/png" | "image/jpeg")
+    ) {
+        return empty(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let Ok(url) = reqwest::Url::parse(&format!("{origin}{}", req.uri())) else {
+        return empty(StatusCode::BAD_REQUEST);
+    };
+    let Some(name) = url
+        .query_pairs()
+        .find_map(|(key, value)| (key == "name").then(|| value.into_owned()))
+    else {
+        return empty(StatusCode::BAD_REQUEST);
+    };
+    // Reserve before reading. Failed uploads return their slot, even on disconnect.
+    let Ok(permit) = uploads.clone().try_acquire_owned() else {
+        return empty(StatusCode::TOO_MANY_REQUESTS);
+    };
+    let body = match Limited::new(req.into_body(), image::MAX_BYTES)
+        .collect()
+        .await
+    {
+        Ok(body) => body.to_bytes(),
+        Err(err) if err.is::<http_body_util::LengthLimitError>() => {
+            return empty(StatusCode::PAYLOAD_TOO_LARGE)
+        }
+        Err(_) => return empty(StatusCode::BAD_REQUEST),
+    };
+    let directory = page.directory.clone();
+    let saved = loopflow_execution::journal::request::spawn_blocking(move || {
+        if directory.canonicalize().ok().as_ref() != Some(&directory) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        let mut saved =
+            image::save_bytes_in(&directory, &name, &body).map_err(|err| match err.code {
+                ErrorCode::Invalid => StatusCode::BAD_REQUEST,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            })?;
+        permit.forget();
+        saved.path = directory.join(saved.path).to_string_lossy().into_owned();
+        Ok(saved)
+    })
+    .await;
+    match saved {
+        Ok(Ok(result)) => Response::builder()
+            .header(CONTENT_TYPE, "application/json")
+            .header(CACHE_CONTROL, "no-store")
+            .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .body(Full::new(Bytes::from(
+                serde_json::to_vec(&result).expect("image path serializes"),
+            )))
+            .expect("attachment HTTP response is valid"),
+        Ok(Err(status)) => empty(status),
+        Err(_) => empty(StatusCode::INTERNAL_SERVER_ERROR),
+    }
 }
 
 fn handle_websocket(

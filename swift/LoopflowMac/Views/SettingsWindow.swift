@@ -222,12 +222,14 @@ struct SettingsWindow: View {
     }
 
     private func sidebarRow(_ pane: SettingsPane) -> some View {
-        SidebarRow(title: pane.rawValue, selected: navigation.pane == pane, action: { navigation.open(pane) }) {
-            Image(systemName: pane.symbol).frame(width: HitTarget.minimum)
-                .accessibilityHidden(true)
+        RowChrome(selected: navigation.pane == pane, select: { navigation.open(pane) }) {
+            RowLabel(pane.rawValue, leading: {
+                Image(systemName: pane.symbol).frame(width: HitTarget.minimum)
+                    .accessibilityHidden(true)
+            })
+            .accessibilityHint(sidebarHint(for: pane))
         }
         .id(pane)
-        .accessibilityHint(sidebarHint(for: pane))
     }
 
     private func sidebarHint(for pane: SettingsPane) -> String {

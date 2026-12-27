@@ -366,7 +366,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
 | `Work/WorkShellDock.swift` | Workspace shell tabs and their mounted Ghostty views | `framed` |
-| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
+| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `RowChrome`/`RowLabel`, and `InputField.trigger` | `framed` |
 | `Work/WorkStore.swift` | App-wide Work tree, Machine reports, shared `repositoryUsage`, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter with scope-aware crumb folding, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
 | `Work/WorkTreeProjection.swift` | Desktop sidebar rows, set-aside records, attendance, and Waiting and Working counts. Desktop and Mobile share tree order, scope navigation, branch rollups, and live Agent lists through `Loopflow/Models/WorkScopes.swift`. | `non-view` |

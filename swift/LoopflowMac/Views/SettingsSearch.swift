@@ -241,8 +241,9 @@ struct SettingsSearchRow: View {
             else if result.key != nil { result.pane.rawValue }
             else { String?.none }
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            HStack(spacing: Spacing.xxs) {
-                SidebarRow(title: result.title, subtitle: subtitle, selected: selected, action: open)
+            RowChrome(selected: selected, select: open) {
+                RowLabel(result.title, subtitle: subtitle)
+            } actions: { _ in
                 switch result {
                 case .mobileAccess:
                     MobileAccessToggle(setup: mobile).labelsHidden().fixedSize()

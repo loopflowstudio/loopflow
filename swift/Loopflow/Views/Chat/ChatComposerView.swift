@@ -106,8 +106,9 @@ struct ChatComposerView: View {
                 .accessibilityLabel("Goes with your next message")
                 .padding(.horizontal, Spacing.sm)
         }
-        if !model.composerDraft.attachments.isEmpty {
-            attachments
+        let composites = actions.reviewComments?.composites ?? []
+        if !model.composerDraft.attachments.isEmpty || !composites.isEmpty {
+            attachments(composites)
         }
         HarnessModelSwitchFeedback(model: model)
             .padding(.horizontal, Spacing.sm)
@@ -134,7 +135,7 @@ struct ChatComposerView: View {
         return model.isSteeringInstead(of: checkpoint)
     }
 
-    private var attachments: some View {
+    private func attachments(_ composites: [PageComposite]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: Spacing.xs) {
                 ForEach(Array(model.composerDraft.attachments.enumerated()), id: \.offset) { index, attachment in
@@ -142,6 +143,13 @@ struct ChatComposerView: View {
                         attachment: attachment, canJumpToQuote: model.canJumpToQuote, jumpToQuote: jumpToQuote,
                         remove: { model.removeAttachment(at: index) }
                     )
+                }
+                ForEach(Array(composites.enumerated()), id: \.offset) { _, image in
+                    ChatAttachmentChip(
+                        attachment: .image(path: image.name, byteCount: image.data.count),
+                        canJumpToQuote: model.canJumpToQuote, jumpToQuote: jumpToQuote, remove: nil
+                    )
+                    .help("Delete the marks on the review page to remove this image.")
                 }
             }
         }
@@ -419,7 +427,7 @@ private struct ChatAttachmentChip: View {
     let attachment: ChatAttachment
     let canJumpToQuote: (ChatItemKey) -> Bool
     let jumpToQuote: (ChatItemKey) -> Void
-    let remove: () -> Void
+    let remove: (() -> Void)?
 
     @Environment(\.palette) private var palette
     @State private var showingOutput = false
@@ -458,10 +466,12 @@ private struct ChatAttachmentChip: View {
                 Text(ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file))
                     .monospacedDigit().fixedSize()
             }
-            Button(action: remove) {
-                Image(systemName: "xmark").accessibilityHidden(true)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark").accessibilityHidden(true)
+                }
+                .accessibilityLabel("Remove attachment")
             }
-            .accessibilityLabel("Remove attachment")
         }
         .font(Typography.meta)
         .lineLimit(1)

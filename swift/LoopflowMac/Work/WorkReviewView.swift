@@ -176,7 +176,9 @@ struct WorkReviewView: View {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
+                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, readImage: {
+                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
+                }, localDirectoryOverride: {
                     if base != nil { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)

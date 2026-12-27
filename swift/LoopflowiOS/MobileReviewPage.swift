@@ -9,6 +9,7 @@ struct MobileReviewPage: View {
     let path: String
     let comments: ReviewComments
     let client: RemoteMobileClient
+    let readImage: ReviewPageBridge.ReadImage
     let openDeepLink: (URL) -> Void
 
     @State private var rules: WKContentRuleList?
@@ -24,8 +25,9 @@ struct MobileReviewPage: View {
     var body: some View {
         Group {
             if let rules {
-                Browser(html: html, rules: rules, path: path, comments: comments, openDeepLink: openDeepLink,
+                Browser(html: html, rules: rules, path: path, comments: comments, readImage: readImage, openDeepLink: openDeepLink,
                         state: comments.savedPageState(path: path), operation: runOperation)
+                    .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
             } else {
@@ -77,12 +79,14 @@ struct MobileReviewPage: View {
         let rules: WKContentRuleList
         let path: String
         let comments: ReviewComments
+        let readImage: ReviewPageBridge.ReadImage
         let openDeepLink: (URL) -> Void
         let state: JSONValue?
         let operation: @MainActor ([String: Any]) async -> [String: Any]
 
         func makeCoordinator() -> Coordinator {
-            Coordinator(bridge: ReviewPageBridge(comments: comments, path: path), openDeepLink: openDeepLink, operation: operation)
+            Coordinator(bridge: ReviewPageBridge(comments: comments, path: path, html: html, readImage: readImage),
+                        openDeepLink: openDeepLink, operation: operation)
         }
 
         func makeUIView(context: Context) -> WKWebView {
@@ -95,16 +99,14 @@ struct MobileReviewPage: View {
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = context.coordinator
+            context.coordinator.state = state
+            view.loadHTMLString(html, baseURL: nil)
             return view
         }
 
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
-            if coordinator.html != html {
-                coordinator.html = html
-                coordinator.state = state
-                view.loadHTMLString(html, baseURL: nil)
-            } else if coordinator.state != state {
+            if coordinator.state != state {
                 coordinator.state = state
                 view.callAsyncJavaScript(ReviewPageBridge.applyState,
                                          arguments: ["state": ReviewPageBridge.foundationState(state)],
@@ -117,7 +119,6 @@ struct MobileReviewPage: View {
         let bridge: ReviewPageBridge
         let openDeepLink: (URL) -> Void
         let operation: @MainActor ([String: Any]) async -> [String: Any]
-        var html: String?
         var state: JSONValue?
 
         init(bridge: ReviewPageBridge, openDeepLink: @escaping (URL) -> Void,
@@ -135,7 +136,7 @@ struct MobileReviewPage: View {
             if payload["type"] as? String == "operation" {
                 return (await operation(payload), nil)
             }
-            return (bridge.reply(to: payload), nil)
+            return (await bridge.reply(to: payload), nil)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: Swift live reads</title>
+<title>Concept review: Swift live reads, as built</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -1076,208 +1076,235 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: Swift live reads</h1>
+<h1>Concept review: Swift live reads, as built</h1>
 
 <p>Area: every Swift subscription to a served read, on one Mac running Desktop against its local
-<code>lf server</code> and one phone paired to that Mac over the tailnet. Task 568be6. The branch holds no
-code yet, so this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code>.</p>
+<code>lf server</code> and one phone paired to that Mac over the tailnet. Task 568be6, reviewed at
+<code data-no-check>5c90414e6</code> (implementation plus one compress pass).</p>
 
-<p><strong>Verdict: build the plan.</strong> Its central move is right. Two small corrections are already
-applied to the plan; four findings wait for <code>ship-review</code>. Nothing here is irreversible: no wire,
-schema or Rust change.</p>
+<p><strong>Verdict: advance.</strong> The code now has the one concept the domain has. No finding blocks the
+outcome, contradicts recorded direction, or shows the model wrong. Two new small findings and the four from
+the plan review wait for <code>ship-review</code>. Nothing is irreversible: no wire, schema or Rust change.</p>
 
 <h2>Domain against code</h2>
 
-<p>The domain has one thing: <em>a live read</em>. It yields readings and outages in one ordered stream,
-recovers from a lost link by itself, and ends only when the server refuses it or the two builds cannot
-read each other.</p>
-
 <table>
-<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Plan</th></tr></thead>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Aligned?</th></tr></thead>
 <tbody>
 <tr><td>A live read</td>
-<td>Four shapes: <code>ServerWatch&lt;SubscriptionFrame&lt;V&gt;&gt;</code>, <code>LineSubscription</code>,
-<code>ServerWatch&lt;RawJSON&gt;</code> (Mobile <code>observe</code>),
-<code>ServerWatch&lt;ServerSubscriptionUpdate&gt;</code> (Mobile Task list)</td>
-<td>Two: raw <code>ServerWatch&lt;ServerSubscriptionUpdate&gt;</code> and typed
-<code>ServerWatch&lt;SubscriptionFrame&lt;V&gt;&gt;</code>. Matches, with one leftover (finding 1).</td></tr>
+<td>One engine (<code>ServerSubscription</code>) with one policy: 100 ms → 4 s backoff, 15 s baseline
+deadline, <code>mark(0)</code> on every link after the first. Two element types:
+<code>ServerSubscriptionUpdate</code> (raw) and <code>SubscriptionFrame&lt;V&gt;</code> (typed).
+<code>LineSubscription</code>, <code>ServerWatchRetry</code> and <code>ServerWatch&lt;RawJSON&gt;</code> are gone.</td>
+<td>Yes. One leftover: two routes from raw to typed (finding 1).</td></tr>
 <tr><td>An outage, in order with readings</td>
-<td>Three side channels: hand-encoded JSON in <code>ServerLink.lines</code>, the <code>onReconnect</code>
-callback, and Mobile's <code>connecting:</code> callback, whose map drops <code>.unavailable</code>
-outright</td>
-<td>In-band everywhere. Matches.</td></tr>
-<tr><td>Recovery from a lost link</td>
-<td>Two policies (<code>.afterBaseline</code>, <code>.persistent</code>) plus per-consumer checkpoint and
-deadline bookkeeping</td>
-<td>One policy in <code>ServerSubscription</code>. Matches for lost links; a server refusal coded
-<code>unavailable</code> still has several owners (finding 2).</td></tr>
+<td><code>.unavailable(String)</code> in the same stream everywhere. <code>onReconnect</code>, Mobile's
+<code>connecting:</code> callback, and the hand-encoded JSON object are deleted.</td>
+<td>Yes.</td></tr>
+<tr><td>Where an outage came from</td>
+<td>The raw update tells a lost link (<code>.unavailable</code>) from a server-reported outage (a reading
+whose frame has <code>unavailable</code>). The typed frame merges them into one <code>String?</code>.</td>
+<td>Mostly. Mobile Chat and the Mobile Task list need the difference, so they read the raw watch (finding 6).</td></tr>
 <tr><td>The number a reading answers</td>
-<td><code>UInt64</code> on <code>ServerWatch.checkpoint</code> and in Rust; <code>Int?</code> on
-<code>SubscriptionFrame.answers</code>; <code>Int</code> on <code>LineSubscription.checkpoint</code></td>
-<td>Plan kept <code>Int?</code> and added conversions. <strong>Corrected</strong> to <code>UInt64?</code>.</td></tr>
+<td><code>UInt64</code> end to end. A negative <code>answers</code> fails decoding instead of trapping.</td>
+<td>Yes.</td></tr>
 <tr><td>What to say when the builds disagree</td>
-<td>A property of the link, read through a mutex holding the newest link's sentence</td>
-<td>Carried on each reading. Right: a queued reading can outlive the link that sent it.
-Label <strong>corrected</strong> to <code>ifUnreadable:</code>.</td></tr>
+<td>Each reading is a <code>ReadOutput</code> carrying the sending link's sentence. The mutex holding
+"the newest link's sentence" is gone.</td>
+<td>Yes, with the sentence assembled in three places (finding 5).</td></tr>
+<tr><td>Fencing an old watch from its replacement</td>
+<td>Task cancellation. <code>watchID</code>, <code>active</code>, <code>requiredCheckpoint</code>,
+<code>checkpointSequence</code>, <code>pendingCheckpoint</code> and the 60 s Mobile deadline are deleted.</td>
+<td>Yes. A lifecycle became derived state.</td></tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p><code>plan.md</code> lists none; this is the first pass and no code exists.</p>
+<p><code>plan.md</code> lists none. The plan-stage review's two corrections both landed:
+<code>answers</code> is <code>UInt64?</code>, and the raw reading carries its mismatch sentence (as a
+<code>ReadOutput</code> rather than an <code>ifUnreadable:</code> label, which is the better form: it reuses a
+type that already meant "bytes and the build that sent them").</p>
 
-<h2>Biggest mismatch: the outage travels beside the stream</h2>
+<h2>The biggest mismatch, closed</h2>
 
-<p>At HEAD a consumer learns of an outage through a channel that is not the stream it reads, so each one
-rebuilds the ordering by hand. Desktop gets a JSON object the transport spells key by key. Mobile gets a
-callback and no outage element at all, then counts checkpoints to tell a fresh reading from a stale one.</p>
+<p>Before, a consumer learned of an outage beside the stream it read and rebuilt the ordering by hand. One
+real case, followed through the built code: a phone has Chat open and <code>lf server</code> restarts.</p>
+
+<ol>
+<li>The link fails. The engine yields <code>.unavailable</code> after any queued readings and schedules the next attempt.</li>
+<li>Mobile maps that to <code>.reconnecting</code>: "Reconnecting for a live transcript." over the rows it
+already had, held message and waking clock untouched.</li>
+<li>The new link registers with the old resume token. A restarted server does not know it and sends a full
+reading; a surviving server that has nothing new is forced to answer by <code>mark(0)</code>.</li>
+<li>The page arrives, Chat is live, nobody tapped Retry. Continuity and the live tail ride the same engine
+through <code>RegistryQuery</code>, each receiving the outage as a frame.</li>
+</ol>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>The transport hand-encodes a frame and gates a callback on the retry policy.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:352-382</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>    public nonisolated static func lines(_ query: ServedRead, retry: ServerWatchRetry = .afterBaseline,</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>                                         connect: @escaping @Sendable () async throws -&gt; ServerLink) -&gt; LineSubscription {</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>        // The newest link&#39;s sentence for a reading this build can&#39;t decode; nil before one connects.</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        let unreadable = Mutex&lt;String?&gt;(nil)</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        let reconnected = Mutex&lt;(@Sendable () async -&gt; Void)?&gt;(nil)</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        let watch = ServerLink.subscribe(query, retry: retry, connect: {</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>            if unreadable.withLock({ $0 != nil }) {</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>                let notify = reconnected.withLock { $0 }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>                await notify?()</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>            let link = try await connect()</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>            unreadable.withLock { $0 = link.unreadable }</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>            return link</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>        }) { update -&gt; Data? in</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            switch update {</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            case .reading(let frame):</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                return Data(frame.bytes)</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>            case .unavailable(let reason):</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>                // Keep the outage ordered after queued readings and before the next link&#39;s baseline.</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                return try JSONEncoder().encode([&quot;answers&quot;: JSONValue.null, &quot;unavailable&quot;: .string(reason),</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">A new required key on <code>SubscriptionFrame</code> compiles here and fails at decode in every Desktop line consumer.</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                                                 &quot;body&quot;: .null, &quot;read_at&quot;: .null])</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>        return LineSubscription(lines: watch.updates, checkpoint: { id in</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>            guard let number = UInt64(exactly: id) else { watch.cancel(); return }</td></tr>
-<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>            watch.checkpoint(number)</td></tr>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in</td></tr>
-<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            // Persistent watches already deliver outages and confirm the next baseline.</td></tr>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            if case .afterBaseline = retry { reconnected.withLock { $0 = notify } }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The callback fires only for the policy Mobile uses.</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>Mobile drops the outage and reconstructs it from a connect callback.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:117-125</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -&gt; Void = {}) -&gt; ServerWatch&lt;RawJSON&gt; {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        ServerLink.subscribe(read, connect: { [self] in</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            await connecting()</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            return try await connection()</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        }, map: { update in</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            guard case .reading(let frame) = update else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            return frame</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:179-200</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    private func connecting(_ run: UUID) {</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        guard active == run else { return }</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        if let previous = requiredCheckpoint {</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>            unavailable(&quot;Reconnecting for a live transcript.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            if showsComposer {</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                continuity.stop()</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>                continuity.start()</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            // An unchanged subscription can resume silently. Require a fresh acknowledgement.</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            let next = previous + 1</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            requiredCheckpoint = next</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            watch?.checkpoint(UInt64(next))</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            requiredCheckpoint = 0</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        deadline?.cancel()</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        deadline = Task { [weak self] in</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            do { try await Task.sleep(for: ServerLink.readDeadline) } catch { return }</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            guard let self, active == run else { return }</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            ended(RegistryQueryError(&quot;The Machine did not answer the transcript subscription in time.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>    }</td></tr>
+<p>The transport spelled a frame key by key and gated a callback on the retry policy.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:352-382 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-single">352</td><td>    public nonisolated static func lines(_ query: ServedRead, retry: ServerWatchRetry = .afterBaseline,</td></tr>
+<tr class="lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-single">353</td><td>                                         connect: @escaping @Sendable () async throws -&gt; ServerLink) -&gt; LineSubscription {</td></tr>
+<tr class="lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-single">354</td><td>        // The newest link&#39;s sentence for a reading this build can&#39;t decode; nil before one connects.</td></tr>
+<tr class="lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-single">355</td><td>        let unreadable = Mutex&lt;String?&gt;(nil)</td></tr>
+<tr class="lf-code-row" data-old-line="356"><td class="lf-ln lf-ln-single">356</td><td>        let reconnected = Mutex&lt;(@Sendable () async -&gt; Void)?&gt;(nil)</td></tr>
+<tr class="lf-code-row" data-old-line="357"><td class="lf-ln lf-ln-single">357</td><td>        let watch = ServerLink.subscribe(query, retry: retry, connect: {</td></tr>
+<tr class="lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-single">358</td><td>            if unreadable.withLock({ $0 != nil }) {</td></tr>
+<tr class="lf-code-row" data-old-line="359"><td class="lf-ln lf-ln-single">359</td><td>                let notify = reconnected.withLock { $0 }</td></tr>
+<tr class="lf-code-row" data-old-line="360"><td class="lf-ln lf-ln-single">360</td><td>                await notify?()</td></tr>
+<tr class="lf-code-row" data-old-line="361"><td class="lf-ln lf-ln-single">361</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="362"><td class="lf-ln lf-ln-single">362</td><td>            let link = try await connect()</td></tr>
+<tr class="lf-code-row" data-old-line="363"><td class="lf-ln lf-ln-single">363</td><td>            unreadable.withLock { $0 = link.unreadable }</td></tr>
+<tr class="lf-code-row" data-old-line="364"><td class="lf-ln lf-ln-single">364</td><td>            return link</td></tr>
+<tr class="lf-code-row" data-old-line="365"><td class="lf-ln lf-ln-single">365</td><td>        }) { update -&gt; Data? in</td></tr>
+<tr class="lf-code-row" data-old-line="366"><td class="lf-ln lf-ln-single">366</td><td>            switch update {</td></tr>
+<tr class="lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-single">367</td><td>            case .reading(let frame):</td></tr>
+<tr class="lf-code-row" data-old-line="368"><td class="lf-ln lf-ln-single">368</td><td>                return Data(frame.bytes)</td></tr>
+<tr class="lf-code-row" data-old-line="369"><td class="lf-ln lf-ln-single">369</td><td>            case .unavailable(let reason):</td></tr>
+<tr class="lf-code-row" data-old-line="370"><td class="lf-ln lf-ln-single">370</td><td>                // Keep the outage ordered after queued readings and before the next link&#39;s baseline.</td></tr>
+<tr class="lf-code-row" data-old-line="371"><td class="lf-ln lf-ln-single">371</td><td>                return try JSONEncoder().encode([&quot;answers&quot;: JSONValue.null, &quot;unavailable&quot;: .string(reason),</td></tr>
+<tr class="lf-code-row" data-old-line="372"><td class="lf-ln lf-ln-single">372</td><td>                                                 &quot;body&quot;: .null, &quot;read_at&quot;: .null])</td></tr>
+<tr class="lf-code-row" data-old-line="373"><td class="lf-ln lf-ln-single">373</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="374"><td class="lf-ln lf-ln-single">374</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="375"><td class="lf-ln lf-ln-single">375</td><td>        return LineSubscription(lines: watch.updates, checkpoint: { id in</td></tr>
+<tr class="lf-code-row" data-old-line="376"><td class="lf-ln lf-ln-single">376</td><td>            guard let number = UInt64(exactly: id) else { watch.cancel(); return }</td></tr>
+<tr class="lf-code-row" data-old-line="377"><td class="lf-ln lf-ln-single">377</td><td>            watch.checkpoint(number)</td></tr>
+<tr class="lf-code-row" data-old-line="378"><td class="lf-ln lf-ln-single">378</td><td>        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in</td></tr>
+<tr class="lf-code-row" data-old-line="379"><td class="lf-ln lf-ln-single">379</td><td>            // Persistent watches already deliver outages and confirm the next baseline.</td></tr>
+<tr class="lf-code-row" data-old-line="380"><td class="lf-ln lf-ln-single">380</td><td>            if case .afterBaseline = retry { reconnected.withLock { $0 = notify } }</td></tr>
+<tr class="lf-code-row" data-old-line="381"><td class="lf-ln lf-ln-single">381</td><td>        })</td></tr>
+<tr class="lf-code-row" data-old-line="382"><td class="lf-ln lf-ln-single">382</td><td>    }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed, not yet written.</strong> One element type carries both; one constructor turns it into a typed frame.</p>
-<pre><code>public enum ServerSubscriptionUpdate: Sendable {
-    case reading(RawJSON, ifUnreadable: String)
-    case unavailable(String)
-}
-
-extension SubscriptionFrame {
-    init(_ update: ServerSubscriptionUpdate) throws {
-        switch update {
-        case .reading(let raw, let sentence):
-            do { self = try raw.decode(Self.self) }
-            catch is DecodingError { throw RegistryQueryError(sentence) }
-        case .unavailable(let reason):
-            self.init(unavailable: reason)
-        }
-    }
-}
-
-// Mobile: the same raw watch, no callback.
-func observe(_ read: ServedRead) -> ServerWatch&lt;ServerSubscriptionUpdate&gt; {
-    ServerLink.subscribe(read) { [self] in try await connection() }
-}</code></pre>
-<p>What goes with it: <code>LineSubscription</code>, <code>ServerWatchRetry</code>, <code>onReconnect</code>,
-<code>connecting(_:)</code>, <code>requiredCheckpoint</code>, the 60 s Mobile deadline, and the live tail's
-<code>reconnect(id:checkpoint:)</code>.</p>
+<p>One initializer builds a frame from either kind of update.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/SubscriptionFrame.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/SubscriptionFrame.swift</span><span class="lf-codeblock-range">:13-27</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    public init(_ update: ServerSubscriptionUpdate) throws {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        switch update {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case .reading(let output):</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>            do { self = try output.json.decode(Self.self) }</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>            catch let error as DecodingError {</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>                guard let reason = output.unreadable else { throw error }</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>                throw RegistryQueryError(reason)</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        case .unavailable(let reason):</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            answers = nil</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            unavailable = reason</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">A new required field fails to compile here until the outage case sets it.</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            body = nil</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            readAt = nil</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>Mobile Chat reads the raw update and names the two outages.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:209-229</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>    private enum TailUpdate: Sendable {</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>        case reconnecting</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        case unavailable(String)</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        case page(SessionTranscriptPage, receivedAt: Date, anchor: String?)</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td></td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        init(_ update: ServerSubscriptionUpdate) throws {</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>            if case .unavailable = update {</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                self = .reconnecting</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>                return</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            let receivedAt = Date.now</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>            let frame = try SubscriptionFrame&lt;SessionTranscriptPage&gt;(update)</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            if let reason = frame.unavailable {</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                self = .unavailable(reason)</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>            } else if let page = frame.body {</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>                self = .page(page, receivedAt: receivedAt, anchor: page.liveTailAnchor)</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>                throw RegistryQueryError(&quot;The Machine did not return this Session&#39;s transcript.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    }</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>Followed through one real case, a phone with Chat open while <code>lf server</code> restarts: the engine
-yields the queued readings, then <code>.unavailable</code>, then (after <code>mark(0)</code>) the new link's
-baseline. Chat shows "Reconnecting for a live transcript." over the rows it had and returns to live with no
-tap. The continuity and live-tail watches ride the same policy through <code>RegistryQuery.served</code>,
-which is why the stop/start in <code>connecting(_:)</code> can go.</p>
+<h2>Findings</h2>
+<p>All six go to <code>ship-review</code>. None blocks.</p>
 
-<h2>Applied to the plan</h2>
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">The build-mismatch sentence is assembled in three places</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>This work, about ten lines and one test expectation. New in the built review.</em>
+<code>ReadOutput.decode</code> already turns a <code>DecodingError</code> into the mismatch sentence plus
+where decoding stopped ("(missing owned_by_you at body.tasks.0)"). <code>SubscriptionFrame.init(_:)</code>
+reaches past it to <code>output.json</code> and repeats the mapping without the place;
+<code>ServerSubscription.receive</code> has a third copy for the <code>answers</code> peek.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift</span><span class="lf-codeblock-range">:355-364</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>    public func decode&lt;T: Decodable&gt;(_ type: T.Type) throws -&gt; T {</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>            return try json.decode(type)</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>            if let unreadable, let error = error as? DecodingError {</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>                throw RegistryQueryError(&quot;\(unreadable) \(error.place)&quot;)</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>            throw RegistryQueryError(&quot;lf query JSON did not decode: \(error)&quot;)</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>If the initializer called <code>output.decode(Self.self)</code>, <code>json</code> and
+<code>unreadable</code> could go back to <code>private</code>, and Settings, Memory and both transcripts
+would say where the reading stopped making sense. Not a regression: Desktop's transcript showed the bare
+sentence before too. One visible change to accept: a fake reading with no link behind it would report
+"lf query JSON did not decode" instead of a raw <code>DecodingError</code>.</p>
+</div>
+  <div data-choice="f5" data-label="The build-mismatch sentence is assembled in three places">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
 
-<ol>
-<li><strong><code>SubscriptionFrame.answers</code> becomes <code>UInt64?</code> in this change.</strong> The plan
-excluded it as a wire change. It is not: Rust already sends <code>Option&lt;u64&gt;</code>
-(<code>rust/loopflow-execution/src/read_stream.rs</code>), and only the Swift mirror says <code>Int?</code>.
-After this change every surviving consumer holds a <code>UInt64</code> checkpoint, so keeping <code>Int?</code>
-meant adding <code>UInt64(exactly:)</code> in Settings and keeping <code>frame.answers.map(UInt64.init)</code>
-in the Mobile Task list, which traps on a negative value.</li>
-<li><strong>The raw reading's label is <code>ifUnreadable:</code>.</strong> <code>.reading(raw, unreadable: s)</code>
-reads as an unreadable reading, and about twenty test fakes are about to copy it.</li>
-</ol>
 
-<h2>Findings for ship-review</h2>
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">The typed frame forgets where an outage came from</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note. New in the built review.</em> Mobile Chat shows "Reconnecting…" for a lost link and the server's
+own sentence with Retry for a reported outage, so it consumes <code>ServerSubscriptionUpdate</code> and
+never calls <code>frames</code>. The Mobile Task list does the same. Every other consumer is content with one
+<code>unavailable</code> string. Two raw consumers do not justify a second field on the frame; if a third
+appears, the frame should carry the origin and the raw watch can become private to the transport.</p>
+</div>
+  <div data-choice="f6" data-label="The typed frame forgets where an outage came from">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Two ways to turn a raw watch into a typed one</span>
+    <span class="lf-decision-title">Two routes from a raw watch to a typed one</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
 <p><em>Separate outcome, about a day with measurement.</em> <code>watchReadings</code> decodes on the link
-reader inside <code>subscribe(map:)</code>; <code>frames</code> decodes on the consumer's pull. After this
-change <code>map:</code> has one caller. Making <code>watchReadings</code> equal
-<code>subscribe(...).frames(...)</code> would make <code>ServerSubscription</code> non-generic. The plan is
-right to wait: decoding on the reader paces receipt to decode speed, and pull decoding lets a burst of
-<code>work.ls</code> readings reach the 8-frame "fell behind" cutoff sooner. Measure with
-<code>DesktopLatencyMeasurement</code> first.</p>
+reader inside the now-private <code>subscribe(map:)</code>; <code>frames</code> decodes on the consumer's
+pull. <code>map:</code> has exactly two callers, identity and <code>SubscriptionFrame.init</code>. Making
+<code>watchReadings</code> equal <code>subscribe(...).frames(...)</code> would make
+<code>ServerSubscription</code> non-generic. Measure a burst of <code>work.ls</code> readings with
+<code>DesktopLatencyMeasurement</code> first: pull decoding reaches the eight-frame "fell behind" cutoff sooner.</p>
 </div>
-  <div data-choice="f1" data-label="Two ways to turn a raw watch into a typed one">
+  <div data-choice="f1" data-label="Two routes from a raw watch to a typed one">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1287,18 +1314,17 @@ right to wait: decoding on the reader paces receipt to decode speed, and pull de
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A server refusal coded unavailable has five different answers</span>
+    <span class="lf-decision-title">A server refusal coded unavailable still has several owners</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome; challenges the plan's "server refusals end the watch".</em> The engine retries lost
-links only. When the server refuses a subscription as <code>unavailable</code>
-(<code>service.rs</code>: "depends on something unavailable"), the live tail reopens at 250 ms → 8 s,
-Settings reopens at 1 s → 30 s on any error, and Desktop transcript, Mobile transcript and Memory wait for
-Retry. If the engine retried that code, the two outer loops could go. Needs the list of reads that refuse
-<code>unavailable</code> permanently before anyone retries them forever.</p>
+<p><em>Separate outcome; challenges "server refusals end the watch".</em> The engine retries lost links only.
+On a refusal coded <code>unavailable</code>, the live tail reopens at 250 ms → 8 s (its loop shrank in this
+change but survives), Settings reopens at 1 s → 30 s on any error, and Desktop transcript, Mobile transcript
+and Memory wait for Retry. If the engine retried that code the two outer loops could go. Needs the list of
+reads that refuse <code>unavailable</code> permanently first.</p>
 </div>
-  <div data-choice="f2" data-label="A server refusal coded unavailable has five different answers">
+  <div data-choice="f2" data-label="A server refusal coded unavailable still has several owners">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1312,9 +1338,8 @@ Retry. If the engine retried that code, the two outer loops could go. Needs the 
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> <code>RegistryQuery.subscribeSessionTranscript</code>, <code>watchMemory</code>,
-<code>ServerClient.watchReadings</code>, <code>RemoteMobileClient.observeSessions</code>. A rename is cheap
-once this lands and not worth widening this diff.</p>
+<p><em>Note.</em> <code>subscribeSessionTranscript</code>, <code>watchMemory</code>,
+<code>watchReadings</code>, <code>observeSessions</code>. Still cheap to rename after this lands.</p>
 </div>
   <div data-choice="f3" data-label="subscribe, watch and observe name one act">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1326,14 +1351,15 @@ once this lands and not worth widening this diff.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Mobile Retry on a server-sent outage restarts a watch that would recover</span>
+    <span class="lf-decision-title">Mobile Retry restarts a watch that would recover by itself</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> "Machine offline" arrives as a reading on a watch that stays open; the next reading clears
-it. Retry stays because a test and the refusal path still reach it (<code>questions.md</code> 5).</p>
+<p><em>Note.</em> The deck's Retry calls <code>retryUnavailable()</code>, which cancels and reopens every
+non-live transcript watch, including ones the engine is already reconnecting. Harmless, and it is the only
+way out of a refusal, so it stays (<code>questions.md</code> 5).</p>
 </div>
-  <div data-choice="f4" data-label="Mobile Retry on a server-sent outage restarts a watch that would recover">
+  <div data-choice="f4" data-label="Mobile Retry restarts a watch that would recover by itself">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1341,12 +1367,20 @@ it. Retry stays because a test and the refusal path still reach it (<code>questi
 </div>
 
 
+<h2>Not checked here</h2>
+<ul>
+<li>Screenshots and Simulator captures of Mobile's reconnecting transcript across the three themes. This run has no display.</li>
+<li>Restarting <code>lf server</code> under an open Chat on a real phone.</li>
+<li>The iOS test target and full Swift suites. The last focused run in <code>.lf/scratch/compress-watch.log</code>
+passed; QA's two failures needed a built <code>target/debug/lf</code> that this checkout lacks.</li>
+</ul>
+
 <h2>Open questions</h2>
-<p>None that cannot be undone. The one product call the plan made headless stands as recorded
-(<code>questions.md</code> 1): a foregrounded phone with Chat open and no route to the Machine now retries
-every 4 s or less until backgrounded, where today a failed first connect stops and waits for Retry.</p>
+<p>None that cannot be undone. The one product call made headless stands as recorded
+(<code>questions.md</code> 1): a foregrounded phone with Chat open and no route to the Machine retries every
+4 s or less until backgrounded.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/568be6-unify-swift-persistent","work":{"kind":"task","issue":"568be6"},"steer":{"kind":"work","work_id":"568be6be-49f5-81d3-8ea2-b8916c667700"},"operations":[],"base":"6015e97ef1437c74fe57e957d5c4ab720d440900","head":"6015e97ef","path":".lf/scratch/concept-review.html","build_id":"45b35672de29edf5","controls":[{"kind":"choice","id":"f1","label":"Two ways to turn a raw watch into a typed one","reference":"`.lf/scratch/concept-review.html` § Two ways to turn a raw watch into a typed one: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"A server refusal coded unavailable has five different answers","reference":"`.lf/scratch/concept-review.html` § A server refusal coded unavailable has five different answers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"subscribe, watch and observe name one act","reference":"`.lf/scratch/concept-review.html` § subscribe, watch and observe name one act: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Mobile Retry on a server-sent outage restarts a watch that would recover","reference":"`.lf/scratch/concept-review.html` § Mobile Retry on a server-sent outage restarts a watch that would recover: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/568be6-unify-swift-persistent","work":{"kind":"task","issue":"568be6"},"steer":{"kind":"work","work_id":"568be6be-49f5-81d3-8ea2-b8916c667700"},"operations":[],"base":"main","head":"5c90414e6","path":".lf/scratch/concept-review.html","build_id":"a16abc9dde161feb","controls":[{"kind":"choice","id":"f5","label":"The build-mismatch sentence is assembled in three places","reference":"`.lf/scratch/concept-review.html` § The build-mismatch sentence is assembled in three places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"The typed frame forgets where an outage came from","reference":"`.lf/scratch/concept-review.html` § The typed frame forgets where an outage came from: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f1","label":"Two routes from a raw watch to a typed one","reference":"`.lf/scratch/concept-review.html` § Two routes from a raw watch to a typed one: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"A server refusal coded unavailable still has several owners","reference":"`.lf/scratch/concept-review.html` § A server refusal coded unavailable still has several owners: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"subscribe, watch and observe name one act","reference":"`.lf/scratch/concept-review.html` § subscribe, watch and observe name one act: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Mobile Retry restarts a watch that would recover by itself","reference":"`.lf/scratch/concept-review.html` § Mobile Retry restarts a watch that would recover by itself: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
 <script>
 (function () {
   "use strict";

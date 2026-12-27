@@ -1,0 +1,14 @@
+<h1>QA: unified Swift persistent watch</h1>
+<h2>Checked</h2>
+<ul>
+<li>Grep for <code>LineSubscription|ServerWatchRetry|afterBaseline|onReconnect|"unavailable":</code> in production Swift: no hits.</li>
+<li>Focused Swift run (<code>ServerClientTests|RegistryQueryTests|SessionTranscriptStoreTests|SessionContinuityControllerTests|SessionTranscriptStreamTests</code>): 88 tests, 86 passed.</li>
+</ul>
+<h2>Still broken</h2>
+<ul><li><code>failedSetupDoesNotRegisterOnWorkRefresh</code> (2 cases) failed because <code>target/debug/lf</code> is not built here (BuiltLf.swift). It is an environment gap, not a regression I could attribute to this change.</li></ul>
+<h2>Not reached</h2>
+<ul>
+<li>Screenshots (<code>loopflow-dev.py screenshots</code>) and Simulator captures of Mobile's reconnecting transcript across Dark, Light and Terracotta. The run is headless, with no display or Simulator.</li>
+<li>Restarting <code>lf server</code> under an open Mobile Chat on a real phone.</li>
+</ul>
+<p>No fixes were needed. Visual QA remains incomplete.</p>

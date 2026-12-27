@@ -150,17 +150,19 @@ struct WorkPaletteTests {
         #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
-    @Test("Idle stays quiet in a theme with vivid availability ink")
-    @MainActor
-    func quietIdleRow() throws {
-        let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
-        let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
-        #expect(palette.available != palette.textSecondary)
-        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.idle, sentence: nil))
+    @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {
+        let rows = try JSONDecoder().decode([WorkExecution].self, from: loadFixtureData("contract_work_executions.json"))
+        let idle = try #require(rows.first { $0.status == .idle })
+        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(idle)).inspect()
+        #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
+        #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
+
+        var failed = try #require(rows.first { $0.failed })
+        failed.statusWord = "Xyzzy"
+        let palette = LoopflowPalette.dark
+        let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
             .environment(\.palette, palette).inspect()
-        #expect(try row.find(text: "Idle").attributes().foregroundColor() == palette.textSecondary)
-        let dots = row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }
-        #expect(dots.isEmpty)
+        #expect(try failure.find(text: "Xyzzy").attributes().foregroundColor() == palette.failure)
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")
@@ -186,7 +188,7 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
         for focused in [false, true] {
-            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.waiting, sentence: nil))
+            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(word: "Waiting", tone: .warning, sentence: nil))
                 .keyboardFocusRing(focused)
                 .modifier(AppAppearance(appearance: appearance))
             let inspected = try row.inspect()

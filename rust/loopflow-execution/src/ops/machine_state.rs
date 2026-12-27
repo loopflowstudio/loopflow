@@ -304,10 +304,10 @@ fn sessions(
 pub(crate) fn title_standing(
     store: &SqliteStore,
     task: &TaskId,
-) -> anyhow::Result<(WorkExecutionStatus, Option<String>)> {
+) -> anyhow::Result<(Option<String>, Option<String>)> {
     let facts = store.work_execution_facts(task.clone())?;
     let (execution, step) = project_execution(facts, Vec::new())?;
-    Ok((execution.status, step))
+    Ok((execution.status_word, step))
 }
 
 fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Result<WorkExecution> {
@@ -394,6 +394,7 @@ fn project_execution(
             auto: facts.auto,
             status,
             failed,
+            status_word: status.word(failed).map(str::to_owned),
             primary_run,
             agent,
             checkpoints: facts.checkpoints,
@@ -768,43 +769,25 @@ mod tests {
     #[test]
     fn work_status_distinguishes_holds_failures_and_person_waits() {
         use WorkExecutionStatus::*;
-        for (held, waiting, run, ci_failed, expected) in [
-            (true, true, Some(RunState::Failed), true, (Stopped, false)),
-            (false, true, Some(RunState::Running), true, (Waiting, false)),
-            (
-                false,
-                false,
-                Some(RunState::Running),
-                true,
-                (Working, false),
-            ),
-            (
-                false,
-                false,
-                Some(RunState::Waiting),
-                false,
-                (Working, false),
-            ),
-            (false, false, Some(RunState::Failed), false, (Stopped, true)),
-            (
-                false,
-                false,
-                Some(RunState::Interrupted),
-                false,
-                (Stopped, false),
-            ),
-            (
-                false,
-                false,
-                Some(RunState::Interrupted),
-                true,
-                (Stopped, true),
-            ),
-            (false, false, Some(RunState::Ended), true, (Stopped, true)),
-            (false, false, Some(RunState::Ended), false, (Idle, false)),
-            (false, false, None, false, (Idle, false)),
+        let stopped = (Stopped, false, Some("Stopped"));
+        let failed = (Stopped, true, Some("Failed"));
+        let waiting = (Waiting, false, Some("Waiting"));
+        let working = (Working, false, Some("Working"));
+        let idle = (Idle, false, None);
+        for (held, person_wait, run, ci_failed, expected) in [
+            (true, true, Some(RunState::Failed), true, stopped),
+            (false, true, Some(RunState::Running), true, waiting),
+            (false, false, Some(RunState::Running), true, working),
+            (false, false, Some(RunState::Waiting), false, working),
+            (false, false, Some(RunState::Failed), false, failed),
+            (false, false, Some(RunState::Interrupted), false, stopped),
+            (false, false, Some(RunState::Interrupted), true, failed),
+            (false, false, Some(RunState::Ended), true, failed),
+            (false, false, Some(RunState::Ended), false, idle),
+            (false, false, None, false, idle),
         ] {
-            assert_eq!(work_status(held, waiting, run, ci_failed), expected);
+            let (status, failed) = work_status(held, person_wait, run, ci_failed);
+            assert_eq!((status, failed, status.word(failed)), expected);
         }
     }
 

@@ -146,6 +146,9 @@ struct TaskWorkspaceView: View {
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
             MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in
                 sheetPage(page)
+                    .overlay(alignment: .top) {
+                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)
+                    }
             }
         }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
@@ -543,7 +546,7 @@ struct TaskWorkspaceView: View {
             .id(detailKey)
         case .mode(.review):
             MobileReviewView(feed: feed, work: work, title: task.title, target: $reviewTarget,
-                             connectionRetry: connectionRetry, openWork: openWork, openDeepLink: openDeepLink)
+                             connectionRetry: connectionRetry, openWork: openWork, links: links)
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
                 TerminalView(link: link, replyTitle: replyTitle, openLink: links.open) {
@@ -592,7 +595,7 @@ struct TaskWorkspaceView: View {
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path):
-            TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
+            TaskFileView(client: client, task: task, path: path, review: (reviewComments, links))
         case .diff(let path, let line):
             TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
@@ -602,9 +605,6 @@ struct TaskWorkspaceView: View {
         case .headlessSession(let session):
             if let sheetStream {
                 chat(sheetStream, seed: session.transcriptSession, visible: true)
-                    .overlay(alignment: .top) {
-                        NoticeView(center: feed.notices).fixedSize(horizontal: false, vertical: true)
-                    }
                     .id(session.id)
                     .onAppear { ready.checkPending() }
             }
@@ -771,8 +771,7 @@ struct TaskFileView: View {
     let task: MobileTask
     let path: String
     var line: Int? = nil
-    var comments: ReviewComments? = nil
-    var openDeepLink: ((URL) -> Void)? = nil
+    var review: (comments: ReviewComments, links: MobileLinks)?
     @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
 
@@ -786,11 +785,10 @@ struct TaskFileView: View {
                 }
             case .value(let file):
                 if let content = file.content {
-                    if let comments, let openDeepLink,
-                       content.contains(ReviewPageBridge.stamp) {
-                        MobileReviewPage(html: content, path: path, client: client, interaction: (comments, {
+                    if let review, content.contains(ReviewPageBridge.stamp) {
+                        MobileReviewPage(html: content, path: path, client: client, interaction: (review.comments, {
                             try await client.file(task: task.id, path: $0)
-                        }), openDeepLink: openDeepLink)
+                        }), openLink: review.links.open)
                     } else {
                         source(content)
                     }

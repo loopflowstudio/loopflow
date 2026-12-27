@@ -50,6 +50,7 @@
     "attended": false,
     "auto": false,
     "failed": false,
+    "status_word": "Working",
     "status": "working",
     "agent": {
       "session_id": "session_00000000000000000000000000000003",

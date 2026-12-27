@@ -237,7 +237,7 @@ struct PendingChangesTests {
                 var run = try #require(rows[0]["primary_run"] as? [String: Any])
                 run["state"] = "running"
                 rows[0]["primary_run"] = run
-                rows[0]["status"] = "working"
+                rows[0].setExecutionStatus(.working)
                 rows[0]["checkpoints"] = []
                 state["works"] = rows
             }
@@ -257,7 +257,10 @@ struct PendingChangesTests {
         let run = try #require(row.runningRun)
         let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
                                  subject: row.title, verb: "paused", notices: notices)
-        #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
+        let predicted = try #require(changes.apply(to: [row], readAt: initial.readAt).first)
+        #expect(predicted.state == .stopped)
+        #expect(predicted.status?.word == "Stopped")
+        #expect(predicted.status?.tone == nil)
         await pause.value
         if reply == .refused {
             #expect(!changes.hasPendingRunControl(for: row.id))

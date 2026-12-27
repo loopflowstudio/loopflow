@@ -20,6 +20,21 @@ func withPalette(
 
 @MainActor
 struct WorkPortfolioTests {
+    @Test func portfolioAndSidebarUseTheReportedStatusWord() throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let tree = fixture.tree
+        let work = try #require(fixture.list.works.first { $0.id == WorkId("failed") })
+        let report = try #require(tree.execution(for: work.id))
+        var execution = report.value
+        execution.statusWord = "Xyzzy"
+        let custom = report.withValue(execution)
+        let row = WorkTreeProjection.PortfolioRow(work: work, depth: 0, rollup: nil, setAside: [],
+                                                  disambiguator: nil, expanded: nil, execution: custom, machine: nil)
+        #expect(row.state(in: tree, narrow: false) == "Xyzzy")
+        let dot = try sidebarStatus(custom).inspect().find(StatusDot.self)
+        #expect(try dot.accessibilityLabel().string().hasPrefix("Xyzzy · "))
+    }
+
     @Test func projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let tree = fixture.tree
@@ -457,11 +472,10 @@ struct PortfolioFixture {
         var checkpoints = try #require(waiting["checkpoints"] as? [Fields])
         if !conductor { checkpoints[0]["addressee"] = ["kind": "person"] }
         waiting["checkpoints"] = checkpoints
-        func execution(_ id: String, _ status: String) -> Fields {
+        func execution(_ id: String, _ status: WorkExecutionStatus, failed: Bool = false) -> Fields {
             var report = waiting
             report["work_id"] = id
-            report["status"] = status
-            report["failed"] = status == "stopped"
+            report.setExecutionStatus(status, failed: failed)
             report["attended"] = false
             report["sessions"] = []
             report["checkpoints"] = []
@@ -483,13 +497,13 @@ struct PortfolioFixture {
                         "found_at": [], "standing": studioSelected ? "current" : "not_selected",
                         "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
         var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "found_at": [], "standing": "current",
-                                        "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
+                                        "sentence": "Checkout at /src/test."]], [execution("stale", .working)])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
-        var working = execution("working", "working")
-        var remote = execution("failed", "working")
+        var working = execution("working", .working)
+        var remote = execution("failed", .working)
         var desk: [Fields] = []
         if conductor {
-            var parent = execution(area, "idle")
+            var parent = execution(area, .idle)
             parent["attended"] = true
             parent["primary_session_id"] = waiting["primary_session_id"]
             parent["sessions"] = waiting["sessions"]
@@ -497,21 +511,20 @@ struct PortfolioFixture {
             waiting["sessions"] = []
             waiting["primary_session_id"] = NSNull()
             waiting["workspaces"] = []
-            waiting["status"] = "working"
+            waiting.setExecutionStatus(.working)
             working["attended"] = true
             // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
             remote["attended"] = true
         }
-        var stopped = execution("failed", "stopped")
+        var stopped = execution("failed", .stopped, failed: stoppedRun == nil || stoppedRun == .failed)
         if let stoppedRun {
             stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
-            stopped["failed"] = stoppedRun == .failed
             stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
         }
         desk += [waiting, working, stopped]
         machines = [
             deskId: try machine("Desk", records, desk),
-            "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
+            "travel": try machine("Travel", [], [remote, execution("outside", .working)]),
             "away": away,
         ]
     }

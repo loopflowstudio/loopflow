@@ -96,6 +96,7 @@ actor HeldServer: ServerCarrier {
         }
         if run == "waiting" {
             executions[0]["status"] = "waiting"
+            executions[0]["status_word"] = "Waiting"
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
         }
@@ -138,10 +139,13 @@ actor HeldServer: ServerCarrier {
         works.append(Self.work(parent, parent: project, title: "LOO-1270"))
         if quiet {
             executions[0]["status"] = "idle"
+            executions[0]["status_word"] = NSNull()
             executions[0]["sentence"] = "Idle."
         } else {
             executions[2]["status"] = "stopped"
-            executions[2]["sentence"] = "Stopped at review."
+            executions[2]["failed"] = true
+            executions[2]["status_word"] = "Failed"
+            executions[2]["sentence"] = "Review failed."
             executions.append(Self.execution(5, status: "waiting", session: nil, workspace: nil,
                                              sentence: "Waiting for approval."))
         }
@@ -151,6 +155,7 @@ actor HeldServer: ServerCarrier {
         answered = true
         for index in executions.indices where executions[index]["status"] as? String == "waiting" {
             executions[index]["status"] = "working"
+            executions[index]["status_word"] = "Working"
             executions[index]["checkpoints"] = []
         }
         if let number { showQuestion(on: number, generation: 3) }
@@ -163,6 +168,7 @@ actor HeldServer: ServerCarrier {
         question["generation"] = generation
         if generation == 3 { question["question"] = "Publish the revised changes?" }
         executions[number - 1]["status"] = "waiting"
+        executions[number - 1]["status_word"] = "Waiting"
         executions[number - 1]["checkpoints"] = [question]
         publishWaiting()
     }
@@ -202,6 +208,7 @@ actor HeldServer: ServerCarrier {
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
+                "status_word": status == "idle" ? NSNull() : status.capitalized,
                 "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
@@ -416,7 +423,12 @@ actor HeldServer: ServerCarrier {
             let landed: [String: Any] = [
                 "work_id": "merged", "repository_id": Self.repository, "parent_id": Self.repository,
                 "number": 42, "url": "https://example.org/pull/42", "title": "Restore replies after reconnect",
-                "brief": NSNull(), "body": "Keep drafts until the Machine confirms delivery.", "merge_commit": "abc",
+                "brief": NSNull(), "merge_commit": "abc",
+                "body": """
+                    Keep drafts until the Machine confirms delivery.
+
+                    [Retry tests](notes.txt) · [Delivery notes](https://github.com/team/repo/pull/42)
+                    """,
                 "open": false, "landed_at": 1796506900,
                 "pages": [["path": "qa.html", "title": "Retained QA", "modified_at": 1796506800] as [String: Any]]
             ]
@@ -431,7 +443,12 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "work.review.page":
             reviewReads.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: ["work_id": "merged", "path": "qa.html", "modified_at": 1796506800,
-                                "html": "<h1>Retained QA</h1>\(ReviewPageBridge.stamp){}</script>"] as [String: Any])
+                                "html": """
+                                    <meta name="viewport" content="width=device-width,initial-scale=1">
+                                    <h1>Retained QA</h1>
+                                    <p>Confirmed one reply after reconnecting.</p>
+                                    \(ReviewPageBridge.stamp){}</script>
+                                    """] as [String: Any])
         case "request" where kind == "work.show":
             let id = try XCTUnwrap(operation?["work_id"] as? String)
             let work = try XCTUnwrap(works.first { $0["id"] as? String == id })
@@ -477,6 +494,7 @@ actor HeldServer: ServerCarrier {
                 <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
                 \(ReviewPageBridge.stamp){}</script>
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
+                <a href="https://github.com/team/repo/pull/42">Delivery notes</a>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
                 """
             default: "First line\nRequested line\nThird line"
@@ -742,6 +760,20 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
+    func testPendingPauseReplacesTheWorkingWord() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", run: "running")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let work = WorkId(HeldServer.task(1))
+        let row = try XCTUnwrap(feed.row(work))
+        let run = try XCTUnwrap(row.runningRun)
+        XCTAssertEqual(row.status?.word, "Working")
+        feed.change(.runPause(work: work, run: run.status.id, machine: run.machine), issue: row.issue, verb: "paused")
+        XCTAssertEqual(feed.shown(in: WorkId(HeldServer.repository)).rows.first?.status?.word, "Stopped")
+    }
+
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
@@ -857,6 +889,9 @@ final class TaskFeedTests: XCTestCase {
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
+        let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
+        XCTAssertEqual(idle.state, .idle)
+        XCTAssertNil(idle.status)
     }
 
     func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {

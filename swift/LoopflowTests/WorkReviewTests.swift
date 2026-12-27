@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 import Testing
+import ViewInspector
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -175,6 +177,57 @@ struct WorkReviewTests {
 
         let button = try await host.waitForAX("notes.html")
         #expect(button.value(forKey: "accessibilityValue") as? String == value)
+    }
+
+    @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
+        let html = """
+            <title>Link test</title>
+            <p id="end">End</p>
+            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
+            """
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).html")
+        try html.write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var opened: [TerminalHyperlink] = []
+        let page = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: url) { opened.append($0) }
+        let (window, host) = CompanionFixture.mount(page)
+        defer { window.contentView = nil }
+        let web = try await host.waitForReviewPage(title: "Link test")
+        try await web.clickLink("#end")
+        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" }
+        let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
+        try await web.clickLink(link.absoluteString)
+        try await eventually("web link handoff") { opened == [.defaultApp(link)] }
+    }
+
+    @Test func repositoryReviewOpensPageLinksInTheOwningWork() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let local = try #require(workWindow.store.localMachineId)
+            let sample = try WorkFixtureTransport.reviewWindow()
+            let repository = try #require(sample.landed.first?.repositoryId)
+            let page = try #require(sample.pages.first)
+            let target = Target.page(machineId: local, workspace: page.workspaceId, path: page.path)
+            workWindow.navigate(to: .init(place: .work(repository), target: target))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            for (href, reason) in [
+                ("https://user@example.com", "Invalid web link."),
+                ("slack://x", "App link blocked · slack://x"),
+                ("../outside.txt", "File links need a path without parent-directory segments."),
+            ] {
+                try await web.clickLink(href)
+                try await eventually("refusal for \(href)") { workWindow.notices.current?.text == reason }
+            }
+            #expect(workWindow.restoringVisit.target == target)
+            try await web.clickLink("notes.txt#L7")
+            try await eventually("file in page owner's Workspace") {
+                workWindow.canvas == .work(page.workId) &&
+                    workWindow.restoringVisit.target == .file(machineId: local, workspace: page.workspaceId,
+                                                             path: ".lf/scratch/notes.txt", line: 7, revision: nil)
+            }
+        }
     }
 
     @Test func narrowReviewOpensLandedWorkAndReturnsToTheWaveList() async throws {
@@ -394,8 +447,50 @@ struct WorkReviewTests {
         #expect(brief.contains("Lost logs"))
         #expect(brief.contains(row.url))
         #expect(brief.contains("Look up the merge commit"))
-        #expect(LandedDetail.isWebURL(try #require(URL(string: row.url))))
-        #expect(!LandedDetail.isWebURL(try #require(URL(string: "file:///tmp/test"))))
+    }
+
+    @Test(arguments: [
+        ("https://github.com/team/repo/pull/42", true),
+        ("https://user@github.com/team/repo/pull/42", false),
+        ("mailto:team@example.com", false),
+        ("file:///tmp/test", false),
+    ])
+    func landedLinksKeepTheHeaderSeparateFromTheSummary(pr: String, valid: Bool) async throws {
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["url"] = pr
+            row["body"] = "[Guide](https://example.org/guide) [Invalid](https://user@example.org)"
+            fields["landed"] = [row]
+        }
+        let row = try #require(sample.landed.first)
+        let item = ReviewLanding(row: row, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: [])
+        var opened: [TerminalHyperlink] = []
+        var direct: [URL] = []
+        let view = LandedDetail(item: item, machineName: { $0 }, select: { _ in },
+                                readPr: { throw CancellationError() }, proof: { throw CancellationError() },
+                                openLink: { opened.append($0) }, open: { _ in }, file: { _ in })
+            .environment(\.openURL, OpenURLAction { direct.append($0); return .handled })
+        let (window, host) = CompanionFixture.mount(view)
+        defer { window.contentView = nil }
+        try await host.waitForAX("Guide Invalid")
+        let content = try view.inspect()
+        let summary = try content.find(MarkdownBlocks.self)
+        let text = try summary.find(text: "Guide Invalid").attributedString()
+        let tap = try summary.environment(\.openURL)
+        for url in text.runs.compactMap(\.link) { tap(url) }
+        let guide = try #require(URL(string: "https://example.org/guide"))
+        #expect(opened == [.defaultApp(guide), .refused("Invalid web link.")])
+        #expect(direct.isEmpty)
+
+        guard valid else {
+            #expect(content.findAll(ViewType.Link.self).isEmpty)
+            #expect(host.axElement(item.metadata.joined(separator: ", ")) != nil)
+            return
+        }
+        let header = try content.find(ViewType.Link.self)
+        let openPR = try header.environment(\.openURL)
+        openPR(try header.url())
+        #expect(direct.map(\.absoluteString) == [pr])
     }
 
     @Test func olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() async throws {
@@ -504,6 +599,11 @@ struct WorkReviewTests {
             try await host.pressAX("\(path) · \(store.machineName(peer))")
             try await host.waitForAX("Back to landed Work")
             #expect(workWindow.restoringVisit.target == .retainedPage(machineId: peer, work: row.workId, path: path))
+            let web = try await host.waitForReviewPage()
+            try await web.clickLink("file:///tmp/notes.txt")
+            try await eventually("retained page refuses file links") {
+                workWindow.notices.current?.text == ReviewLanding.filesUnavailable
+            }
             try await host.pressAX("Back to landed Work")
             try await host.waitForAX("Offline")
             #expect(await transport.reviewReads == [read, .workReviewPage(work: row.workId, path: path, machine: peer), read])
@@ -527,5 +627,16 @@ struct WorkReviewTests {
     }
 
     private typealias Fields = [String: Any]
+}
+
+private extension WKWebView {
+    func clickLink(_ href: String) async throws {
+        _ = try await callAsyncJavaScript("""
+            const link = document.createElement("a");
+            link.setAttribute("href", href);
+            document.body.appendChild(link);
+            link.click();
+            """, arguments: ["href": href], in: nil, contentWorld: .page)
+    }
 }
 #endif

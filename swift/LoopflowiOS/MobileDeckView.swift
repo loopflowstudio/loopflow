@@ -54,7 +54,7 @@ struct MobileDeckView: View {
         }
         nonmutating set {
             feed.search = ""
-            deck.agentsExpanded = false
+            deck.foldAgents(outside: newValue)
             awaitingScope = false
             savedScope = newValue?.rawValue ?? ""
         }
@@ -218,8 +218,8 @@ struct MobileDeckView: View {
     private func workList(_ level: WorkId?) -> some View {
         TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,
                      scope: level, active: deck.task?.id,
-                     agentsExpanded: Binding(get: { level == scope && deck.agentsExpanded },
-                                             set: { deck.agentsExpanded = $0 }),
+                     agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
+                                             set: { deck.setAgentsExpanded($0, at: level) }),
                      agentsJump: level == nil ? deck.agentsJump : 0,
                      stepIn: { scope = $0 })
     }
@@ -248,7 +248,7 @@ struct MobileDeckView: View {
         if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
                 Button("Agents") {
-                    if deck.resting == .list && deck.homePage == .work && scope == nil && deck.agentsExpanded {
+                    if deck.resting == .list && deck.homePage == .work && deck.agentsExpanded(at: nil) {
                         rest(.chat)
                     } else {
                         showAgents()

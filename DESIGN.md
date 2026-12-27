@@ -94,7 +94,7 @@ Loopflow ships **24 built-in themes** across 12 light/dark families inside `swif
 - **Diff fills.** `LoopflowPalette.diffLine` tints additions and removals at 45%. The keyboard cursor uses `selectionFill`. A note takes precedence with 24% `keyboardFocus` and raises gutter ink from `textSecondary` to `text`. Changed words keep their opaque fill throughout. Both inks must reach 4.5:1 on each diff fill (7:1 in Contrast themes). Check `text` on the note tint over both stages and the code well at 4.5:1. See [Diff highlights](swift/LoopflowDesign/Themes/README.md#diff-highlights).
 - **Monotonic neutral button ramp.** `LoopflowButtonStyle(.neutral)` steps strictly away from rest: `surface` (rest) → `surfaceMuted` (hover) → `surfaceElement` (pressed), verified for monotonic luminance distance across all 24 themes.
 - **One accent control per active interaction scope.** `accent` + `accentText` (never hardcoded burgundy and white) marks at most one highest-consequence action in the active scope (a sheet covers its window as the active scope). When a checkpoint has no declared default option, render neutral ordered choices with no speculative accent.
-- **Hue is never alone.** Waiting = filled amber dot + word; Stopped/failed = filled failure dot + word; Working = hollow neutral dot + word; Idle = blank mark column. Because several themes have tight warning-to-text or failure-to-link hue angles, shape and wording always accompany color.
+- **Hue is never alone.** Pair status color with shape and wording. Several themes have little hue separation between warning and text or between failure and link ink.
 - **Links.** Underlined primary text ink in neutral themes (accent ink where clearly separated from failure ink, as in Terracotta) so links never read as errors.
 - **`loopflow-titlebar` retired.** `loopflow-titlebar` is removed from all 24 bundled themes, the theme catalogue generator, and the Theme Editor; the Work window draws its running head directly on `desk`. Older personal theme files declaring `loopflow-titlebar` continue to import with an explicit diagnostic (`Line N: loopflow-titlebar was retired; not applied.`) and omit the key on export.
 
@@ -143,7 +143,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
-- **Status marks:** `StatusDot` draws a 6 pt mark inside an 8 pt slot. Waiting and failed runs use a filled dot, Working a hollow circle with a 1.5 pt neutral stroke, and Stopped a muted dot unless the run failed. Idle leaves the slot empty. A standalone dot needs a name alongside it and an accessible status label.
+- **Status marks.** `StatusDot` draws a 6 pt mark inside an 8 pt slot. **Waiting** uses a filled amber dot, **Failed** a filled failure dot, **Working** a hollow circle with a 1.5 pt neutral stroke, and **Stopped** a muted dot. Idle leaves the slot and label empty. Pair standalone dots with a name and use `status_word` for the accessible label.
 
 ### Data (`swift/LoopflowDesign/Data/`)
 
@@ -209,7 +209,7 @@ count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
 | Loading indicator | Silent for `180 ms` | Avoids flash on fast local reads. |
 
 - **Haptics:** On Mac, play `MacHaptics.seamSnap` (`.alignment`) only when a dragged split seam hits a snap point — never on routine pane focus changes. `Reduce Motion` zeroes all animations and Mac haptics.
-- **Copy:** Sentence case everywhere; buttons name explicit result verbs (`Land`, `Open in Files`, `Abandon Work`), never `"OK"` or nouns (`"Page"`). State sentences originate in Rust on the wire and travel verbatim to clients. Ellipsis (`…`) has no leading space (`Waking Machine…`).
+- **Copy:** Sentence case everywhere; buttons name explicit result verbs (`Land`, `Open in Files`, `Abandon Work`), never `"OK"` or nouns (`"Page"`). State words and sentences originate in Rust on the wire and travel verbatim to clients. Ellipsis (`…`) has no leading space (`Waking Machine…`).
 - **Error anatomy:** Loopflow's sentence explaining what failed, verbatim selectable mono machine error bytes when available, and a concrete next-step action.
 
 ## Visual Intent

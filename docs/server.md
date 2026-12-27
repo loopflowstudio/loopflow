@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 45 requires an exact match
-(`x-revision: 45`, `x-min-revision: 45`). Older clients receive `incompatible`.
+servers together. Protocol revision 46 requires an exact match
+(`x-revision: 46`, `x-min-revision: 46`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -460,6 +460,7 @@ returns the following conflict.
       "auto": false,
       "status": "waiting",
       "failed": false,
+      "status_word": "Waiting",
       "primary_run": null,
       "checkpoints": [],
       "workspaces": [],
@@ -621,23 +622,28 @@ choice, and `label` falls back to the harness display name alone (such as
 `"Claude"`). Waiting, stopped, between-steps, and idle rows report
 `agent: null`, even when the Work's primary conversation is open.
 
-Rust derives `WorkExecution.status` and `WorkExecution.failed` in order of
-precedence (first match wins):
+Rust uses the first matching row to set the Run fields on `WorkExecution`.
 
-1. **`stopped` (`failed: false`):** a local hold (`"Held here."`).
-2. **`waiting` (`failed: false`):** an unanswered checkpoint addressed to you or
-   a blocked PR landing on an active Workspace, including when you are attending
-   that Work; `WorkExecution.sentence` states the cause
-   (`"Waiting for your reply at <question>."`,
-   `"Landing blocked: <landing.sentence>"`, or both joined with `"; "`).
-3. **`working` (`failed: false`):** a primary Run in `Running` or non-person
-   `Waiting` (waiting on an agent or external step, not you).
-4. **`stopped`:** a primary Run in `Failed` or `Interrupted`, or an active
-   Workspace with a CI incident. `failed` is `true` for a `Failed` Run or CI
-   incident and `false` for `Interrupted`.
-5. **`idle` (`failed: false`):** every other live row.
+| Live Machine report | `status` | `failed` | `status_word` |
+|---|---|---|---|
+| Local hold ("Held here.") | `stopped` | `false` | `"Stopped"` |
+| Unanswered checkpoint addressed to you or blocked PR landing on an active Workspace | `waiting` | `false` | `"Waiting"` |
+| Primary Run running or waiting on an agent or external step | `working` | `false` | `"Working"` |
+| Failed primary Run or CI incident on an active Workspace | `stopped` | `true` | `"Failed"` |
+| Interrupted primary Run | `stopped` | `false` | `"Stopped"` |
+| Any other live report | `idle` | `false` | `null` |
 
-Unreachable or absent Machine reports never synthesize `idle`.
+Waiting applies even while you attend the Work. `WorkExecution.sentence` gives
+the reason (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
+or both joined with `"; "`). Unreachable or absent reports never imply `idle`.
+
+Desktop, Mobile, and terminal tabs display `status_word` verbatim. The key is
+required even when `null`, which displays no word. Filters use `status`, so
+both kinds of stop match `stopped`.
+
+```bash
+lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'
+```
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`

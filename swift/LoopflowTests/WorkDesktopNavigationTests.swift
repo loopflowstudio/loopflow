@@ -34,12 +34,11 @@ struct WorkDesktopNavigationTests {
         run["state"] = "failed"
         execution["primary_run"] = run
         execution["sentence"] = "Implement exited with status 1."
-        execution["status"] = "stopped"
-        execution["failed"] = true
+        execution.setExecutionStatus(.stopped, failed: true)
         var interrupted = execution
         run["state"] = "interrupted"
         interrupted["primary_run"] = run
-        interrupted["failed"] = false
+        interrupted.setExecutionStatus(.stopped)
         interrupted["work_id"] = works[5].id.rawValue
         interrupted["sentence"] = "Implement was interrupted."
         body["works"] = [execution, interrupted]
@@ -99,7 +98,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "running"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "working"
+        executions[0].setExecutionStatus(.working)
         executions[0]["sessions"] = []
         executions[0]["workspaces"] = []
         body["works"] = executions
@@ -128,7 +127,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "stopped"
+        executions[0].setExecutionStatus(.stopped)
         executions[0]["sentence"] = "Held here."
         body["works"] = executions
         let state: MachineState = try decode(body)
@@ -148,7 +147,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A checkpoint a parent's Session answers is Working")
     func parentAnsweredCheckpointAsksNothing() async throws {
-        let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
+        let (projection, work) = try await laptopProjection(status: .working, run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
         #expect(projection.portfolioRows(.init(filter: .working)).last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
@@ -156,7 +155,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A running Run with a blocked landing is Waiting")
     func runningWorkThatAsksIsNotWorking() async throws {
-        let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
+        let (projection, work) = try await laptopProjection(status: .waiting, run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
         #expect(projection.activity(in: nil).working == 0)
         #expect(projection.portfolioRows(.init(filter: .waiting))
@@ -165,7 +164,7 @@ struct WorkDesktopNavigationTests {
     }
 
     /// One live Laptop execution with the given Work and Run states.
-    private func laptopProjection(status: String, run state: String,
+    private func laptopProjection(status: WorkExecutionStatus, run state: String,
                                   keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
@@ -176,7 +175,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = state
         executions[0]["primary_run"] = run
-        executions[0]["status"] = status
+        executions[0].setExecutionStatus(status)
         executions[0]["checkpoints"] = []
         if !keepingIncident { executions[0]["workspaces"] = [] }
         body["works"] = executions
@@ -343,8 +342,8 @@ struct WorkDesktopNavigationTests {
                     TerminalHyperlink(target: "file://" + checkout.value.path + "/" + path + "#L42"),
                 ] {
                     workWindow.navigate(to: .init(place: place, target: .brief))
-                    workWindow.openLink(link, in: place, machine: checkout.machine,
-                                        workspace: checkout.value.id)
+                    workWindow.openLink(link, files: .workspace(place: place, machine: checkout.machine,
+                                                                workspace: checkout.value.id))
                     #expect(workWindow.visitFocus == .companion)
                     #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
@@ -353,14 +352,14 @@ struct WorkDesktopNavigationTests {
 
             let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
-            workWindow.openLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
-                                workspace: local.value.id)
+            workWindow.openLink(.init(target: foreign),
+                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: local.value.id))
             #expect(workWindow.notices.current?.text == "File is on another Machine.")
-            workWindow.openLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
-                                workspace: remote.value.id)
+            workWindow.openLink(.init(target: "/outside/file"),
+                                files: .workspace(place: workWindow.canvas, machine: remote.machine, workspace: remote.value.id))
             #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
-            workWindow.openLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
-                                workspace: nil)
+            workWindow.openLink(.init(target: "./AGENTS.md:12"),
+                                files: .workspace(place: workWindow.canvas, machine: local.machine, workspace: nil))
             #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }

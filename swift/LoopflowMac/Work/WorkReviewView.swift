@@ -119,10 +119,8 @@ struct WorkReviewView: View {
         if case .retainedPage(let machine, let owner, let path) = selected {
             PageReader(path: path, attempt: $pageAttempt, load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
-            }) { _, html in
-                TaskHTMLView(html: html, baseURL: nil) { url in
-                    window.openDeepLink(url, using: window.deck.query)
-                }
+            }) { path, html in
+                TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
             }
             .id(selected)
         } else if case .page(let machine, let id, let path) = selected {
@@ -139,7 +137,7 @@ struct WorkReviewView: View {
                 try await store.transport.workReviewPr(item.id, on: item.proofMachine)
             }, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
-            }, open: { id in
+            }, openLink: { window.openLink($0, files: .landed) }, open: { id in
                 window.navigate(to: .init(place: .work(id)))
             }, file: { submission in
                 let receipt = try await store.transport.fileFollowUp(submission)
@@ -183,15 +181,16 @@ struct WorkReviewView: View {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), path: path, readImage: {
+                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), readImage: {
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
                 }, localDirectoryOverride: {
                     if base != nil { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
-            TaskHTMLView(html: html, baseURL: base, bridge: bridge) { url in
-                window.openDeepLink(url, using: query)
+            TaskHTMLView(path: path, html: html, baseURL: base, bridge: bridge) {
+                window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
+                                                      workspace: files.workspace))
             }
         }
     }

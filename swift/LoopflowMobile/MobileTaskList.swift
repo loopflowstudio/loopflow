@@ -131,8 +131,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 
     public var status: TaskRowStatus? {
         if let unread { return .unavailable(unread) }
-        guard let execution = visibleExecution else { return nil }
-        return .execution(execution.status, failed: execution.failed, sentence: execution.sentence)
+        return visibleExecution.flatMap(TaskRowStatus.init)
     }
 
     /// The Machine's sentence while something is happening or asked.
@@ -274,6 +273,7 @@ extension PendingChanges {
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .stopped
                         rows[index].placements[placement].execution.failed = false
+                        rows[index].placements[placement].execution.statusWord = "Stopped"
                     }
                 default: break
                 }

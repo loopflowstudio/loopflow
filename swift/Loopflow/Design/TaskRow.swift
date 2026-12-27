@@ -2,30 +2,38 @@ import LoopflowDesign
 import SwiftUI
 
 public enum TaskRowStatus: Equatable, Sendable {
-    case execution(WorkExecutionStatus, failed: Bool = false, sentence: String?)
+    case execution(word: String, tone: WorkTone?, sentence: String?)
     case pending(String, reason: String? = nil)
     case unavailable(String)
 
+    public init?(_ execution: WorkExecution) {
+        guard let word = execution.statusWord else { return nil }
+        let tone: WorkTone? = switch execution.status {
+        case .waiting: .warning
+        case .stopped where execution.failed: .failure
+        default: nil
+        }
+        self = .execution(word: word, tone: tone, sentence: execution.sentence)
+    }
+
     public var word: String {
         switch self {
-        case .execution(let status, _, _): status.rawValue.capitalized
-        case .pending(let word, _): word
+        case .execution(let word, _, _), .pending(let word, _): word
         case .unavailable: "Unavailable"
         }
     }
 
     public var tone: WorkTone? {
         switch self {
-        case .execution(.waiting, _, _), .pending(_, .some): .warning
-        case .execution(.stopped, true, _): .failure
+        case .execution(_, let tone, _): tone
+        case .pending(_, .some): .warning
         default: nil
         }
     }
 
     public var detail: String? {
         switch self {
-        case .execution(_, _, let sentence): sentence
-        case .pending(_, let reason): reason
+        case .execution(_, _, let detail), .pending(_, let detail): detail
         case .unavailable(let reason): reason
         }
     }

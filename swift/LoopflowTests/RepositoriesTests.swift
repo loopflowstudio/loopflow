@@ -36,7 +36,7 @@ struct RepositoriesTests {
 
     @MainActor @Test func sidebarAndCardShareASingleLinePlaceTitle() throws {
         let name = "web3 (north/web3)"
-        let row = PlaceRow(name, facts: [], bars: [])
+        let row = RepositoryRow(name, facts: [], bars: [])
         let card = RepositoryCard(title: name, status: [], total: "42K tokens", bars: []) {}
 
         for view in try [row.inspect(), card.inspect()] {
@@ -48,9 +48,9 @@ struct RepositoriesTests {
         }
     }
 
-    @MainActor @Test func placeRowOnlyPlotsHoursWithMeasuredTokens() throws {
+    @MainActor @Test func repositoryRowOnlyPlotsHoursWithMeasuredTokens() throws {
         func charts(_ bars: [UsageButterfly.Bar?]) throws -> Int {
-            try PlaceRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count
+            try RepositoryRow("studio", facts: [], bars: bars).inspect().findAll(UsageButterfly.self).count
         }
         #expect(try charts([]) == 0)
         #expect(try charts([nil]) == 0)

@@ -256,13 +256,13 @@ public extension View {
 /// `.serif(_:)`, which applies the face with common ligatures off ("fl" stays two
 /// letters in "Loopflow") and its −3% tracking together.
 public enum SerifStep: Sendable {
-    case display, title, place
+    case display, title, repository
 
     public var size: CGFloat {
         switch self {
         case .display: 34
         case .title: 26
-        case .place: 17
+        case .repository: 17
         }
     }
 
@@ -270,7 +270,7 @@ public enum SerifStep: Sendable {
         switch self {
         case .display: .largeTitle
         case .title: .title
-        case .place: .headline
+        case .repository: .headline
         }
     }
 }

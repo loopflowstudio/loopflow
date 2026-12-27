@@ -21,7 +21,7 @@ struct SessionOverviewGridView: View {
         VStack(spacing: 0) {
             HStack(spacing: Spacing.sm) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text("Session Overview").font(Typography.textStrong)
+                    Text("Agents").font(Typography.textStrong)
                         .accessibilityAddTraits(.isHeader)
                     Text(filterTitle).font(Typography.meta).foregroundStyle(palette.textSecondary)
                 }

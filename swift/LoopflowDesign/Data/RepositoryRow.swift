@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct PlaceRow: View {
+public struct RepositoryRow: View {
     let title: String
     let facts: [MetaLine.Fact]
     private let spark: UsageButterfly?

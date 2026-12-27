@@ -83,12 +83,14 @@ struct WorkStoreTests {
         let window = store.window()
         let child = try #require(snapshot.work?.works.last)
         let parent = try #require(child.parentId)
-        window.setScope(store.projection.scopeParent(of: child.id))
+        #expect(store.projection.scopeParent(of: child.id) == parent)
+        window.setScope(store.projection.scopeParent(of: parent))
         window.navigate(to: .init(place: .work(child.id)))
 
         let order = window.sidebarEntries.map(\.id)
         #expect(order.contains(parent) && order.last == child.id)
         let walks = store.projection.entryWalks
+        #expect(store.projection.portfolioRows(window.portfolioQuery).map(\.id) == order)
         window.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
         #expect(window.canvas == .work(parent))
         #expect(window.sidebarEntries.map(\.id) == order)

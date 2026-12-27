@@ -97,7 +97,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         private static let rowId = NSUserInterfaceItemIdentifier("PortfolioRow")
-        private static let cellId = NSUserInterfaceItemIdentifier("Portfolio")
+        private static let cellId = NSUserInterfaceItemIdentifier("Work")
         private var content: WorkOutlinerTable
         private var window: WorkWindow { content.window }
         private weak var table: OutlinerTableView?
@@ -131,7 +131,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             table.focusRingType = .none
             table.allowsMultipleSelection = false
             table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-            table.setAccessibilityLabel("Portfolio")
+            table.setAccessibilityLabel("Work")
             let column = NSTableColumn(identifier: Self.cellId)
             column.minWidth = 0
             column.maxWidth = .greatestFiniteMagnitude

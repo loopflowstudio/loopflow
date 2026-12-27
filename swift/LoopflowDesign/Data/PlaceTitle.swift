@@ -10,7 +10,7 @@ public struct PlaceTitle: View {
 
     public var body: some View {
         Text(verbatim: title)
-            .serif(.place)
+            .serif(.repository)
             .foregroundStyle(palette.text)
             .lineLimit(1)
     }

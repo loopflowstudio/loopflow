@@ -35,7 +35,7 @@ final class TaskFeed {
     }
     private(set) var reading = 0
     @ObservationIgnored private var requested: Interaction?
-    /// The Wave whose Tasks are listed; nil lists every Wave's.
+    /// The selected Under filter. A nil ID shows All Work.
     var wave: String?
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
@@ -97,10 +97,12 @@ final class TaskFeed {
         content(for: id).flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
     }
 
-    /// The nearest Wave above the Task.
-    func wave(of work: WorkId) -> String? {
-        guard let row = content(for: work) else { return nil }
-        return row.lineage.first { id in waves.contains { $0.id == id.rawValue } }?.rawValue
+    /// The nearest destination offered by the Under picker.
+    func wave(of row: MobileTaskRow) -> MobileWave? {
+        for id in row.lineage {
+            if let wave = waves.first(where: { $0.id == id.rawValue }) { return wave }
+        }
+        return nil
     }
 
     /// The parent awaiting a decision about its open children.
@@ -312,7 +314,6 @@ struct TaskListView: View {
         return "\(name(repository)) · \(wave.name)"
     }
 
-    /// The shown repository's Waves; a Wave is chosen within a repository, as on Desktop.
     private var waves: [MobileWave] { feed.waves.filter { $0.repository == repository } }
 
     var body: some View {
@@ -397,8 +398,8 @@ struct TaskListView: View {
                             ForEach(WorkStatusFilter.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
                         if !waves.isEmpty {
-                            Picker("Wave", selection: $feed.wave) {
-                                Text("Every Wave").tag(String?.none)
+                            Picker("Under", selection: $feed.wave) {
+                                Text("All Work").tag(String?.none)
                                 ForEach(waves) { Text($0.name).tag(String?.some($0.id)) }
                             }
                         }

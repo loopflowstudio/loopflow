@@ -77,7 +77,9 @@ Native text selection and the theme preview use solid `loopflow-work-selected-fi
 which targets 3:1 contrast with the focus ring and 1.25:1 with the surface.
 
 Desktop derives body text against the selected diff line (24% accent ink
-over the stage). Some midtone themes still fall below 4.5:1 on that tint.
+over the focused stage, unfocused stage, and code well), nudging midtone
+backgrounds away from middle grey during import if needed so derived
+themes hold 4.5:1 contrast.
 
 Older files with `loopflow-titlebar` still import. Desktop reports the retired
 key and omits it on export.
@@ -93,10 +95,19 @@ loopflow-diff-added = #b8d4f0
 loopflow-diff-removed = #fcc1ba
 ```
 
-Changed lines use 45% opacity. In chat, changed words keep the opaque fill
-even when selection replaces the line tint. Body text (`loopflow-text`) and
-gutter markers (`loopflow-text-secondary`) both need 4.5:1 contrast on each
-fill. The editor names any failing fill and disables **Apply**.
+Changed lines use 45% opacity across **Changes** and Chat turn diff cards.
+Changed words keep the opaque fill on resting lines, keyboard cursor lines,
+and selected lines alike. When a note covers a line, 24% `loopflow-accent-ink`
+replaces the line tint and gutter line numbers and `+`/`−` markers step up
+from `loopflow-text-secondary` to `loopflow-text`.
+
+Body text (`loopflow-text`) and gutter ink (`loopflow-text-secondary`) both
+need 4.5:1 contrast on `loopflow-diff-added` and `loopflow-diff-removed`.
+Body text also needs 4.5:1 contrast on the selected diff line over the
+focused stage, unfocused stage, and code well. If explicit `loopflow-`
+colors fail either check, the theme editor names the failing pair and
+disables **Apply** (and Loopflow Mobile falls back to Loopflow Light or
+Loopflow Dark for that side).
 
 For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against

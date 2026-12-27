@@ -494,13 +494,17 @@ workflow alongside it.
     routing costs. Use the header bell control to **Attend** or unattend Work,
     or manage [memory](work.md#memory). A local unbound Session offers **Bind
     to Work…**.
-  - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
-    from Chat pins the comparison to that turn’s snapshots. Unknown line
-    counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
-    line, Shift-click the end of the range, then choose **Pin note**.
-    **Whole file** and **Back to diff** keep your place. Choose a Machine
-    for Work on several Machines. Changes needs a bound Work and cannot
-    distinguish two of its active Workspaces on the same Machine.
+  - **Changes (⌥⌘2)** compares the Workspace to its base, with intraline
+    word highlights on modified pairs. **Open in Changes** from Chat pins the
+    comparison to that turn’s snapshots. Unknown line counts stay blank. Use
+    `j`/`k` for files and `n`/`p` for hunks. Click a line, Shift-click the
+    end of the range, then choose **Pin note**: lines covered by the draft or
+    a pinned note take the accent tint (matching Chat’s turn diff cards) while
+    changed words keep their fill. Cancelling a note or moving with `n`/`p`
+    leaves a neutral cursor highlight, and **Whole file** and **Back to diff**
+    keep that place. Choose a Machine for Work on several Machines. Changes
+    needs a bound Work and cannot distinguish two of its active Workspaces on
+    the same Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags

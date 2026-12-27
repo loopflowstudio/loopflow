@@ -174,7 +174,8 @@ struct MobileDeckView: View {
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
-                                  sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
+                                  sheet: sheet, terminal: terminal, showPanel: rest,
+                                  openList: openList, openOverview: openOverview,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)
@@ -207,7 +208,7 @@ struct MobileDeckView: View {
     @ViewBuilder private var shortcuts: some View {
         if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
-                Button("Session Overview") {
+                Button("Agents") {
                     if deck.showingOverview { closeOverview() } else { openOverview() }
                 }.keyboardShortcut("o")
                 if !deck.showingOverview {
@@ -294,13 +295,7 @@ struct MobileDeckView: View {
                     if selectedSession != nil { rest(.chat) }
                 }
             } else if let repositoryID = target.repositoryId, target.session == nil, target.path == nil {
-                terminal.close()
-                sheet.dismissAll()
-                repository.wrappedValue = repositoryID
-                feed.wave = target.wave
-                deck.homePage = .work
-                closeOverview()
-                rest(.list)
+                openList(repositoryID, target.wave)
             } else {
                 throw RegistryQueryError("This link needs a Workspace or conversation on iPhone.")
             }
@@ -310,6 +305,16 @@ struct MobileDeckView: View {
                 feed.notices.post(Notice(error.localizedDescription, key: "work-link"))
             }
         }
+    }
+
+    private func openList(_ repositoryID: String, _ wave: String?) {
+        terminal.close()
+        sheet.dismissAll()
+        repository.wrappedValue = repositoryID
+        feed.wave = wave
+        deck.homePage = .work
+        closeOverview()
+        rest(.list)
     }
 
     private func open(_ task: MobileTask) {

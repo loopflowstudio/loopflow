@@ -86,10 +86,12 @@ actor HeldServer: ServerCarrier {
         works.append(Self.work(Self.task(4), parent: Self.archive, title: "Archived study", identifier: "LOO-4"))
         if let leadingRepository {
             let repository = "repo_leading"
-            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true)]
+            let project = "project_delivery"
+            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true),
+                         Self.work(project, parent: repository, title: "Delivery", kind: "project")]
             for (index, title) in leadingRepository.titles.enumerated() {
                 let number = index + 5 // Tasks 1–4 belong to fixture and archive.
-                group.append(Self.work(Self.task(number), parent: repository, title: title, owner: machineID))
+                group.append(Self.work(Self.task(number), parent: project, title: title, owner: machineID))
                 executions.append(Self.execution(number, status: "idle", session: "session_fixture_\(number)",
                                                  workspace: nil, sentence: "Idle."))
             }

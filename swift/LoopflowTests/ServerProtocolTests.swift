@@ -61,30 +61,30 @@ struct ServerProtocolTests {
 
     @Test func repositoryReadsAndChangesMatchTheWire() throws {
         let asOf = UnixSeconds(rawValue: 1_796_428_800)
-        let change = ServedWrite.portfolioSet(.add(paths: ["/Volumes/work/payments"]), machine: nil)
+        let change = ServedWrite.repositoriesSet(.add(paths: ["/Volumes/work/payments"]), machine: nil)
         let key = change.idempotencyKey("019a0000-0000-7000-8000-000000000003")
         #expect(try encoded(.request(id: "usage-2", operation: .read(.usageRepositories(asOf: asOf)), idempotencyKey: nil))
                 == value("usage_repositories"))
-        #expect(try encoded(.request(id: "pf-0", operation: .read(.portfolioGet), idempotencyKey: nil))
-                == value("portfolio_get"))
+        #expect(try encoded(.request(id: "pf-0", operation: .read(.repositoriesGet), idempotencyKey: nil))
+                == value("repositories_get"))
         #expect(try encoded(.request(id: "pf-1", operation: .command(change), idempotencyKey: key))
-                == value("portfolio_set"))
-        let relocate = ServedWrite.portfolioSet(
+                == value("repositories_set"))
+        let relocate = ServedWrite.repositoriesSet(
             .relocate(repository: WorkId("repo_30115cfb3a8ecb51494082029703a1fa"), path: "/Users/you/work/payments"),
             machine: "home_00000000000000000000000000000002")
         let moveKey = relocate.idempotencyKey("019a0000-0000-7000-8000-000000000004")
         #expect(try encoded(.request(id: "pf-2", operation: .command(relocate), idempotencyKey: moveKey))
-                == value("portfolio_set_relocate"))
+                == value("repositories_set_relocate"))
         guard case .response(_, _, let usage, _) = try message("usage_repositories_answer"),
-              case .response(_, _, let before, _) = try message("portfolio_get_answer"),
-              case .response(_, _, let after, _) = try message("portfolio_set_answer") else {
+              case .response(_, _, let before, _) = try message("repositories_get_answer"),
+              case .response(_, _, let after, _) = try message("repositories_set_answer") else {
             Issue.record("Missing repository answers")
             return
         }
         #expect(try usage.decode(RepositoryUsageSeries.self).asOf == asOf)
-        #expect(try before.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false])
-        #expect(try after.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false, true])
-        let cases: [(PortfolioChange, JSONValue)] = [
+        #expect(try before.decode(Repositories.self).repos.map(\.explicitlyAdded) == [false])
+        #expect(try after.decode(Repositories.self).repos.map(\.explicitlyAdded) == [false, true])
+        let cases: [(RepositoryChange, JSONValue)] = [
             (.folder(path: nil), .object(["action": .string("folder"), "path": .null])),
             (.manual, .object(["action": .string("manual")])),
             (.remove(path: "/src/a"), .object(["action": .string("remove"), "path": .string("/src/a")])),

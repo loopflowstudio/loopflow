@@ -163,7 +163,7 @@ extension RepositoriesTests {
     @Test func portfolioRepositoriesAndMonthTurnsReconcileEvenWhenTheBusiestIsSetAside() throws {
         let tree = try PortfolioFixture(largeCatalog: false).tree
         let series = try PortfolioFixture.usage()
-        let stage = RepositoryStage(usage: series, portfolio: nil, projection: tree, attended: [], localMachine: "desk")
+        let stage = RepositoryStage(usage: series, repositories: nil, projection: tree, attended: [], localMachine: "desk")
         let repositories = tree.portfolioRows(.init()).filter(\.work.isRepository)
         #expect(Set(stage.seats.map(\.id)) == Set(repositories.map(\.id)))
         #expect(stage.seats.map(\.title).prefix(3) == ["local (first)", "studio", "api (north/api)"])
@@ -183,7 +183,7 @@ extension RepositoriesTests {
     }
 
     @Test func discoveryOnlyOffersUnregisteredHealthyCheckoutsOnThisMac() throws {
-        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        let repositories = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[
           {"path":"/src/api","explicitly_added":true,"error":null},
           {"path":"/src/app","explicitly_added":false,"error":null},
@@ -194,7 +194,7 @@ extension RepositoriesTests {
         let tree = try PortfolioFixture(largeCatalog: false).tree
         let series = try PortfolioFixture.usage()
         func stage(_ machine: String?) -> RepositoryStage {
-            RepositoryStage(usage: series, portfolio: portfolio, projection: tree, attended: [], localMachine: machine)
+            RepositoryStage(usage: series, repositories: repositories, projection: tree, attended: [], localMachine: machine)
         }
         #expect(stage(nil).untracked.isEmpty)
         let local = stage("desk")
@@ -230,7 +230,7 @@ extension RepositoriesTests {
         #expect(changed.seats.map(\.id) == expected)
         #expect(changed.seats.first { $0.id == WorkId("repo_one") }?.monthTotal == "153 tokens")
         await store.change(.folder(path: nil))
-        #expect(await transport.portfolioChanges.map(\.change) == [.folder(path: nil)])
+        #expect(await transport.repositoryChanges.map(\.change) == [.folder(path: nil)])
         #expect(store.order.first == selection)
         #expect(store.curationError == nil)
     }
@@ -244,11 +244,11 @@ extension RepositoriesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot, localMachineId: "desk")
         let store = RepositoriesStore(work: work)
-        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        let repositories = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":true,"mode":"manual","root":"/src","error":null,"repos":[
           {"path":"/src/api","explicitly_added":true,"error":null}]}
         """.utf8))
-        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), portfolio: portfolio,
+        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), repositories: repositories,
                                     projection: work.projection, attended: [], localMachine: "desk")
         let api = try #require(stage.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.explicitlyAdded && api.checkout == "/src/api")
@@ -267,7 +267,7 @@ extension RepositoriesTests {
         #expect(store.removalSentence(for: try #require(excluded.registrations.first)) ==
                 "This card stays in Repositories. Files and Work history stay.")
         await store.useManualList(stage)
-        #expect(await transport.portfolioChanges.map(\.change) == [.add(paths: ["/first/local", "/second/local", "/src/api"]), .manual])
+        #expect(await transport.repositoryChanges.map(\.change) == [.add(paths: ["/first/local", "/second/local", "/src/api"]), .manual])
     }
 
     @MainActor @Test(.timeLimit(.minutes(1)))
@@ -341,7 +341,7 @@ extension RepositoriesTests {
         let snapshot = await transport.snapshot()
         let machine = await transport.localMachine()
         let tree = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
-        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), portfolio: nil, projection: tree,
+        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), repositories: nil, projection: tree,
                                     attended: [], localMachine: machine)
         let seat = try #require(stage.seats.first)
         let settings = RepositorySettings(seat, transport: transport)
@@ -369,10 +369,10 @@ extension RepositoriesTests {
 
     @MainActor @Test func setupSeparatesTrackerAndCheckoutRows() async throws {
         let transport = try WorkFixtureTransport()
-        let folder = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        let folder = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[]}
         """.utf8))
-        await transport.reportUsage(try PortfolioFixture.usage(), portfolio: folder)
+        await transport.reportUsage(try PortfolioFixture.usage(), repositories: folder)
         let snapshot = await transport.snapshot()
         let machine = await transport.localMachine()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -489,27 +489,27 @@ extension RepositoriesTests {
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
         let store = RepositoriesStore(work: work)
         await store.refresh()
-        let local = try #require(store.portfolio.current)
-        let peer = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        let local = try #require(store.repositories.current)
+        let peer = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":false,"mode":"folder","root":"/work","repos":[],"error":null}
         """.utf8))
-        await transport.onPortfolioWrite { peer }
+        await transport.onRepositoryWrite { peer }
         let stage = store.stage(try PortfolioFixture.usage())
         let seat = try #require(stage.seats.first)
         let away = try #require(seat.registrations.last)
-        let relocate = PortfolioChange.relocate(repository: seat.id, path: "/work/moved")
+        let relocate = RepositoryChange.relocate(repository: seat.id, path: "/work/moved")
         try await store.change(relocate, on: away)
-        #expect(store.portfolio.current == local)
-        await transport.onPortfolioWrite { throw RegistryQueryError("Checkout still exists") }
+        #expect(store.repositories.current == local)
+        await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
         let (window, host) = mountCheckout(store, away)
         defer { window.contentView = nil }
         try await host.pressAX("Remove")
         try await host.waitForAX("This card stays in Repositories. Files and Work history stay.")
-        #expect(await transport.portfolioChanges.count == 1)
+        #expect(await transport.repositoryChanges.count == 1)
         try await host.pressAX("Remove")
         try await host.waitForAX("Checkout still exists")
         #expect(store.curationError == nil)
-        let writes = await transport.portfolioChanges
+        let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == ["away", "away"])
         #expect(writes.map(\.change) == [relocate, .remove(path: "/work/app")])
     }
@@ -531,13 +531,13 @@ extension RepositoriesTests {
         let store = RepositoriesStore(work: work)
         let seat = try #require(store.stage(try PortfolioFixture.usage()).seats.first)
         let report = try #require(seat.registrations.first { $0.machine == machine })
-        await transport.onPortfolioWrite { throw RegistryQueryError("Checkout still exists") }
+        await transport.onRepositoryWrite { throw RegistryQueryError("Checkout still exists") }
         let (window, host) = mountCheckout(store, report)
         defer { window.contentView = nil }
         try await host.pressAX(paths.count == 1 ? "Reconnect" : "Reconnect \(chosen)")
         try await host.waitForAX("Checkout still exists")
         #expect(store.curationError == nil)
-        let writes = await transport.portfolioChanges
+        let writes = await transport.repositoryChanges
         #expect(writes.map(\.machine) == [local ? nil : machine])
         #expect(writes.map(\.change) == [.relocate(repository: seat.id, path: chosen)])
     }
@@ -546,7 +546,7 @@ extension RepositoriesTests {
         let snapshot = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .current,
                                                      foundAt: ["/src/copy", "/src/moved"])
         let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
-        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        let repositories = try JSONDecoder().decode(Repositories.self, from: Data("""
         {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[
           {"path":"/src/copy","explicitly_added":false,"error":null},
           {"path":"/src/moved","explicitly_added":false,"error":null},
@@ -554,7 +554,7 @@ extension RepositoriesTests {
         """.utf8))
         let usage = try PortfolioFixture.usage()
         func untracked(on machine: String) -> [String] {
-            RepositoryStage(usage: usage, portfolio: portfolio, projection: projection,
+            RepositoryStage(usage: usage, repositories: repositories, projection: projection,
                             attended: [], localMachine: machine).untracked
         }
         #expect(untracked(on: "desk") == ["/src/new"])
@@ -582,6 +582,6 @@ extension RepositoriesTests {
         #expect(try view.find(button: "Remove").isDisabled())
         let stale = try #require(live.registrations[repository]?.first { $0.machine == "away" })
         try await store.change(.remove(path: stale.value.path), on: stale)
-        #expect(await transport.portfolioChanges.isEmpty)
+        #expect(await transport.repositoryChanges.isEmpty)
     }
 }

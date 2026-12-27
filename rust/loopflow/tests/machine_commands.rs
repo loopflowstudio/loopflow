@@ -8129,7 +8129,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::portfolio::PortfolioCommand;
+    use loopflow_execution::repository::selection::RepositoryChange;
     use loopflow_model::contract::{FlowSelector, RunAdmitRequest};
 
     let fixture = Machines::new();
@@ -8161,8 +8161,8 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
             approve: false,
         })
     };
-    let portfolio = |change| {
-        Operation::Write(Write::PortfolioSet {
+    let repositories = |change| {
+        Operation::Write(Write::RepositoriesSet {
             change,
             machine: None,
         })
@@ -8176,7 +8176,9 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     for removed in [false, true] {
         if removed {
             client
-                .request(portfolio(PortfolioCommand::Remove { path: path.clone() }))
+                .request(repositories(RepositoryChange::Remove {
+                    path: path.clone(),
+                }))
                 .unwrap();
         }
         for write in [
@@ -8232,7 +8234,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
         assert!(store.task_auto(&task).unwrap().is_none());
     }
     client
-        .request(portfolio(PortfolioCommand::Relocate {
+        .request(repositories(RepositoryChange::Relocate {
             repository,
             path: moved.clone(),
         }))

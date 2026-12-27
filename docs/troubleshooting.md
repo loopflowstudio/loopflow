@@ -307,7 +307,7 @@ An empty folder or a linked worktree still counts as missing. Open
 repository ID printed in the error.
 
 - For a moved checkout, choose **Reconnect** when Loopflow found it inside
-  the portfolio folder, choose **Locate…** for a path elsewhere, or run
+  the repositories folder, choose **Locate…** for a path elsewhere, or run
   `lf repo --relocate <repo-id>` inside the moved folder.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.

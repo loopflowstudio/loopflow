@@ -7,20 +7,21 @@ use loopflow_model::durable::RepositoryId;
 use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 
+use crate::config::{files, keys};
 use crate::git::worktree_root;
 use crate::git::worktrees::main_repo_root;
 use crate::repository::{location, CanonicalRepo};
 
 #[derive(schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PortfolioMode {
+pub enum RepositoryMode {
     Folder,
     Manual,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PortfolioRepo {
+pub struct SelectedRepository {
     pub path: String,
     pub explicitly_added: bool,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -29,11 +30,11 @@ pub struct PortfolioRepo {
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Portfolio {
+pub struct Repositories {
     pub configured: bool,
-    pub mode: PortfolioMode,
+    pub mode: RepositoryMode,
     pub root: String,
-    pub repos: Vec<PortfolioRepo>,
+    pub repos: Vec<SelectedRepository>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub error: Option<String>,
 }
@@ -41,18 +42,18 @@ pub struct Portfolio {
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
-    mode: PortfolioMode,
+    mode: RepositoryMode,
     paths: BTreeSet<PathBuf>,
 }
 
 /// Folder discovery registers authored Waves. In manual mode, checkouts
 /// outside the manual list report `not_selected`.
-/// Served as the `portfolio.set` write's `change`, tagged by `action`.
+/// Served as the `repositories.set` write's `change`, tagged by `action`.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub enum PortfolioCommand {
+pub enum RepositoryChange {
     /// Discover immediate main checkouts in a folder (defaults to the saved folder)
     Folder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -93,18 +94,18 @@ fn main_repository(path: &Path, directory: &Path) -> Result<PathBuf> {
 
 fn selection(config: &serde_yaml_ng::Value) -> Result<Option<Selection>> {
     config
-        .get("portfolio")
+        .get("repositories")
         .cloned()
         .map(serde_yaml_ng::from_value)
         .transpose()
-        .context("Invalid portfolio configuration")
+        .context("Invalid repositories configuration")
 }
 
 /// Manual membership is independent of discovery. A failed config read
 /// gives no evidence for setting a registration aside.
 pub(crate) fn manual_paths(config: &serde_yaml_ng::Value) -> Option<BTreeSet<PathBuf>> {
     let Selection {
-        mode: PortfolioMode::Manual,
+        mode: RepositoryMode::Manual,
         mut paths,
     } = selection(config).ok()??
     else {
@@ -136,11 +137,11 @@ pub(crate) fn discovery_entries(root: &Path) -> std::io::Result<impl Iterator<It
     }))
 }
 
-fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
+fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Repositories> {
     let selected = selection(config)?;
     let root = discovery_root(config, directory)?;
-    let mode = selected.as_ref().map_or(PortfolioMode::Folder, |s| s.mode);
-    let mut result = Portfolio {
+    let mode = selected.as_ref().map_or(RepositoryMode::Folder, |s| s.mode);
+    let mut result = Repositories {
         configured: selected.is_some(),
         mode,
         root: root.to_string_lossy().into_owned(),
@@ -153,14 +154,14 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
                 Ok(main) => (main, None),
                 Err(error) => (absolute(&path, directory)?, Some(error.to_string())),
             };
-            result.repos.push(PortfolioRepo {
+            result.repos.push(SelectedRepository {
                 path: path.to_string_lossy().into_owned(),
                 explicitly_added: true,
                 error,
             });
         }
     }
-    if mode == PortfolioMode::Folder {
+    if mode == RepositoryMode::Folder {
         match discovery_entries(&root) {
             Ok(entries) => {
                 for path in entries {
@@ -178,7 +179,7 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
     Ok(result)
 }
 
-fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<PortfolioRepo>> {
+fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<SelectedRepository>> {
     let checkout = match crate::observe::try_exists(&path.join(".git")) {
         Ok(false) => return Ok(None),
         Ok(true) => main_repository(&path, directory),
@@ -189,21 +190,21 @@ fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<PortfolioRe
         Ok(_) => return Ok(None), // Linked worktrees join only by explicit selection.
         Err(error) => (path, Some(error.to_string())),
     };
-    Ok(Some(PortfolioRepo {
+    Ok(Some(SelectedRepository {
         path: path.to_string_lossy().into_owned(),
         explicitly_added: false,
         error,
     }))
 }
 
-pub fn read_in(directory: &Path) -> Result<Portfolio> {
+pub fn read_in(directory: &Path) -> Result<Repositories> {
     reading(
-        &crate::config::files::read(&crate::store::lf_home_dir().join("config.yaml"))?,
+        &files::read(&crate::store::lf_home_dir().join("config.yaml"))?,
         directory,
     )
 }
 
-pub fn change(command: &PortfolioCommand, directory: &Path) -> Result<Portfolio> {
+pub fn change(command: &RepositoryChange, directory: &Path) -> Result<Repositories> {
     let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
     change_at(
         &store.sqlite,
@@ -232,20 +233,20 @@ fn import_waves(store: &SqliteStore, repo: &str) {
 
 /// Explicit paths join even without Waves. Discovery leaves registration to Wave import.
 pub(crate) fn register_joined(config: &serde_yaml_ng::Value, directory: &Path) -> Result<()> {
-    let portfolio = reading(config, directory)?;
-    if portfolio.repos.iter().all(|repo| repo.error.is_some()) {
+    let repositories = reading(config, directory)?;
+    if repositories.repos.iter().all(|repo| repo.error.is_some()) {
         return Ok(());
     }
     let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
-    register_checkouts(&store.sqlite, &portfolio, &BTreeSet::new())
+    register_checkouts(&store.sqlite, &repositories.repos, &BTreeSet::new())
 }
 
 fn register_checkouts(
     store: &SqliteStore,
-    portfolio: &Portfolio,
+    repos: &[SelectedRepository],
     joined: &BTreeSet<PathBuf>,
 ) -> Result<()> {
-    for repo in portfolio.repos.iter().filter(|repo| repo.error.is_none()) {
+    for repo in repos.iter().filter(|repo| repo.error.is_none()) {
         let path = Path::new(&repo.path);
         if repo.explicitly_added && !joined.contains(path) {
             reconnect(store, path, None)?;
@@ -273,12 +274,13 @@ fn edit_selection(
     home: &Path,
     directory: &Path,
     edit: impl FnOnce(&mut Option<Selection>, &mut serde_yaml_ng::Value) -> Result<()>,
-) -> Result<Portfolio> {
-    let config = crate::config::files::update(&home.join("config.yaml"), |config| {
+) -> Result<Repositories> {
+    let config = files::update(&home.join("config.yaml"), |config| {
+        keys::gather(config, &["repositories"], keys::Root::General);
         let mut list = selection(config)?;
         edit(&mut list, config)?;
         if let Some(list) = list {
-            config["portfolio"] = serde_yaml_ng::to_value(list)?;
+            config["repositories"] = serde_yaml_ng::to_value(list)?;
         }
         Ok(config.clone())
     })?;
@@ -288,26 +290,26 @@ fn edit_selection(
 fn change_at(
     store: &SqliteStore,
     home: &Path,
-    command: &PortfolioCommand,
+    command: &RepositoryChange,
     directory: &Path,
-) -> Result<Portfolio> {
-    use PortfolioCommand::*;
+) -> Result<Repositories> {
+    use RepositoryChange::*;
 
     let folder = || Selection {
-        mode: PortfolioMode::Folder,
+        mode: RepositoryMode::Folder,
         paths: BTreeSet::new(),
     };
     let mut joined = BTreeSet::new();
-    let portfolio = match command {
+    let repositories = match command {
         Folder { path } => edit_selection(home, directory, |list, config| {
             if let Some(path) = path {
                 config["repo_root"] = serde_yaml_ng::to_value(absolute(path, directory)?)?;
             }
-            list.get_or_insert_with(folder).mode = PortfolioMode::Folder;
+            list.get_or_insert_with(folder).mode = RepositoryMode::Folder;
             Ok(())
         })?,
         Manual => edit_selection(home, directory, |list, _| {
-            list.get_or_insert_with(folder).mode = PortfolioMode::Manual;
+            list.get_or_insert_with(folder).mode = RepositoryMode::Manual;
             Ok(())
         })?,
         Add { paths } => {
@@ -331,18 +333,18 @@ fn change_at(
         Relocate { repository, path } => {
             let path = main_repository(path, directory)?;
             let previous = reconnect(store, &path, Some(repository))?;
-            let portfolio = edit_selection(home, directory, |list, _| {
+            let repositories = edit_selection(home, directory, |list, _| {
                 if let Some(list) = list {
                     let explicit =
                         previous.is_some_and(|old| list.remove(directory, |saved| saved == old));
-                    if explicit || list.mode == PortfolioMode::Manual {
+                    if explicit || list.mode == RepositoryMode::Manual {
                         list.paths.insert(path.clone());
                     }
                 }
                 Ok(())
             })?;
             import_waves(store, &path.to_string_lossy());
-            return Ok(portfolio);
+            return Ok(repositories);
         }
         Remove { path } => {
             // A linked worktree may have replaced the saved checkout. Never
@@ -371,8 +373,8 @@ fn change_at(
             });
         }
     };
-    register_checkouts(store, &portfolio, &joined)?;
-    Ok(portfolio)
+    register_checkouts(store, &repositories.repos, &joined)?;
+    Ok(repositories)
 }
 
 #[cfg(test)]
@@ -382,7 +384,7 @@ mod tests {
     use std::process::Command;
 
     use super::{
-        change_at, reading, Portfolio, PortfolioCommand, PortfolioCommand::*, PortfolioMode,
+        change_at, reading, Repositories, RepositoryChange, RepositoryChange::*, RepositoryMode,
     };
 
     fn git(path: &Path, args: &[&str]) {
@@ -419,7 +421,25 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_modes_share_root_and_preserve_manual_membership() {
+    fn editing_legacy_membership_preserves_paths_under_repositories() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path();
+        let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+        let path = home.join("config.yaml");
+        fs::write(&path, "portfolio: {mode: manual, paths: [/missing]}\n").unwrap();
+        let config = crate::config::files::read(&path).unwrap();
+        let before = reading(&config, home).unwrap();
+        assert_eq!(before.mode, RepositoryMode::Manual);
+        assert_eq!(before.repos[0].path, "/missing");
+        change_at(&store, home, &Manual, home).unwrap();
+        let saved: serde_yaml_ng::Value =
+            serde_yaml_ng::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert!(saved.get("portfolio").is_none());
+        assert_eq!(saved["repositories"]["paths"][0], "/missing");
+    }
+
+    #[test]
+    fn selection_modes_share_root_and_preserve_manual_membership() {
         let fixture = tempfile::tempdir().unwrap();
         let store =
             crate::store::opening::open_ephemeral(&fixture.path().join("state.db")).unwrap();
@@ -528,7 +548,7 @@ mod tests {
         )
         .unwrap();
         assert!(!empty.configured);
-        assert_eq!(empty.mode, PortfolioMode::Folder);
+        assert_eq!(empty.mode, RepositoryMode::Folder);
         assert!(!home.exists());
         let outside = repo(&fixture.path().join("outside"));
         change(Add {
@@ -860,23 +880,24 @@ mod tests {
     }
 
     #[test]
-    fn portfolio_dto_matches_shared_fixture() {
-        let value: serde_json::Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/dto/portfolio.json"))
-                .unwrap();
-        let portfolio: Portfolio = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(serde_json::to_value(portfolio).unwrap(), value);
+    fn repositories_dto_matches_shared_fixture() {
+        let value: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/repositories.json"
+        ))
+        .unwrap();
+        let repositories: Repositories = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(repositories).unwrap(), value);
         let mut missing = value.clone();
         missing.as_object_mut().unwrap().remove("error");
-        assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+        assert!(serde_json::from_value::<Repositories>(missing).is_err());
         for key in ["error", "explicitly_added"] {
             let mut missing = value.clone();
             missing["repos"][0].as_object_mut().unwrap().remove(key);
-            assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+            assert!(serde_json::from_value::<Repositories>(missing).is_err());
         }
-        assert!(serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder"}"#).is_err());
+        assert!(serde_json::from_str::<RepositoryChange>(r#"{"action":"folder"}"#).is_err());
         assert!(
-            serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder","path":null}"#).is_ok()
+            serde_json::from_str::<RepositoryChange>(r#"{"action":"folder","path":null}"#).is_ok()
         );
     }
 }

@@ -7,6 +7,8 @@
 //! that released layout, the one both builds read, before they edit it.
 use serde_yaml_ng::{Mapping, Value};
 
+const REPOSITORIES_ALIAS: &str = "portfolio";
+
 pub(super) const CONTEXT_ALIASES: &[(&str, &str)] = &[
     ("docs", "docs"),
     ("exclude", "exclude"),
@@ -116,6 +118,7 @@ pub fn typed(parts: &[&str]) -> Vec<String> {
             [vec!["planning".into()], owned(rest)].concat()
         }
         ["skill", name, rest @ ..] => [vec!["skills".into(), (*name).into()], owned(rest)].concat(),
+        [REPOSITORIES_ALIAS, rest @ ..] => [vec!["repositories".into()], owned(rest)].concat(),
         ["wave", "graph"] => vec!["graph".into()],
         ["wave" | "waves", id, rest @ ..] => {
             [vec!["waves".into(), (*id).into()], typed(rest)].concat()
@@ -192,6 +195,10 @@ pub fn spellings(parts: &[&str], root: Root) -> Vec<Vec<String>> {
                 vec!["skill".into(), (*name).into()],
                 vec!["skills".into(), (*name).into()],
             ],
+            rest,
+        ),
+        ["repositories", rest @ ..] => group(
+            vec![vec!["repositories".into()], vec![REPOSITORIES_ALIAS.into()]],
             rest,
         ),
         ["graph"] if root == Root::General => {
@@ -296,8 +303,13 @@ pub fn fold(document: &mut Value) {
             }
         }
     }
-    if let Some(graph) = map.remove(super::GRAPH_ALIAS) {
-        map.entry("graph".into()).or_insert(graph);
+    for (alias, key) in [
+        (REPOSITORIES_ALIAS, "repositories"),
+        (super::GRAPH_ALIAS, "graph"),
+    ] {
+        if let Some(value) = map.remove(alias) {
+            map.entry(key.into()).or_insert(value);
+        }
     }
     // Released lf's `graph: auto` is `code` with auto on. Remove once the
     // release reading `auto:` is installed (Task d3af77).
@@ -330,7 +342,7 @@ fn merge(map: &mut Mapping, key: Value, value: Value) {
 /// Groups the path does not touch keep their spelling.
 pub fn gather(document: &mut Value, parts: &[&str], root: Root) -> Vec<String> {
     let (group, rest, inner): (&[&str], &[&str], Root) = match parts {
-        ["planning", rest @ ..] => (&parts[..1], rest, Root::General),
+        ["planning" | "repositories", rest @ ..] => (&parts[..1], rest, Root::General),
         ["skills", _, rest @ ..] => (&parts[..2], rest, Root::General),
         ["graph"] => (parts, &[], root),
         ["waves", _, rest @ ..] => (&parts[..2], rest, Root::Wave),
@@ -379,6 +391,9 @@ pub fn shorthands(key: &str) -> Vec<String> {
     if canonical != key {
         shorthands.push(key.to_owned());
     }
+    if key == "repositories" {
+        shorthands.push(REPOSITORIES_ALIAS.into());
+    }
     if key == "planning" {
         shorthands.push("tracker".into());
         shorthands.push("linear.team".into());
@@ -393,6 +408,20 @@ mod tests {
 
     fn yaml(text: &str) -> Value {
         serde_yaml_ng::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn repositories_win_as_a_whole_when_both_spellings_exist() {
+        assert_eq!(typed(&["portfolio"]), ["repositories"]);
+        let mut document = yaml(
+            "portfolio: {mode: manual, paths: [/old]}\nrepositories: {mode: folder}\nagent: pi",
+        );
+        let expected = yaml("repositories: {mode: folder}\nagent: pi");
+        let mut read = document.clone();
+        fold(&mut read);
+        assert_eq!(read, expected);
+        gather(&mut document, &["repositories"], Root::General);
+        assert_eq!(document, expected);
     }
 
     #[test]

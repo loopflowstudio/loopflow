@@ -1,0 +1,168 @@
+<h1>Ship review: Sync Work follow-up links and PR merge times</h1>
+
+<p><strong>Task 988dc2</strong> · PR #2297 · Plan protocol <code>v5 → v6</code> · Server protocol <code>rev 40 → 41</code> · Tour: <code>.lf/scratch/tour.yaml</code></p>
+
+<p>Follow-up and revert links filed on one Machine now travel on the Work record through the Hub, and published PR summaries carry <code>merged_at</code>. Every synced Machine renders the same Review order, merge dates, and follow-up links without local PR history or GitHub calls.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>Cross-Machine follow-ups and reverts:</strong> filing a Follow up or Revert from Review on one Machine appears under that landed Work in <code>lf work review</code> and Desktop <strong>Companion → Review</strong> on every synced Machine.</li>
+  <li><strong>Consistent Review order and merge times:</strong> open landed Work stays pinned above completed Work, and each group sorts newest merge first from synced <code>planning_pull_request.merged_at</code> (falling back to completion time on completed Work, then undated Work, tie-broken by Work ID descending). <code>lf work review &lt;WORK&gt; --pr</code> reports the synced merge time even on a Machine with no local <code>pull_requests</code> row.</li>
+  <li><strong>Coordinated upgrade required:</strong> Hub, spokes, CLI, Desktop, and Mobile must upgrade together to plan protocol v6 and server revision 41; older peers and clients get <code>incompatible</code>. Offline spokes with pending v5 uploads upgrade cleanly without blocking.</li>
+</ul>
+
+<p>Try it on any synced Machine (even one that never checked out the landed PR):</p>
+
+<pre><code>$ lf work review flow --limit 5 --json | jq '{landed: [.landed[] | {title, landed_at}], follow_ups: [.follow_ups[] | {follows, kind, title, merged_at: .pull_request.merged_at}]}'
+{
+  "landed": [
+    { "title": "Keep run history", "landed_at": 1796507000 }
+  ],
+  "follow_ups": [
+    { "follows": "00000000-0000-4000-8000-000000000005", "kind": "follow_up", "title": "Record the run", "merged_at": null },
+    { "follows": "00000000-0000-4000-8000-000000000005", "kind": "revert", "title": "Revert #42", "merged_at": 1796507200 }
+  ]
+}</code></pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="wire" title="Wire &amp; Protocol" kicker="Plan v6 · Rev 41" delta="+follows, +merged_at" diff="changed">
+        Required-nullable <code>merged_at</code> on <code>PublishedPullRequest</code> and <code>PlanField::Follows</code> on Work.
+      </lf-node>
+      <lf-node key="write" title="Write &amp; Settlement" kicker="Single owners" delta="apply_work, publish_task_pr" diff="changed">
+        One projection reads <code>pull_requests.merged_at</code>; both appliers guard against regressing a known merge time.
+      </lf-node>
+      <lf-node key="upgrade" title="v5 → v6 Migration" kicker="Epoch 6" delta="Backfill + frozen page" diff="added">
+        Backfills known merge times, deduplicates links, queues sync rows, and rewrites frozen v5 uploads in place.
+      </lf-node>
+      <lf-node key="sync" title="Hub Sync &amp; Bootstrap" kicker="plan_carriers" delta="preserve_follows" diff="changed">
+        Orders followed Work first, rejects cross-repo links, and preserves local links and merge times on first pairing.
+      </lf-node>
+      <lf-node key="review" title="Review Read &amp; Swift" kicker="work_review · Contract" delta="Synced paging" diff="changed">
+        Pages by synced fields before joining local PR details; Swift mirrors required-nullable <code>merged_at</code>.
+      </lf-node>
+      <lf-tier label="Model &amp; Wire">wire</lf-tier>
+      <lf-tier label="Write &amp; Upgrade">write upgrade</lf-tier>
+      <lf-tier label="Hub Exchange">sync</lf-tier>
+      <lf-tier label="Review &amp; Clients">review</lf-tier>
+      <lf-edge from="wire" to="write" diff="changed"/>
+      <lf-edge from="wire" to="upgrade" diff="added"/>
+      <lf-edge from="write" to="sync" diff="changed"/>
+      <lf-edge from="upgrade" to="sync" diff="added"/>
+      <lf-edge from="sync" to="review" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:wire">
+      <h3>Wire contract &amp; protocol bump</h3>
+      <p>No new tables or <code>PlanRecordKind</code> were added. Both facts ride on existing Work records under <code>PLAN_PROTOCOL_VERSION = 6</code> and server <code>REVISION = MIN_REVISION = 41</code>.</p>
+      <table>
+        <thead><tr><th>Surface</th><th>Contract shape</th><th>Strictness / validation</th></tr></thead>
+        <tbody>
+          <tr><td><code>PublishedPullRequest</code> (Rust &amp; Swift)</td><td><code>{ number, url, phase, merged_at: i64 | null }</code></td><td>Required-nullable key (missing key fails decode); non-null <code>merged_at</code> valid only when <code>phase == "merged"</code>.</td></tr>
+          <tr><td><code>PlanField::Follows</code></td><td><code>{ field: "follows", value: { work_id, kind: "follow_up" | "revert" } }</code></td><td>Omitted on Work when absent (matching <code>pull_request</code>). Rejects self-follow and cross-repository targets.</td></tr>
+          <tr><td><code>tests/fixtures/dto/plan_work_review.json</code></td><td>Pinned Work record with <code>follows</code> + <code>pull_request</code> (<code>merged_at: null</code>)</td><td>Round-trip and missing-key rejection pinned in <code>loopflow-model</code>.</td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="rust/loopflow-model/src/plan.rs" lines="458-476">
+        <lf-note line="462">Required-nullable on the wire so absent keys fail parsing instead of silently defaulting to null.</lf-note>
+        <lf-note line="467">Shared predicate called by local writes, Work record apply, and Hub import so a peer lacking GitHub's timestamp never erases a known merge time.</lf-note>
+      </lf-diff>
+      <lf-file path="tests/fixtures/dto/plan_work_review.json" lines="1-8"></lf-file>
+    </section>
+
+    <section data-panel="node:write">
+      <h3>Single-owner writes &amp; late merge evidence</h3>
+      <p><code>work.create</code> with <code>follows</code> and Hub import both write through <code>work_records::apply_work</code>, which enforces at most one target per Work in one transaction. On PR settlement, <code>publish_task_pr</code> is the single projection reading <code>pull_requests.merged_at</code>, and late GitHub evidence refreshes the synced summary only if the Task still points at that merged PR.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="835-870">
+        <lf-note line="838">Skips a same-PR publication that drops a known <code>merged_at</code>.</lf-note>
+        <lf-note line="858">Replaces any previous target in the same transaction; <code>work_follow_ups</code> keeps its existing schema and revision triggers.</lf-note>
+      </lf-diff>
+      <lf-file path="rust/loopflow-storage/src/sqlite/workspaces.rs" lines="1201-1223" changes="inline"></lf-file>
+    </section>
+
+    <section data-panel="node:upgrade">
+      <h3>v5 → v6 migration &amp; offline frozen uploads</h3>
+      <p>The migration adds no DDL (still 136 tables, 1225 columns). It deduplicates any multi-target <code>work_follow_ups</code> rows (keeping newest), backfills <code>planning_pull_request.merged_at</code> from matching <code>pull_requests</code> rows, queues <code>plan_unsent</code> only for facts this Machine actually knows (non-null <code>merged_at</code> and existing links), and advances <code>plan_epoch</code> to 6.</p>
+      <lf-file path="rust/loopflow-storage/src/migrations/work_follows_and_pr_merged_at.sql" lines="1-39"></lf-file>
+      <p>In the same transaction, <code>upgrade_frozen_publications</code> adds <code>"merged_at": null</code> to any pending v5 <code>pull_request</code> entry in <code>plan_outgoing.page</code> while preserving its sequence number. If the Hub already applied that sequence and lost the reply, it answers from its saved receipt; if it never received it, it takes the converted page and receives the backfilled non-null time on the next sequence.</p>
+      <lf-diff path="rust/loopflow-storage/src/migration_runner.rs" lines="807-863">
+        <lf-note line="825">Keeps the original sequence and v5 payload intact so offline spokes upgrade without needing the old binary to sync first.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:sync">
+      <h3>Hub exchange &amp; first-pairing bootstrap</h3>
+      <p><code>work_records::reference</code> includes <code>PlanField::Follows</code> so uploads order the followed Work before its follow-up within a repository channel and reject cross-repository links. During initial pairing (<code>!held.bootstrapped</code>), local follow-up links and known merge times stay queued in <code>plan_unsent</code> whenever the Hub's copy omits them.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="1182-1215">
+        <lf-note line="1206">Preserves a local known <code>merged_at</code> even when the Hub already holds the same merged PR with <code>merged_at: null</code>.</lf-note>
+        <lf-note line="1209">Preserves pre-v6 local follow-up links when the Hub Work record has no <code>follows</code> field yet.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:review">
+      <h3>Review queries, v5 read tolerance &amp; Swift mirror</h3>
+      <p><code>landed_sql()</code> pages strictly on synced fields before joining local <code>pull_requests</code> details, so cursor pagination and order agree across every Machine. Read-only commands share <code>work_tree::PUBLICATION</code> (<code>json_insert(w.planning_pull_request,'$.merged_at',NULL)</code>) to read unmigrated v5 stores without loosening wire deserialization.</p>
+      <lf-file path="rust/loopflow-storage/src/sqlite/work_review.rs" lines="32-58" changes="inline"></lf-file>
+      <lf-diff path="swift/Loopflow/Models/Contract/WorkReviewContract.swift" lines="287-315">
+        <lf-note line="305">Strict required-nullable decode matching Rust's <code>Option::deserialize</code>; no Swift UI views changed.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Completed landings now sort by merge time, not completion time (intentional behavior change):</strong> within the completed group, <code>rank</code> uses <code>COALESCE(synced merged_at, unixepoch(planning_completed_at), 0)</code> so both open and completed groups sort newest merge first. Completing an older landed PR today no longer bumps it to the top of the completed list; legacy merged PRs without <code>merged_at</code> still fall back to completion time.</li>
+  <li><strong>Convert frozen v5 uploads instead of blocking the upgrade:</strong> blocking on pending v5 <code>pull_request</code> uploads would require keeping the old build installed to flush offline spokes. Adding <code>"merged_at": null</code> while preserving the upload sequence keeps lost-reply receipts valid and lets the queued backfill ship the real timestamp next.</li>
+  <li><strong><code>PlanField::Follows</code> on Work vs a new record kind or <code>tasks.follows</code> column:</strong> keeping <code>work_follow_ups</code> avoids an expression index and planning-trigger <code>WHEN</code> expansion while reusing existing reverse-lookup indexing and cascade deletes.</li>
+  <li><strong>No <code>lf security-review</code> needed:</strong> no changes to Modal/Daytona credential forwarding, telemetry/outbound data, mobile/Tailscale auth, or install/release publishing. Peer sync input is strictly validated (<code>deny_unknown_fields</code>, URL scheme/whitespace/phase-vs-<code>merged_at</code> checks, repository channel isolation, and self-follow rejection). Because this bumps both plan protocol (v5 → v6) and server protocol (rev 40 → 41), run <code>lf tech-review</code> if you want a ranked map across all protocol surfaces before the next release.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Updated stale <code>revision 40</code> reference to <code>revision 41</code> in <code>rust/loopflow/src/server/README.md</code> (<code>570741b3b</code>), refreshed <code>.lf/scratch/tour.yaml</code>, and republished PR #2297.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Disambiguate 'follow-up' links from child Work in docs and CLI copy" recommendation="File Task">
+  <p><code>docs/work.md</code> ("File follow-ups from a Task") and <code>docs/surfaces.md</code> ("File follow-up") describe child Work (<code>--parent</code>) or sibling notes, whereas Review's <code>follow_ups</code> are <code>follows</code> links (<code>follow_up</code> / <code>revert</code>) filed from a landing. Now that <code>follows</code> syncs across every Machine, both concepts appear everywhere under the same name. About an hour of docs and CLI copy cleanup; no schema or wire changes.</p>
+  <button data-lf='{"kind":"work.create","title":"Disambiguate Review follow-up links from child Work in docs and CLI copy"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Collapse the two Work appliers (planning_write::write_record and work_records::apply_work)" recommendation="Drop">
+  <p>The edit applier (<code>planning_write::write_record</code>) and record applier (<code>work_records::apply_work</code>) predate this branch. Commit <code>b705e6c47</code> already extracted the shared merge-time guard (<code>PublishedPullRequest::loses_merge_time_from</code>) and moved tracker PR-link deduplication into <code>tracker_actions::queue_pr_link</code>, leaving each applier with one-line calls to shared helpers. Unifying both appliers is a ~1-day storage refactor unrelated to Review sync.</p>
+  <button data-lf='{"kind":"work.create","title":"Unify planning_write::write_record and work_records::apply_work into one Work applier"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped (not worth doing)</h3>
+<ul>
+  <li><strong>Open landings pinned above completed ones:</strong> keeps recorded behavior from <code>6e32be</code>; trivial one-line SQL change if ever revisited.</li>
+  <li><strong>Follow-up order within one landing is local arrival order:</strong> <code>work_follow_ups.created_at</code> is Machine-local; landings rarely have more than one or two links.</li>
+  <li><strong>Fold <code>phase</code> + <code>merged_at</code> into a sum type (<code>Merged { at }</code>):</strong> would touch a dozen SQL <code>$.phase</code> queries and churn the wire shape again; validation already rejects <code>merged_at</code> on non-merged PRs.</li>
+  <li><strong>Schema-level <code>UNIQUE(work_id)</code> on <code>work_follow_ups</code>:</strong> requires a staged table rebuild (migration checker rejects non-additive <code>UNIQUE</code>); <code>apply_work</code> is the single writer after upgrade deduplication.</li>
+  <li><strong>Migration queues <code>plan_unsent</code> for any Hub carrier (vs requiring one completed exchange):</strong> first Hub bootstrap clears and re-derives via <code>preserve_publication</code> and <code>preserve_follows</code>, converging identically.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Completed landings sort order">
+  <p><strong>1. Completed landings sort order:</strong> Completed landings now sort newest merge first (falling back to completion time) instead of newest completion first. Completing an older landed PR today no longer moves it to the top of the completed group.</p>
+  <button data-value="1a">1a. Keep merge-time order for both open and completed landings (recommended)</button>
+  <button data-value="1b">1b. Restore completion-time order for completed landings</button>
+</div>
+
+<div data-choice="q2" data-label="2. Outside findings to file">
+  <p><strong>2. Outside findings:</strong> Which follow-up Tasks should be filed?</p>
+  <button data-value="2a">2a. File f1 (disambiguate "follow-up" in docs/CLI), drop f2 (recommended)</button>
+  <button data-value="2b">2b. File both f1 and f2</button>
+  <button data-value="2c">2c. Drop both f1 and f2</button>
+</div>

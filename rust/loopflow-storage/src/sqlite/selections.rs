@@ -1,11 +1,11 @@
 //! Task activity for roadmap rows and the inventory for native workspaces.
-use super::children::{task_wave_scope, TaskIdentifiers, TASK_VISIBLE};
+use super::children::{task_wave_scope, TASK_VISIBLE};
 use super::{AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState};
 use crate::work::selection::SelectionState;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
@@ -13,10 +13,8 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Debug)]
 pub struct WorkspaceTask {
     pub id: TaskId,
-    pub identifier: String,
     pub title: String,
     pub checkout: Option<String>,
-    pub started_here: bool,
 }
 
 /// Working Tasks come first, newest start first. Backlog follows planning rank.
@@ -26,16 +24,21 @@ pub fn task_sort_key(id: &str, rank: u32, started_at: Option<i64>) -> impl Ord {
 }
 
 impl SqliteStore {
-    /// Include unstarted Tasks so each remote Machine can check its own execution.
+    /// Started Tasks under a Wave, or outside any Wave for a repository overview.
     pub fn open_workspace_tasks(
         &self,
         repository: &RepositoryId,
-        wave: Option<&WaveId>,
+        wave: Option<&WorkId>,
     ) -> StoreResult<Vec<WorkspaceTask>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let identifiers = TaskIdentifiers::read(&snapshot)?;
-        let scope = task_wave_scope(wave, "?2");
+        let scope = match wave {
+            Some(_) => task_wave_scope("?2"),
+            None => format!(
+                "?2 IS NULL AND {} IS NULL",
+                crate::work::ancestry::nearest_area("t.id")
+            ),
+        };
         let state = super::durable::task_state_sql("t");
         let mut query = snapshot.prepare(&format!(
             "SELECT t.id,t.issue_title,c.path,t.planning_rank,t.planning_state,{state},
@@ -44,7 +47,7 @@ impl SqliteStore {
              LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
              WHERE t.repository_id=?1 AND {TASK_VISIBLE} AND {scope}"
         ))?;
-        let mut rows = query.query(params![repository.as_str(), wave.map(WaveId::as_str)])?;
+        let mut rows = query.query(params![repository.as_str(), wave.map(WorkId::as_str)])?;
         let mut tasks = Vec::new();
         while let Some(row) = rows.next()? {
             let state: String = row.get(5)?;
@@ -56,11 +59,9 @@ impl SqliteStore {
             }
             let id = TaskId::from_raw(row.get::<_, String>(0)?);
             let task = WorkspaceTask {
-                identifier: identifiers.short(&id).ok_or(StoreError::NotFound)?,
                 id,
                 title: row.get(1)?,
                 checkout: row.get(2)?,
-                started_here: lifecycle != TaskState::Unstarted,
             };
             tasks.push((
                 task,
@@ -71,13 +72,19 @@ impl SqliteStore {
         }
         let ids: Vec<_> = tasks.iter().map(|(task, ..)| task.id.clone()).collect();
         let (local, owners) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
+        let working = |task: &WorkspaceTask, state, held| {
+            let owner = owners.get(&task.id);
+            let remote = owner.is_some_and(|claim| claim.runs_on(&local).is_some());
+            TaskSection::of(state, owner.is_some(), remote, held) == TaskSection::Working
+        };
+        // A remote claim counts as Working even without local execution records.
+        tasks.retain(|(task, _, state, held)| {
+            *state != TaskState::Unstarted || working(task, *state, *held)
+        });
         let starts = start_times_in(
             &snapshot,
             tasks.iter().filter_map(|(task, _, state, held)| {
-                let owner = owners.get(&task.id);
-                let remote = owner.is_some_and(|claim| claim.runs_on(&local).is_some());
-                (TaskSection::of(*state, owner.is_some(), remote, *held) == TaskSection::Working)
-                    .then_some(task.id.as_str())
+                working(task, *state, *held).then_some(task.id.as_str())
             }),
         )?;
         tasks.sort_by_cached_key(|(task, rank, ..)| {
@@ -161,7 +168,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn workspace_keeps_backlog_for_remote_routing_and_includes_nested_waves() {
+    fn workspace_includes_nested_started_tasks_only_in_the_wave() {
         use loopflow_model::id::WaveId;
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
@@ -186,17 +193,18 @@ mod tests {
             )
             .unwrap();
         }
-        let tasks = store.open_workspace_tasks(&repo, Some(&root)).unwrap();
+        let tasks = store
+            .open_workspace_tasks(
+                &repo,
+                Some(&loopflow_model::id::WorkId::parse(root.as_str()).unwrap()),
+            )
+            .unwrap();
         assert_eq!(
             tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
-            ["Started", "Waiting"]
+            ["Started"]
         );
-        assert_eq!(tasks[0].identifier, "123456");
-        assert_eq!(tasks[1].identifier, "FIX-2");
-        assert!(tasks[0].started_here);
         assert_eq!(tasks[0].checkout.as_deref(), Some("/repo/b"));
-        assert!(!tasks[1].started_here);
-        assert_eq!(store.open_workspace_tasks(&repo, None).unwrap().len(), 3);
+        assert!(store.open_workspace_tasks(&repo, None).unwrap().is_empty());
     }
 
     #[test]

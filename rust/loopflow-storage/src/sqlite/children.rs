@@ -872,7 +872,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         let open = super::durable::task_open_sql("t");
-        let scope = task_wave_scope(wave_id, "?1");
+        let scope = wave_id.map_or_else(|| "?1 IS NULL".into(), |_| task_wave_scope("?1"));
         list_tasks_in(
             &conn,
             wave_id.map(WaveId::as_str),
@@ -906,7 +906,7 @@ impl SqliteStore {
     pub fn open_task_count(&self, wave_id: &WaveId) -> StoreResult<u32> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let open = super::durable::task_open_sql("t");
-        let scope = task_wave_scope(Some(wave_id), "?1");
+        let scope = task_wave_scope("?1");
         Ok(conn.query_row(
             &format!("SELECT count(*) FROM tasks t WHERE {scope} AND {open} AND {TASK_VISIBLE}"),
             [wave_id.as_str()],
@@ -2321,14 +2321,9 @@ pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResu
     )
 }
 
-pub(super) fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
-    match wave {
-        Some(_) => {
-            let subtree = crate::work::ancestry::wave_work_subtree(parameter);
-            format!("t.id IN (SELECT id FROM ({subtree}) WHERE is_task)")
-        }
-        None => format!("{parameter} IS NULL"),
-    }
+pub(super) fn task_wave_scope(parameter: &str) -> String {
+    let subtree = crate::work::ancestry::wave_work_subtree(parameter);
+    format!("t.id IN (SELECT id FROM ({subtree}) WHERE is_task)")
 }
 
 fn list_tasks_in(

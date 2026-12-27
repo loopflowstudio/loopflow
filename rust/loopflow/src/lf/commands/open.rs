@@ -1,6 +1,5 @@
 //! Conversation selection and host presentation. `open` reaches one Session;
-//! `open --workspace` opens a Wave's or repository's started Tasks as tabs, each
-//! the Task's Session.
+//! `--scope` and `--workspace` open an overview in one native container.
 
 use loopflow_execution::store::session_projection;
 mod cmux;
@@ -481,6 +480,7 @@ fn describe(
     context: &ContextExplanation,
     session: Option<String>,
     session_cwd: Option<PathBuf>,
+    registered: &[Registered],
 ) -> Result<Resolved> {
     if let ContextFact::Unavailable { reason } = &context.task {
         bail!("Task resolution unavailable: {reason}. Nothing was opened.");
@@ -533,7 +533,6 @@ fn describe(
         (Some(_), ContextFact::Unavailable { reason }) => Some(reason.clone()),
         _ => None,
     };
-    let registered = registered(store)?;
     let canonical = repository_path
         .canonicalize()
         .unwrap_or_else(|_| repository_path.clone());
@@ -553,7 +552,7 @@ fn describe(
         (None, None) => WorkTarget::Repository,
     };
     let mut url = WorkUrl::new(short_name.clone(), target);
-    url.qualifier = own.and_then(|own| qualifier_for(&registered, own, &short_name));
+    url.qualifier = own.and_then(|own| qualifier_for(registered, own, &short_name));
     url.session = session.clone();
     let (primary, primary_machine) = match store {
         Some(store) => {
@@ -827,6 +826,7 @@ fn available_target(
         &context,
         exact.clone(),
         exact.as_ref().map(|_| session.cwd.clone()),
+        &registered(Some(store))?,
     )?;
     if exact.is_some() {
         // A generated title already names its Task.
@@ -1148,7 +1148,7 @@ pub struct OpenSelection {
 
 #[derive(Debug, Clone, clap::Args)]
 #[command(
-    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the started, unfinished Work under the selected area as conversation tabs."
+    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the same overview as --scope for the selected repository or Wave."
 )]
 pub struct OpenArgs {
     #[command(flatten)]
@@ -1162,7 +1162,7 @@ pub struct OpenArgs {
     /// Reveal an existing conversation view; create nothing
     #[arg(long, conflicts_with_all = ["workspace", "available"])]
     pub focus: bool,
-    /// Open started, unfinished Work in the selected area as tabs
+    /// Open the selected repository or Wave overview
     #[arg(long)]
     pub workspace: bool,
     /// Open every conversation available for you to work with
@@ -1171,9 +1171,9 @@ pub struct OpenArgs {
     /// Keep the host's current selection
     #[arg(long)]
     pub no_focus: bool,
-    /// Another Machine's overview request: open only that Machine's Tasks.
-    #[arg(long, hide = true, requires = "workspace")]
-    pub local_workspace: bool,
+    /// Open a portfolio, repository or Wave overview from any directory
+    #[arg(long, value_name="all|repo|repo/wave", conflicts_with_all = ["here", "tab", "focus", "workspace", "available", "url", "session", "open_machine"])]
+    pub scope: Option<String>,
 }
 
 impl OpenArgs {
@@ -1187,13 +1187,13 @@ impl OpenArgs {
             workspace: true,
             available: false,
             no_focus: false,
-            local_workspace: false,
+            scope: None,
         }
     }
 
     /// Several conversations at once: an overview or everything available.
     fn opens_workspace(&self) -> bool {
-        self.workspace || self.available
+        self.workspace || self.scope.is_some() || self.available
     }
 
     /// One item of a workspace, opened as a single conversation.
@@ -1228,7 +1228,7 @@ fn target(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
         }
         None => {
             let context = selected_context(cli, session.as_deref())?;
-            describe(store, &context, session, None)?
+            describe(store, &context, session, None, &registered(store)?)?
         }
     };
     Ok(resolved)
@@ -1291,7 +1291,7 @@ fn url_target(
         context.task = ContextFact::Unbound;
         context.wave = ContextFact::Unbound;
     }
-    let mut resolved = describe(store, &context, session, None)?;
+    let mut resolved = describe(store, &context, session, None, &registered(store)?)?;
     if let Some(file) = &url.file {
         if let Some(reason) = &resolved.execution_unavailable {
             bail!("Task execution location unavailable: {reason}");
@@ -1337,14 +1337,16 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
 }
 
 pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
-    if args.opens_workspace() {
-        let selection = &args.selection;
+    if args.available {
         return print_links(
             cli,
-            workspace_targets(cli, args)?,
-            selection,
-            route(selection.host),
+            available(cli)?,
+            &args.selection,
+            route(args.selection.host),
         );
+    }
+    if args.opens_workspace() {
+        return workspace::run(cli, args, true);
     }
     let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
     if cli.json {
@@ -1395,50 +1397,39 @@ fn desktop_workspace_url(repository: &Path, wave: Option<&str>) -> reqwest::Url 
 }
 
 pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
-    if args.selection.link {
-        return print_links(
-            cli,
-            workspace_targets(cli, args)?,
-            &args.selection,
-            route(args.selection.host),
-        );
-    }
     if args.available {
+        if args.selection.link {
+            return print_links(
+                cli,
+                available(cli)?,
+                &args.selection,
+                route(args.selection.host),
+            );
+        }
         return open_available(cli, args);
     }
-    let target = overview(cli, &args.selection)?;
-    let host = route(args.selection.host)
-        .host
-        .expect("host selection always names a host");
-    if host == OpenHost::Desktop {
-        let url = desktop_workspace_url(&target.repository_path, target.wave.as_deref());
-        let receipt = match open_desktop(url.as_str(), !args.no_focus) {
-            Ok(()) => target.receipt(Some(host), None, OpenStatus::Opening, None),
-            Err(error) => target.receipt(
-                Some(host),
-                None,
-                OpenStatus::Failed,
-                Some(format!("{error:#}")),
-            ),
-        };
-        return print_report(
-            OpenReport {
-                receipts: vec![receipt],
-                unknown: Vec::new(),
-            },
-            cli.json,
-        );
-    }
-    anyhow::ensure!(
-        matches!(host, OpenHost::Rex | OpenHost::Herdr | OpenHost::Cmux),
-        "{} does not support workspaces; use lf open without --workspace",
-        host.label()
-    );
-    anyhow::ensure!(
-        args.selection.server.is_none() || host == OpenHost::Rex,
-        "--server selects a Rex server"
-    );
-    workspace::run(cli, args, &target, host)
+    workspace::run(cli, args, false)
+}
+
+fn desktop_overview(cli: &crate::lf::Cli, args: &OpenArgs, target: &Resolved) -> Result<()> {
+    let host = OpenHost::Desktop;
+    let url = desktop_workspace_url(&target.repository_path, target.wave.as_deref());
+    let receipt = match open_desktop(url.as_str(), !args.no_focus) {
+        Ok(()) => target.receipt(Some(host), None, OpenStatus::Opening, None),
+        Err(error) => target.receipt(
+            Some(host),
+            None,
+            OpenStatus::Failed,
+            Some(format!("{error:#}")),
+        ),
+    };
+    print_report(
+        OpenReport {
+            receipts: vec![receipt],
+            unknown: Vec::new(),
+        },
+        cli.json,
+    )
 }
 
 /// Every available conversation, each opened as one conversation.
@@ -1492,17 +1483,6 @@ fn overview(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
     );
     target.overview = true;
     Ok(target)
-}
-
-fn workspace_targets(
-    cli: &crate::lf::Cli,
-    args: &OpenArgs,
-) -> Result<(Vec<Resolved>, Vec<String>)> {
-    if args.available {
-        available(cli)
-    } else {
-        Ok((vec![overview(cli, &args.selection)?], Vec::new()))
-    }
 }
 
 fn print_links(

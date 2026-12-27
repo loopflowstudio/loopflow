@@ -437,6 +437,15 @@ impl SqliteStore {
         Ok(identity)
     }
 
+    pub fn active_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare(
+            "SELECT repo FROM repository_plans WHERE selected=1 AND removed_at IS NULL ORDER BY repo",
+        )?;
+        let paths = query.query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?;
+        Ok(paths.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         repository_paths_in(&conn)

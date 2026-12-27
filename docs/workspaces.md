@@ -104,11 +104,10 @@ for each.
 
 Rex, cmux, and Herdr open a fresh named container (Rex session, cmux group, or
 Herdr workspace) and leave existing sessions untouched. Overview tabs always
-open on this Machine: a started Task owned by another Machine gets a local tab
-attached through this Machine's server rather than opening a session on the
-peer. Loopflow Desktop opens its backlog for a repository or Wave and rejects
-`--scope all`; tmux and plain terminals have no workspace overview. Pass
-`--no-focus` to keep your current tab selected.
+open on this Machine. A remote claim counts as started, and its tab attaches
+through this Machine's server. Loopflow Desktop opens its backlog for a
+repository or Wave and rejects `--scope all`. Tmux and plain terminals have
+no workspace overview. Pass `--no-focus` to keep your current tab selected.
 
 `--scope` cannot be combined with a positional target, `--work`/`--task`/`--wave`,
 `--session`, `--machine`, or another mode (`--here`, `--tab`, `--focus`,

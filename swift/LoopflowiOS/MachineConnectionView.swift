@@ -8,14 +8,15 @@ import LoopflowMobile
 @Observable
 final class MachineConnection {
     private(set) var feed: TaskFeed?
-    private var themes: (light: ThemeDefinition, dark: ThemeDefinition) = (.light, .dark)
+    private static let defaults = ThemeChoice.resolve(nil, in: ThemeLibrary())
+    private var themes = MachineConnection.defaults
 
-    func theme(dark: Bool) -> ThemeDefinition { dark ? themes.dark : themes.light }
+    func theme(dark: Bool) -> ThemeDefinition { themes.theme(dark: dark) }
 
     func connect(_ client: RemoteMobileClient) {
         feed?.invalidate()
         let cached = UserDefaults.standard.data(forKey: client.themeKey)
-        themes = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).resolved() } ?? (.light, .dark)
+        themes = cached.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self).resolved() } ?? Self.defaults
         feed = TaskFeed(client: client)
     }
 
@@ -36,7 +37,7 @@ final class MachineConnection {
         try current.forget()
         try MachineKeychain.forget()
         UserDefaults.standard.removeObject(forKey: current.client.themeKey)
-        themes = (.light, .dark)
+        themes = Self.defaults
         feed = nil
     }
 }

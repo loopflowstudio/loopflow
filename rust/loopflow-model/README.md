@@ -44,7 +44,8 @@ carries `attended`, one canonical Rust-derived `status: WorkExecutionStatus`
 (`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
 on the Work's live Workspaces. `agent` identifies the live agent running the
-primary Run's current step on this Machine or is `null` otherwise.
+primary Run's current step on this Machine while the Work is `working`, or is
+`null` otherwise.
 `WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
 owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,

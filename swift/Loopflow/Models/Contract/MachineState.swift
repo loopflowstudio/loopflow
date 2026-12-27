@@ -188,7 +188,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public var status: WorkExecutionStatus
     public var failed: Bool
     public let primaryRun: RunStatus?
-    /// The live agent running the primary Run's current step on this Machine.
+    /// The live agent running the primary Run's current step on this Machine while this Work is working.
     public let agent: WorkAgent?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]

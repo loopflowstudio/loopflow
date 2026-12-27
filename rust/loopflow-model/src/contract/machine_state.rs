@@ -124,7 +124,7 @@ pub struct WorkExecution {
     pub failed: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
-    /// The live agent running the primary Run's current step on this Machine.
+    /// The live agent running the primary Run's current step on this Machine while this Work is working.
     #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<WorkAgent>,
     pub checkpoints: Vec<Checkpoint>,

@@ -18613,7 +18613,7 @@
               "type": "null"
             }
           ],
-          "description": "The live agent running the primary Run's current step on this Machine."
+          "description": "The live agent running the primary Run's current step on this Machine while this Work is working."
         },
         "attended": {
           "description": "Attending routes checkpoints to the person on this Machine.",

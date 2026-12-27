@@ -299,15 +299,28 @@ lf run ls --work <ID>
 
 ## Checkout missing or removed
 
+```text
+$ lf run LOO-12
+Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api. Choose Reconnect in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from /Users/you/src/payments-api.
+
+$ cd /Users/you/src/payments-api && lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa
+$ lf run LOO-12
+```
+
 If a Run reports `Checkout missing at <path>` or `Removed from Repositories
 (<path>)`, reconnect the repository on the Machine that runs the Work. Even
 if the folder still exists, Loopflow needs the main Git checkout there.
 An empty folder or a linked worktree still counts as missing. Open
-[Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or use the
-repository ID printed in the error.
+[Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) in Desktop,
+use **Reconnect** in [Loopflow Mobile](surfaces.md#loopflow-mobile) when
+starting Work, or run the command printed in the error.
 
-- For a moved checkout, choose **Reconnect** when Loopflow found it inside
-  the repositories folder, choose **Locate…** for a path elsewhere, or run
+- For a moved checkout inside the repositories folder (`repo_root`, default
+  `~/src`), the error names each matching path (`Found at …`) and omits the
+  `git clone` hint. Choose **Reconnect** in Desktop or Mobile, or run
+  `lf repo --relocate <repo-id>` from the moved folder (or from the copy to
+  keep if several match).
+- For a checkout moved elsewhere, choose **Locate…** in Desktop or run
   `lf repo --relocate <repo-id>` inside the moved folder.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.

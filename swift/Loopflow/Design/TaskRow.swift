@@ -1,12 +1,6 @@
 import LoopflowDesign
 import SwiftUI
 
-extension WorkExecution {
-    public var tone: WorkTone? {
-        status == .waiting ? .warning : failed ? .failure : nil
-    }
-}
-
 public enum TaskRowStatus: Equatable, Sendable {
     case execution(word: String, tone: WorkTone?, sentence: String?)
     case pending(String, reason: String? = nil)
@@ -14,7 +8,12 @@ public enum TaskRowStatus: Equatable, Sendable {
 
     public init?(_ execution: WorkExecution) {
         guard let word = execution.statusWord else { return nil }
-        self = .execution(word: word, tone: execution.tone, sentence: execution.sentence)
+        let tone: WorkTone? = switch execution.status {
+        case .waiting: .warning
+        case .stopped where execution.failed: .failure
+        default: nil
+        }
+        self = .execution(word: word, tone: tone, sentence: execution.sentence)
     }
 
     public var word: String {
@@ -34,8 +33,7 @@ public enum TaskRowStatus: Equatable, Sendable {
 
     public var detail: String? {
         switch self {
-        case .execution(_, _, let sentence): sentence
-        case .pending(_, let reason): reason
+        case .execution(_, _, let detail), .pending(_, let detail): detail
         case .unavailable(let reason): reason
         }
     }

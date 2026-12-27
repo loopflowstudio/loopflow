@@ -237,8 +237,7 @@ struct PendingChangesTests {
                 var run = try #require(rows[0]["primary_run"] as? [String: Any])
                 run["state"] = "running"
                 rows[0]["primary_run"] = run
-                rows[0]["status"] = "working"
-                rows[0]["status_word"] = "Working"
+                rows[0].setExecutionStatus(.working)
                 rows[0]["checkpoints"] = []
                 state["works"] = rows
             }

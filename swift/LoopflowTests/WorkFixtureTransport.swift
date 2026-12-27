@@ -147,8 +147,7 @@ actor WorkFixtureTransport: WorkTransport {
             "state": "running",
             "current_step_id": "step_work_fixture",
         ]
-        running["status"] = "working"
-        running["status_word"] = "Working"
+        running.setExecutionStatus(.working)
         running["checkpoints"] = []
         running["workspaces"] = []
         let studioPresence: [String: Any] = [
@@ -1085,25 +1084,28 @@ extension WorkFixtureTransport {
     private static func refreshExecutionStatus(_ fields: inout [String: Any]) throws {
         let row: WorkExecution = try decode(fields)
         let workspaces = row.workspaces.filter { $0.endedAt == nil }
-        let status: WorkExecutionStatus
-        let failed: Bool
         if row.status == .stopped, row.sentence == "Held here." {
-            (status, failed) = (.stopped, false)
+            fields.setExecutionStatus(.stopped)
         } else if row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person })
                     || workspaces.contains(where: { $0.landing?.state == .blocked }) {
-            (status, failed) = (.waiting, false)
+            fields.setExecutionStatus(.waiting)
         } else if row.primaryRun?.state == .running || row.primaryRun?.state == .waiting {
-            (status, failed) = (.working, false)
+            fields.setExecutionStatus(.working)
         } else if row.primaryRun?.state == .failed || workspaces.contains(where: { $0.ciIncident != nil }) {
-            (status, failed) = (.stopped, true)
+            fields.setExecutionStatus(.stopped, failed: true)
         } else if row.primaryRun?.state == .interrupted {
-            (status, failed) = (.stopped, false)
+            fields.setExecutionStatus(.stopped)
         } else {
-            (status, failed) = (.idle, false)
+            fields.setExecutionStatus(.idle)
         }
-        fields["status"] = status.rawValue
-        fields["failed"] = failed
+    }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    mutating func setExecutionStatus(_ status: WorkExecutionStatus, failed: Bool = false) {
+        self["status"] = status.rawValue
+        self["failed"] = failed
         let word = failed ? "Failed" : status.rawValue.capitalized
-        fields["status_word"] = status == .idle ? NSNull() : word
+        self["status_word"] = status == .idle ? NSNull() : word
     }
 }

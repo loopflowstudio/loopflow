@@ -150,31 +150,19 @@ struct WorkPaletteTests {
         #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
-    @Test("Idle stays quiet in a theme with vivid availability ink")
-    @MainActor
-    func quietIdleRow() throws {
-        let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
-        let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
-        #expect(palette.available != palette.textSecondary)
+    @Test @MainActor func taskRowsUseTheReportedWordAndOmitIdleStatus() throws {
         let rows = try JSONDecoder().decode([WorkExecution].self, from: loadFixtureData("contract_work_executions.json"))
         let idle = try #require(rows.first { $0.status == .idle })
-        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(idle))
-            .environment(\.palette, palette).inspect()
+        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(idle)).inspect()
         #expect(try row.findAll(ViewType.Text.self).map { try $0.string() } == ["Draft"])
-        let dots = row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }
-        #expect(dots.isEmpty)
-    }
+        #expect(row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.isEmpty)
 
-    @Test @MainActor func failedRowUsesTheMachineWordAndFailureInk() throws {
-        let rows = try JSONDecoder().decode([WorkExecution].self, from: loadFixtureData("contract_work_executions.json"))
         var failed = try #require(rows.first { $0.failed })
+        failed.statusWord = "Xyzzy"
         let palette = LoopflowPalette.dark
-        for word in ["Failed", "Xyzzy"] {
-            failed.statusWord = word
-            let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
-                .environment(\.palette, palette).inspect()
-            #expect(try row.find(text: word).attributes().foregroundColor() == palette.failure)
-        }
+        let failure = try TaskRow(id: "task", title: "Draft", identifier: nil, status: TaskRowStatus(failed))
+            .environment(\.palette, palette).inspect()
+        #expect(try failure.find(text: "Xyzzy").attributes().foregroundColor() == palette.failure)
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")

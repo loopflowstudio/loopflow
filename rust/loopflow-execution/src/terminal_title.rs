@@ -987,11 +987,9 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
         }
     }
     if let Some(task) = &task {
-        let (status, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
-        for part in [status, step.as_deref().map(capitalized)]
-            .into_iter()
-            .flatten()
-        {
+        let (word, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
+        let step = step.as_deref().map(capitalized);
+        for part in [word, step].into_iter().flatten() {
             terminal.push_str(" · ");
             terminal.push_str(&part);
         }
@@ -1522,6 +1520,7 @@ esac
     fn live_and_stopped_titles_follow_the_primary_cursor() {
         use crate::store::task_work::{start_task_graph_run, task_graph_row};
         use loopflow_model::contract::WorkExecutionStatus;
+        use loopflow_model::id::LfProcessId;
         use loopflow_storage::graph_process::{ExecutionStart, GraphContinuation, RunOwner};
         for (code, word) in [(0, "Stopped"), (1, "Failed")] {
             let fixture = TitleFixture::new();
@@ -1531,7 +1530,7 @@ esac
             let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
             let session = store.session(&fixture.session_id).unwrap().unwrap();
             let row = task_graph_row(store, task).unwrap().unwrap();
-            let carrier = loopflow_model::id::LfProcessId::new();
+            let carrier = LfProcessId::new();
             let pid = std::process::id();
             let start = ExecutionStart {
                 pid: Some(pid),
@@ -1540,7 +1539,7 @@ esac
             };
             let cursor = row.graph.find("explore").unwrap().cursor();
             assert!(start_task_graph_run(store, task, &row, &cursor, (&carrier, &start)).unwrap());
-            let attempt = loopflow_model::id::LfProcessId::new();
+            let attempt = LfProcessId::new();
             let compiled = crate::graph::compiled::compile(&row.graph.name, &row.graph.steps);
             store
                 .record_graph(

@@ -622,36 +622,28 @@ choice, and `label` falls back to the harness display name alone (such as
 `"Claude"`). Waiting, stopped, between-steps, and idle rows report
 `agent: null`, even when the Work's primary conversation is open.
 
-Rust derives `WorkExecution.status`, `WorkExecution.failed`, and
-`WorkExecution.status_word` in order of precedence (first match wins):
+Rust uses the first matching row to set the Run fields on `WorkExecution`.
+
+| Live Machine report | `status` | `failed` | `status_word` |
+|---|---|---|---|
+| Local hold ("Held here.") | `stopped` | `false` | `"Stopped"` |
+| Unanswered checkpoint addressed to you or blocked PR landing on an active Workspace | `waiting` | `false` | `"Waiting"` |
+| Primary Run running or waiting on an agent or external step | `working` | `false` | `"Working"` |
+| Failed primary Run or CI incident on an active Workspace | `stopped` | `true` | `"Failed"` |
+| Interrupted primary Run | `stopped` | `false` | `"Stopped"` |
+| Any other live report | `idle` | `false` | `null` |
+
+Waiting applies even while you attend the Work. `WorkExecution.sentence` gives
+the reason (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
+or both joined with `"; "`). Unreachable or absent reports never imply `idle`.
+
+Desktop, Mobile, and terminal tabs display `status_word` verbatim. The key is
+required even when `null`, which displays no word. Filters use `status`, so
+both kinds of stop match `stopped`.
 
 ```bash
-lf machine state --json \
-  | jq '.machines[] | select(.reading.kind != "unreachable") | .reading.value.works[] | {work_id, status, failed, status_word}'
-# {"work_id":"task_…","status":"stopped","failed":true,"status_word":"Failed"}
-# {"work_id":"task_…","status":"idle","failed":false,"status_word":null}
+lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'
 ```
-
-1. **`stopped` (`failed: false`, `status_word: "Stopped"`):** a local hold
-   (`"Held here."`).
-2. **`waiting` (`failed: false`, `status_word: "Waiting"`):** an unanswered
-   checkpoint addressed to you or a blocked PR landing on an active Workspace,
-   including when you are attending that Work; `WorkExecution.sentence` states
-   the cause (`"Waiting for your reply at <question>."`,
-   `"Landing blocked: <landing.sentence>"`, or both joined with `"; "`).
-3. **`working` (`failed: false`, `status_word: "Working"`):** a primary Run in
-   `Running` or non-person `Waiting` (waiting on an agent or external step, not
-   you).
-4. **`stopped`:** a primary Run in `Failed` or `Interrupted`, or an active
-   Workspace with a CI incident. `failed` is `true` for a `Failed` Run or CI
-   incident (`status_word: "Failed"`) and `false` for `Interrupted`
-   (`status_word: "Stopped"`).
-5. **`idle` (`failed: false`, `status_word: null`):** every other live row.
-
-`WorkExecution.status_word` is required-nullable (`string | null`; omitting the
-key fails decoding). Desktop, Mobile, and live terminal tab titles render
-`status_word` verbatim when present and print no word when `null`. Unreachable
-or absent Machine reports never synthesize `idle`.
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`

@@ -60,9 +60,9 @@ fn only_the_target_steer_contract_rejects_extra_delivery_fields() {
     );
 }
 
-fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
+fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) -> T {
     let parsed: T = serde_json::from_value(wire.clone()).unwrap();
-    assert_eq!(serde_json::to_value(parsed).unwrap(), *wire);
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), *wire);
 
     // Omit one field at a time, keeping the rest of its actual response in place
     // so this also exercises enum variants and nulls deep inside array entries.
@@ -103,6 +103,7 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
             std::any::type_name::<T>()
         );
     }
+    parsed
 }
 
 #[test]
@@ -175,9 +176,7 @@ fn contract_session_round_trips_and_requires_keys() {
 fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
     assert_contract::<WorkAttendance>(&fixture("work_attendance"));
-    let examples = fixture("work_executions");
-    assert_contract::<Vec<WorkExecution>>(&examples);
-    for row in serde_json::from_value::<Vec<WorkExecution>>(examples).unwrap() {
+    for row in assert_contract::<Vec<WorkExecution>>(&fixture("work_executions")) {
         assert_eq!(row.status_word.as_deref(), row.status.word(row.failed));
     }
 }

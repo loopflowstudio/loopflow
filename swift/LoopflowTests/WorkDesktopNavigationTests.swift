@@ -34,14 +34,11 @@ struct WorkDesktopNavigationTests {
         run["state"] = "failed"
         execution["primary_run"] = run
         execution["sentence"] = "Implement exited with status 1."
-        execution["status"] = "stopped"
-        execution["failed"] = true
-        execution["status_word"] = "Failed"
+        execution.setExecutionStatus(.stopped, failed: true)
         var interrupted = execution
         run["state"] = "interrupted"
         interrupted["primary_run"] = run
-        interrupted["failed"] = false
-        interrupted["status_word"] = "Stopped"
+        interrupted.setExecutionStatus(.stopped)
         interrupted["work_id"] = works[5].id.rawValue
         interrupted["sentence"] = "Implement was interrupted."
         body["works"] = [execution, interrupted]
@@ -101,8 +98,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "running"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "working"
-        executions[0]["status_word"] = "Working"
+        executions[0].setExecutionStatus(.working)
         executions[0]["sessions"] = []
         executions[0]["workspaces"] = []
         body["works"] = executions
@@ -131,8 +127,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = "interrupted"
         executions[0]["primary_run"] = run
-        executions[0]["status"] = "stopped"
-        executions[0]["status_word"] = "Stopped"
+        executions[0].setExecutionStatus(.stopped)
         executions[0]["sentence"] = "Held here."
         body["works"] = executions
         let state: MachineState = try decode(body)
@@ -152,7 +147,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A checkpoint a parent's Session answers is Working")
     func parentAnsweredCheckpointAsksNothing() async throws {
-        let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
+        let (projection, work) = try await laptopProjection(status: .working, run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
         #expect(projection.portfolioRows(.init(filter: .working)).last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
@@ -160,7 +155,7 @@ struct WorkDesktopNavigationTests {
 
     @Test("A running Run with a blocked landing is Waiting")
     func runningWorkThatAsksIsNotWorking() async throws {
-        let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
+        let (projection, work) = try await laptopProjection(status: .waiting, run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
         #expect(projection.activity(in: nil).working == 0)
         #expect(projection.portfolioRows(.init(filter: .waiting))
@@ -169,7 +164,7 @@ struct WorkDesktopNavigationTests {
     }
 
     /// One live Laptop execution with the given Work and Run states.
-    private func laptopProjection(status: String, run state: String,
+    private func laptopProjection(status: WorkExecutionStatus, run state: String,
                                   keepingIncident: Bool = false) async throws -> (WorkTreeProjection, WorkId) {
         let snapshot = await (try WorkFixtureTransport()).snapshot()
         let works = try #require(snapshot.work?.works)
@@ -180,8 +175,7 @@ struct WorkDesktopNavigationTests {
         var run = try #require(executions[0]["primary_run"] as? [String: Any])
         run["state"] = state
         executions[0]["primary_run"] = run
-        executions[0]["status"] = status
-        executions[0]["status_word"] = status.capitalized
+        executions[0].setExecutionStatus(status)
         executions[0]["checkpoints"] = []
         if !keepingIncident { executions[0]["workspaces"] = [] }
         body["works"] = executions

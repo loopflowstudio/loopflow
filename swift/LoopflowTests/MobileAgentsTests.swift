@@ -53,12 +53,19 @@ struct MobileAgentsTests {
 
     private func row(_ number: Int, session: String?, machine: String,
                      status: WorkExecutionStatus = .working, failed: Bool = false) throws -> MobileTaskRow {
-        let sessions = session.map { #"[{"id":"\#($0)","title":"Chat","state":"detached","availability":null}]"# } ?? "[]"
-        let workspace = #"{"id":"ws_0000000000000000000000000000000\#(number)","work_id":null,"repository":"repo_one","path":"/checkout","branch":"b","base_commit":"c","stack_parent_work_id":null,"stack_parent_branch":null,"pull_request":null,"landing":null,"ci_incident":null,"primary_run_id":null,"ended_at":null}"#
-        let word = failed ? "Failed" : status.rawValue.capitalized
-        let execution = #"{"work_id":"task_\#(number)","attended":false,"auto":false,"status":"\#(status.rawValue)","failed":\#(failed),"status_word":"\#(word)","primary_run":null,"agent":null,"checkpoints":[],"workspaces":[\#(workspace)],"sessions":\#(sessions),"primary_session_id":null,"sentence":"Running."}"#
-        return MobileTaskRow(id: WorkId("task_\(number)"), title: "Task", placements: [
-            .init(machine: machine, execution: try JSONDecoder().decode(WorkExecution.self, from: Data(execution.utf8))),
-        ])
+        let attendance = try loadFixture("contract_work_attendance.json")
+        var fields = try #require(attendance["execution"] as? [String: Any])
+        fields["work_id"] = "task_\(number)"
+        var workspaces = try #require(fields["workspaces"] as? [[String: Any]])
+        workspaces[0]["work_id"] = fields["work_id"]
+        fields["workspaces"] = workspaces
+        fields["primary_run"] = NSNull()
+        fields["agent"] = NSNull()
+        fields["sessions"] = session.map {
+            [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()] as [String: Any]]
+        } ?? []
+        fields.setExecutionStatus(status, failed: failed)
+        let execution = try JSONDecoder().decode(WorkExecution.self, from: JSONSerialization.data(withJSONObject: fields))
+        return MobileTaskRow(id: execution.workId, title: "Task", placements: [.init(machine: machine, execution: execution)])
     }
 }

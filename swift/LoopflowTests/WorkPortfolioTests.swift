@@ -472,13 +472,10 @@ struct PortfolioFixture {
         var checkpoints = try #require(waiting["checkpoints"] as? [Fields])
         if !conductor { checkpoints[0]["addressee"] = ["kind": "person"] }
         waiting["checkpoints"] = checkpoints
-        func execution(_ id: String, _ status: String) -> Fields {
+        func execution(_ id: String, _ status: WorkExecutionStatus, failed: Bool = false) -> Fields {
             var report = waiting
             report["work_id"] = id
-            report["status"] = status
-            report["failed"] = status == "stopped"
-            let word = status == "stopped" ? "Failed" : status.capitalized
-            report["status_word"] = status == "idle" ? NSNull() : word
+            report.setExecutionStatus(status, failed: failed)
             report["attended"] = false
             report["sessions"] = []
             report["checkpoints"] = []
@@ -500,13 +497,13 @@ struct PortfolioFixture {
                         "found_at": [], "standing": studioSelected ? "current" : "not_selected",
                         "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
         var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "found_at": [], "standing": "current",
-                                        "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
+                                        "sentence": "Checkout at /src/test."]], [execution("stale", .working)])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
-        var working = execution("working", "working")
-        var remote = execution("failed", "working")
+        var working = execution("working", .working)
+        var remote = execution("failed", .working)
         var desk: [Fields] = []
         if conductor {
-            var parent = execution(area, "idle")
+            var parent = execution(area, .idle)
             parent["attended"] = true
             parent["primary_session_id"] = waiting["primary_session_id"]
             parent["sessions"] = waiting["sessions"]
@@ -514,23 +511,20 @@ struct PortfolioFixture {
             waiting["sessions"] = []
             waiting["primary_session_id"] = NSNull()
             waiting["workspaces"] = []
-            waiting["status"] = "working"
-            waiting["status_word"] = "Working"
+            waiting.setExecutionStatus(.working)
             working["attended"] = true
             // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
             remote["attended"] = true
         }
-        var stopped = execution("failed", "stopped")
+        var stopped = execution("failed", .stopped, failed: stoppedRun == nil || stoppedRun == .failed)
         if let stoppedRun {
             stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
-            stopped["failed"] = stoppedRun == .failed
-            if stoppedRun != .failed { stopped["status_word"] = "Stopped" }
             stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
         }
         desk += [waiting, working, stopped]
         machines = [
             deskId: try machine("Desk", records, desk),
-            "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
+            "travel": try machine("Travel", [], [remote, execution("outside", .working)]),
             "away": away,
         ]
     }

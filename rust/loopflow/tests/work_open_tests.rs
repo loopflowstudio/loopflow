@@ -1412,6 +1412,24 @@ fn rex_reply(bin: &Path, method: &str, reply: Value) {
 }
 
 #[test]
+fn scope_preview_rejects_unsupported_hosts() {
+    let home = tempfile::tempdir().unwrap();
+    for host in ["tmux", "terminal"] {
+        let result = lf(
+            home.path(),
+            home.path(),
+            None,
+            &["open", "--scope", "all", "--host", host, "--explain"],
+        );
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && message.contains("does not support workspaces"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
 fn scope_rex_expands_one_level_and_matches_workspace() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

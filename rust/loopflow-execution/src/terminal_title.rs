@@ -919,7 +919,7 @@ pub(crate) fn provider_title(store: &SqliteStore, session: &LfSession) -> StoreR
     ))
 }
 
-fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<SessionTitle> {
+fn area_name(store: &SqliteStore, session: &LfSession) -> StoreResult<Option<String>> {
     let scope = store.primary_scope(&session.id)?;
     let folder = |path: &str| {
         std::path::Path::new(path)
@@ -946,44 +946,30 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
         }
         _ => None,
     };
-    let identity = match (identity, &session.task_id, &session.wave_id) {
+    Ok(match (identity, &session.task_id, &session.wave_id) {
         (None, None, Some(id)) => store
             .get_wave(id)?
             .map(|wave| wave_name(Some(wave.repo()), wave.slug())),
         (identity, _, _) => identity,
-    };
+    })
+}
+
+fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<SessionTitle> {
+    let identity = area_name(store, session)?;
     let task = if identity.is_none() {
         session_task(store, session)?
     } else {
         None
     };
-    let mut parts = Vec::new();
-    let mut next_deadline = None;
-    if task.is_some() || identity.is_some() {
-        let (summary, deadline) =
-            session_projection::session_summary_with_deadline(store, &session.id, now_unix())?;
-        next_deadline = deadline;
-        if summary.is_some_and(|summary| summary.available) {
-            parts.push("Available".to_owned());
-        }
-    }
-    if let Some(task) = &task {
-        let (status, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
-        if status != WorkExecutionStatus::Idle {
-            parts.push(capitalized(status.label()));
-        }
-        if let Some(step) = step {
-            parts.push(capitalized(&step));
-        }
-    }
     let mut terminal = display_title(
         &session.title,
         task.as_ref().map(|task| task.identifier.as_str()),
     );
+    let bound = task.is_some() || identity.is_some();
     if let Some(identity) = identity {
         let purpose = terminal.trim();
         terminal = if purpose.is_empty()
-            || purpose == identity
+            || purpose == identity.as_str()
             || identity.ends_with(&format!("/{purpose}"))
         {
             identity
@@ -991,9 +977,23 @@ fn session_title(store: &SqliteStore, session: &LfSession) -> anyhow::Result<Ses
             format!("{identity} {purpose}")
         };
     }
-    for part in parts {
-        terminal.push_str(" · ");
-        terminal.push_str(&part);
+
+    let mut next_deadline = None;
+    if bound {
+        let (summary, deadline) =
+            session_projection::session_summary_with_deadline(store, &session.id, now_unix())?;
+        next_deadline = deadline;
+        if summary.is_some_and(|summary| summary.available) {
+            terminal.push_str(" · Available");
+        }
+    }
+    if let Some(task) = &task {
+        let (status, step) = crate::ops::machine_state::title_standing(store, &task.id)?;
+        let status = (status != WorkExecutionStatus::Idle).then(|| status.label());
+        for part in [status, step.as_deref()].into_iter().flatten() {
+            terminal.push_str(" · ");
+            terminal.push_str(&capitalized(part));
+        }
     }
     terminal.retain(|c| !c.is_control());
     Ok(SessionTitle {

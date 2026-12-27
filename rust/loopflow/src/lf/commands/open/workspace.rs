@@ -11,19 +11,8 @@ use super::{
 };
 use super::{ContextExplanation, ContextFact, Registered, Store};
 use loopflow_model::durable::RepositoryId;
-use loopflow_model::id::WorkId;
-use loopflow_storage::sqlite::selections::WorkspaceTask;
-use loopflow_storage::sqlite::work_tree::WorkListQuery;
+use loopflow_storage::sqlite::work_tree::{WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
-
-/// Where a Task's tab opens: its recorded checkout, else the repository.
-fn tool_cwd<'a>(task: &'a WorkspaceTask, repo: &'a Path) -> &'a Path {
-    task.checkout
-        .as_deref()
-        .map(Path::new)
-        .filter(|cwd| cwd.is_dir())
-        .unwrap_or(repo)
-}
 
 fn label(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(128).collect()
@@ -163,15 +152,7 @@ impl Native {
 /// after its own conversation. The portfolio has no conversation of its own.
 enum OpenScope {
     All,
-    Area {
-        target: Box<Resolved>,
-        wave: Option<WorkId>,
-    },
-}
-
-struct Tab {
-    target: Resolved,
-    work: Option<WorkId>,
+    Area(Box<Resolved>),
 }
 
 fn active_paths(store: &SqliteStore) -> Result<Vec<PathBuf>> {
@@ -186,7 +167,7 @@ fn active_paths(store: &SqliteStore) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn wave_id(store: &Store, path: &Path, name: &str) -> Result<WorkId> {
+fn open_wave(store: &Store, path: &Path, name: &str) -> Result<WorkRow> {
     anyhow::ensure!(
         !name.split('/').any(str::is_empty),
         "Expected <repo>/<wave>"
@@ -195,19 +176,18 @@ fn wave_id(store: &Store, path: &Path, name: &str) -> Result<WorkId> {
         .sqlite
         .work_at(&path.to_string_lossy(), name)?
         .filter(|row| row.short_name.is_some() && row.ended_at.is_none() && row.identifier == name)
-        .map(|row| row.id)
         .with_context(|| format!("No open Wave named {name} in {}", path.display()))
 }
 
-fn area(store: &Store, path: &Path, wave: Option<&str>, registered: &[Registered]) -> Result<Tab> {
+fn area(
+    store: &Store,
+    path: &Path,
+    wave: Option<WorkRow>,
+    registered: &[Registered],
+) -> Result<Resolved> {
     let mut context = ContextExplanation::empty();
     context.repository_path = ContextFact::bound(path.display(), "registry");
-    let work = wave.map(|name| wave_id(store, path, name)).transpose()?;
-    if let Some(id) = &work {
-        context.wave = ContextFact::bound(id, "registry");
-    }
-    let target = super::describe(Some(store), &context, None, None, registered)?;
-    Ok(Tab { target, work })
+    super::describe_target(Some(store), &context, None, None, registered, wave)
 }
 
 impl OpenScope {
@@ -218,19 +198,7 @@ impl OpenScope {
         registered: &[Registered],
     ) -> Result<Self> {
         let Some(scope) = &args.scope else {
-            let target = super::overview(cli, &args.selection)?;
-            let wave = target
-                .wave
-                .as_deref()
-                .map(|name| {
-                    let store = store.context("Work registry is unavailable")?;
-                    wave_id(store, &target.repository_path, name)
-                })
-                .transpose()?;
-            return Ok(Self::Area {
-                target: Box::new(target),
-                wave,
-            });
+            return Ok(Self::Area(Box::new(super::overview(cli, &args.selection)?)));
         };
         if scope == "all" {
             return Ok(Self::All);
@@ -266,18 +234,16 @@ impl OpenScope {
             "Repository directory is missing: {}",
             path.display()
         );
-        let Tab { mut target, work } = area(store, path, wave, registered)?;
+        let wave = wave.map(|name| open_wave(store, path, name)).transpose()?;
+        let mut target = area(store, path, wave, registered)?;
         target.overview = true;
-        Ok(Self::Area {
-            target: Box::new(target),
-            wave: work,
-        })
+        Ok(Self::Area(Box::new(target)))
     }
 
     fn name(&self) -> String {
         match self {
             Self::All => "all".into(),
-            Self::Area { target, .. } => match &target.wave {
+            Self::Area(target) => match target.wave_name() {
                 Some(wave) => format!("{}/{wave}", target.url.repository),
                 None => target.url.repository.clone(),
             },
@@ -289,9 +255,9 @@ impl OpenScope {
         store: Option<&Store>,
         registered: &[Registered],
         unknown: &mut Vec<String>,
-    ) -> Result<Vec<Tab>> {
+    ) -> Result<Vec<Resolved>> {
         let mut tabs = Vec::new();
-        let Self::Area { mut target, wave } = self else {
+        let Self::Area(mut target) = self else {
             if let Some(store) = store {
                 for path in active_paths(&store.sqlite)? {
                     if path.is_dir() {
@@ -304,22 +270,14 @@ impl OpenScope {
             return Ok(tabs);
         };
         target.overview = false;
-        target.label = target
-            .wave
-            .clone()
-            .unwrap_or_else(|| target.url.repository.clone());
+        let wave = target.wave.as_ref().map(|wave| wave.id.clone());
         let path = target.repository_path.clone();
         let repository = target.repository_id.clone();
-        tabs.push(Tab {
-            target: *target,
-            work: wave.clone(),
-        });
+        tabs.push(*target);
         let (Some(store), Some(repository)) = (store, repository) else {
             return Ok(tabs);
         };
         let sqlite = &store.sqlite;
-        let mut context = ContextExplanation::empty();
-        context.repository_path = ContextFact::bound(path.display(), "registry");
         if wave.is_none() {
             let query = WorkListQuery {
                 named: true,
@@ -327,16 +285,11 @@ impl OpenScope {
                 ..Default::default()
             };
             for row in sqlite.work_list(&path.to_string_lossy(), &query)? {
-                context.wave = ContextFact::bound(&row.work.id, "registry");
-                let mut target = super::describe(Some(store), &context, None, None, registered)?;
-                target.label = row.work.identifier;
-                tabs.push(Tab {
-                    target,
-                    work: Some(row.work.id),
-                });
+                tabs.push(area(store, &path, Some(row.work), registered)?);
             }
-            context.wave = ContextFact::Unbound;
         }
+        let mut context = ContextExplanation::empty();
+        context.repository_path = ContextFact::bound(path.display(), "registry");
         let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
         context.machine = ContextFact::bound(&local, "local");
         for task in
@@ -356,26 +309,41 @@ impl OpenScope {
             };
             context.task = ContextFact::bound(&task.id, "registry");
             context.execution_machine = ContextFact::bound(&route.machine_id, "route");
-            let cwd = (route.machine_id == local).then(|| tool_cwd(&task, &path).to_owned());
-            let target = super::describe(Some(store), &context, None, cwd, registered)?;
-            tabs.push(Tab {
-                target,
-                work: Some(WorkId::parse(task.id.as_str())?),
-            });
+            let cwd = task
+                .checkout
+                .filter(|_| route.machine_id == local)
+                .map(PathBuf::from);
+            tabs.push(super::describe_target(
+                Some(store),
+                &context,
+                None,
+                cwd,
+                registered,
+                None,
+            )?);
         }
         Ok(tabs)
     }
 }
 
 pub(super) fn run(cli: &crate::lf::Cli, args: &OpenArgs, explain: bool) -> Result<()> {
+    let preview = explain || args.selection.link;
+    let mut route = super::route(args.selection.host);
+    if args.available {
+        return if preview {
+            super::print_links(cli, super::available(cli)?, &args.selection, route)
+        } else {
+            super::open_available(cli, args)
+        };
+    }
+
     let store = loopflow_execution::store::read_existing_registry()?;
     let store = store.as_ref();
     let registered = super::registered(store)?;
     let scope = OpenScope::resolve(cli, args, store, &registered)?;
-    let mut route = super::route(args.selection.host);
     let host = route.host.expect("host selection always names a host");
     if !explain && args.selection.link {
-        if let OpenScope::Area { target, .. } = scope {
+        if let OpenScope::Area(target) = scope {
             return super::print_links(cli, (vec![*target], vec![]), &args.selection, route);
         }
     }
@@ -383,37 +351,34 @@ pub(super) fn run(cli: &crate::lf::Cli, args: &OpenArgs, explain: bool) -> Resul
         args.selection.server.is_none() || host == OpenHost::Rex,
         "--server selects a Rex server"
     );
-    if host == OpenHost::Desktop && (!explain || args.selection.host == OpenHost::Desktop) {
-        let OpenScope::Area { target, .. } = &scope else {
+    if host == OpenHost::Desktop {
+        let OpenScope::Area(target) = scope else {
             bail!("Desktop does not support --scope all");
         };
         if explain {
-            return super::print_links(
-                cli,
-                (vec![target.as_ref().clone()], vec![]),
-                &args.selection,
-                route,
-            );
+            return super::print_links(cli, (vec![*target], vec![]), &args.selection, route);
         }
-        return super::desktop_overview(cli, args, target);
-    }
-    let name = label(&scope.name());
-    let mut unknown = Vec::new();
-    let tabs = scope.tabs(store, &registered, &mut unknown)?;
-    if explain || args.selection.link {
-        route.reason = format!("{} in {name}", route.reason);
-        return super::print_links(
-            cli,
-            (tabs.into_iter().map(|tab| tab.target).collect(), unknown),
-            &args.selection,
-            route,
-        );
+        return super::desktop_overview(cli, args, &target);
     }
     anyhow::ensure!(
-        matches!(host, OpenHost::Rex | OpenHost::Herdr | OpenHost::Cmux),
+        matches!(host, OpenHost::Rex | OpenHost::Herdr | OpenHost::Cmux)
+            || (explain && args.selection.host == OpenHost::Auto && host == OpenHost::Terminal)
+            || args.selection.link,
         "{} does not support workspaces",
         host.label()
     );
+    let name = label(&scope.name());
+    let mut unknown = Vec::new();
+    let mut tabs = scope.tabs(store, &registered, &mut unknown)?;
+    for tab in &mut tabs {
+        if let Some(wave) = &tab.wave {
+            tab.label.clone_from(&wave.identifier);
+        }
+    }
+    if preview {
+        route.reason = format!("{} in {name}", route.reason);
+        return super::print_links(cli, (tabs, unknown), &args.selection, route);
+    }
     let Some(first) = tabs.first() else {
         return super::print_report(
             OpenReport {
@@ -433,13 +398,13 @@ pub(super) fn run(cli: &crate::lf::Cli, args: &OpenArgs, explain: bool) -> Resul
         );
     };
     let opened = Native::resolve(host, args.selection.server.as_deref()).and_then(|native| {
-        let container = native.create_container(&name, &first.target.repository_path)?;
+        let container = native.create_container(&name, &first.repository_path)?;
         Ok((native, container))
     });
     let (native, mut container) = match opened {
         Ok(pair) => pair,
         Err(error) => {
-            let mut receipt = first.target.receipt(
+            let mut receipt = first.receipt(
                 Some(host),
                 None,
                 OpenStatus::Failed,
@@ -457,12 +422,17 @@ pub(super) fn run(cli: &crate::lf::Cli, args: &OpenArgs, explain: bool) -> Resul
     };
     let mut receipts = Vec::new();
     let mut focused = args.no_focus;
-    for Tab { target, work } in tabs {
+    for target in tabs {
         let mut receipt = target.receipt(Some(host), None, OpenStatus::Opening, None);
         receipt.container = container.id.clone();
         let cwd = target.cwd();
-        let argv = match &work {
-            Some(id) => lf_argv(cwd, &["--work", id.as_str(), "open", "--here"]),
+        let work = target
+            .task
+            .as_ref()
+            .map(|task| task.id.as_str())
+            .or_else(|| target.wave.as_ref().map(|wave| wave.id.as_str()));
+        let argv = match work {
+            Some(id) => lf_argv(cwd, &["--work", id, "open", "--here"]),
             None => lf_argv(cwd, &["open", "--here"]),
         };
         let opened = argv.and_then(|argv| {

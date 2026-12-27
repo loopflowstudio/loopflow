@@ -23,6 +23,7 @@ use loopflow_execution::ops::context::{ContextExplanation, ContextFact};
 use loopflow_execution::session::PrimaryScope;
 use loopflow_execution::store::Store;
 use loopflow_execution::work::link::{WorkTarget, WorkUrl};
+use loopflow_storage::sqlite::work_tree::WorkRow;
 use loopflow_storage::work::selection::WorkWorkspaceKind;
 
 pub(crate) const DESKTOP_BUNDLE: &str = "com.loopflow.mac";
@@ -158,10 +159,10 @@ struct Resolved {
     repository_path: PathBuf,
     repository_id: Option<String>,
     task: Option<loopflow_storage::work::task::Task>,
-    wave: Option<String>,
+    wave: Option<WorkRow>,
     /// An exact Session: explicit, or an available secondary conversation.
     session: Option<String>,
-    /// The cwd an exact Session reconnects from.
+    /// The Session directory or local Task checkout, when known.
     session_cwd: Option<PathBuf>,
     /// The Work's current primary conversation, read without admitting one.
     primary: Option<String>,
@@ -176,6 +177,10 @@ struct Resolved {
 }
 
 impl Resolved {
+    fn wave_name(&self) -> Option<&str> {
+        self.wave.as_ref().map(|wave| wave.identifier.as_str())
+    }
+
     fn conversation(&self) -> Option<&str> {
         self.session.as_deref().or(self.primary.as_deref())
     }
@@ -308,7 +313,7 @@ impl Resolved {
                 repository_id: self.repository_id.clone(),
                 task: self.task.as_ref().map(|task| task.identifier.clone()),
                 task_id: self.task.as_ref().map(|task| task.id.to_string()),
-                wave: self.wave.clone(),
+                wave: self.wave_name().map(str::to_owned),
                 session: self.session.clone(),
                 execution_machine: self.execution_machine.clone(),
                 path: self.url.file.as_ref().map(|file| file.path.clone()),
@@ -480,7 +485,37 @@ fn describe(
     context: &ContextExplanation,
     session: Option<String>,
     session_cwd: Option<PathBuf>,
+) -> Result<Resolved> {
+    let wave = match (&context.task, &context.wave) {
+        (ContextFact::Unbound, ContextFact::Bound { value, .. }) => {
+            let id = loopflow_model::id::WorkId::parse(value)?;
+            let store = store.context("Work records are unavailable on this Machine")?;
+            Some(
+                store
+                    .sqlite
+                    .work_by_id(&id)?
+                    .context("Work is no longer recorded")?,
+            )
+        }
+        _ => None,
+    };
+    describe_target(
+        store,
+        context,
+        session,
+        session_cwd,
+        &registered(store)?,
+        wave,
+    )
+}
+
+fn describe_target(
+    store: Option<&Store>,
+    context: &ContextExplanation,
+    session: Option<String>,
+    session_cwd: Option<PathBuf>,
     registered: &[Registered],
+    wave: Option<WorkRow>,
 ) -> Result<Resolved> {
     if let ContextFact::Unavailable { reason } = &context.task {
         bail!("Task resolution unavailable: {reason}. Nothing was opened.");
@@ -498,20 +533,6 @@ fn describe(
                     .sqlite
                     .task(&id)?
                     .context("Task is no longer recorded")?,
-            )
-        }
-        _ => None,
-    };
-    let wave = match (&task, &context.wave) {
-        (None, ContextFact::Bound { value, .. }) => {
-            let id = loopflow_model::id::WorkId::parse(value)?;
-            let store = store.context("Work records are unavailable on this Machine")?;
-            Some(
-                store
-                    .sqlite
-                    .work_by_id(&id)?
-                    .context("Work is no longer recorded")?
-                    .identifier,
             )
         }
         _ => None,
@@ -548,7 +569,7 @@ fn describe(
         .to_owned();
     let target = match (&task, &wave) {
         (Some(task), _) => WorkTarget::Task(task.identifier.clone()),
-        (None, Some(wave)) => WorkTarget::Wave(wave.clone()),
+        (None, Some(wave)) => WorkTarget::Wave(wave.identifier.clone()),
         (None, None) => WorkTarget::Repository,
     };
     let mut url = WorkUrl::new(short_name.clone(), target);
@@ -556,11 +577,9 @@ fn describe(
     url.session = session.clone();
     let (primary, primary_machine) = match store {
         Some(store) => {
-            let scope = match (&task, &context.wave) {
+            let scope = match (&task, &wave) {
                 (Some(task), _) => PrimaryScope::Task(task.id.clone()),
-                (None, ContextFact::Bound { value, .. }) => {
-                    PrimaryScope::Named(loopflow_model::id::WorkId::parse(value)?)
-                }
+                (None, Some(wave)) => PrimaryScope::Named(wave.id.clone()),
                 _ => PrimaryScope::Repository(loopflow_execution::repository::discover(
                     &repository_path,
                 )?),
@@ -608,7 +627,7 @@ fn describe(
         (Some(task), _) => {
             loopflow_execution::terminal_title::workspace_name(&task.identifier, &task.title)
         }
-        (None, Some(wave)) => format!("{short_name} · {wave} Wave"),
+        (None, Some(wave)) => format!("{short_name} · {} Wave", wave.identifier),
         (None, None) => short_name,
     };
     Ok(Resolved {
@@ -826,7 +845,6 @@ fn available_target(
         &context,
         exact.clone(),
         exact.as_ref().map(|_| session.cwd.clone()),
-        &registered(Some(store))?,
     )?;
     if exact.is_some() {
         // A generated title already names its Task.
@@ -1228,7 +1246,7 @@ fn target(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
         }
         None => {
             let context = selected_context(cli, session.as_deref())?;
-            describe(store, &context, session, None, &registered(store)?)?
+            describe(store, &context, session, None)?
         }
     };
     Ok(resolved)
@@ -1291,7 +1309,7 @@ fn url_target(
         context.task = ContextFact::Unbound;
         context.wave = ContextFact::Unbound;
     }
-    let mut resolved = describe(store, &context, session, None, &registered(store)?)?;
+    let mut resolved = describe(store, &context, session, None)?;
     if let Some(file) = &url.file {
         if let Some(reason) = &resolved.execution_unavailable {
             bail!("Task execution location unavailable: {reason}");
@@ -1337,14 +1355,6 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
 }
 
 pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
-    if args.available {
-        return print_links(
-            cli,
-            available(cli)?,
-            &args.selection,
-            route(args.selection.host),
-        );
-    }
     if args.opens_workspace() {
         return workspace::run(cli, args, true);
     }
@@ -1364,7 +1374,7 @@ pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
 
 pub fn run(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
-        return run_workspace(cli, args);
+        return workspace::run(cli, args, false);
     }
     if args.selection.link {
         return print_links(
@@ -1396,24 +1406,9 @@ fn desktop_workspace_url(repository: &Path, wave: Option<&str>) -> reqwest::Url 
     url
 }
 
-pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
-    if args.available {
-        if args.selection.link {
-            return print_links(
-                cli,
-                available(cli)?,
-                &args.selection,
-                route(args.selection.host),
-            );
-        }
-        return open_available(cli, args);
-    }
-    workspace::run(cli, args, false)
-}
-
 fn desktop_overview(cli: &crate::lf::Cli, args: &OpenArgs, target: &Resolved) -> Result<()> {
     let host = OpenHost::Desktop;
-    let url = desktop_workspace_url(&target.repository_path, target.wave.as_deref());
+    let url = desktop_workspace_url(&target.repository_path, target.wave_name());
     let receipt = match open_desktop(url.as_str(), !args.no_focus) {
         Ok(()) => target.receipt(Some(host), None, OpenStatus::Opening, None),
         Err(error) => target.receipt(
@@ -1481,6 +1476,14 @@ fn overview(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
         target.session.is_none(),
         "--workspace opens a Wave or repository, not one Session; drop --session"
     );
+    if let Some(wave) = &target.wave {
+        anyhow::ensure!(
+            wave.short_name.is_some() && wave.ended_at.is_none(),
+            "No open Wave named {} in {}",
+            wave.identifier,
+            target.repository_path.display()
+        );
+    }
     target.overview = true;
     Ok(target)
 }

@@ -429,7 +429,7 @@ pub(super) fn resolve(target: &mut Resolved, prepare: bool) -> Result<()> {
             )
             .await?,
         );
-        let selector = match (&target.url.session, &target.task, &target.wave) {
+        let selector = match (&target.url.session, &target.task, target.wave_name()) {
             (Some(id), _, _) => SessionTarget::Session(id),
             (_, Some(task), _) => SessionTarget::Task(task.id.as_str()),
             (_, _, Some(wave)) => SessionTarget::Wave(wave),
@@ -448,12 +448,9 @@ pub(super) fn resolve(target: &mut Resolved, prepare: bool) -> Result<()> {
         };
         let session = store.session(&id).await?.context("Session not found")?;
         if prepare && session.provider.is_none() {
-            loopflow_execution::config::load_wave_config(
-                Some(&session.cwd),
-                target.wave.as_deref(),
-            )?
-            .unwrap_or_default()
-            .agent()?;
+            loopflow_execution::config::load_wave_config(Some(&session.cwd), target.wave_name())?
+                .unwrap_or_default()
+                .agent()?;
         }
         target.session = Some(id);
         target.session_cwd = Some(session.cwd);

@@ -75,9 +75,9 @@ Task here, such as one started on a rental.
 ## Open a workspace overview
 
 ```bash
-lf open --host rex --scope all                      # one Rex session (`all`) with a tab per active repo
-lf open --host rex --scope loopflow                 # one Rex session (`loopflow`): repo tab, top-level Waves, and wave-less started Tasks
-lf open --host rex --scope loopflow/platform        # one Rex session (`loopflow/platform`): Wave tab plus its started Tasks
+lf open --host rex --scope all
+lf open --host rex --scope loopflow
+lf open --host rex --scope loopflow/platform
 lf open --workspace                                 # same overview for this repo
 lf open platform --workspace                        # same overview for a Wave in this repo
 lf open --scope loopflow/platform --explain --json  # preview the tabs without opening anything
@@ -85,29 +85,25 @@ lf open --available                                 # open conversations ready f
 lf work diff ENG-123 --base parent --difftool       # inspect one Task's changes in your diff tool
 ```
 
-`--scope <all|repo|repo/wave>` opens a one-level-down overview from any
-directory, and `--workspace` opens the same overview for the current repository
-or a positional Wave target. Inside Rex, cmux, or Herdr, `--host` defaults to
-that host; pass `--host rex|cmux|herdr` explicitly from another terminal.
+`--scope` works from any directory. It names a new Rex session, cmux group,
+or Herdr workspace. Outside these hosts, choose one with `--host`. Use
+`--no-focus` to keep your current tab selected.
 
-| Scope | Container | Tabs opened |
-|---|---|---|
-| `all` | `all` | One tab per active registered repository on disk (missing directories appear in `unknown`) |
-| `<repo>` | `<repo>` | The repository conversation, open top-level Waves, and started unfinished Tasks outside any Wave |
-| `<repo>/<wave>` | `<repo>/<wave>` | The Wave conversation and its started unfinished Tasks (nested Waves use `<repo>/<parent>/<child>`) |
+| Scope | Tabs opened |
+|---|---|
+| `all` | One per active registered repository on disk. Missing directories appear in `unknown`. |
+| `<repo>` | Repository conversation, open top-level Waves, and started unfinished Tasks outside Waves |
+| `<repo>/<wave>` | Wave conversation and its started unfinished Tasks, including those in nested Waves |
 
-The first segment of `--scope` is always a repository folder name, whereas a
-positional target with `--workspace` (`lf open platform/sync --workspace`) is
-relative to the current repository. If two registered repositories share a
-folder name, `--scope <repo>` fails and prints `lf --cwd <path> open --workspace`
-for each.
+For a nested Wave, `--scope loopflow/platform/sync` starts with the repository
+folder name. From that repository, `lf open platform/sync --workspace` opens
+the same overview. If several repositories share a folder name, Loopflow
+prints an `lf --cwd <path> open --workspace` command for each.
 
-Rex, cmux, and Herdr open a fresh named container (Rex session, cmux group, or
-Herdr workspace) and leave existing sessions untouched. Overview tabs always
-open on this Machine. A remote claim counts as started, and its tab attaches
-through this Machine's server. Loopflow Desktop opens its backlog for a
-repository or Wave and rejects `--scope all`. Tmux and plain terminals have
-no workspace overview. Pass `--no-focus` to keep your current tab selected.
+Tabs open on this Machine. A remote claim counts as started, and its tab
+attaches through this Machine's server. Loopflow Desktop opens its backlog
+for a repository or Wave and rejects `--scope all`. Tmux and plain terminals
+have no workspace overview.
 
 `--scope` cannot be combined with a positional target, `--work`/`--task`/`--wave`,
 `--session`, `--machine`, or another mode (`--here`, `--tab`, `--focus`,

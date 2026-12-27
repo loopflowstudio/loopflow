@@ -56,10 +56,16 @@ pub struct CreationDispatch {
     pub task: TaskId,
 }
 
-/// A Task creation's receipt, written in the transaction that files the Task.
+/// The filing identity and optional link committed with either a filed or started Task.
+#[derive(Debug, Clone)]
+pub struct TaskFiling {
+    pub identity: CreationIdentity,
+    pub follows: Option<loopflow_model::contract::WorkFollows>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskCreationRecord {
-    pub identity: CreationIdentity,
+    pub filing: TaskFiling,
     /// A started creation's Graph and conversation commit with the Task, so
     /// no reading shows it unstarted; its receipt is `admitted`, never `filed`.
     pub admission: Option<TaskAdmission>,

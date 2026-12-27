@@ -349,8 +349,11 @@ lf --machine mini work review flow --json      # inspect mini's live scratch pag
 answering Machine, `pages` scans `.lf/scratch/` in live Workspaces under
 `<WORK>` for compiled `.html` pages (excluding `.page.html` sources). `landed`
 returns every Work in the subtree whose synced PR merged—including PRs merged on
-other Machines—newest first, capped by `--limit N` (default `50`, clamped
-`1..=200`) with `landed_next` set when older landings remain. When the answering
+other Machines—ordered by synced completion time, newest first, with undated
+Work last. A local merge time can refine `landed_at` without changing the page
+order. The list is capped by `--limit N` (default `50`, clamped
+`1..=200`) with `landed_next` set when older landings remain. Pass that Work ID
+to `--after` to read the next page. When the answering
 Machine did not run a landed PR locally, `body` and `merge_commit` are `null`
 while `number`, `url`, `title`, and `brief` still travel from the synced plan.
 `follow_ups` lists follow-up and revert Work filed against those landed items on

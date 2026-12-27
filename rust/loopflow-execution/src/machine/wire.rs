@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 38 reports moved checkout paths on repository registrations.
-pub const REVISION: u32 = 38;
-pub const MIN_REVISION: u32 = 38;
+/// Revision 39 adds work.review and requires follows on work.create.
+pub const REVISION: u32 = 39;
+pub const MIN_REVISION: u32 = 39;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

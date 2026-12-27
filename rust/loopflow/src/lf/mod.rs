@@ -939,6 +939,7 @@ impl Commands {
                 TaskCommand::SyncStatus { .. }
                     | TaskCommand::Detail { .. }
                     | TaskCommand::ClosedTasks { .. }
+                    | TaskCommand::Review { .. }
                     | TaskCommand::Show { .. }
                     | TaskCommand::Pane { .. }
                     | TaskCommand::Attend { .. }
@@ -1131,6 +1132,7 @@ impl TaskCommand {
             | Self::Pane { .. }
             | Self::List(_)
             | Self::ClosedTasks { .. }
+            | Self::Review { .. }
             | Self::Show { .. }
             | Self::Location { .. }
             | Self::Status { .. }
@@ -2123,6 +2125,17 @@ pub enum TaskCommand {
     /// List open Work in this repository or the saved My Work tree
     #[command(name = "ls", alias = "list")]
     List(TaskListArgs),
+    /// List compiled pages and merged PRs under this Work on the answering Machine
+    Review {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        /// Landed Work per page (default 50, clamped to 1–200)
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Continue after the Work ID returned in landed_next
+        #[arg(long, value_name = "WORK_ID")]
+        after: Option<loopflow_model::id::WorkId>,
+    },
     /// Show the saved Work brief and its execution on this Machine
     #[command(alias = "get")]
     Show {
@@ -2408,6 +2421,7 @@ impl TaskCommand {
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
+            | Self::Review { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
@@ -2441,6 +2455,7 @@ impl TaskCommand {
             | Self::Attend { issue, .. }
             | Self::Unattend { issue, .. }
             | Self::Detail { issue, .. }
+            | Self::Review { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }

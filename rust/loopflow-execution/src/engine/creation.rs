@@ -20,6 +20,8 @@ pub use loopflow_storage::sqlite::creation::TaskCreateReceipt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskCreation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<loopflow_model::contract::WorkFollows>,
     pub directory: PathBuf,
     pub title: Option<String>,
     pub request: Option<String>,
@@ -188,6 +190,10 @@ pub fn create(id: &str, mut input: TaskCreation, merges: fn(&[String]) -> bool) 
                     .as_deref()
                     .map(|name| crate::ops::task::load_graph(name, "", &input.directory))
                     .transpose()?;
+                let filing = loopflow_storage::sqlite::creation::TaskFiling {
+                    identity,
+                    follows: input.follows.clone(),
+                };
                 if admits {
                     crate::ops::task::admit_task(
                         &input.directory,
@@ -197,7 +203,7 @@ pub fn create(id: &str, mut input: TaskCreation, merges: fn(&[String]) -> bool) 
                         adoption,
                         input.parent.clone(),
                         graph,
-                        identity,
+                        filing,
                         merges,
                     )
                 } else {
@@ -208,7 +214,7 @@ pub fn create(id: &str, mut input: TaskCreation, merges: fn(&[String]) -> bool) 
                         input.request.clone(),
                         adoption,
                         input.parent.clone(),
-                        Some(identity),
+                        Some(filing),
                     )
                 }
             });

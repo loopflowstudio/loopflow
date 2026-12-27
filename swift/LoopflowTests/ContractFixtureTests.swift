@@ -49,6 +49,13 @@ struct ContractFixtureTests {
         #expect(work.repository?.remoteUrl == nil)
     }
 
+    @Test func workReviewKeepsLandingsWithoutLocalDetail() throws {
+        let review = try check(WorkReview.self, "work_review")
+        #expect(review.landedNext == review.landed.first?.workId)
+        #expect(review.landed.first?.body == nil)
+        #expect(review.followUps.last?.pullRequest?.phase == .merged)
+    }
+
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {
         let response = try check(WorkspaceList.self, "workspace")
         let owned = try #require(response.workspaces.first)

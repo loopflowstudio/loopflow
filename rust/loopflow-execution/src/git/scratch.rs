@@ -54,6 +54,15 @@ pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Re
     Ok(path)
 }
 
+pub(crate) fn is_compiled_page(path: &Path) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            name.ends_with(".html") && !name.ends_with(".page.html")
+        })
+}
+
 pub(crate) fn paths(checkout: &Path) -> io::Result<(Vec<String>, bool)> {
     let (files, truncated) = relative_files(checkout)?;
     let paths = files

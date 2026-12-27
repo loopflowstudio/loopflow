@@ -506,7 +506,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         assert_eq!(stamp["operations"].as_array().unwrap().len(), 1, "{stamp}");
         let declared = |title, parent_id: &str, run| serde_json::json!({
             "kind": "work.create", "creation_id": "create-1", "parent_id": parent_id, "title": title,
-            "request": null, "flow": null, "session_id": null, "run": run,
+            "request": null, "flow": null, "session_id": null, "run": run, "follows": null,
         });
         for denied in [
             request(serde_json::json!({"kind": "page.url", "path": page})),

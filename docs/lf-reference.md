@@ -173,7 +173,7 @@ Read commands print concise plain text by default. Use `--json` for structured o
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
-- `lf work review <work> [--limit N] [--json]` lists compiled
+- `lf work review <work> [--limit N] [--after WORK_ID] [--json]` lists compiled
   `.lf/scratch/*.html` review pages in live Workspaces under `<work>` on the
   answering Machine alongside every Work in the subtree whose synced PR merged
   and any locally filed follow-ups or reverts (honors `--machine`).

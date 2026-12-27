@@ -83,6 +83,7 @@ impl FactWatcher for tokio::sync::Notify {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Fact {
     FileAccess,
+    ScratchPages(PathBuf),
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
     GitTracked(PathBuf, PathBuf, PathBuf),
@@ -128,6 +129,7 @@ struct FileMetadata {
 #[derive(Debug, Clone)]
 enum Answer {
     FileAccess(Option<FileAccess>),
+    ScratchPages(Result<Vec<(String, i64)>, Failure>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -155,6 +157,7 @@ impl PartialEq for Answer {
                 a.status == b.status && a.stdout == b.stdout && a.stderr == b.stderr
             }
             (Self::Output(Err(a)), Self::Output(Err(b))) => a == b,
+            (Self::ScratchPages(a), Self::ScratchPages(b)) => a == b,
             (Self::CheckoutFiles(a), Self::CheckoutFiles(b)) => a == b,
             (Self::FileAccess(a), Self::FileAccess(b)) => a == b,
             (Self::File(a), Self::File(b)) => a == b,
@@ -270,6 +273,7 @@ impl Fact {
 
     fn observe(&self) -> Answer {
         match self {
+            Self::ScratchPages(path) => Answer::ScratchPages(retained(scan_pages(path))),
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
             }
@@ -1358,6 +1362,32 @@ fn read(fact: Fact) -> Answer {
 
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
+}
+
+fn scan_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
+    use crate::git::scratch;
+
+    let (paths, _) = scratch::paths(root)?;
+    let mut pages = Vec::new();
+    for path in paths
+        .into_iter()
+        .filter(|path| scratch::is_compiled_page(Path::new(path)))
+    {
+        match std::fs::symlink_metadata(root.join(&path)) {
+            Ok(meta) if meta.is_file() => pages.push((path, meta.mtime())),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(pages)
+}
+
+pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<(String, i64)>> {
+    let Answer::ScratchPages(answer) = read(Fact::ScratchPages(absolute(path))) else {
+        unreachable!("scratch pages returns compiled pages")
+    };
+    restored(answer)
 }
 
 pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<TaskFileInventory>> {

@@ -68,7 +68,7 @@ struct WorkDesktopNavigationTests {
 
         let collapsed = projection.sidebarEntries(.init())
         let group = try #require(collapsed.last)
-        #expect(group.id == parent)
+        #expect(group.id == parent && group.expanded == nil)
         #expect(group.execution?.value.status == .waiting)
         #expect(projection.sidebarAncestor(of: reply.workId, in: .init()) == parent)
         for row in collapsed {

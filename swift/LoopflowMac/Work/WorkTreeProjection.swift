@@ -443,7 +443,7 @@ struct WorkTreeProjection: Sendable {
 
     private let memo: OSAllocatedUnfairLock<Memo>
     private(set) var catalog: [Entry] = []
-    private var scopeEntries: [(id: WorkId, root: WorkId, parent: WorkId?, depth: Int)] = []
+    private let parentIds: Set<WorkId>
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
@@ -465,7 +465,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var waiting: [WaitingItem] = []
     private var activityCounts: [WorkId?: (waiting: Int, working: Int)] = [:]
     private var activeReports: [Report<WorkExecution>] = []
-    private var crewRanges: [WorkId: Range<Int>] = [:]
+    private var agentRanges: [WorkId: Range<Int>] = [:]
     private var waitingRanges: [WorkId: Range<Int>] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
@@ -479,7 +479,7 @@ struct WorkTreeProjection: Sendable {
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
             catalog = previous.catalog
-            scopeEntries = previous.scopeEntries
+            parentIds = previous.parentIds
             memo = OSAllocatedUnfairLock(initialState: previous.memo.withLock {
                 Memo(searchIndex: $0.searchIndex, catalogSearch: $0.catalogSearch)
             })
@@ -497,16 +497,19 @@ struct WorkTreeProjection: Sendable {
             }
             self.works = workById
             var roots: [WorkId] = []
+            var parents = Set<WorkId>()
             var children: [WorkId: [WorkId]] = [:]
             for work in works {
                 if let parent = work.parentId, workById[parent] != nil {
                     children[parent, default: []].append(work.id)
+                    if work.ended == nil { parents.insert(parent) }
                 } else {
                     roots.append(work.id)
                 }
             }
             rootIds = roots
             childIds = children
+            parentIds = parents
             if roots.count == 1, let id = roots.first, let root = workById[id],
                root.parentId == nil, !root.isRepository, let projects = children[id] {
                 personalRoot = id
@@ -516,12 +519,6 @@ struct WorkTreeProjection: Sendable {
                 topLevelIds = roots
             }
             catalog = entries(roots: roots)
-            // Index the picker once per planning tree, including Waves nested under Tasks.
-            for entry in catalog where isScope(entry.work) {
-                let parents = ancestors(of: entry.id).prefix { $0.id != personalRoot }
-                let scopes = parents.filter(isScope)
-                scopeEntries.append((entry.id, parents.last?.id ?? entry.id, scopes.first?.id, scopes.count))
-            }
         }
 
         switch setAside {
@@ -579,8 +576,8 @@ struct WorkTreeProjection: Sendable {
         id == root || ancestors(of: id).contains { $0.id == root }
     }
 
-    func crew(of scope: WorkId) -> [Report<WorkExecution>] {
-        guard let range = crewRanges[scope] else { return [] }
+    func agents(under scope: WorkId) -> [Report<WorkExecution>] {
+        guard let range = agentRanges[scope] else { return [] }
         return activeReports[range].sorted { $0.value.statusPriority > $1.value.statusPriority }
     }
 
@@ -671,27 +668,31 @@ struct WorkTreeProjection: Sendable {
         return ancestors(of: id).prefix { $0.id != root && $0.id != personalRoot }.map(\.id)
     }
 
-    func isScope(_ work: Work) -> Bool {
-        guard work.ended == nil, work.id != personalRoot else { return false }
-        if work.isRepository { return true }
-        // A Wave can be a tracker project or a local name. Issues can also have short names.
-        return work.tracker?.kind == "project" || (work.shortName != nil && work.tracker?.kind != "issue")
+    func hasOpenChildren(_ id: WorkId) -> Bool { parentIds.contains(id) }
+
+    private func isOpenWork(_ work: Work) -> Bool {
+        work.ended == nil && work.id != personalRoot
+    }
+
+    func canScope(_ id: WorkId) -> Bool {
+        guard let work = works[id], isOpenWork(work) else { return false }
+        return work.isRepository || hasOpenChildren(id)
     }
 
     func scopeParent(of id: WorkId) -> WorkId? {
-        ancestors(of: id).first(where: isScope)?.id
+        ancestors(of: id).first(where: isOpenWork)?.id
     }
 
-    /// Live scopes containing a Place, nearest first. All repositories is implicit.
+    /// Include the Work itself so a window can keep its scope after the last child ends.
     func scopePath(for place: ViewAddress.Place) -> [WorkId] {
         guard let id = workID(for: place), let work = works[id] else { return [] }
-        return ([work] + ancestors(of: id)).filter(isScope).map(\.id)
+        return ([work] + ancestors(of: id)).filter(isOpenWork).map(\.id)
     }
 
     func resolvedScope(_ recorded: WorkId?, at place: ViewAddress.Place) -> WorkId? {
         guard let recorded else { return nil }
-        if let work = works[recorded], isScope(work) { return recorded }
-        return scopePath(for: place).first
+        if let work = works[recorded], isOpenWork(work) { return recorded }
+        return scopePath(for: place).first(where: canScope)
     }
 
     func windowTitle(for scope: WorkId?) -> String {
@@ -699,13 +700,34 @@ struct WorkTreeProjection: Sendable {
         return scopePath(for: .work(scope)).reversed().map { title(for: .work($0)) }.joined(separator: " › ")
     }
 
-    func scopeChoices(attended: Set<WorkId>, including current: WorkId?) -> [(id: WorkId, depth: Int, label: String)] {
-        var hidden = setAsideIDs(attended: attended)
-        if let current {
-            hidden.remove(current)
-            hidden.subtract(branchPath(to: current))
+    /// The sidebar index and picker share the same two levels.
+    private func repositoryIndex(hiding hidden: Set<WorkId>) -> [Entry] {
+        var index: [Entry] = []
+        for id in topLevelIds where !hidden.contains(id) {
+            guard let repo = works[id], repo.isRepository, repo.ended == nil else { continue }
+            index.append(Entry(work: repo, depth: 0, isMatch: true))
+            for child in childIds[id] ?? [] where hasOpenChildren(child) {
+                guard let work = works[child], work.ended == nil else { continue }
+                index.append(Entry(work: work, depth: 1, isMatch: true))
+            }
         }
-        let visible = scopeEntries.filter { !hidden.contains($0.root) }
+        return index
+    }
+
+    func scopeChoices(attended: Set<WorkId>, including current: WorkId?) -> [(id: WorkId, depth: Int, label: String)] {
+        let path = current.map { scopePath(for: .work($0)) } ?? []
+        let hidden = setAsideIDs(attended: attended).subtracting(path)
+        var visible = repositoryIndex(hiding: hidden)
+        // Insert only the missing part of the current path, including a newly childless scope.
+        if let current, !visible.contains(where: { $0.id == current }) {
+            let ancestors = Set(path)
+            let anchor = visible.lastIndex { ancestors.contains($0.id) }
+            let depth = anchor.map { visible[$0].depth + 1 } ?? 0
+            let extra = path.reversed().enumerated().dropFirst(depth).compactMap { level, id in
+                works[id].map { Entry(work: $0, depth: level, isMatch: true) }
+            }
+            visible.insert(contentsOf: extra, at: anchor.map { $0 + 1 } ?? visible.endIndex)
+        }
         let labels = disambiguators(for: visible.map(\.id))
         return visible.map { entry in
             let label = title(for: .work(entry.id)) + (labels[entry.id].map { " (\($0))" } ?? "")
@@ -748,14 +770,13 @@ struct WorkTreeProjection: Sendable {
 
     // Reserve each ancestor's position, then prune it if its entire branch missed.
     private func entries(roots: [WorkId], matcher: WorkSearchIndex.Matcher? = nil,
-                         portfolio: PortfolioQuery? = nil, excludingScopes: Bool = false) -> [Entry] {
+                         portfolio: PortfolioQuery? = nil) -> [Entry] {
         let filter = portfolio.flatMap { $0.filtered ? $0 : nil }
         let expanded = filter == nil ? portfolio?.expanded : nil
         var result: [Entry] = []
         result.reserveCapacity(portfolio == nil && matcher == nil ? works.count : roots.count)
         func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {
             guard let work = works[id] else { return }
-            if excludingScopes && isScope(work) { return }
             if let portfolio, portfolio.filter != .done, work.ended != nil { return }
             let inBranch = inBranch || filter?.focusBranch == id
             let match = ancestorMatches ? .name : matcher?.match(work)
@@ -816,13 +837,13 @@ struct WorkTreeProjection: Sendable {
                 var branch = Rollup()
                 includeReports(entry, in: &branch)
                 // Preorder keeps active descendants contiguous, excluding the scope's own Run.
-                let crewStart = activeReports.count
+                let agentStart = activeReports.count
                 // The Waiting chip counts Work with a visible stop only.
                 let waitingBefore = waitingRanges.count
                 let workingBefore = branch.working
                 visit(depth: depth + 1, parent: &branch)
-                if crewStart < activeReports.count, isScope(entry.work) {
-                    crewRanges[entry.id] = crewStart..<activeReports.count
+                if agentStart < activeReports.count, isOpenWork(entry.work) {
+                    agentRanges[entry.id] = agentStart..<activeReports.count
                 }
                 activityCounts[entry.id] = (waitingRanges.count - waitingBefore, branch.working - workingBefore)
                 rollups[entry.id] = branch
@@ -938,17 +959,18 @@ struct WorkTreeProjection: Sendable {
         return name.hasSuffix(".git") ? String(name.dropLast(4)) : name
     }
 
-    private func row(_ entry: Entry, query: PortfolioQuery, expanded: Bool?, label: String? = nil,
+    private func row(_ entry: Entry, query: PortfolioQuery, summarized: Bool = false, label: String? = nil,
                      setAside: [Report<RepositoryRegistration>] = []) -> PortfolioRow {
         let id = entry.id
         let direct = entry.isMatch ? execution(for: id, machine: query.machine) : nil
         let machine = entry.work.owner?.machineId ?? attendedOwners[id]?.min() ?? direct?.machine
         let rollup = rollups[id]
-        let disclosure = rollup == nil ? nil : expanded
+        let expandable = !summarized && !query.filtered && hasOpenChildren(id)
+        let disclosure = expandable ? query.expanded.contains(id) : nil
+        let status = summarized || disclosure == false ? (rollup?.strongestExecution ?? direct) : direct
         return PortfolioRow(work: entry.work, depth: entry.depth, rollup: rollup,
                             setAside: setAside, disambiguator: label, expanded: disclosure,
-                            execution: disclosure == false ? rollup?.strongestExecution : direct,
-                            machine: query.machine ?? machine)
+                            execution: status, machine: query.machine ?? machine)
     }
 
     func portfolioRows(_ query: PortfolioQuery) -> [PortfolioRow] {
@@ -993,40 +1015,27 @@ struct WorkTreeProjection: Sendable {
             ?? topLevelIds.filter { query.records == .allRecords || !hidden.contains($0) }
         let labels = disambiguators(for: roots)
         return entries(roots: roots, matcher: matcher, portfolio: query).map { entry in
-            row(entry, query: query, expanded: query.filtered ? nil : query.expanded.contains(entry.id),
-                label: labels[entry.id], setAside: hidden.contains(entry.id) ? registrations[entry.id] ?? [] : [])
+            row(entry, query: query, label: labels[entry.id],
+                setAside: hidden.contains(entry.id) ? registrations[entry.id] ?? [] : [])
         }
     }
 
     private func sidebarRows(_ query: PortfolioQuery, matcher: WorkSearchIndex.Matcher?) -> [PortfolioRow] {
-        let hidden = setAsideIDs(attended: query.attended)
-        let scopes = scopeEntries.filter { scope in
-            if let root = query.root { return scope.parent == root }
-            return !hidden.contains(scope.root) && works[scope.root]?.isRepository == true
-                && (scope.id == scope.root || scope.parent == scope.root)
-        }
-        let roots = scopes.filter { query.root != nil || $0.id == $0.root }.map(\.id)
-        let labels = disambiguators(for: roots)
-        // A matching descendant keeps its enclosing scopes even when the leaf is omitted.
-        let matches = query.filtered
-            ? Set(entries(roots: roots, matcher: matcher, portfolio: query).lazy.filter { isScope($0.work) }.map(\.id))
-            : nil
-        var rows = scopes.compactMap { scope -> PortfolioRow? in
-            guard matches?.contains(scope.id) != false, let work = works[scope.id] else { return nil }
-            let entry = Entry(work: work, depth: query.root == nil ? scope.depth : 0, isMatch: true)
-            return row(entry, query: query, expanded: false, label: labels[scope.id])
-        }
         if let root = query.root {
-            let leaves = entries(roots: childIds[root] ?? [], matcher: matcher, portfolio: query, excludingScopes: true)
-            for entry in leaves {
-                let expandable = !query.filtered && (childIds[entry.id] ?? []).contains { id in
-                    guard let child = works[id] else { return false }
-                    return child.ended == nil && !isScope(child)
-                }
-                rows.append(row(entry, query: query, expanded: expandable ? query.expanded.contains(entry.id) : nil))
+            return entries(roots: childIds[root] ?? [], matcher: matcher, portfolio: query).map {
+                row($0, query: query)
             }
         }
-        return rows
+
+        let index = repositoryIndex(hiding: setAsideIDs(attended: query.attended))
+        let roots = index.filter { $0.depth == 0 }.map(\.id)
+        let labels = disambiguators(for: roots)
+        // A matching descendant keeps its enclosing branches even when the leaf is omitted.
+        let matches = query.filtered ? Set(entries(roots: roots, matcher: matcher, portfolio: query).map(\.id)) : nil
+        return index.compactMap { entry in
+            guard matches?.contains(entry.id) != false else { return nil }
+            return row(entry, query: query, summarized: true, label: labels[entry.id])
+        }
     }
 
     /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.

@@ -174,14 +174,12 @@ struct WorkSidebarView: View {
                 } else {
                     LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
                         ForEach(entries.enumerated(), id: \.element.id) { index, entry in
-                            let tree = window.store.projection
-                            let container = tree.isScope(entry.work)
+                            let atRoot = window.scope == nil
                             VStack(spacing: 0) {
-                                if !entry.work.isRepository, index > 0,
-                                   !entries[index - 1].work.isRepository, tree.isScope(entries[index - 1].work) {
-                                    SidebarSeparator(inset: container)
+                                if atRoot, entry.depth == 1, index > 0, entries[index - 1].depth == 1 {
+                                    SidebarSeparator(inset: true)
                                 }
-                                WorkSidebarRow(window: window, entry: entry, container: container,
+                                WorkSidebarRow(window: window, entry: entry, atRoot: atRoot,
                                                containsSelection: entry.id == ancestor,
                                                keyboardCursor: treeFocused && cursor == entry.id) {
                                     select(entry, ordered: ids)
@@ -230,7 +228,7 @@ struct WorkSidebarView: View {
         cursor = entry.id
         treeFocused = true
         if event?.type == .leftMouseUp, event?.clickCount == 2, modifiers.intersection([.shift, .command]).isEmpty,
-           window.store.projection.isScope(entry.work) {
+           window.store.projection.canScope(entry.id) {
             window.setScope(entry.id)
         } else {
             window.selectSidebarWork(entry.id, ordered: ids, extending: modifiers.contains(.shift),
@@ -248,7 +246,7 @@ struct WorkSidebarView: View {
         case .downArrow: cursor = ids[min(ids.count - 1, index + 1)]
         case .leftArrow, .rightArrow:
             let tree = window.store.projection
-            if press.key == .rightArrow, tree.isScope(entry.work) {
+            if press.key == .rightArrow, window.scope == nil {
                 window.setScope(entry.id)
             } else if press.key == .leftArrow, entry.depth == 0, entry.expanded != true, let scope = window.scope {
                 window.setScope(tree.scopeParent(of: scope))
@@ -313,7 +311,7 @@ struct WorkSidebarHeader: View {
 private struct WorkSidebarRow: View {
     let window: WorkWindow
     let entry: WorkTreeProjection.PortfolioRow
-    let container: Bool
+    let atRoot: Bool
     let containsSelection: Bool
     let keyboardCursor: Bool
     let select: () -> Void
@@ -336,7 +334,7 @@ private struct WorkSidebarRow: View {
     }
 
     @ViewBuilder private var row: some View {
-        if container {
+        if atRoot {
             RowChrome(raised: entry.work.isRepository, selected: selected || marked,
                       highlighted: dropTargeted || containsSelection, keyboardCursor: keyboardCursor, select: select) {
                 if entry.work.isRepository {

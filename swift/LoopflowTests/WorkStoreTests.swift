@@ -83,7 +83,8 @@ struct WorkStoreTests {
         let window = store.window()
         let child = try #require(snapshot.work?.works.last)
         let parent = try #require(child.parentId)
-        window.setScope(store.projection.scopeParent(of: child.id))
+        #expect(store.projection.scopeParent(of: child.id) == parent)
+        window.setScope(store.projection.scopeParent(of: parent))
         window.navigate(to: .init(place: .work(child.id)))
 
         let order = window.sidebarEntries.map(\.id)

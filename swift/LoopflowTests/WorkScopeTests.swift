@@ -145,7 +145,7 @@ struct WorkScopeTests {
         #expect(tree.windowTitle(for: works[2].id) == "studio › delivery")
         #expect(tree.scopeParent(of: works[2].id) == works[1].id)
         #expect(tree.scopeParent(of: works[1].id) == nil)
-        #expect(tree.scopePath(for: .work(works[3].id)).first == works[2].id)
+        #expect(tree.scopePath(for: .work(works[3].id)) == [works[3].id, WorkId("intermediate"), works[2].id, works[1].id])
     }
 
     @Test func scopeFollowsWorkspaceAndSessionBindings() throws {
@@ -155,7 +155,7 @@ struct WorkScopeTests {
         let report = try #require(sample.machines["desk"]?.state?.works.first)
         let workspace = try #require(report.workspaces.first)
         let session = try #require(report.sessions.first)
-        let path = [wave, sample.list.works[1].id]
+        let path = [report.workId, WorkId("intermediate"), wave, sample.list.works[1].id]
         #expect(tree.scopePath(for: .workspace(machineId: "desk", id: workspace.id)) == path)
         #expect(tree.scopePath(for: .session(machineId: "desk", id: session.id)) == path)
         #expect(tree.scopePath(for: .session(machineId: "travel", id: session.id)).isEmpty)
@@ -171,7 +171,7 @@ struct WorkScopeTests {
         let task = works[3].id
         let index = tree.sidebarEntries(.init())
         #expect(index.prefix(4).map(\.title) == ["studio", "delivery", "api (north/api)", "api (south/api)"])
-        #expect(index.allSatisfy { tree.isScope($0.work) })
+        #expect(index.allSatisfy { tree.canScope($0.id) && $0.expanded == nil })
         #expect(tree.sidebarAncestor(of: task, in: .init()) == wave)
         #expect(!index.contains { $0.id == WorkId("repo_old1") })
         let walks = tree.entryWalks
@@ -182,43 +182,101 @@ struct WorkScopeTests {
         #expect(tree.sidebarEntries(.init(root: WorkId("repo_offline"))).map(\.title) == ["Held reading"])
     }
 
-    @Test func nestedWaveAppearsOnceAheadOfTasksEvenWhenItsParentTaskIsCollapsed() throws {
+    @Test func repositoryIndexFollowsOpenChildrenRegardlessOfTrackerKind() throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
-            let nested = try #require(records.firstIndex { $0["id"] as? String == "working" })
-            records[nested]["short_name"] = "build"
-            records[nested]["parent_id"] = "intermediate"
+            var empty = records[2]
+            empty["id"] = "empty"
+            empty["short_name"] = "empty"
+            var tracker = try #require(records[3]["tracker"] as? [String: Any])
+            records[2]["tracker"] = tracker
+            tracker["kind"] = "project"
+            empty["tracker"] = tracker
+            records.insert(empty, at: 4)
         }
         let tree = sample.tree
-        let wave = sample.list.works[2].id
-        let sprint = WorkId("intermediate")
-        let index = tree.sidebarEntries(.init(root: wave))
-        #expect(index.map(\.title) == ["build", "Sprint", "Verify release notes"])
-        #expect(index[1].expanded == false)
-        let expanded = tree.sidebarEntries(.init(root: wave, expanded: [sprint]))
-        #expect(expanded.map(\.title) == ["build", "Sprint", "record-run", "Verify release notes"])
-        #expect(expanded.map(\.depth) == [0, 0, 1, 0])
-        #expect(tree.sidebarEntries(.init(root: wave, filter: .working)).map(\.title) == ["build"])
-        #expect(tree.crew(of: wave).map(\.value.workId) == [sample.list.works[3].id, WorkId("failed"), WorkId("working")])
-        #expect(tree.crew(of: sprint).isEmpty)
+        let repo = sample.list.works[1].id
+        let issue = sample.list.works[2].id
+        let empty = WorkId("empty")
+        #expect(tree.canScope(issue))
+        #expect(!tree.canScope(empty))
+        let index = tree.sidebarEntries(.init())
+        #expect(index[1].id == issue && index[1].execution?.value.status == .waiting)
+        #expect(!index.contains { $0.id == empty })
+        #expect(!tree.scopeChoices(attended: [], including: nil).contains { $0.id == empty })
+        let rows = tree.sidebarEntries(.init(root: repo))
+        #expect(rows.map(\.id) == [issue, empty])
+        #expect(rows.map(\.expanded) == [false, nil])
     }
 
-    @Test func crewIncludesLooseTasksAndUsesOnlyTheStrongestLiveReportPerWork() throws {
+    @Test func scopedOutlineKeepsRankDepthAndDirectStatusWhenExpandedOrFiltered() throws {
         let sample = try PortfolioFixture(largeCatalog: false) { records in
-            // Turn the Wave into an ordinary parent Task.
-            records[2]["short_name"] = NSNull()
-            records[2]["tracker"] = NSNull()
+            let working = try #require(records.firstIndex { $0["id"] as? String == "working" })
+            records[working]["short_name"] = "build"
+            records[working]["parent_id"] = "intermediate"
         }
+        let tree = sample.tree
+        let repo = sample.list.works[1].id
+        let delivery = sample.list.works[2].id
+        let sprint = WorkId("intermediate")
+        let collapsed = tree.sidebarEntries(.init(root: repo, expanded: [delivery]))
+        #expect(collapsed.map(\.title) == ["delivery", "Sprint", "Verify release notes"])
+        #expect(collapsed.map(\.expanded) == [true, false, nil])
+        #expect(collapsed[0].execution == nil)
+        #expect(collapsed[1].execution?.value.status == .waiting)
+        let expanded = tree.sidebarEntries(.init(root: repo, expanded: [delivery, sprint]))
+        #expect(expanded.map(\.title) == ["delivery", "Sprint", "record-run", "build", "Verify release notes"])
+        #expect(expanded.map(\.depth) == [0, 1, 2, 2, 1])
+        #expect(expanded[1].execution == nil)
+        let filtered = tree.sidebarEntries(.init(root: delivery, filter: .working))
+        #expect(filtered.map(\.title) == ["Sprint", "build"])
+        #expect(filtered.allSatisfy { $0.expanded == nil })
+        #expect(filtered.first?.execution == nil)
+        #expect(tree.agents(under: sprint).map(\.value.workId) == [sample.list.works[3].id, WorkId("working")])
+        #expect(tree.scopeParent(of: sample.list.works[3].id) == sprint)
+        #expect(!tree.scopeChoices(attended: [], including: nil).contains { $0.id == sprint })
+        let choices = tree.scopeChoices(attended: [], including: sprint)
+        #expect(choices.prefix(3).map(\.id) == [repo, delivery, sprint])
+        #expect(choices.prefix(3).map(\.depth) == [0, 1, 2])
+    }
+
+    @Test func lastChildEndingKeepsExistingScopeButRemovesDisclosureAndNewScopeAction() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            records[3]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+        }
+        let sprint = WorkId("intermediate")
+        let delivery = sample.list.works[2].id
+        try await withPalette(sample.snapshot) { window, _ in
+            let tree = window.store.projection
+            #expect(!tree.canScope(sprint))
+            let query = PortfolioQuery(root: delivery)
+            let sidebar = try #require(tree.sidebarEntries(query).first { $0.id == sprint })
+            let table = try #require(tree.portfolioRows(query).first { $0.id == sprint })
+            #expect(sidebar.expanded == nil && table.expanded == nil)
+            #expect(tree.resolvedScope(WorkId("missing"), at: .work(sprint)) == delivery)
+            window.setScope(sprint)
+            #expect(window.scope == sprint && window.sidebarEntries.isEmpty)
+            #expect(tree.windowTitle(for: window.scope) == "studio › delivery › Sprint")
+            let choices = tree.scopeChoices(attended: [], including: window.scope)
+            #expect(choices[2].id == sprint && choices[2].depth == 2)
+            #expect(window.windowActions(for: .work(sprint)).map(\.title) == ["Open in New Window"])
+            #expect(window.store.route(.init(place: .work(sprint))) === window)
+            #expect(window.scope == sprint && window.canvas == .work(sprint))
+        }
+    }
+
+    @Test func agentsUseOnlyTheStrongestLiveReportPerDescendant() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works
         let tree = sample.tree
-        let crew = tree.crew(of: works[1].id)
-        #expect(crew.map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
-        #expect(crew.map(\.value.status) == [.waiting, .stopped, .working])
-        #expect(crew.first { $0.value.failed }?.machine == "desk")
-        #expect(tree.crew(of: works[2].id).isEmpty)
-        #expect(tree.crew(of: WorkId("repo_offline")).isEmpty)
+        let agents = tree.agents(under: works[1].id)
+        #expect(agents.map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(agents.map(\.value.status) == [.waiting, .stopped, .working])
+        #expect(agents.first { $0.value.failed }?.machine == "desk")
+        #expect(tree.agents(under: WorkId("repo_offline")).isEmpty)
+        #expect(tree.agents(under: works[0].id).isEmpty)
     }
 
-    @Test func waveShowsItsOwnCheckpointEvenWhenItsChildrenAreIdle() throws {
+    @Test func parentShowsItsOwnCheckpointEvenWhenItsChildrenAreIdle() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works
         let wave = works[2].id
@@ -235,8 +293,8 @@ struct WorkScopeTests {
         #expect(row.activity.statusFacts.map(\.text) == ["1 waiting"])
         #expect(row.activity.statusFacts.first?.tone == .warning)
         #expect(tree.activity(in: wave).waiting == 0)
-        #expect(tree.crew(of: wave).isEmpty)
-        #expect(tree.crew(of: works[1].id).map(\.value.workId) == [wave])
+        #expect(tree.agents(under: wave).isEmpty)
+        #expect(tree.agents(under: works[1].id).map(\.value.workId) == [wave])
     }
 
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
@@ -321,7 +379,7 @@ struct WorkScopeTests {
             let task = try #require(tree.workID(for: workWindow.canvas))
             let wave = try #require(tree.scopeParent(of: task))
             let repo = try #require(tree.scopeParent(of: wave))
-            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isScope($0) })
+            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.canScope($0.id) })
             let target = try #require(tree.children(of: sibling.id).first)
             workWindow.setScope(wave)
             workWindow.navigate(to: .init(place: .work(target.id)))
@@ -333,16 +391,15 @@ struct WorkScopeTests {
 
     @Test func missingAndEndedScopesResolveWithoutRewritingVisits() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
-        var works = sample.list.works
+        let works = sample.list.works
         let visit = WorkVisit(canvas: .work(works[3].id), scope: works[2].id)
         let cold = WorkTreeProjection(works: [], machines: [:])
         #expect(cold.resolvedScope(visit.scope, at: visit.canvas) == nil)
-        let encoded = try JSONEncoder().encode(works[2])
-        var wave = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        wave["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
-        works[2] = try JSONDecoder().decode(Work.self, from: JSONSerialization.data(withJSONObject: wave))
-        let ended = WorkTreeProjection(works: works, machines: [:])
-        #expect(ended.resolvedScope(visit.scope, at: visit.canvas) == works[1].id)
+        let ended = try PortfolioFixture(largeCatalog: false) { records in
+            records[2]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+        }.tree
+        #expect(ended.resolvedScope(visit.scope, at: visit.canvas) == WorkId("intermediate"))
+        #expect(ended.resolvedScope(visit.scope, at: .work(WorkId("working"))) == works[1].id)
         #expect(sample.tree.resolvedScope(visit.scope, at: visit.canvas) == works[2].id)
     }
 

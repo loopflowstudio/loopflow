@@ -8,9 +8,9 @@ struct WorkCrewDrawer: View {
 
     var body: some View {
         let tree = window.store.projection
-        let crew = tree.crew(of: scope)
-        let activity = crew.reduce(into: WorkTreeProjection.Rollup()) { $0.include($1) }
-        CrewDrawer(crew, id: \.value.workId, facts: activity.statusFacts, expanded: $window.state.crewExpanded) { report in
+        let agents = tree.agents(under: scope)
+        let activity = agents.reduce(into: WorkTreeProjection.Rollup()) { $0.include($1) }
+        CrewDrawer(agents, id: \.value.workId, facts: activity.statusFacts, expanded: $window.state.crewExpanded) { report in
             let execution = report.value
             let place = ViewAddress.Place.work(execution.workId)
             return CrewRow(tree.title(for: place), mark: execution.statusMark, sentence: execution.sentence,

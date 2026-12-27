@@ -170,13 +170,15 @@ struct WorkOutlinerRegressionTests {
                 let row = try #require(store.projection.portfolioRows(source.portfolioQuery).firstIndex { $0.id == id })
                 return try #require(table.menu(for: mouse(.rightMouseDown, on: table, row: row)))
             }
+            let sprint = WorkId("intermediate")
+            #expect(try menu(for: sprint).item(withTitle: "Scope Window to “Sprint”") != nil)
             let taskMenu = try menu(for: task)
             try #require(taskMenu.items.compactMap { $0.isSeparatorItem ? nil : $0.title } == ["Attend", "Open in New Window"])
             source.toggleBranch(wave)
             flushLayout(window)
             taskMenu.performActionForItem(at: taskMenu.indexOfItem(withTitle: "Open in New Window"))
             let selected = store.sceneAppeared(try #require(opened.first)) { _ in }
-            #expect(selected.scope == wave && selected.canvas == .work(task))
+            #expect(selected.scope == sprint && selected.canvas == .work(task))
             #expect(selected.sidebarEntries.contains { $0.id == task })
             #expect(source.scope == nil && source.canvas == .portfolio)
 

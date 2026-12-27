@@ -89,11 +89,11 @@ extension WorkWindow {
     func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
         var actions: [(String, @MainActor () -> Void)] = [
             ("Open in New Window", { [store] in
-                let scope = store.projection.scopePath(for: place).first
+                let scope = store.projection.scopePath(for: place).first(where: store.projection.canScope)
                 store.newWindow(scope: scope, selecting: place)
             })
         ]
-        if case .work(let id) = place, let work = store.projection.work(id), store.projection.isScope(work) {
+        if case .work(let id) = place, let work = store.projection.work(id), store.projection.canScope(id) {
             actions.append(("Scope Window to “\(work.displayName)”", { self.setScope(id) }))
         }
         return actions

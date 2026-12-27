@@ -53,9 +53,9 @@ struct CompanionPatch: Sendable {
     }
 
     func side(of range: ReviewSelection) -> ReviewSelection.Side? {
-        switch range.source {
-        case .diff(.new, after) where range.path == path: .new
-        case .diff(.old, snapshot.baseCommit) where range.path == (file?.oldPath ?? path): .old
+        switch (range.side, range.revision) {
+        case (.new, after) where range.path == path: .new
+        case (.old, snapshot.baseCommit) where range.path == (file?.oldPath ?? path): .old
         default: nil
         }
     }

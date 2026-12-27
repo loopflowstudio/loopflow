@@ -8,6 +8,7 @@ import Loopflow
 public final class MobilePanelDeck {
     public enum HomePage { case waiting, work }
     public var homePage = HomePage.waiting
+    public var agentsOpen = false
 
     public enum Panel: Int {
         case list = -1, chat = 0, companion = 1

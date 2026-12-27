@@ -1,5 +1,6 @@
 import Foundation
 @testable import Loopflow
+@testable import LoopflowDesign
 import Testing
 @testable import LoopflowMobile
 
@@ -19,6 +20,21 @@ struct AgentCardTests {
         #expect(cards.map(\.machine) == [nil, nil, "Workshop", "unlabelled", "Workshop"])
     }
 
+    @Test func headingCountsEachTileOnceAndSeparatesFailuresFromOtherStops() throws {
+        let rows = try [
+            row(1, session: nil, machine: "local", status: .stopped),
+            row(2, session: "chat", machine: "remote"),
+            row(3, session: nil, machine: "remote", status: .stopped, failed: true),
+            row(4, session: nil, machine: "local", status: .waiting),
+            row(5, session: nil, machine: "local", status: .waiting),
+        ]
+        let cards = AgentCard.cards(for: rows, pairedMachine: "local", labels: [:])
+        let facts = AgentCard.statusFacts(for: cards)
+        #expect(facts.map(\.text) == ["2 waiting", "1 failed", "1 working", "1 stopped"])
+        #expect(facts.map(\.tone) == [.warning, .failure, nil, nil])
+        #expect(AgentCard.statusFacts(for: [cards[2]]).map(\.text) == ["1 failed"])
+    }
+
     @Test func ownerWinsSessionAndWorkspaceSelectionAcrossMachines() throws {
         let remote = try row(1, session: "s-remote", machine: "remote")
         let local = try row(1, session: "s-local", machine: "local")
@@ -28,10 +44,11 @@ struct AgentCardTests {
         #expect(work.workspace?.machine == "local")
     }
 
-    private func row(_ number: Int, session: String?, machine: String) throws -> MobileTaskRow {
+    private func row(_ number: Int, session: String?, machine: String,
+                     status: WorkExecutionStatus = .working, failed: Bool = false) throws -> MobileTaskRow {
         let sessions = session.map { #"[{"id":"\#($0)","title":"Chat","state":"detached","availability":null}]"# } ?? "[]"
         let workspace = #"{"id":"ws_0000000000000000000000000000000\#(number)","work_id":null,"repository":"repo_one","path":"/checkout","branch":"b","base_commit":"c","stack_parent_work_id":null,"stack_parent_branch":null,"pull_request":null,"landing":null,"ci_incident":null,"primary_run_id":null,"ended_at":null}"#
-        let execution = #"{"work_id":"task_\#(number)","attended":false,"auto":false,"status":"working","failed":false,"primary_run":null,"agent":null,"checkpoints":[],"workspaces":[\#(workspace)],"sessions":\#(sessions),"primary_session_id":null,"sentence":"Running."}"#
+        let execution = #"{"work_id":"task_\#(number)","attended":false,"auto":false,"status":"\#(status.rawValue)","failed":\#(failed),"primary_run":null,"agent":null,"checkpoints":[],"workspaces":[\#(workspace)],"sessions":\#(sessions),"primary_session_id":null,"sentence":"Running."}"#
         return MobileTaskRow(id: WorkId("task_\(number)"), title: "Task", placements: [
             .init(machine: machine, execution: try JSONDecoder().decode(WorkExecution.self, from: Data(execution.utf8))),
         ])

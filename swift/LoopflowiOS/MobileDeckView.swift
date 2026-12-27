@@ -50,6 +50,7 @@ struct MobileDeckView: View {
         }
         nonmutating set {
             feed.search = ""
+            deck.agentsOpen = false
             awaitingScope = false
             savedScope = newValue?.rawValue ?? ""
         }
@@ -171,14 +172,14 @@ struct MobileDeckView: View {
         let pinch = MobileAgentsPinch(admits: { view in
             deck.resting == .chat && !deck.isDragging
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
-        }, open: { show(scope: nil) })
+        }, open: showAgents)
         return ZStack {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
                 TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest,
-                                  showAgents: { show(scope: nil) },
+                                  showAgents: showAgents,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
                     .id(task.id)
@@ -193,7 +194,10 @@ struct MobileDeckView: View {
 
     private func workList(_ level: WorkId?) -> some View {
         TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,
-                     scope: level, active: deck.task?.id, stepIn: { scope = $0 })
+                     scope: level, active: deck.task?.id,
+                     agentsExpanded: Binding(get: { level == scope && deck.agentsOpen },
+                                             set: { deck.agentsOpen = $0 }),
+                     stepIn: { scope = $0 })
     }
 
     private var home: some View {
@@ -219,10 +223,10 @@ struct MobileDeckView: View {
         if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
                 Button("Agents") {
-                    if deck.resting == .list && deck.homePage == .work && scope == nil {
+                    if deck.resting == .list && deck.homePage == .work && scope == nil && deck.agentsOpen {
                         rest(.chat)
                     } else {
-                        show(scope: nil)
+                        showAgents()
                     }
                 }.keyboardShortcut("o")
                 Button("Previous panel") { step(-1) }.keyboardShortcut("[")
@@ -305,6 +309,11 @@ struct MobileDeckView: View {
                 feed.notices.post(Notice(error.localizedDescription, key: "work-link"))
             }
         }
+    }
+
+    private func showAgents() {
+        show(scope: nil)
+        deck.agentsOpen = true
     }
 
     private func show(scope: WorkId?) {

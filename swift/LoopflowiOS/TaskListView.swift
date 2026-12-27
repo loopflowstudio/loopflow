@@ -263,6 +263,7 @@ struct TaskListView: View {
     let open: (MobileTask) -> Void
     let scope: WorkId?
     let active: String?
+    @Binding var agentsExpanded: Bool
     let stepIn: (WorkId) -> Void
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
@@ -306,7 +307,7 @@ struct TaskListView: View {
             if !shown.agents.isEmpty {
                 AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
                                                   labels: feed.machineLabels),
-                           active: active, chats: feed.sessionChats, open: open)
+                           expanded: $agentsExpanded, active: active, chats: feed.sessionChats, open: open)
             }
             if !pending.isEmpty {
                 Section {

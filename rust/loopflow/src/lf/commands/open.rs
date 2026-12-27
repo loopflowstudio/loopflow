@@ -1166,7 +1166,7 @@ pub struct OpenSelection {
 
 #[derive(Debug, Clone, clap::Args)]
 #[command(
-    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the same overview as --scope for the selected repository or Wave."
+    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the same overview as --scope, using TARGET or the current checkout to select the scope."
 )]
 pub struct OpenArgs {
     #[command(flatten)]
@@ -1180,7 +1180,7 @@ pub struct OpenArgs {
     /// Reveal an existing conversation view; create nothing
     #[arg(long, conflicts_with_all = ["workspace", "available"])]
     pub focus: bool,
-    /// Open the selected repository or Wave overview
+    /// Open an overview for TARGET or the current checkout
     #[arg(long)]
     pub workspace: bool,
     /// Open every conversation available for you to work with
@@ -1189,7 +1189,7 @@ pub struct OpenArgs {
     /// Keep the host's current selection
     #[arg(long)]
     pub no_focus: bool,
-    /// Open a portfolio, repository or Wave overview from any directory
+    /// Open an overview by scope from any directory
     #[arg(long, value_name="all|repo|repo/wave", conflicts_with_all = ["here", "tab", "focus", "workspace", "available", "url", "session", "open_machine"])]
     pub scope: Option<String>,
 }

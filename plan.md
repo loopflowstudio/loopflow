@@ -20,7 +20,7 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
 | Noun | Disposition | Role |
 | --- | --- | --- |
 | `WorkFollows` (`{ work_id, kind }`) | **survives** | Single wire/domain type shared by `work.create.follows` and the new `PlanField::Follows(WorkFollows)` on `PlanRecordKind::Work`. No second follow-up sync record kind or wrapper type. |
-| `work_follow_ups` table | **survives** | Indexed backing store for `PlanField::Follows` (`idx_work_follow_ups_follows`, `ON DELETE CASCADE`, `store_revision_work_follow_ups_*` triggers). A `tasks.follows` column was tested and lost: it needs a new expression index for the reverse lookup and a planning-trigger `WHEN` entry, and buys nothing. The table gains `UNIQUE(work_id)` so the schema, not the writer, owns "a Work follows at most one Work". |
+| `work_follow_ups` table | **survives** | Indexed backing store for `PlanField::Follows` (`idx_work_follow_ups_follows`, `ON DELETE CASCADE`, `store_revision_work_follow_ups_*` triggers). A `tasks.follows` column was tested and lost: it needs a new expression index for the reverse lookup and a planning-trigger `WHEN` entry, and buys nothing. The writer replaces any other target in the same transaction. |
 | `FollowUp` (`work.review` row) | **survives** | Review projection joining `work_follow_ups` + `tasks`. Every synced Machine returns the same set; order within one landing stays local arrival order (`created_at` is not synced). |
 | `PublishedPullRequest` / `tasks.planning_pull_request` | **survives** | Synced PR summary on Work (`PlanField::PullRequest` / `WorkValue::TaskPullRequest`), extended in place with required-nullable `merged_at: Option<i64>` (Unix seconds; non-null only when `phase == Merged`). |
 | `LandedRow` / `LandedPr` | **survives** | Review projections (`work.review`, `work.review.pr`). Cursor ordering moves to `(is_open, rank, id) DESC` using synced `planning_pull_request.merged_at`; `landed_at` and `LandedPr.merged_at` prefer synced `merged_at` before local fallbacks. |
@@ -35,7 +35,7 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
   1. Backfills `$.merged_at` onto every non-null `tasks.planning_pull_request` row (`NULL` for non-merged or unknown, latest matching `pull_requests.merged_at` for merged rows).
   2. Advances `plan_changes` and queues `plan_unsent(..., 'pull_request')` only for tasks whose backfilled `merged_at` is non-null (never queuing `null`, so peers without local `pull_requests` rows cannot overwrite another Machine's known timestamp).
   3. Advances `plan_changes` and queues `plan_unsent(..., 'follows')` for existing `work_follow_ups` rows so pre-v6 Machine-local links sync on first v6 exchange.
-  4. Keeps the newest row per `work_id` in `work_follow_ups`, then `CREATE UNIQUE INDEX idx_work_follow_ups_work ON work_follow_ups(work_id)`.
+  4. Keeps the newest row per `work_id` in `work_follow_ups`.
   5. Sets `UPDATE plan_epoch SET protocol_version=6 WHERE singleton=1`.
 - `PLANNING_EPOCH_MIGRATIONS` entry `("work_follows_and_pr_merged_at", 6)` in `rust/loopflow-storage/src/migration_runner.rs`.
 - Frozen-page conversion in `migration_runner.rs` for the v5 → v6 boundary (a Rust step keyed on `migration_contains(migration, "work_follows_and_pr_merged_at")`, run after the SQL in the same transaction): for every readable non-null `plan_outgoing.page`, each `records[].fields[]` entry with `field == "pull_request"` whose value lacks `merged_at` gains `"merged_at": null`. Sequence and every other byte of meaning stay as frozen. No `check_pending_plan_sync` call and no new operator message for this boundary. An unreadable page is left untouched; it already fails `staged_upload` on v5.
@@ -46,7 +46,7 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
 ### Canonical records & invariants
 
 1. **`follows` on Work:**
-   - Canonical store: `work_follow_ups(work_id, follows_work_id, kind, created_at)`, at most one row per `work_id` by `idx_work_follow_ups_work`. The one writer is `INSERT ... ON CONFLICT(work_id) DO UPDATE SET follows_work_id=excluded.follows_work_id, kind=excluded.kind WHERE follows_work_id IS NOT excluded.follows_work_id OR kind IS NOT excluded.kind`.
+   - Canonical store: `work_follow_ups(work_id, follows_work_id, kind, created_at)`, with one target per Work maintained by the transactional writer.
    - Wire field: `PlanField::Follows(WorkFollows)` (`field: "follows"`, `kind: PlanRecordKind::Work`), omitted when absent (matching `PlanField::PullRequest`).
    - Dependency ordering & channel boundary: `work_records::reference` returns `Some(&link.work_id)` for `PlanField::Follows(link)`, so `push_record` orders the followed Work before its follow-up when present in the same repository, and `incoming_fields` rejects cross-repository targets (`owner_belongs_elsewhere`). Self-follow (`link.work_id.as_str() == id`) is rejected in both local creation and Hub/Spoke `apply_work`.
    - Local creation (`children.rs:promote_task_prepared`): writes through a shared helper that validates no self-follow and no cross-repository target, upserts `work_follow_ups`, and calls `plan_carriers::record_change(tx, "tasks", task_id, &["follows"], WriteOrigin::Local, false)` so both newly created and adopted-task follow-ups record `plan_changes` and `plan_unsent`.
@@ -133,16 +133,7 @@ Concretely, a two-Machine Hub exchange test proves end-to-end:
 
 ## Passes
 
-### Pass 1: Model, migration, Hub sync & upgrade safety (proves the core mechanism)
-- Update `rust/loopflow-model/src/plan.rs`: `PLAN_PROTOCOL_VERSION = 6`, `PublishedPullRequest.merged_at: Option<i64>` (`Option::deserialize`), `PlanField::Follows(WorkFollows)` (`"follows"`, `PlanRecordKind::Work`), and wire unit tests (including rejecting missing `merged_at`).
-- Create migration via `uv run python scripts/new_migration.py work_follows_and_pr_merged_at` and register `("work_follows_and_pr_merged_at", 6)` in `PLANNING_EPOCH_MIGRATIONS`.
-- Add the frozen-page conversion step to `rust/loopflow-storage/src/migration_runner.rs` (see Migration-only pieces); `check_pending_plan_sync` is unchanged.
-- Wire `Follows` and `PullRequest.merged_at` in `work/edit.rs`, `work_records.rs` (`read`, `reference`, `validate`, `apply_work`, monotonic `merged_at` preservation, tracker `queue_pr_link` dedup), `plan_carriers.rs` (bootstrap `preserve_follows` and `merged_at` preservation), `planning_write.rs` (tracker `queue_pr_link` dedup only), and `children.rs` (`promote_task_prepared` shared follow-up writer + `record_change`).
-- **Tests:**
-  - `loopflow-model` wire round-trip & missing-key rejection for `PublishedPullRequest` and `PlanField::Follows`.
-  - `plan_carriers` tests: cross-Machine sync of `follows` and `pull_request.merged_at`; bootstrap preserving local `follows` and local `merged_at`; invalid `merged_at` on `Open`/`Abandoned`, self-follow, and cross-repo `follows` refused; **lost-reply + same-field edit before retry** (spoke-newer and hub-newer) for both `follows` and `pull_request`.
-  - `migration_runner` & `frozen_upload_upgrade` tests: v5 → v6 backfill of `merged_at` (queuing non-null only) and existing `work_follow_ups`; a frozen v5 `pull_request` page upgrades with `merged_at: null` on its original sequence and converges both when the Hub lost the reply and saved a newer PR edit, and when the Hub never received it; and keeping existing `compatible_upgrade_keeps_the_frozen_sequence_and_value` green.
-  - `uv run python scripts/check_migrations.py`.
+Pass 1 built in b49eaeaec. Model, Hub exchange, bootstrap, retries, frozen v5 upgrades, epoch and migration checks passed. The migration checker rejected UNIQUE(work_id) as non-additive, so the transactional writer replaces other targets after upgrade deduplication. Pass 2 must replace the temporary merged_at: None in workspaces.rs with the stored time for merged PRs.
 
 ### Pass 2: PR settlement propagation & Review ordering/reads
 - Update `rust/loopflow-storage/src/sqlite/workspaces.rs`: make `published_pr` read `pull_requests.merged_at` itself and re-project after `settle_task_pr_merged_in` writes it (including late `Accepted` arrival on an already-settled PR).

@@ -102,22 +102,17 @@ uv run python scripts/test_ios.py
 
 ## Passes
 
-### Pass 1: Unify preorder, rollups, and live-agent slicing in `WorkScopes`
-Land the whole consolidation coherently (no dual-write or adapter split):
-1. Extend `swift/Loopflow/Models/WorkScopes.swift` with `WorkExecutionReading`, `WorkScopes.Node`, `preorder`/`indices` (built once in `init` with duplicate/cycle guards), `subtree(of:)`, `descendants(of:)`, `Reading`, `Rollup`, `Summary`, and `summarize(under:reading:)`.
-2. Update `swift/LoopflowMac/Work/WorkTreeProjection.swift` to typealias `Rollup = WorkScopes.Rollup<Report<WorkExecution>>`, conform `Report` to `WorkExecutionReading where Value == WorkExecution`, build `catalog` from `scopes.preorder`, replace `summarize(_:)`/`activeReports`/`agentRanges`/`activityCounts`/`subtree(_:)` with `scopes.summarize` + `collectWaiting(from:)` + `scopes.subtree(of:)`, and rename `strongestExecution` → `strongest` (updating `WorkPortfolioTests.swift`).
-3. Update `swift/LoopflowMobile/MobileTaskList.swift` to typealias `Rollup = WorkScopes.Rollup<WorkExecution>`, build `rows` from `scopes.subtree(of:)`, replace `order`/`activeIndices`/post-order loop with `scopes.summarize(under: repositories)`, and delegate `descendants(of:)`, `agents(under:applying:)`, and `parentRollup(_:)`. Simplify `MobileAgents.swift`'s `agentStatusFacts` to reduce into `WorkScopes.Rollup<WorkExecution>`.
+Pass 1 landed locally in cd8051d30. Boundary check and eight isolated Swift 6.1 tests passed, including the unchanged delegated-wait check and a temporary 3,000-Work refresh smoke test. Full suites and paired timings remain unverified.
 
 ### Pass 2: Verification on a macOS 26 / Swift 6.2 host
-0. Nothing in this change compiles on this host (Xcode 16.4, Swift 6.1.2). The benchmark is opt-in, prints numbers without asserting, and CI does not run it. So: record `proj_init` and `refresh` at the base commit `385d6b273` and at HEAD on the same macOS 26 host, three runs each, and put both tables in the PR. If no such host is reached, say so in the PR instead of claiming the bar.
-1. (Lands with Pass 1's code, not after it.) Expand `swift/LoopflowTests/WorkScopesTests.swift` to test `WorkScopes.summarize` directly and verify parity across: childless open repositories (with and without own live Run), ended parent with open live child, stale-machine aggregation, duplicate IDs and cycles, `personalRoot` exclusion, and repository-level Runs appearing only above the repository.
-2. Run `scripts/check_swift_multiplatform_boundaries.py`, focused Desktop/Mobile test suites, `LOOPFLOW_OUTLINER_BENCH=1` benchmark (confirming `proj_init` and `refresh` latency stay at or below baseline), and `scripts/test_ios.py` on a Swift 6.2 host / CI.
+0. The repository package requires a newer toolchain than this host (Xcode 16.4, Swift 6.1.2). The benchmark is opt-in, prints numbers without asserting, and CI does not run it. So: record `proj_init` and `refresh` at the base commit `385d6b273` and at HEAD on the same macOS 26 host, three runs each, and put both tables in the PR. If no such host is reached, say so in the PR instead of claiming the bar.
+1. Run focused Desktop/Mobile test suites, `LOOPFLOW_OUTLINER_BENCH=1` benchmark (confirming `proj_init` and `refresh` latency stay at or below baseline), and `scripts/test_ios.py` on a Swift 6.2 host / CI.
 
 ---
 
 ## Review targets
 
-Checkable once code exists (plan review, 2026-12-27; no code yet):
+Review against cd8051d30.
 
 1. `WorkTreeProjection.swift` and `MobileTaskList.swift` contain no tree traversal for rollups or agents: no `summarize(_:)`, `activeReports`, `agentRanges`, `activityCounts`, `subtree(_:)`, `order`, `activeIndices`, `descendantRange`, or post-order loop. One `Rollup` type; `strongestExecution` is gone.
 2. `chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops` passes unchanged: a delegated waiting Work with no visible stop counts in `rollups[wave].waiting` and not in `activity(in: wave).waiting`.

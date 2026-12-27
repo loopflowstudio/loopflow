@@ -21,3 +21,6 @@
 7. **`Activity` renamed `Reading`, and `summarize(roots:)` relabelled `under:`** to keep "activity" meaning the Desktop chip counts and "roots" meaning `scopes.roots`. Reversible naming.
 
 8. **Dropped the planned cycle guard in `preorder`.** Deduplicating IDs in `WorkScopes.init` already makes revisits impossible; a test proves termination.
+
+9. Kept sorting at the consumers. Mobile reorders after pending changes, and Desktop alone sorts reports directly. Mobile review checkpoints use the full subtree so they include the selected Work.
+10. SwiftPM rejected the 6.2 manifest on Swift 6.1.2. Used a temporary 6.1 package with the projection, tree, shared models, selected supporting declarations and fixture tests. This checks behavior only. No paired timings or iOS results.

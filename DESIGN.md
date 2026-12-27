@@ -2,7 +2,7 @@
 
 One design system for **Loopflow Desktop** (macOS 26), **Loopflow Mobile** (iOS 18), and the **Loopflow Website** (`website/static/style.css`; web editorial pages share the same voice, materials, and restraint without desktop pane geometry).
 
-Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow`, the controls in `TaskWorkflowControls.swift`, and `StatusMark(status:)`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
+Pure visual tokens, bundled fonts, 24 built-in themes, frame geometry, and controls live in `swift/LoopflowDesign/` (zero imports of `Loopflow`, `LoopflowMobile`, `GhosttyKit`, or `Sparkle`). Domain adapters (`TaskRow` and the controls in `TaskWorkflowControls.swift`) stay in `swift/Loopflow/Design/`. `DesignDisciplineTests.swift`, `DesignRatchetTests.swift`, `ChromaBudgetTests.swift`, `WorkPaletteTests.swift`, `WindowFrameInvariantTests.swift`, `scripts/check_swift_multiplatform_boundaries.py`, and `scripts/check_repo_rules.py` enforce token, contrast, chroma, ratchet, frame, and module-boundary hygiene.
 
 ## Framing a Desktop window
 
@@ -139,7 +139,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
-- **Status marks:** `StatusDot` (`6 pt` mark inside an `8 pt` slot: `.filled(WorkTone)` for Waiting/failed, `.hollow` `1.5 pt` neutral stroke for Working, `.muted` for non-failed Stopped, `.none` for Idle) and `StatusMark` (phrase plus optional dot). A standalone dot needs a name alongside it and an accessible status label.
+- **Status marks:** `StatusDot` draws a 6 pt mark inside an 8 pt slot. Waiting and failed runs use a filled dot, Working a hollow circle with a 1.5 pt neutral stroke, and Stopped a muted dot unless the run failed. Idle leaves the slot empty. A standalone dot needs a name alongside it and an accessible status label.
 
 ### Data (`swift/LoopflowDesign/Data/`)
 

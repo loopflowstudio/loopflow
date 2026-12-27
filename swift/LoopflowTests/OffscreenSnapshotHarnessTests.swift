@@ -182,7 +182,7 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "file-access", scene: .fileAccess,
                     viewports: [("per-folder", 760, 560), ("granted", 760, 560), ("binary", 760, 560)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
-                    viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+                    viewports: [("narrow", 520, 720), ("wide", 960, 720), ("terminal-prompt", 520, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
             Surface(group: "desktop", name: "switcher", scene: .picker, viewports: [("popover", 360, 520)]),
             Surface(group: "mobile", name: "switcher", scene: .picker, viewports: phoneViewport),
@@ -547,7 +547,7 @@ struct OffscreenSnapshotHarnessTests {
                                        settings: .constant(.init()))
             case .workArea:
                 WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
-            case .chat: try chat()
+            case .chat: try chat(terminalPrompt: viewport == "terminal-prompt")
             case .picker: try picker()
             case .settings:
                 SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
@@ -694,17 +694,21 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
-        private func chat() throws -> some View {
+        private func chat(terminalPrompt: Bool) throws -> some View {
             let model = SessionChatModel()
             model.apply(.available(Self.chatTranscript(running: true)))
             model.liveTail = Self.liveTail
+            let status = ProgramStatusRecords(seen: true, records: [
+                ProgramStatusReport(state: .blocked, id: nil, kind: .permission, progress: nil,
+                                    app: nil, title: nil, msg: "Allow the tests to run?")
+            ])
             let catalog = try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
             return SessionChatView(model: model, actions: SessionChatActions(
                 steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                loadEarlier: {}, loadMore: { _ in }, retry: {}, openTerminal: {}, openReference: { _ in },
                 modelSwitcher: (machine: "snapshot-machine", load: { _ in catalog },
                                 switchAgent: { _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot switch") })
-            ))
+            ), waitingInTerminal: terminalPrompt ? status.blockedPrompt : nil)
         }
 
         private func picker() throws -> some View {
@@ -776,7 +780,7 @@ struct OffscreenSnapshotHarnessTests {
                 TaskRow(id: "ready", title: "Keep the row's reason on a narrow phone, even when it is long",
                         identifier: "LOO-2", status: .execution(.waiting, sentence: nil))
                 TaskRow(id: "unavailable", title: "Open a Task another Machine owns", identifier: "LOO-3",
-                        status: .unavailable(["Its Machine is unreachable"]))
+                        status: .unavailable("Its Machine is unreachable"))
                 Divider()
                 StateView("No sessions yet", sentence: "Start a conversation to work through this Task.")
             }

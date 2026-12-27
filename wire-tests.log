@@ -1,0 +1,38 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-execution)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-harness)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 56s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-fe4fb2aebcede722)
+
+running 3 tests
+test server::schema::tests::the_checked_in_schema_is_what_describe_prints ... ok
+test server::service::tests::no_common_revision_names_the_side_to_update_then_closes ... ok
+test server::schema::tests::every_fixture_validates_against_its_definition ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 750 filtered out; finished in 7.34s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-8b71a5a4d2dc427d)
+
+running 1 test
+test machine::wire::tests::shared_server_fixtures_decode_and_round_trip_without_defaults ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2012 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-7037805153dce75c)
+
+running 1 test
+test contract::tests::contract_work_review_round_trips_and_requires_keys ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-c3d25faafa5543a4)
+
+running 1 test
+test migration_runner::frozen_upload_upgrade::frozen_publication_retries_on_its_sequence_then_ships_known_review_facts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 613 filtered out; finished in 13.47s
+

@@ -137,12 +137,7 @@ Pass 1 built in b49eaeaec. Model, Hub exchange, bootstrap, retries, frozen v5 up
 
 Pass 2 built in a04aa466c. Initial and late merge propagation, conflict preservation, replaced PR protection, v5 read tolerance, tracker links, two-spoke Review exchange and served CLI tests passed. SQLite pages before indexed local PR lookups. Pass 3 owns the remaining wire and fixture checks.
 
-### Pass 3: Server/CLI/Swift wire contract rev 41, fixtures & docs
-- Bump server protocol `REVISION = 41`, `MIN_REVISION = 41` in `rust/loopflow-execution/src/machine/wire.rs` and `swift/Loopflow/Services/ServerProtocol.swift`.
-- Add `public let mergedAt: UnixSeconds?` (required-nullable via `fields.decode(UnixSeconds?.self, forKey: .mergedAt)`) to `PublishedPullRequest` in `swift/Loopflow/Models/Contract/WorkReviewContract.swift`.
-- Update all pinned DTO fixtures and server schema (`contract_work_review.json`, `roadmap_snapshot.json`, `closed_task_page.json`, `task_lifecycle.json`, `task_delivery_rows.json`, `task_condition_states.json`, `server/{hello,status,welcome,plan_apply,plan_changes,plan_replica}.json`, `server_schema.json`) and any Rust/Swift test call sites constructing `PublishedPullRequest`.
-- Verify the docs edited in `write-docs` (`docs/work.md`, `docs/surfaces.md`, `docs/lf-reference.md`, `docs/server.md`, `docs/view-ontology.md`, `docs/dev/reference.md`, `docs/dev/planning.md`, `release/unreleased/work-review.md`, `release/unreleased/work-follows-and-pr-merged-at.md`) still match the final implementation.
-- **Verification:** Run focused Rust tests (`loopflow-model`, `loopflow-storage`, `loopflow-execution`, `loopflow` `served_reads`/`dto_fixtures`/`transport_tests`), headless Swift contract/protocol tests (`swift test --package-path swift --filter ContractFixtureTests` and `ServerProtocolTests`), `scripts/check_migrations.py`, `scripts/check_architecture.py`, and `scripts/check_repo_rules.py`.
+Pass 3 built in ded7f087a and dea043777. Revision 41, Swift contract, fixtures, schema and docs complete. Fourteen focused Rust tests, migration, architecture, repo rules and two isolated Swift Review tests passed. CI owns full Swift 6.2 contract/protocol checks (local 6.1) and transport coverage. CLI fixtures run under --test integration dto_fixtures::.
 
 ## Deferred findings
 

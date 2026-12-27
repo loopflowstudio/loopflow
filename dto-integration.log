@@ -1,0 +1,18 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.44s
+     Running tests/integration.rs (target/debug/deps/integration-e276cb0fe15b1900)
+
+running 8 tests
+test dto_fixtures::task_detail_requires_where_it_runs_and_whose_reading_it_is ... ok
+test dto_fixtures::task_detail_says_each_fact_once ... ok
+test dto_fixtures::task_status_preserves_canonical_work_and_tracker_state ... ok
+test dto_fixtures::closed_task_pages_round_trip_plan_rows_and_their_continuation ... ok
+test dto_fixtures::roadmap_requires_lifecycle_and_working_group ... ok
+test dto_fixtures::roadmap_round_trips_and_keeps_workspace_facts ... ok
+test dto_fixtures::composed_lifecycle_hides_the_run_but_retains_carrier_history ... ok
+test dto_fixtures::task_delivery_preserves_execution_and_due_unstarted_tasks ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 671 filtered out; finished in 0.02s
+

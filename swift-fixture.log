@@ -1,0 +1,27 @@
+Building for debugging...
+[0/6] /Users/jack/.lf/workspaces/loopflow-306e2db2/988dc2-sync-work-follow/.lf/scratch/ReviewChecks/.build/arm64-apple-macosx/debug/ReviewChecksPackageTests.derived/runner.swift
+[0/6] Write sources
+[3/6] Write swift-version--58304C5D6DBC2206.txt
+[5/8] Emitting module ReviewChecks
+[6/8] Compiling ReviewChecks Review.swift
+[7/10] Emitting module ReviewChecksPackageTests
+[8/10] Compiling ReviewChecksPackageTests runner.swift
+[8/10] Write Objects.LinkFileList
+[9/10] Linking ReviewChecksPackageTests
+Build complete! (12.67s)
+Test Suite 'Selected tests' started at 2026-12-27 03:19:02.382.
+Test Suite 'ReviewChecksPackageTests.xctest' started at 2026-12-27 03:19:02.385.
+Test Suite 'ReviewChecksPackageTests.xctest' passed at 2026-12-27 03:19:02.385.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 03:19:02.385.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.003) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 124.4
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite ContractFixtureTests started.
+􀟈  Test workReviewKeepsLandingsWithoutLocalDetail() started.
+􀟈  Test publishedPRPreservesUnknownMergeTime() started.
+􁁛  Test publishedPRPreservesUnknownMergeTime() passed after 0.024 seconds.
+􁁛  Test workReviewKeepsLandingsWithoutLocalDetail() passed after 0.049 seconds.
+􁁛  Suite ContractFixtureTests passed after 0.049 seconds.
+􁁛  Test run with 2 tests passed after 0.049 seconds.

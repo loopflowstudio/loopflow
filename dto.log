@@ -1,0 +1,21 @@
+error: no test target named `dto_fixtures` in `loopflow` package
+help: available test targets:
+    agent_tests
+    codex_live_smoke
+    discovery_tests
+    global_commands
+    golden_prompt
+    integration
+    one_machine_tests
+    planning_reconnect_tests
+    process_ownership_tests
+    served_reads
+    session_launch_contract
+    session_lifecycle_tests
+    step4_single_writer_e2e
+    task_pr_authority_tests
+    task_pr_range_tests
+    task_remote_tests
+    test_environment_tests
+    transport_tests
+    work_admission_vertical_slice

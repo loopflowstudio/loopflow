@@ -1,0 +1,14 @@
+Architecture map coverage
+  PASS  public API: 21/21
+  PASS  process boundary: 5/5
+  PASS  SQLite owner/mirror: 142/142
+  PASS  read projection: 8/8
+  PASS  provider edge: 7/7
+  PASS  subprocess edge: 33/33
+  PASS  compatibility seam: 1/1
+  PASS  ops/work seam: 1 files scanned (forbids git/, linear/)
+  PASS  ops/workspace seam: 1 files scanned (forbids linear/)
+  PASS  ops/run seam: 5 files scanned (forbids linear/)
+
+Unexplained architecture drift:
+- Workspace SQL writes pull_requests outside its storage module at rust/loopflow-storage/src/frozen_upload_upgrade.rs:429

@@ -8,7 +8,9 @@ When a registered checkout is moved or deleted and something else occupies its s
 - `machine.state` reports `standing: "checkout_missing"`, scans `repo_root` to fill `found_at` and `" Found at …."`, stays reactive under `observe::Cache`, and spawns no `git`.
 - `portfolio.set` `remove` forgets the registration (folder or manual mode, never creating `portfolio:`) and drops any explicit `portfolio.paths` entry, instead of refusing it as a live checkout or folding a linked worktree at that path onto another repository.
 - Not evidence of absence: a saved path that cannot be resolved (symlink loop) or whose `.git` marker cannot be stat'ed keeps `standing: "current"` with `"Checkout unreadable at <path>."`, and `remove` returns the I/O error.
-- Unreadable contents *inside* an existing `.git` follow launch: Git cannot read it, `require_checkout` already refuses it as `checkout_missing`, so standing and `remove` say missing too (see `## Deferred findings` d1).
+- Unreadable contents *inside* an existing `.git` follow launch: Git cannot read it, `require_checkout` already refuses it as `checkout_missing`, so standing and `remove` say missing too (see `Concept review (built, pass 1): advance. Domain and code agree on one `live_checkout`; acceptance command rerun, 28 passed. No review targets raised.
+
+## Deferred findings` d1).
 
 **Headless acceptance check** (cargo filters are substrings; pass several after `--`):
 ```bash
@@ -83,4 +85,6 @@ For `ship-review`; none blocks this outcome.
 - **d1 — unreadable `.git` contents read as missing (challenged constraint).** The earlier draft made `git::locate` propagate non-`InvalidData` I/O errors so such a checkout reads `"Checkout unreadable"`. Passed over: it changes the error every `main_repo_root` / `git_common_dir` / `is_path_tracked` caller sees to serve a case with no observed instance, and launch already calls it `checkout_missing`. A real instance would be a Machine whose checkouts sit in a macOS privacy-protected folder (Documents, Desktop) the daemon may stat but not read — unverified. If one appears, fix launch and standing together. *Separate outcome, small.*
 - **d2 — a live checkout is not checked for identity.** A different repository cloned at the saved path reads `Current`, and registration is path-keyed, so it inherits the old repository's ID. `found_at` already matches by Git locator; standing does not. *Separate outcome; touches registration, not just reads.*
 - **d3 — `location::git_locator` keeps its own main-checkout test** (`canonicalize() == root`, `.git` dir or gitfile + `discover`). It could ask `live_checkout`. *Separate cleanup.*
+- **d5 (note) — `Remove` no longer folds a sent linked-worktree path onto its live main checkout.** It answers `"No checkout registered at …"` instead of dropping that repository's explicit membership. Desktop sends the saved main path and there is no CLI sender.
+- **d6 (note) — `Remove` reads `live_checkout` before taking the config lock**, and `main_repo_root(..).ok()` turns any Git failure into "not live", so a racing or unreadable checkout is forgotten rather than refused. Recoverable through Locate / `relocate`; same family as d1.
 - **d4 (note) — `main_repo_root`'s ask-Git branch calls `git_stdout` outside `observe`.** Reachable from `machine.state` only for the rare layouts listed in the spawn budget. Pre-existing for launch.

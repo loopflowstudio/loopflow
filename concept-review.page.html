@@ -1,138 +1,114 @@
 <h1>Concept review: what counts as a checkout at a saved path</h1>
 <p>Area: repository registrations on one Machine — a laptop with checkouts under <code>~/src</code>, where
 <code>~/src/payments</code> was moved to <code>~/src/payments-api</code> and something else now sits at the old
-path. Plan review; no code exists on this branch yet. <code>.lf/scratch/plan.md</code> has been rewritten to match
-this page.</p>
+path. Built review of <code data-no-check>1b1bf3b21</code> against <code>origin/main</code>. Decision:
+<strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+  <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   <tr>
     <td>A registration is <em>live</em> when a main Git checkout stands at its saved path</td>
-    <td>Three answers: launch asks Git (<code>location::live_checkout</code>); <code>machine.state</code> and
-      <code>remove</code> ask only whether the path exists</td>
-    <td><strong>Mismatch.</strong> The Task's whole subject.</td>
+    <td>One owner, <code>location::live_checkout(&amp;Path) -&gt; io::Result&lt;Option&lt;CanonicalRepo&gt;&gt;</code>.
+      Launch (<code>registered_checkout</code>, <code>checkout_of</code>, <code>prepare_arrival</code>,
+      <code>session/primary.rs</code>), <code>checkout_standing</code> and <code>Remove</code> all call it.</td>
+    <td><strong>Matches.</strong> No path-exists test is left in standing or <code>Remove</code>.</td>
   </tr>
   <tr>
     <td>Missing checkout → Reconnect, Locate or Remove</td>
-    <td><code>RegistrationStanding::CheckoutMissing</code>, <code>found_at</code>, Desktop row actions</td>
-    <td>Matches. Nothing to add on the wire or in Swift.</td>
+    <td><code>RegistrationStanding::CheckoutMissing</code>, <code>found_at</code>, Desktop row actions; no wire,
+      schema or Swift change</td>
+    <td>Matches. An occupied path now reaches the same row and the same <code>repo_root</code> scan.</td>
   </tr>
   <tr>
     <td>Remove: stop listing a live checkout, or forget a missing one</td>
-    <td>One <code>PortfolioCommand::Remove</code>; the effect is picked by the path-exists test, after folding the
-      path onto its repository's main checkout</td>
-    <td>Command is fine. Its switch is the wrong predicate, and the fold retargets a forgotten path onto a
-      different repository.</td>
+    <td>One <code>PortfolioCommand::Remove</code>; the effect is picked by <code>live_checkout</code> on the path as
+      sent, with no fold onto another repository's main checkout</td>
+    <td>Matches. The occupant (including a linked worktree) is left alone.</td>
   </tr>
   <tr>
     <td>Unreadable is not missing</td>
-    <td><code>checkout_standing</code>: an unresolvable path stays <code>Current</code>, "Checkout unreadable"</td>
-    <td>Matches; kept.</td>
+    <td>Unresolvable path or un-stat-able <code>.git</code> marker → <code>Current</code>, "Checkout unreadable";
+      <code>Remove</code> returns the I/O error</td>
+    <td>Matches at the marker. Unreadable contents <em>inside</em> <code>.git</code> read as missing, as launch
+      already did (d1).</td>
   </tr>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded in <code>plan.md</code>; this is the first pass and nothing is built.</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. The outcome's own checks hold:</p>
+<table>
+  <tr><th>Behavior</th><th>Evidence</th><th></th></tr>
+  <tr><td>Empty dir, file, incomplete <code>.git</code>, enclosing-repo subdirectory, linked worktree are not live; a
+    symlink to a main checkout is; a symlink loop errors; no <code>git</code> spawn</td>
+    <td><code>location::tests::live_checkout_requires_a_main_checkout_at_the_resolved_path</code></td><td>met</td></tr>
+  <tr><td><code>machine.state</code> says <code>checkout_missing</code> with <code>found_at</code> for an occupied path
+    (empty dir and linked worktree, folder and manual mode), zero spawns, then <code>Relocate</code> succeeds</td>
+    <td><code>portfolio::tests::reconnect_uses_the_reported_path_and_preserves_the_selected_identity</code></td><td>met</td></tr>
+  <tr><td>Standing reacts when <code>.git</code> is deleted and recreated under <code>observe::Cache</code></td>
+    <td><code>machine_state::tests::registration_observes_manual_membership_and_symlink_changes</code></td><td>met</td></tr>
+  <tr><td><code>Remove</code> forgets the registration in both modes, never creates <code>portfolio:</code>, leaves the
+    occupant intact, and returns the I/O error for an unreadable marker</td>
+    <td><code>portfolio::tests::remove_forgets_only_the_saved_registration_and_leaves_its_occupant_intact</code></td><td>met</td></tr>
+  <tr><td>Launch refuses and recovers with a folder at the old path</td>
+    <td><code>machine_commands.rs::checkout_missing_refuses_before_launch_and_recovers_after_relocation</code>
+      (reported passing in pass 1; not rerun here — left to CI)</td><td>deferred to CI</td></tr>
+</table>
+<p>Rerun in this review: the plan's acceptance command, 28 passed, 0 failed.</p>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The earlier draft fixed the split by adding nouns: <code>observed_checkout</code>,
-<code>observed_checkout_at</code>, a kept <code>live_checkout</code> wrapper, an extracted
-<code>git::has_git_env</code>, and a changed error contract in <code>git::locate</code> (about 50 callers through
-<code>main_repo_root</code>, <code>git_common_dir</code>, <code>is_path_tracked</code>). The domain has one
-question. The recommendation is one function, widened in place, and no edit under <code>git/</code>.</p>
-
+<h2>Biggest mismatch, as resolved</h2>
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Today — three predicates</strong></p>
-    <lf-file path="rust/loopflow-execution/src/repository/location.rs" lines="173-177"></lf-file>
-    <lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="212-222"></lf-file>
-    <lf-file path="rust/loopflow-execution/src/portfolio.rs" lines="347-362"></lf-file>
+    <p><strong>origin/main — three predicates</strong></p>
+    <lf-file path="rust/loopflow-execution/src/repository/location.rs" lines="173-177" rev="base"></lf-file>
+    <p>Standing and <code>Remove</code> asked only whether the path resolved.</p>
   </div>
   <div slot="after">
-    <p><strong>Proposed — one predicate (not yet written)</strong></p>
-<pre><code>// repository/location.rs
-pub(crate) fn live_checkout(path: &amp;Path) -&gt; io::Result&lt;Option&lt;CanonicalRepo&gt;&gt; {
-    let Some(canonical) = observe::try_canonicalize(path)? else { return Ok(None) };
-    // Every main checkout has a `.git` entry at its root.
-    // Failing to stat it proves nothing.
-    if observe::try_file_type(&amp;canonical.join(".git"))?.is_none() { return Ok(None) }
-    // Git also discovers enclosing repositories and linked worktrees.
-    Ok(crate::git::worktrees::main_repo_root(&amp;canonical).ok()
-        .filter(|root| *root == canonical)
-        .map(CanonicalRepo::from_canonical_path))
-}
-
-// ops/machine_state.rs — last arm of checkout_standing
-Ok(Some(_)) =&gt; match location::live_checkout(raw) {
-    Ok(Some(_)) =&gt; (Current, format!("Checkout at {path}.")),
-    Ok(None)    =&gt; (CheckoutMissing, location::missing_sentence(path)),
-    Err(_)      =&gt; (Current, format!("Checkout unreadable at {path}.")),
-},
-
-// portfolio.rs — Remove
-let live = location::live_checkout(&amp;sent)?;   // sent: the path as given
-// live.is_none(): forget the registration; live.is_some(): today's guard</code></pre>
+    <p><strong>HEAD — one predicate, three callers</strong></p>
+    <lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="173-187"></lf-diff>
+    <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="218-226"></lf-diff>
+    <lf-diff path="rust/loopflow-execution/src/portfolio.rs" lines="347-372"></lf-diff>
   </div>
 </lf-component>
-
-<p>What someone sees after the change: the Repositories row for <code>~/src/payments</code> reads
-"Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api." with Reconnect, Locate and
-Remove, even though Finder shows a folder at the old path. Remove forgets the registration and leaves that folder
-alone.</p>
+<p>No remaining mismatch meets the bar for another pass. The noun inventory in <code>plan.md</code> matches HEAD:
+no <code>observed_checkout</code>, no <code>git::has_git_env</code>, nothing edited under <code>git/</code>.</p>
 
 <h2>Findings</h2>
+<p>All are deferred to <code>ship-review</code>; none blocks the outcome.</p>
 
-<lf-component name="decision" id="f1" title="One predicate, one name" recommendation="Fix here">
-  <p><em>This work — applied to plan.md.</em> <code>live_checkout</code> is widened to
-  <code>io::Result&lt;Option&lt;CanonicalRepo&gt;&gt;</code> and takes a <code>&amp;Path</code>. The
-  <code>_at</code> variant existed to skip a second canonicalization; that fact is cached by <code>observe</code>.
-  Launch call sites keep "unproven is not launchable" with <code>.ok().flatten()</code>.</p>
+<lf-component name="decision" id="d1" title="Unreadable .git contents read as missing" recommendation="File Task">
+  <p><em>Separate outcome, small; challenged constraint.</em> Standing and <code>Remove</code> follow launch.
+  One sharper edge now exists: because <code>main_repo_root(..).ok()</code> turns any Git failure into "not live",
+  <code>Remove</code> on such a row forgets the registration. That only sets <code>removed_at</code>; Locate or
+  <code>relocate</code> restores it. No observed instance.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Leave git::locate and its error contract alone" recommendation="Fix here">
-  <p><em>This work — applied to plan.md; challenges a constraint in the earlier draft.</em> The draft made
-  <code>locate</code> propagate I/O errors so a checkout with unreadable <code>.git</code> contents would read
-  "Checkout unreadable". No such case has been observed, launch already calls it <code>checkout_missing</code>, and
-  the change alters the error seen by every <code>main_repo_root</code> caller. The plan now keeps two cheap
-  conservative cases — a path that will not resolve, and a <code>.git</code> marker that cannot be stat'ed — and
-  lets unreadable contents follow launch. Reversible: Remove only sets <code>removed_at</code>, and Locate restores
-  it. Recorded as deferred finding d1 with the one plausible real case (a checkout in a macOS privacy-protected
-  folder), which is unverified.</p>
+<lf-component name="decision" id="d2" title="A live checkout is never checked for identity" recommendation="File Task">
+  <p><em>Separate outcome; touches registration.</em> A different repository cloned at the saved path reads
+  <code>Current</code> and inherits the old ID. <code>found_at</code> matches by Git locator; standing does not.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Remove targets the saved path as sent" recommendation="Fix here">
-  <p><em>This work — already the plan's direction; confirmed.</em> Every caller of <code>Remove</code> sends the
-  registration's own path (Desktop: <code>submit(.remove(path: report.value.path))</code>; server and command
-  tests likewise). No caller relies on a linked-worktree path folding to its main checkout, so the fold leaves
-  <code>Remove</code> and stays in <code>Selection::remove</code> for saved entries. The registration is tried
-  under the sent spelling first, then its canonical form.</p>
+<lf-component name="decision" id="d3" title="git_locator keeps its own main-checkout test" recommendation="Drop">
+  <p><em>Separate cleanup.</em> It could ask <code>live_checkout</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The acceptance command matched nothing" recommendation="Fix here">
-  <p><em>This work — applied to plan.md.</em> Cargo test filters are substrings, so
-  <code>'a::|b::'</code> selects zero tests and passes. The plan now passes the modules as separate filters after
-  <code>--</code>.</p>
+<lf-component name="decision" id="d5" title="Remove no longer folds a sent linked-worktree path onto its live main checkout" recommendation="Drop">
+  <p><em>Note.</em> Sending a linked worktree of a live, explicitly added repository used to drop that repository's
+  membership; it now answers "No checkout registered at …". Desktop sends
+  <code>report.value.path</code> (the saved main path) and there is no CLI sender, so nothing real hits this. The
+  new refusal is the safer reading.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="Say what missing means where the docs define it" recommendation="Fix here">
-  <p><em>This work — one sentence each in docs/server.md and docs/troubleshooting.md.</em> "Checkout missing at
-  &lt;path&gt;" beside a folder that visibly exists needs its definition: no main Git checkout at the saved path,
-  whether the path is gone or occupied. The sentence itself stays, so no wire or fixture change.</p>
+<lf-component name="decision" id="d6" title="Remove reads liveness before taking the config lock" recommendation="Drop">
+  <p><em>Note, speculative.</em> A checkout appearing at the path between the read and the edit would be forgotten
+  rather than refused. Recoverable the same way as d1.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="A live checkout is never checked for identity" recommendation="File Task">
-  <p><em>Separate outcome; touches registration writes, medium.</em> If a different repository is cloned at the
-  saved path, standing reads <code>Current</code> and, because registration is keyed by path, that clone inherits
-  the old repository's ID. <code>found_at</code> matches by Git locator; standing does not. Deferred as d2.</p>
-</lf-component>
-
-<lf-component name="decision" id="f7" title="git_locator keeps a fourth copy of the test" recommendation="Drop">
-  <p><em>Note; small separate cleanup.</em> <code>location::git_locator</code> decides "main checkout at its
-  canonical spelling" by hand. It could ask <code>live_checkout</code> once that returns the canonical repo.
-  Deferred as d3.</p>
+<lf-component name="decision" id="d4" title="main_repo_root's ask-Git branch runs outside observe" recommendation="Drop">
+  <p><em>Note; pre-existing for launch.</em> Reachable from <code>machine.state</code> only for reftable, bare-repo
+  worktrees, non-UTF-8 gitfiles, unreadable <code>.git</code> contents or <code>GIT_*</code> overrides.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. The symlink choice (a symlink to a live main checkout is <code>Current</code> and
-launchable) and the two assumptions above are in <code>.lf/scratch/questions.md</code>.</p>
+<p>None. Nothing here is irreversible: no schema, wire or protocol change, and <code>remove</code> stays
+recoverable.</p>

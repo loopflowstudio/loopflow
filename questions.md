@@ -6,3 +6,4 @@
 - **Unreadable contents inside an existing `.git` (concept review):** standing and `Remove` follow launch and call it missing; `git::locate` keeps its error contract and `rust/loopflow-execution/src/git/` is not edited. A saved path that cannot be resolved, or whose `.git` marker cannot be stat'ed, still reads `"Checkout unreadable"`.
   - *Passed over:* propagating I/O errors out of `git::locate` (changes ~50 callers' errors for a case nobody has reported). Plan `## Deferred findings` d1.
 - **One predicate name:** `location::live_checkout` is widened rather than joined by `observed_checkout` / `observed_checkout_at`; no `git::has_git_env`.
+- Compress pass supersedes the earlier path-resolution choice. Standing and Remove already need the canonical path for membership. Pass that path into the shared Git check and resolve stored strings once at launch.

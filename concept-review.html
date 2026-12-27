@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Concept review: what counts as a checkout at a saved path</title>
 <style>
-/* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
+/* Default review page theme tokens (light and dark).
+ * Override per repository in `.lf/theme.css` (CSS custom properties only). */
 :root {
   --lf-bg: #faf8f5;
   --lf-surface: #fffdf9;
@@ -1079,142 +1080,173 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <h1>Concept review: what counts as a checkout at a saved path</h1>
 <p>Area: repository registrations on one Machine — a laptop with checkouts under <code>~/src</code>, where
 <code>~/src/payments</code> was moved to <code>~/src/payments-api</code> and something else now sits at the old
-path. Plan review; no code exists on this branch yet. <code>.lf/scratch/plan.md</code> has been rewritten to match
-this page.</p>
+path. Built review of <code data-no-check>1b1bf3b21</code> against <code>origin/main</code>. Decision:
+<strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
+  <tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
   <tr>
     <td>A registration is <em>live</em> when a main Git checkout stands at its saved path</td>
-    <td>Three answers: launch asks Git (<code>location::live_checkout</code>); <code>machine.state</code> and
-      <code>remove</code> ask only whether the path exists</td>
-    <td><strong>Mismatch.</strong> The Task's whole subject.</td>
+    <td>One owner, <code>location::live_checkout(&amp;Path) -&gt; io::Result&lt;Option&lt;CanonicalRepo&gt;&gt;</code>.
+      Launch (<code>registered_checkout</code>, <code>checkout_of</code>, <code>prepare_arrival</code>,
+      <code>session/primary.rs</code>), <code>checkout_standing</code> and <code>Remove</code> all call it.</td>
+    <td><strong>Matches.</strong> No path-exists test is left in standing or <code>Remove</code>.</td>
   </tr>
   <tr>
     <td>Missing checkout → Reconnect, Locate or Remove</td>
-    <td><code>RegistrationStanding::CheckoutMissing</code>, <code>found_at</code>, Desktop row actions</td>
-    <td>Matches. Nothing to add on the wire or in Swift.</td>
+    <td><code>RegistrationStanding::CheckoutMissing</code>, <code>found_at</code>, Desktop row actions; no wire,
+      schema or Swift change</td>
+    <td>Matches. An occupied path now reaches the same row and the same <code>repo_root</code> scan.</td>
   </tr>
   <tr>
     <td>Remove: stop listing a live checkout, or forget a missing one</td>
-    <td>One <code>PortfolioCommand::Remove</code>; the effect is picked by the path-exists test, after folding the
-      path onto its repository's main checkout</td>
-    <td>Command is fine. Its switch is the wrong predicate, and the fold retargets a forgotten path onto a
-      different repository.</td>
+    <td>One <code>PortfolioCommand::Remove</code>; the effect is picked by <code>live_checkout</code> on the path as
+      sent, with no fold onto another repository's main checkout</td>
+    <td>Matches. The occupant (including a linked worktree) is left alone.</td>
   </tr>
   <tr>
     <td>Unreadable is not missing</td>
-    <td><code>checkout_standing</code>: an unresolvable path stays <code>Current</code>, "Checkout unreadable"</td>
-    <td>Matches; kept.</td>
+    <td>Unresolvable path or un-stat-able <code>.git</code> marker → <code>Current</code>, "Checkout unreadable";
+      <code>Remove</code> returns the I/O error</td>
+    <td>Matches at the marker. Unreadable contents <em>inside</em> <code>.git</code> read as missing, as launch
+      already did (d1).</td>
   </tr>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded in <code>plan.md</code>; this is the first pass and nothing is built.</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. The outcome's own checks hold:</p>
+<table>
+  <tr><th>Behavior</th><th>Evidence</th><th></th></tr>
+  <tr><td>Empty dir, file, incomplete <code>.git</code>, enclosing-repo subdirectory, linked worktree are not live; a
+    symlink to a main checkout is; a symlink loop errors; no <code>git</code> spawn</td>
+    <td><code>location::tests::live_checkout_requires_a_main_checkout_at_the_resolved_path</code></td><td>met</td></tr>
+  <tr><td><code>machine.state</code> says <code>checkout_missing</code> with <code>found_at</code> for an occupied path
+    (empty dir and linked worktree, folder and manual mode), zero spawns, then <code>Relocate</code> succeeds</td>
+    <td><code>portfolio::tests::reconnect_uses_the_reported_path_and_preserves_the_selected_identity</code></td><td>met</td></tr>
+  <tr><td>Standing reacts when <code>.git</code> is deleted and recreated under <code>observe::Cache</code></td>
+    <td><code>machine_state::tests::registration_observes_manual_membership_and_symlink_changes</code></td><td>met</td></tr>
+  <tr><td><code>Remove</code> forgets the registration in both modes, never creates <code>portfolio:</code>, leaves the
+    occupant intact, and returns the I/O error for an unreadable marker</td>
+    <td><code>portfolio::tests::remove_forgets_only_the_saved_registration_and_leaves_its_occupant_intact</code></td><td>met</td></tr>
+  <tr><td>Launch refuses and recovers with a folder at the old path</td>
+    <td><code>machine_commands.rs::checkout_missing_refuses_before_launch_and_recovers_after_relocation</code>
+      (reported passing in pass 1; not rerun here — left to CI)</td><td>deferred to CI</td></tr>
+</table>
+<p>Rerun in this review: the plan's acceptance command, 28 passed, 0 failed.</p>
 
-<h2>Biggest mismatch and recommendation</h2>
-<p>The earlier draft fixed the split by adding nouns: <code>observed_checkout</code>,
-<code>observed_checkout_at</code>, a kept <code>live_checkout</code> wrapper, an extracted
-<code>git::has_git_env</code>, and a changed error contract in <code>git::locate</code> (about 50 callers through
-<code>main_repo_root</code>, <code>git_common_dir</code>, <code>is_path_tracked</code>). The domain has one
-question. The recommendation is one function, widened in place, and no edit under <code>git/</code>.</p>
-
+<h2>Biggest mismatch, as resolved</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Today — three predicates</strong></p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:173-177</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>fn live_checkout(path: &amp;str) -&gt; Option&lt;CanonicalRepo&gt; {</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>    // Git also discovers enclosing repositories and linked worktrees.</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>    let root = crate::git::worktrees::main_repo_root(Path::new(path)).ok()?;</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>    (root == Path::new(path)).then(|| CanonicalRepo::from_canonical_path(root))</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
+    <p><strong>origin/main — three predicates</strong></p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:173-177 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>fn live_checkout(path: &amp;str) -&gt; Option&lt;CanonicalRepo&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>    // Git also discovers enclosing repositories and linked worktrees.</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>    let root = crate::git::worktrees::main_repo_root(Path::new(path)).ok()?;</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>    (root == Path::new(path)).then(|| CanonicalRepo::from_canonical_path(root))</td></tr>
+<tr class="lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-single">177</td><td>}</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:212-222</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>    match resolved {</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        Ok(None) if temp_roots.contains(raw) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>            (Temporary, format!(&quot;Temporary checkout at {path} is gone.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        Ok(None) =&gt; (CheckoutMissing, location::missing_sentence(path)),</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>        Err(_) =&gt; (Current, format!(&quot;Checkout unreadable at {path}.&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&amp;canonical) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            (Temporary, format!(&quot;Temporary checkout at {path}.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        Ok(Some(_)) =&gt; (Current, format!(&quot;Checkout at {path}.&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/portfolio.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/portfolio.rs</span><span class="lf-codeblock-range">:347-362</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        Remove { path } =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>            let path = membership_path(path, directory)?;</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>            return edit_selection(home, directory, |list, _| {</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>                let explicit = list</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>                    .as_mut()</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>                    .is_some_and(|list| list.remove(directory, |saved| saved == path));</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>                if crate::observe::try_canonicalize(&amp;path)?.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>                    if !store.remove_registration(&amp;path.to_string_lossy())? &amp;&amp; !explicit {</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                        bail!(</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>                            &quot;No checkout registered at {} on this Machine.&quot;,</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>                            path.display()</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>                        );</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>                } else if !explicit {</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>                    bail!(&quot;Cannot remove {} while it is shown through folder mode; switch to a manual list first.&quot;, path.display());</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>                }</td></tr>
-</tbody></table></div></div>
+    <p>Standing and <code>Remove</code> asked only whether the path resolved.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed — one predicate (not yet written)</strong></p>
-<pre><code>// repository/location.rs
-pub(crate) fn live_checkout(path: &amp;Path) -&gt; io::Result&lt;Option&lt;CanonicalRepo&gt;&gt; {
-    let Some(canonical) = observe::try_canonicalize(path)? else { return Ok(None) };
-    // Every main checkout has a `.git` entry at its root.
-    // Failing to stat it proves nothing.
-    if observe::try_file_type(&amp;canonical.join(".git"))?.is_none() { return Ok(None) }
-    // Git also discovers enclosing repositories and linked worktrees.
-    Ok(crate::git::worktrees::main_repo_root(&amp;canonical).ok()
-        .filter(|root| *root == canonical)
-        .map(CanonicalRepo::from_canonical_path))
-}
-
-// ops/machine_state.rs — last arm of checkout_standing
-Ok(Some(_)) =&gt; match location::live_checkout(raw) {
-    Ok(Some(_)) =&gt; (Current, format!("Checkout at {path}.")),
-    Ok(None)    =&gt; (CheckoutMissing, location::missing_sentence(path)),
-    Err(_)      =&gt; (Current, format!("Checkout unreadable at {path}.")),
-},
-
-// portfolio.rs — Remove
-let live = location::live_checkout(&amp;sent)?;   // sent: the path as given
-// live.is_none(): forget the registration; live.is_some(): today's guard</code></pre>
+    <p><strong>HEAD — one predicate, three callers</strong></p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:173-187</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -170,17 +170,28 @@ pub(crate) fn removed_sentence(path: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn live_checkout(path: &amp;str) -&gt; Option&lt;CanonicalRepo&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>pub(crate) fn live_checkout(path: &amp;Path) -&gt; io::Result&lt;Option&lt;CanonicalRepo&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>    let Some(canonical) = observe::try_canonicalize(path)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>    // An inaccessible marker is not evidence that the checkout is gone.</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>    if observe::try_file_type(&amp;canonical.join(&quot;.git&quot;))?.is_none() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="181"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>    // Git also discovers enclosing repositories and linked worktrees.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let root = crate::git::worktrees::main_repo_root(Path::new(path)).ok()?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    (root == Path::new(path)).then(|| CanonicalRepo::from_canonical_path(root))</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>    Ok(crate::git::worktrees::main_repo_root(&amp;canonical)</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>        .ok()</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>        .filter(|root| *root == canonical)</td></tr>
+<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>        .map(CanonicalRepo::from_canonical_path))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="186"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="178" data-line="187"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="188"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>pub(crate) fn registered_checkout(record: &amp;RepositoryCheckoutRecord) -&gt; Option&lt;CanonicalRepo&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="180" data-line="189"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>    if record.removed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="181" data-line="190"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        return None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="182" data-line="191"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    live_checkout(record.path.as_deref()?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="195"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="196"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="186" data-line="197"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>/// Resolve a launch directory without registering, restoring or cloning anything.</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:218-226</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -218,7 +218,11 @@ fn checkout_standing(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="218" data-line="218"><td class="lf-ln lf-ln-old">218</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&amp;canonical) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="219"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>            (Temporary, format!(&quot;Temporary checkout at {path}.&quot;))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="220"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Ok(Some(_)) =&gt; (Current, format!(&quot;Checkout at {path}.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>        Ok(Some(_)) =&gt; match location::live_checkout(raw) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td>            Ok(Some(_)) =&gt; (Current, format!(&quot;Checkout at {path}.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="223"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign">+</td><td>            Ok(None) =&gt; (CheckoutMissing, location::missing_sentence(path)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>            Err(_) =&gt; (Current, format!(&quot;Checkout unreadable at {path}.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>        },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="222" data-line="226"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="223" data-line="227"><td class="lf-ln lf-ln-old">223</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="224" data-line="228"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/portfolio.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/portfolio.rs</span><span class="lf-codeblock-range">:347-372</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -345,13 +345,19 @@ fn change_at(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign"> </td><td>        Remove { path } =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let path = membership_path(path, directory)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>            // A linked worktree may have replaced the saved checkout. Never</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>            // redirect removal to the worktree&#39;s main repository.</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>            let sent = directory.join(crate::repo::expand_home(path)?);</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>            let live = location::live_checkout(&amp;sent)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>            let path = absolute(path, directory)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="353"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign"> </td><td>            return edit_selection(home, directory, |list, _| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let explicit = list</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .as_mut()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .is_some_and(|list| list.remove(directory, |saved| saved == path));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if crate::observe::try_canonicalize(&amp;path)?.is_none() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if !store.remove_registration(&amp;path.to_string_lossy())? &amp;&amp; !explicit {</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>                let explicit = list.as_mut().is_some_and(|list| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>                    list.remove(directory, |saved| saved == sent || saved == path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>                });</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>                if live.is_none() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>                    let removed = store.remove_registration(&amp;sent.to_string_lossy())?</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>                        || (path != sent &amp;&amp; store.remove_registration(&amp;path.to_string_lossy())?);</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>                    if !removed &amp;&amp; !explicit {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="355" data-line="361"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign"> </td><td>                        bail!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="356" data-line="362"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign"> </td><td>                            &quot;No checkout registered at {} on this Machine.&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="357" data-line="363"><td class="lf-ln lf-ln-old">357</td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign"> </td><td>                            path.display()</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
-
-<p>What someone sees after the change: the Repositories row for <code>~/src/payments</code> reads
-"Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api." with Reconnect, Locate and
-Remove, even though Finder shows a folder at the old path. Remove forgets the registration and leaves that folder
-alone.</p>
+<p>No remaining mismatch meets the bar for another pass. The noun inventory in <code>plan.md</code> matches HEAD:
+no <code>observed_checkout</code>, no <code>git::has_git_env</code>, nothing edited under <code>git/</code>.</p>
 
 <h2>Findings</h2>
+<p>All are deferred to <code>ship-review</code>; none blocks the outcome.</p>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One predicate, one name</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Unreadable .git contents read as missing</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md.</em> <code>live_checkout</code> is widened to
-  <code>io::Result&lt;Option&lt;CanonicalRepo&gt;&gt;</code> and takes a <code>&amp;Path</code>. The
-  <code>_at</code> variant existed to skip a second canonicalization; that fact is cached by <code>observe</code>.
-  Launch call sites keep "unproven is not launchable" with <code>.ok().flatten()</code>.</p>
+  <p><em>Separate outcome, small; challenged constraint.</em> Standing and <code>Remove</code> follow launch.
+  One sharper edge now exists: because <code>main_repo_root(..).ok()</code> turns any Git failure into "not live",
+  <code>Remove</code> on such a row forgets the registration. That only sets <code>removed_at</code>; Locate or
+  <code>relocate</code> restores it. No observed instance.</p>
 </div>
-  <div data-choice="f1" data-label="One predicate, one name">
+  <div data-choice="d1" data-label="Unreadable .git contents read as missing">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1222,96 +1254,16 @@ alone.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Leave git::locate and its error contract alone</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md; challenges a constraint in the earlier draft.</em> The draft made
-  <code>locate</code> propagate I/O errors so a checkout with unreadable <code>.git</code> contents would read
-  "Checkout unreadable". No such case has been observed, launch already calls it <code>checkout_missing</code>, and
-  the change alters the error seen by every <code>main_repo_root</code> caller. The plan now keeps two cheap
-  conservative cases — a path that will not resolve, and a <code>.git</code> marker that cannot be stat'ed — and
-  lets unreadable contents follow launch. Reversible: Remove only sets <code>removed_at</code>, and Locate restores
-  it. Recorded as deferred finding d1 with the one plausible real case (a checkout in a macOS privacy-protected
-  folder), which is unverified.</p>
-</div>
-  <div data-choice="f2" data-label="Leave git::locate and its error contract alone">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Remove targets the saved path as sent</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — already the plan's direction; confirmed.</em> Every caller of <code>Remove</code> sends the
-  registration's own path (Desktop: <code>submit(.remove(path: report.value.path))</code>; server and command
-  tests likewise). No caller relies on a linked-worktree path folding to its main checkout, so the fold leaves
-  <code>Remove</code> and stays in <code>Selection::remove</code> for saved entries. The registration is tried
-  under the sent spelling first, then its canonical form.</p>
-</div>
-  <div data-choice="f3" data-label="Remove targets the saved path as sent">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The acceptance command matched nothing</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — applied to plan.md.</em> Cargo test filters are substrings, so
-  <code>'a::|b::'</code> selects zero tests and passes. The plan now passes the modules as separate filters after
-  <code>--</code>.</p>
-</div>
-  <div data-choice="f4" data-label="The acceptance command matched nothing">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Say what missing means where the docs define it</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work — one sentence each in docs/server.md and docs/troubleshooting.md.</em> "Checkout missing at
-  &lt;path&gt;" beside a folder that visibly exists needs its definition: no main Git checkout at the saved path,
-  whether the path is gone or occupied. The sentence itself stays, so no wire or fixture change.</p>
-</div>
-  <div data-choice="f5" data-label="Say what missing means where the docs define it">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="d2">
   <div class="lf-decision-head">
     <span class="lf-decision-title">A live checkout is never checked for identity</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome; touches registration writes, medium.</em> If a different repository is cloned at the
-  saved path, standing reads <code>Current</code> and, because registration is keyed by path, that clone inherits
-  the old repository's ID. <code>found_at</code> matches by Git locator; standing does not. Deferred as d2.</p>
+  <p><em>Separate outcome; touches registration.</em> A different repository cloned at the saved path reads
+  <code>Current</code> and inherits the old ID. <code>found_at</code> matches by Git locator; standing does not.</p>
 </div>
-  <div data-choice="f6" data-label="A live checkout is never checked for identity">
+  <div data-choice="d2" data-label="A live checkout is never checked for identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1319,17 +1271,68 @@ alone.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f7">
+<div class="lf-decision" data-decision-id="d3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">git_locator keeps a fourth copy of the test</span>
+    <span class="lf-decision-title">git_locator keeps its own main-checkout test</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note; small separate cleanup.</em> <code>location::git_locator</code> decides "main checkout at its
-  canonical spelling" by hand. It could ask <code>live_checkout</code> once that returns the canonical repo.
-  Deferred as d3.</p>
+  <p><em>Separate cleanup.</em> It could ask <code>live_checkout</code>.</p>
 </div>
-  <div data-choice="f7" data-label="git_locator keeps a fourth copy of the test">
+  <div data-choice="d3" data-label="git_locator keeps its own main-checkout test">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Remove no longer folds a sent linked-worktree path onto its live main checkout</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note.</em> Sending a linked worktree of a live, explicitly added repository used to drop that repository's
+  membership; it now answers "No checkout registered at …". Desktop sends
+  <code>report.value.path</code> (the saved main path) and there is no CLI sender, so nothing real hits this. The
+  new refusal is the safer reading.</p>
+</div>
+  <div data-choice="d5" data-label="Remove no longer folds a sent linked-worktree path onto its live main checkout">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Remove reads liveness before taking the config lock</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, speculative.</em> A checkout appearing at the path between the read and the edit would be forgotten
+  rather than refused. Recoverable the same way as d1.</p>
+</div>
+  <div data-choice="d6" data-label="Remove reads liveness before taking the config lock">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">main_repo_root&#39;s ask-Git branch runs outside observe</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note; pre-existing for launch.</em> Reachable from <code>machine.state</code> only for reftable, bare-repo
+  worktrees, non-UTF-8 gitfiles, unreadable <code>.git</code> contents or <code>GIT_*</code> overrides.</p>
+</div>
+  <div data-choice="d4" data-label="main_repo_root&#39;s ask-Git branch runs outside observe">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1338,10 +1341,10 @@ alone.</p>
 
 
 <h2>Open questions</h2>
-<p>None that cannot be undone. The symlink choice (a symlink to a live main checkout is <code>Current</code> and
-launchable) and the two assumptions above are in <code>.lf/scratch/questions.md</code>.</p>
+<p>None. Nothing here is irreversible: no schema, wire or protocol change, and <code>remove</code> stays
+recoverable.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/6952cf-treat-non-checkout","work":{"kind":"task","issue":"6952cf"},"steer":{"kind":"work","work_id":"6952cf41-6ef2-83d0-88d2-acfd6c667700"},"operations":[],"base":"721092502704a67e48e3847462eeb385735d38a9","head":"721092502","path":".lf/scratch/concept-review.html","build_id":"a964409f21838b51","controls":[{"kind":"choice","id":"f1","label":"One predicate, one name","reference":"`.lf/scratch/concept-review.html` § One predicate, one name: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Leave git::locate and its error contract alone","reference":"`.lf/scratch/concept-review.html` § Leave git::locate and its error contract alone: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Remove targets the saved path as sent","reference":"`.lf/scratch/concept-review.html` § Remove targets the saved path as sent: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The acceptance command matched nothing","reference":"`.lf/scratch/concept-review.html` § The acceptance command matched nothing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Say what missing means where the docs define it","reference":"`.lf/scratch/concept-review.html` § Say what missing means where the docs define it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"A live checkout is never checked for identity","reference":"`.lf/scratch/concept-review.html` § A live checkout is never checked for identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"git_locator keeps a fourth copy of the test","reference":"`.lf/scratch/concept-review.html` § git_locator keeps a fourth copy of the test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/6952cf-treat-non-checkout","work":{"kind":"task","issue":"6952cf"},"steer":{"kind":"work","work_id":"6952cf41-6ef2-83d0-88d2-acfd6c667700"},"operations":[],"base":"694f41643855b29b9061c6281a650fb48bce48bf","head":"1b1bf3b21","path":".lf/scratch/concept-review.html","build_id":"7ea589c97fb76c9a","controls":[{"kind":"choice","id":"d1","label":"Unreadable .git contents read as missing","reference":"`.lf/scratch/concept-review.html` § Unreadable .git contents read as missing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"A live checkout is never checked for identity","reference":"`.lf/scratch/concept-review.html` § A live checkout is never checked for identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"git_locator keeps its own main-checkout test","reference":"`.lf/scratch/concept-review.html` § git_locator keeps its own main-checkout test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d5","label":"Remove no longer folds a sent linked-worktree path onto its live main checkout","reference":"`.lf/scratch/concept-review.html` § Remove no longer folds a sent linked-worktree path onto its live main checkout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d6","label":"Remove reads liveness before taking the config lock","reference":"`.lf/scratch/concept-review.html` § Remove reads liveness before taking the config lock: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"main_repo_root's ask-Git branch runs outside observe","reference":"`.lf/scratch/concept-review.html` § main_repo_root's ask-Git branch runs outside observe: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
 <script>
 (function () {
   "use strict";

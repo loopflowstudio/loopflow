@@ -373,24 +373,13 @@ workflow alongside it.
   descendant is **Waiting**, **Working** or **Stopped**, a strip such as
   **› Agents  1 waiting · 2 working** appears below the composer or TUI. Click
   **Agents** to see up to five rows at a time and scroll for more. Each row
-  shows a Work title, status sentence, the running step's harness and model
-  while a step runs, and the remote Machine, if any. Click a row to open that
-  Work. **Back** (**⌘[**) returns to the parent.
+  shows a Work title, status sentence and remote Machine, if any. Click a
+  row to open that Work. **Back** (**⌘[**) returns to the parent.
 
-  ```text
-  ▾ Agents  1 waiting · 1 failed · 2 working
-    ●  Publish docs           Waiting for your reply at Publish?
-    ●  Build Desktop          Stopped: tests failed.
-    ○  Carry running harness  Running design on desktop.     Claude · sonnet
-    ○  Release notes          Running implement on code.     Codex · gpt-6.2-sol · Studio Mac
-  ```
-
-  When a step uses its harness default without an explicit model, the row shows
-  the harness name alone (such as `Claude`). Waiting, stopped, and between-steps
-  rows show no harness; only the live agent running the primary Run's current
-  step appears here. In narrow rows, the harness label drops whole before
-  crowding the status sentence or remote Machine; hover the row to see all
-  details.
+  While a step runs, its row also shows the harness and model, as in
+  **Codex · gpt-6.2-sol · Studio Mac**. If the harness chooses its own model,
+  the row omits the model name. Narrow rows hide the harness and model
+  together. Hover the row to see all details.
 
   Each open descendant appears once, using its most urgent live report.
   **Waiting** comes first, then **Failed**, **Working** and other **Stopped**

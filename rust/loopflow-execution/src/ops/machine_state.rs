@@ -14,8 +14,9 @@ use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::address::TemporaryRoots;
-use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
-use loopflow_storage::sqlite::sessions::MachineSession;
+use loopflow_storage::sqlite::machine_state::{
+    CurrentStepFacts, ProviderWait, WorkFacts, WorkspaceFacts,
+};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
 use crate::repository::location;
@@ -240,7 +241,7 @@ pub(super) struct MachineActivity {
 pub(super) fn activity(store: &SqliteStore) -> anyhow::Result<MachineActivity> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
-    let unbound_sessions = sessions.remove(&None).unwrap_or_default().statuses;
+    let unbound_sessions = sessions.remove(&None).unwrap_or_default();
     let also = sessions
         .keys()
         .flatten()
@@ -283,14 +284,17 @@ pub(super) fn observed_execution(
         && !facts.held
         && !facts.primary_unended
         && facts.workspaces.is_empty()
-        && sessions.statuses.is_empty()
+        && sessions.is_empty()
     {
         return Ok(None);
     }
     work_execution(facts, sessions).map(Some)
 }
 
-fn work_reading(store: &SqliteStore, work: &WorkId) -> anyhow::Result<(WorkFacts, WorkSessions)> {
+fn work_reading(
+    store: &SqliteStore,
+    work: &WorkId,
+) -> anyhow::Result<(WorkFacts, Vec<SessionStatus>)> {
     let task = TaskId::from_raw(work.as_str());
     let facts = store.work_execution_facts(task)?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
@@ -300,56 +304,21 @@ fn work_reading(store: &SqliteStore, work: &WorkId) -> anyhow::Result<(WorkFacts
     ))
 }
 
-#[derive(Default)]
-struct WorkSessions {
-    statuses: Vec<SessionStatus>,
-    live_agents: Vec<WorkAgent>,
-}
-
-fn work_agent(session: &MachineSession) -> Option<WorkAgent> {
-    let harness = session.provider.as_deref()?.trim();
-    if harness.is_empty() {
-        return None;
-    }
-    let name = HarnessKind::parse(harness)
-        .map(HarnessKind::display_name)
-        .unwrap_or(harness);
-    let model = session
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|m| !m.is_empty());
-    let label = match model {
-        Some(model) => format!("{name} · {model}"),
-        None => name.to_owned(),
-    };
-    Some(WorkAgent {
-        session_id: session.id.clone(),
-        harness: harness.to_owned(),
-        model: model.map(str::to_owned),
-        label,
-    })
-}
-
 fn sessions(
     store: &SqliteStore,
     work: Option<&WorkId>,
     observed_at: i64,
-) -> anyhow::Result<BTreeMap<Option<String>, WorkSessions>> {
-    let mut sessions: BTreeMap<Option<String>, WorkSessions> = BTreeMap::new();
+) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
+    let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
     for session in store.machine_sessions(work)? {
         if session.dormant {
             let work = session.work.map(|work| work.to_string());
-            sessions
-                .entry(work)
-                .or_default()
-                .statuses
-                .push(SessionStatus {
-                    availability: None,
-                    id: session.id,
-                    title: session.title,
-                    state: SessionState::Closed,
-                });
+            sessions.entry(work).or_default().push(SessionStatus {
+                availability: None,
+                id: session.id,
+                title: session.title,
+                state: SessionState::Closed,
+            });
             continue;
         }
         let evidence = session.agent.as_ref().map_or(
@@ -364,17 +333,12 @@ fn sessions(
         if state == SessionState::Closed {
             continue;
         }
-        let live = evidence == ProcessIdentityEvidence::Live;
-        let available = live
+        let available = evidence == ProcessIdentityEvidence::Live
             && session.available_at.is_some_and(|at| {
                 at <= observed_at || (crate::observe::active() && crate::observe::deadline(at))
             });
-        let work = session.work.as_ref().map(ToString::to_string);
-        let group = sessions.entry(work).or_default();
-        if live {
-            group.live_agents.extend(work_agent(&session));
-        }
-        group.statuses.push(SessionStatus {
+        let work = session.work.map(|work| work.to_string());
+        sessions.entry(work).or_default().push(SessionStatus {
             availability: available.then_some(SessionAvailability::Available),
             id: session.id,
             title: session.title,
@@ -390,39 +354,33 @@ pub(crate) fn title_standing(
     task: &TaskId,
 ) -> anyhow::Result<(WorkExecutionStatus, Option<String>)> {
     let facts = store.work_execution_facts(task.clone())?;
-    let (execution, step) = project_execution(facts, WorkSessions::default())?;
+    let (execution, step) = project_execution(facts, Vec::new())?;
     Ok((execution.status, step))
 }
 
-fn work_execution(facts: WorkFacts, sessions: WorkSessions) -> anyhow::Result<WorkExecution> {
+fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Result<WorkExecution> {
     project_execution(facts, sessions).map(|(execution, _)| execution)
 }
 
 fn project_execution(
     facts: WorkFacts,
-    sessions: WorkSessions,
+    sessions: Vec<SessionStatus>,
 ) -> anyhow::Result<(WorkExecution, Option<String>)> {
-    let mut step = None;
-    let primary_run = facts
-        .primary
-        .map(|primary| -> anyhow::Result<_> {
-            let (state, sentence, name) = super::run::primary_state(&primary)?;
-            step = name;
-            let current_step_id = facts
+    let (primary_run, run_sentence, step_name) = if let Some(primary) = facts.primary {
+        let (state, sentence, name) = super::run::primary_state(&primary)?;
+        let run = RunStatus {
+            id: primary.saved.run_id,
+            state,
+            current_step_id: facts
                 .current_step
                 .as_ref()
-                .filter(|current| current.stop || state == RunState::Running)
-                .map(|current| current.id.clone());
-            Ok((
-                RunStatus {
-                    id: primary.saved.run_id,
-                    state,
-                    current_step_id,
-                },
-                sentence,
-            ))
-        })
-        .transpose()?;
+                .filter(|step| step.stop || state == RunState::Running)
+                .map(|step| step.id.clone()),
+        };
+        (Some(run), Some(sentence), name)
+    } else {
+        (None, None, None)
+    };
     let mut repair = None;
     let mut workspaces = Vec::with_capacity(facts.workspaces.len());
     for facts in facts.workspaces {
@@ -438,7 +396,7 @@ fn project_execution(
         .filter(|workspace| workspace.ended_at.is_none())
         .filter_map(|workspace| workspace.landing.as_ref())
         .find(|landing| landing.state == PrLandingState::Blocked);
-    let run_state = primary_run.as_ref().map(|(run, _)| run.state);
+    let run_state = primary_run.as_ref().map(|run| run.state);
     let (status, failed) = work_status(
         facts.held,
         person_checkpoint.is_some() || blocked_landing.is_some(),
@@ -447,20 +405,12 @@ fn project_execution(
             .iter()
             .any(|workspace| workspace.ended_at.is_none() && workspace.ci_incident.is_some()),
     );
-    let agent = facts
-        .current_step
-        .filter(|step| {
-            !step.stop
-                && status == WorkExecutionStatus::Working
-                && run_state == Some(RunState::Running)
-        })
-        .and_then(|step| step.session)
-        .and_then(|id| {
-            sessions
-                .live_agents
-                .into_iter()
-                .find(|agent| agent.session_id == id)
-        });
+    let agent = match (status, run_state, facts.current_step) {
+        (WorkExecutionStatus::Working, Some(RunState::Running), Some(step)) if !step.stop => {
+            work_agent(step, &sessions)
+        }
+        _ => None,
+    };
     let sentence = match (facts.held, person_checkpoint, blocked_landing) {
         (true, _, _) => "Held here.".into(),
         (false, Some(checkpoint), Some(landing)) => format!(
@@ -477,13 +427,12 @@ fn project_execution(
             }
         ),
         (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (repair, &primary_run, workspaces.first()) {
-            (Some(sentence), _, _) => sentence,
-            (_, Some((_, sentence)), _) => sentence.clone(),
-            (_, None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (_, None, None) if !sessions.statuses.is_empty() => "A Session is here.".into(),
-            (_, None, None) if facts.open => "Attending here with nothing running.".into(),
-            (_, None, None) => "Idle here.".into(),
+        (false, None, None) => match (repair.or(run_sentence), workspaces.first()) {
+            (Some(sentence), _) => sentence,
+            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
+            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
+            (None, None) if facts.open => "Attending here with nothing running.".into(),
+            (None, None) => "Idle here.".into(),
         },
     };
     Ok((
@@ -493,16 +442,45 @@ fn project_execution(
             auto: facts.auto,
             status,
             failed,
-            primary_run: primary_run.map(|(status, _)| status),
+            primary_run,
             agent,
             checkpoints: facts.checkpoints,
             workspaces,
-            sessions: sessions.statuses,
+            sessions,
             primary_session_id: facts.primary_session,
             sentence,
         },
-        step,
+        step_name,
     ))
+}
+
+fn work_agent(step: CurrentStepFacts, sessions: &[SessionStatus]) -> Option<WorkAgent> {
+    fn nonempty(value: Option<&str>) -> Option<&str> {
+        value.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    let session_id = step.session_id?;
+    if !sessions
+        .iter()
+        .any(|s| s.id == session_id && super::session::is_running(s.state))
+    {
+        return None;
+    }
+    let harness = nonempty(step.provider.as_deref())?;
+    let model = nonempty(step.model.as_deref());
+    let name = HarnessKind::parse(harness)
+        .map(HarnessKind::display_name)
+        .unwrap_or(harness);
+    let label = match model {
+        Some(model) => format!("{name} · {model}"),
+        None => name.to_owned(),
+    };
+    Some(WorkAgent {
+        session_id,
+        harness: harness.to_owned(),
+        model: model.map(str::to_owned),
+        label,
+    })
 }
 
 fn work_status(
@@ -1104,21 +1082,20 @@ mod tests {
             assert_eq!(agent.label, harness.display_name());
         }
 
-        conn.execute(
-            "UPDATE agent_sessions SET agent_os_started_at=NULL WHERE id='step'",
-            [],
-        )
-        .unwrap();
+        let set_step_start = |time: Option<i64>| {
+            conn.execute(
+                "UPDATE agent_sessions SET agent_os_started_at=?1 WHERE id='step'",
+                [time],
+            )
+            .unwrap();
+        };
+        set_step_start(None);
         let unknown = read();
         assert_eq!(unknown.sessions.len(), 2);
         assert_eq!(unknown.agent, None);
 
         // The PID has been reused. The primary conversation is still live.
-        conn.execute(
-            "UPDATE agent_sessions SET agent_os_started_at=?1 WHERE id='step'",
-            [started - 60],
-        )
-        .unwrap();
+        set_step_start(Some(started - 60));
         let dead = read();
         assert_eq!(dead.status, WorkExecutionStatus::Working);
         assert_eq!(dead.sessions.len(), 1);
@@ -1126,11 +1103,7 @@ mod tests {
         assert_eq!(dead.agent, None);
 
         // An unended step and a live agent can outlast the Run.
-        conn.execute(
-            "UPDATE agent_sessions SET agent_os_started_at=?1 WHERE id='step'",
-            [started],
-        )
-        .unwrap();
+        set_step_start(Some(started));
         conn.execute(
             "UPDATE runs SET run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL",
             [],
@@ -1185,14 +1158,11 @@ mod tests {
         )).unwrap();
 
         let before_quiet = sessions(&store, Some(&work), 500).unwrap();
-        assert_eq!(
-            before_quiet[&Some(work.to_string())].statuses[1].availability,
-            None
-        );
+        assert_eq!(before_quiet[&Some(work.to_string())][1].availability, None);
         let after_quiet = 500 + crate::session::AVAILABILITY_QUIET_SECONDS;
         let quiet = sessions(&store, Some(&work), after_quiet).unwrap();
         assert_eq!(
-            quiet[&Some(work.to_string())].statuses[1].availability,
+            quiet[&Some(work.to_string())][1].availability,
             Some(SessionAvailability::Available),
         );
 

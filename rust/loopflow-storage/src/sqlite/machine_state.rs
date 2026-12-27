@@ -40,7 +40,9 @@ pub struct IncidentFacts {
 pub struct CurrentStepFacts {
     pub id: RunStepId,
     pub stop: bool,
-    pub session: Option<LfSessionId>,
+    pub session_id: Option<LfSessionId>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
 }
 
 #[derive(Debug)]
@@ -275,6 +277,7 @@ fn work_facts_in(
                  JOIN agent_sessions ps ON ps.id=tp.session_id
                  WHERE tp.task_id=c.work_id AND ps.completed_at IS NULL) AS primary_session,
                 s.id AS step_id,s.stop_kind IS NOT NULL AS step_is_stop,s.session_id AS step_session,
+                agent.provider AS step_provider,agent.model AS step_model,
                 {PRIMARY_EXTERNAL_WAIT}
          FROM carried c
          LEFT JOIN work_local l ON l.work_id=c.work_id
@@ -285,6 +288,7 @@ fn work_facts_in(
              SELECT seq FROM run_steps WHERE run_id=p.run_id AND ended_at IS NULL
              ORDER BY seq DESC LIMIT 1
          )
+         LEFT JOIN agent_sessions agent ON agent.id=s.session_id
          ORDER BY c.work_id",
         attempt = run_columns("g"),
     ))?;
@@ -301,7 +305,9 @@ fn work_facts_in(
             Some(id) => Some(CurrentStepFacts {
                 id: RunStepId::from_raw(id),
                 stop: row.get("step_is_stop")?,
-                session: row.get("step_session")?,
+                session_id: row.get("step_session")?,
+                provider: row.get("step_provider")?,
+                model: row.get("step_model")?,
             }),
             None => None,
         };

@@ -41,12 +41,11 @@ attention, or `null` when healthy, and `repositories: Vec<RepositoryRegistration
 reporting each registered checkout's `repository_id`, `path`, `standing`, and
 verbatim `sentence`). Each `WorkExecution`
 carries `attended`, one canonical Rust-derived `status: WorkExecutionStatus`
-(`waiting`, `working`, `stopped`, `idle`), a separate `failed` bit, and
-required-nullable `agent: Option<WorkAgent>` (`{ session_id, harness, model,
-label }`) reporting the live agent running the primary Run's current step on
-that Machine (or `null` when no step is running). `waiting`
+(`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
 covers unanswered checkpoints addressed to a person and blocked PR landings
-on the Work's live Workspaces. `WorkAttendance` wraps `{ machine_id, execution }`
+on the Work's live Workspaces. `agent` identifies the live agent running the
+primary Run's current step on this Machine or is `null` otherwise.
+`WorkAttendance` wraps `{ machine_id, execution }`
 for `work.attend` responses so clients can fence optimistic updates against the
 owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine `MachineReading<MachineState>` entries (`machine`, `label`,
 `reading`) inside `FleetState` alongside the fleet's `SetAside` conclusion (`state: "known"` with sorted `repositories`, or `state: "unknown"` with `sentence` naming each unread Machine):

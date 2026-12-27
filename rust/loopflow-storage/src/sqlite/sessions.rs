@@ -490,8 +490,6 @@ pub struct MachineSession {
     pub unviewed: bool,
     pub dormant: bool,
     pub agent: Option<SessionProcessIdentity>,
-    pub provider: Option<String>,
-    pub model: Option<String>,
     pub available_at: Option<i64>,
 }
 
@@ -505,12 +503,12 @@ impl SqliteStore {
         };
         let mut query = conn.prepare_cached(&format!(
             "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0,s.provider,s.model
+                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0
              FROM agent_sessions s INDEXED BY machine_session_candidates
              WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
              UNION ALL
              SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
-                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1,NULL,NULL
+                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1
              FROM agent_sessions s INDEXED BY agent_sessions_dormant
              LEFT JOIN tasks t ON t.id=s.task_id
              WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
@@ -538,8 +536,6 @@ impl SqliteStore {
                     unviewed: row.get(11)?,
                     available_at: row.get(12)?,
                     dormant: row.get(13)?,
-                    provider: row.get(14)?,
-                    model: row.get(15)?,
                 })
             })())
         })?;

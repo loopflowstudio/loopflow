@@ -153,22 +153,16 @@ Delete in the same branch (never maintain alongside the new path):
 
 ## Passes
 
-Built in 4 end-to-end passes on one branch (if the store split pushes the diff past ~1,500 lines after Pass 2, publish Pass 1 alone and stack Passes 2–4 as a follow-up Task):
+Four passes in this Task. Pass 1 remains a separate review point (see questions.md, 14).
 
-Pass 1 built in `3ded35373` — scoped sidebar, Portfolio, window title and history. Focused Swift checks passed and six dark sidebar previews inspected at both densities. Preserve `WorkStore.revisit` as window-local and move `showAllRecords` through All-window routing in Pass 3. Swift 6.2.3 crashed on a direct method reference in the picker Binding, so keep the explicit setter closure.
+Pass 1 built in `3ded35373` — scoped sidebar, Portfolio, window title and history. Focused Swift checks passed and six dark sidebar previews inspected at both densities. Preserve `WorkWindow.revisit` as window-local and move `showAllRecords` through All-window routing in Pass 3. Swift 6.2.3 crashed on a direct method reference in the picker Binding, so keep the explicit setter closure.
 
-### Pass 2 — Split `WorkWindow` out of `WorkStore` (pure structural refactor)
-- Keep in `WorkStore` what is app-wide (transport, cache, projection, observation, `includeEnded` aggregation, attendance, checkpoint replies, run reads, preferences file, `shellTabs`, notifications); its failures go to the caller's `NoticeCenter`, and `CheckpointReply` keeps the one it was submitted with.
-- Move per-window state to a new `WorkWindow` (holding `let store: WorkStore`, its `WorkWindowState`, `nsWindow`, and its own `deck: WorkSessionDeckStore`); views that navigate take `let window: WorkWindow` and read `window.store.projection` with no forwarding wrappers. Tests of attendance, projection and transport keep constructing `WorkStore`.
-- `RepositoriesStore`, `RepositoriesWindowView`, `RepositoryWaiting`, `RepositorySetup`, `RepositoryCheckout`, `WorkCheckpointDock`, and `WorkRunRead` keep taking `WorkStore` (with `RepositoriesStore` owning its `NoticeCenter`).
-- Delete dead `LoopflowState` YAML reader/writer and `LoopflowStateTests.swift`.
-- **Verify:** Full headless Swift suite (`scripts/test_desktop.sh < /dev/null`) passes with zero behavior regressions.
+Pass 2 built in `7dce8aa6f` — WorkWindow owns local UI, visits and deck, WorkStore shares observation, replies and shell tab identities. Pulled WorkWindowID, flat-file migration, weak window registry, key-window notification focus and Done isolation forward. Focused headless run passed (144 tests in 15 suites, two optional display diagnostics skipped). Scenes must retain their windows and explicitly unregister on close to update observation.
 
 ### Pass 3 — Independent Work windows (`WindowGroup`, routing, restore, lifecycle)
-- Reshape `DesktopPreferences` to `{ windows: [WorkWindowState], shellTabs }` with flat-file upgrade decoder; remove `LegacyKeys` / `legacyCollapsed`.
-- Implement `WorkWindowID`, `WorkStore` open-window registry (`window(for:)`, `openWindow(scope:selecting:)`, `windowDidBecomeKey(_:)`, `windowClosed(_:)`, `route(_:from:)`), and `WindowGroup(id: "workspace", for: WorkWindowID.self)` with `.restorationBehavior(.disabled)` and app-owned launch restore.
-- Wire `.navigationTitle(window.windowTitle)`, per-window `WorkKeyMonitor` + `NSWindow.didBecomeKeyNotification` tracking, multi-window Dock reopen, quit relay draining across all open windows, key-window notification focus check, `--repo`, deep link & notification routing through `store.route(_:from: nil)`, and Repositories window routing. Make Portfolio/sidebar walks skip ended Work unless filtering Done.
-- Add multi-window tests in `WorkScopeTests`, `DesktopAppDelegateReopenTests`, and `WorkWindowBehaviorTests` (two windows sharing one `WorkStore`; one filtering Done leaves the other free of ended rows; a held checkpoint answer reports in the window that submitted it).
+- Replace the retained singleton `DesktopAppDelegate.workWindow` and `openWorkWindow` in `swift/LoopflowMac/LoopflowApp.swift` with a typed WindowGroup and app-owned restore. Retain each `WorkWindow` in scene state. Extend `Work/WorkStore.swift`'s existing `window(for:deck:)`, weak registry and saved windows with open, key ordering, close, last-window retention and quit handling.
+- Implement `route(_:from:)` and wire `Work/WorkWindow.swift` navigation, checkpoint focus/selection, All-records searches, Repositories, deep links, notifications and --repo. Keep history local. Wire `Work/WorkActions.swift`'s WindowReader for AppKit lifecycle events. Handle multi-window Dock reopen and quit relay draining.
+- Test routing, restoration order and close/reopen in WorkScopeTests, DesktopAppDelegateReopenTests and WorkWindowBehaviorTests. Two-window model, shared tabs, Done isolation, migration and held answer tests already exist.
 - **Verify:** `scripts/test_desktop.sh --filter 'WorkScopeTests|DesktopAppDelegateReopenTests|WorkWindowBehaviorTests|WorkStoreTests|WorkPortfolioTests' < /dev/null`
 
 ### Pass 4 — Spawning actions, docs, and visual verification

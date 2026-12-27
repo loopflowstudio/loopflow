@@ -17,3 +17,6 @@ Assumptions taken headless; each is reversible.
 Unverified until built & screenshotted: `ScopeHeader` layout with long repository names and disambiguators at Compact (244 pt); back link truncation inside the ~131 pt remaining beside the sidebar toggle when traffic-light clearance is 69 pt.
 
 12. **Recent Visits and scope.** Kept the existing one-entry-per-Place list in ⌃Tab. Choosing it restores the most recent visit's scope, target, focus and viewport. ⌘K uses normal navigation even for the same recent result. Machine, Attended and text filters stay active when clicking a status chip, so counts reflect them too.
+
+13. **Pass 2 persistence.** Moved the window IDs and flat-file migration forward from Pass 3 so two windows can save independent visits and share shell tab IDs without a temporary persistence format. The scene must retain its WorkWindow. The store tracks weak references so it cannot keep a closed window's deck alive.
+14. **Review size.** The ownership split changes more than 1,500 lines counting view and test call sites. Keep the commits together here. This implementation step owns one Task and does not authorize publishing or creating another Task. The Pass 1 commit remains a separate review point.

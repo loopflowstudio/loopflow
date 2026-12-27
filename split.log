@@ -1,0 +1,233 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.12s
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/13] Compiling LoopflowMac WorkSessionDeckView.swift
+[5/13] Compiling LoopflowMac WorkShellDock.swift
+[6/13] Emitting module LoopflowMac
+[7/13] Compiling LoopflowMac WorkWindowView.swift
+[8/13] Compiling LoopflowMac WorkDetailView.swift
+[8/13] Write Objects.LinkFileList
+[9/13] Linking LoopflowMac
+[10/13] Applying LoopflowMac
+[12/19] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+[13/19] Compiling LoopflowTests ChatCheckpointTests.swift
+[14/19] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkDesktopNavigationTests.swift:736:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+733 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+734 |             let provider = NSItemProvider()
+735 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+736 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+737 |                 return nil
+738 |             }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[15/19] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:928:24: warning: no calls to throwing functions occur within 'try' expression
+ 926 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+ 927 |             }
+ 928 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+ 929 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+ 930 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[16/19] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkDesktopTests.swift:114:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+112 |             }
+113 | 
+114 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+115 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+116 |             let page = WorkDetailView(window: workWindow, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkDesktopTests.swift:599:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+597 |             defer { window.resignKey(); window.contentView = nil }
+598 |             window.makeKey()
+599 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+600 |             window.layoutIfNeeded()
+601 |             workWindow.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkDesktopTests.swift:676:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+674 |             status.receive(.report(prompt), incarnation: status.incarnation)
+675 | 
+676 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+677 |             let host = NSHostingView(rootView: WorkWindowView(window: workWindow))
+678 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkDesktopTests.swift:800:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+798 | 
+799 |     private func mountOutliner(_ workWindow: WorkWindow) -> (NSWindow, NSView) {
+800 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+801 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+802 |         let host = NSHostingView(rootView: WorkOutlinerView(window: workWindow))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[17/19] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkCompanionTests.swift:54:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 52 |             workWindow.navigate(to: try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
+ 53 |                                                      path: Fixture.path, line: 3))
+ 54 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 55 |             let host = NSHostingView(rootView: WorkPage(window: workWindow, selection: place))
+ 56 |             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowTests/WorkCompanionTests.swift:294:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+292 | 
+293 |     private func mount(_ view: some View) -> NSWindow {
+294 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+295 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 650, height: 760),
+296 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[17/19] Write Objects.LinkFileList
+[18/19] Linking LoopflowSwiftPackageTests
+Build complete! (10.88s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 18:21:54.673.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 18:21:54.674.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 18:21:54.674.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 18:21:54.674.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatCheckpointTests started.
+◇ Test aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() started.
+✔ Test aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() passed after 0.004 seconds.
+◇ Test heldFailureGoesToTheWindowThatSubmittedTheAnswer() started.
+✔ Test heldFailureGoesToTheWindowThatSubmittedTheAnswer() passed after 0.001 seconds.
+◇ Test cancellingAnOfflineAnswerLeavesItUnsent() started.
+✔ Test cancellingAnOfflineAnswerLeavesItUnsent() passed after 0.001 seconds.
+✔ Suite ChatCheckpointTests passed after 0.006 seconds.
+◇ Suite DesktopCheckpointSteerTests started.
+◇ Test checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+◇ Test case passing 1 argument density → .compact to checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+◇ Test case passing 1 argument density → .comfortable to checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) started.
+✔ Test checkpointCardKeepsHeightStableWhenSendingFitsInline(_:) with 2 test cases passed after 0.265 seconds.
+◇ Test checkpointCardWrapsReceiptCleanlyWhenNarrowAndPreservesAction() started.
+✔ Test checkpointCardWrapsReceiptCleanlyWhenNarrowAndPreservesAction() passed after 0.040 seconds.
+◇ Test workCheckpointDockReadsRunWhenDetailStartsEmptyAndPreservesOfflineAndStaleStates() started.
+✔ Test workCheckpointDockReadsRunWhenDetailStartsEmptyAndPreservesOfflineAndStaleStates() passed after 0.105 seconds.
+◇ Test workComposerStabilizesHasDraftAndBusyObservationFlags() started.
+✔ Test workComposerStabilizesHasDraftAndBusyObservationFlags() passed after 0.036 seconds.
+◇ Test sessionSteerFiresZeroPreviewRPCsWhileWorkSteerPreviewsAndClearsOnSwitch() started.
+✔ Test sessionSteerFiresZeroPreviewRPCsWhileWorkSteerPreviewsAndClearsOnSwitch() passed after 0.718 seconds.
+✔ Suite DesktopCheckpointSteerTests passed after 1.167 seconds.
+◇ Suite "Work window frame invariants" started.
+◇ Test repositoriesClearTheTitleBarWithOnlyOneStage() started.
+✔ Test repositoriesClearTheTitleBarWithOnlyOneStage() passed after 0.216 seconds.
+◇ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() started.
+✔ Test fullScreenIgnoresTransientTitlebarAndTrafficLights() passed after 0.007 seconds.
+◇ Test workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → false to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test case passing 1 argument lowDisk → true to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+✔ Test workWindowKeepsItsFrameInEveryState(lowDisk:) with 2 test cases passed after 12.910 seconds.
+◇ Test scopeHeaderMeetsTheStageAtBothDensities() started.
+✔ Test scopeHeaderMeetsTheStageAtBothDensities() passed after 0.818 seconds.
+◇ Test shellSpansBothPanesAndParksWithoutLeavingAStage() started.
+✔ Test shellSpansBothPanesAndParksWithoutLeavingAStage() passed after 1.035 seconds.
+◇ Test openBesideSharesTheSessionStageAndKeepsItsGutter() started.
+✔ Test openBesideSharesTheSessionStageAndKeepsItsGutter() passed after 0.892 seconds.
+◇ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) started.
+✔ Test straightGuttersMatchDeskAndHeaderMeetsTheStage(theme:) with 3 test cases passed after 0.290 seconds.
+✔ Suite "Work window frame invariants" passed after 16.171 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test changesChoosesMachinesAndRefusesSiblingRepositories() started.
+✔ Test changesChoosesMachinesAndRefusesSiblingRepositories() passed after 0.001 seconds.
+◇ Test choosingAWorkspaceKeepsTheCheckpointPage() started.
+✔ Test choosingAWorkspaceKeepsTheCheckpointPage() passed after 0.001 seconds.
+◇ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() started.
+✔ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() passed after 0.264 seconds.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 0.001 seconds.
+◇ Test latePageCannotOverwriteANewerTree() started.
+✔ Test latePageCannotOverwriteANewerTree() passed after 0.001 seconds.
+◇ Test modeShortcutsAndPinnedTurnsStayInOneVisit() started.
+✔ Test modeShortcutsAndPinnedTurnsStayInOneVisit() passed after 0.038 seconds.
+◇ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() started.
+✔ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() passed after 0.053 seconds.
+◇ Test folderRetriesTheFailedPageAndRetainsVisibleRows() started.
+✔ Test folderRetriesTheFailedPageAndRetainsVisibleRows() passed after 0.359 seconds.
+◇ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() started.
+✔ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() passed after 0.578 seconds.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 0.811 seconds.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.378 seconds.
+◇ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() started.
+✔ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() passed after 0.405 seconds.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 0.003 seconds.
+◇ Test compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() started.
+✔ Test compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() passed after 0.001 seconds.
+✔ Suite WorkCompanionTests passed after 2.894 seconds.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() started.
+✔ Test flatPreferencesMigrateToOneWindowWithSharedShellTabs() passed after 0.001 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.001 seconds.
+◇ Suite WorkDesktopTests started.
+◇ Test commandWClosesTheWindowWithoutChangingAttendance() started.
+✔ Test commandWClosesTheWindowWithoutChangingAttendance() passed after 0.038 seconds.
+◇ Test browsingAndChangingAttendanceAreIndependent() started.
+✔ Test browsingAndChangingAttendanceAreIndependent() passed after 5.850 seconds.
+◇ Test workPageShowsProofAndRefreshesOnExecutionChange() started.
+✔ Test workPageShowsProofAndRefreshesOnExecutionChange() passed after 0.573 seconds.
+◇ Test remountingRunRowReusesItsReadUntilTheRunAdvances() started.
+✔ Test remountingRunRowReusesItsReadUntilTheRunAdvances() passed after 0.047 seconds.
+◇ Test checkpointReceiptSurvivesNavigationAndReadsTheExactGeneration() started.
+✔ Test checkpointReceiptSurvivesNavigationAndReadsTheExactGeneration() passed after 0.148 seconds.
+◇ Test chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() started.
+✔ Test chatModeLeavesTheTerminalUnattachedAndRetainsItAcrossToggles() passed after 0.302 seconds.
+◇ Test workPageReservesTheComposerForChatBeforeItsTranscriptOpens() started.
+✔ Test workPageReservesTheComposerForChatBeforeItsTranscriptOpens() passed after 0.131 seconds.
+◇ Test retainedPromptStaysInItsPane() started.
+✔ Test retainedPromptStaysInItsPane() passed after 0.880 seconds.
+✔ Suite WorkDesktopTests passed after 7.973 seconds.
+✔ Test run with 38 tests in 6 suites passed after 28.214 seconds.

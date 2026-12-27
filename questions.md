@@ -38,3 +38,8 @@ Assumptions and choices settled headless during kickoff; each is reversible befo
 12. Hash ordered capture digests into the page build ID. A screenshot can change without changing the HTML or pixel dimensions, and marks belong to the original pixels.
 13. Resolve images after component expansion, before maps consume the authored line map. Keep one source per capture (reject srcset including picture sources). Defer setting src to the runtime so local WebKit cannot paint unverified bytes before the Workspace read finishes. Create a fresh WebKit handler on each rewrite to bind the current document's manifest.
 14. Inspect PNG/JPEG structure and dimensions in the compiler, leaving pixel decoding to the browser. A decode error uses the same inline rebuild notice as a missing capture.
+
+## Pass 2 implementation choices
+
+15. Every occurrence of a stamped image with the same source shows the same numbered marks. Jumping prefers the panel where the mark was created. Send groups by source, so the agent gets one PNG even if the capture appears twice.
+16. Only mint upload capacity when the document is inside its canonical stamped directory and the confined stamp retains a steer target. Each concurrent upload reserves one of the grant's 64 slots before reading the body. Failed saves release it.

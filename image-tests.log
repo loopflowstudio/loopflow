@@ -1,0 +1,12 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/092086-add-visual-region/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 20s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d234f6254ba133b4)
+
+running 3 tests
+test ops::session::image::tests::stored_names_follow_the_bytes_and_cannot_clobber_a_paste ... ok
+test ops::session::image::tests::only_bounded_png_and_jpeg_data_are_accepted ... ok
+test ops::session::image::tests::links_at_every_scratch_component_refuse_the_write ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2004 filtered out; finished in 5.15s
+

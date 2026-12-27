@@ -7,6 +7,34 @@ import ViewInspector
 
 @MainActor
 struct WorkScopeTests {
+    @Test func twoWindowsKeepTheirOwnVisitsAndDecksAcrossSharedUpdates() async throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
+        let all = store.window()
+        let scoped = store.window(for: WorkWindowID())
+        let wave = sample.list.works[2].id
+        let task = ViewAddress.Place.work(sample.list.works[3].id)
+        scoped.setScope(wave)
+        scoped.navigate(to: .init(place: task))
+        scoped.state.primarySplitRatio = 0.42
+        scoped.state.sidebarCollapsed = true
+        all.navigate(to: .init(place: .work(wave)))
+        all.step(.back)
+        #expect(all.scope == nil && all.canvas == .portfolio && all.canStep(.forward))
+        #expect(!all.state.sidebarCollapsed && all.state.primarySplitRatio == nil)
+        #expect(scoped.canvas == task && scoped.scope == wave && !scoped.canStep(.forward))
+        #expect(all.deck.surfaces !== scoped.deck.surfaces)
+        #expect(all.composer(for: task) !== scoped.composer(for: task))
+        #expect(store.window(for: scoped.state.id) === scoped)
+        await store.flushPreferences()
+        let restored = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot)
+        #expect(restored.window(for: all.state.id).state == all.state)
+        #expect(restored.window(for: scoped.state.id).state == scoped.state)
+    }
+
     @Test func pickerListsLiveScopesAndKeepsTheCurrentSetAsideRepository() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let tree = sample.tree
@@ -44,36 +72,36 @@ struct WorkScopeTests {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let wave = fixture.list.works[2].id
         let task = fixture.list.works[3].id
-        try await withPalette(fixture.snapshot) { store, _ in
-            let sidebar = WorkSidebarView(store: store)
+        try await withPalette(fixture.snapshot) { workWindow, _ in
+            let sidebar = WorkSidebarView(window: workWindow)
             let picker = try sidebar.inspect().find(ViewType.Picker.self)
             try picker.select(value: Optional(wave))
-            #expect(store.scope == wave)
-            let rows = store.projection.portfolioRows(store.portfolioQuery)
+            #expect(workWindow.scope == wave)
+            let rows = workWindow.store.projection.portfolioRows(workWindow.portfolioQuery)
             #expect(rows.map(\.work.title) == ["Sprint", "Stream build logs", "Verify release notes"])
             #expect(rows.allSatisfy { $0.depth == 0 })
-            #expect(store.navigationTargets == rows.map { .work($0.id) })
-            WorkAction.numbered[1].perform(store)
-            #expect(store.canvas == .work(WorkId("working")))
-            store.navigate(to: .init(place: .work(task)))
-            store.preferences.expandedWork = []
-            #expect(store.sidebarEntries.first?.hidesActive == true)
-            let header = WorkTopBarView(store: store)
+            #expect(workWindow.navigationTargets == rows.map { .work($0.id) })
+            WorkAction.numbered[1].perform(workWindow)
+            #expect(workWindow.canvas == .work(WorkId("working")))
+            workWindow.navigate(to: .init(place: .work(task)))
+            workWindow.state.expandedWork = []
+            #expect(workWindow.sidebarEntries.first?.hidesActive == true)
+            let header = WorkTopBarView(window: workWindow)
             @MainActor func crumbs() -> [String] {
                 guard case .runningHead(let trail, _) = header.location else { return [] }
                 return trail.map(\.title)
             }
             #expect(crumbs() == ["Sprint"])
             try sidebar.inspect().find(button: "Open “delivery”").tap()
-            #expect(store.canvas == .work(wave))
+            #expect(workWindow.canvas == .work(wave))
             #expect(crumbs().isEmpty)
-            WorkAction.portfolio.perform(store)
-            WorkAction.sidebar.perform(store)
+            WorkAction.portfolio.perform(workWindow)
+            WorkAction.sidebar.perform(workWindow)
             #expect(crumbs() == ["studio", "delivery"])
-            WorkAction.sidebar.perform(store)
-            try WorkSidebarHeader(store: store).inspect().find(button: "studio").tap()
-            #expect(store.scope == fixture.list.works[1].id)
-            #expect(store.canvas == .portfolio)
+            WorkAction.sidebar.perform(workWindow)
+            try WorkSidebarHeader(window: workWindow).inspect().find(button: "studio").tap()
+            #expect(workWindow.scope == fixture.list.works[1].id)
+            #expect(workWindow.canvas == .portfolio)
         }
     }
 
@@ -82,51 +110,51 @@ struct WorkScopeTests {
         let repo = fixture.list.works[1].id
         let wave = fixture.list.works[2].id
         let task = ViewAddress.Place.work(fixture.list.works[3].id)
-        try await withPalette(fixture.snapshot) { store, palette in
-            store.setScope(repo)
-            WorkAction.back.perform(store)
-            #expect(store.scope == nil && store.canvas == .portfolio)
-            WorkAction.forward.perform(store)
-            #expect(store.scope == repo && store.canvas == .portfolio)
-            store.navigate(to: .init(place: task))
-            store.setScope(wave)
-            #expect(store.canvas == task)
-            store.navigate(to: .init(place: .work(repo)))
-            #expect(store.scope == repo)
-            store.step(.back)
-            #expect(store.scope == wave && store.canvas == task)
-            store.navigate(to: .init(place: .work(WorkId("repo_101"))))
-            #expect(store.scope == nil)
-            palette.cycle(1, in: store)
-            palette.commit(in: store)
-            #expect(store.scope == wave && store.canvas == task)
-            let data = try JSONEncoder().encode(store.preferences)
-            let saved = try JSONDecoder().decode(DesktopPreferences.self, from: data)
+        try await withPalette(fixture.snapshot) { workWindow, palette in
+            workWindow.setScope(repo)
+            WorkAction.back.perform(workWindow)
+            #expect(workWindow.scope == nil && workWindow.canvas == .portfolio)
+            WorkAction.forward.perform(workWindow)
+            #expect(workWindow.scope == repo && workWindow.canvas == .portfolio)
+            workWindow.navigate(to: .init(place: task))
+            workWindow.setScope(wave)
+            #expect(workWindow.canvas == task)
+            workWindow.navigate(to: .init(place: .work(repo)))
+            #expect(workWindow.scope == repo)
+            workWindow.step(.back)
+            #expect(workWindow.scope == wave && workWindow.canvas == task)
+            workWindow.navigate(to: .init(place: .work(WorkId("repo_101"))))
+            #expect(workWindow.scope == nil)
+            palette.cycle(1, in: workWindow)
+            palette.commit(in: workWindow)
+            #expect(workWindow.scope == wave && workWindow.canvas == task)
+            let data = try JSONEncoder().encode(workWindow.state)
+            let saved = try JSONDecoder().decode(WorkWindowState.self, from: data)
             #expect(saved.visits.current.scope == wave)
-            store.setScope(WorkId("repo_102"))
-            #expect(store.canvas == .portfolio)
-            store.showAllRecords(search: "Orphan plan")
-            #expect(store.scope == nil && store.portfolioQuery.records == .allRecords)
-            store.step(.back)
-            #expect(store.scope == WorkId("repo_102"))
-            #expect(store.projection.setAsideMatchLabel(store.portfolioQuery) == nil)
+            workWindow.setScope(WorkId("repo_102"))
+            #expect(workWindow.canvas == .portfolio)
+            workWindow.showAllRecords(search: "Orphan plan")
+            #expect(workWindow.scope == nil && workWindow.portfolioQuery.records == .allRecords)
+            workWindow.step(.back)
+            #expect(workWindow.scope == WorkId("repo_102"))
+            #expect(workWindow.store.projection.setAsideMatchLabel(workWindow.portfolioQuery) == nil)
         }
     }
 
     @Test func crossingBetweenWavesWidensToTheirRepository() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
-            let store = try #require(fixture.page)
-            let tree = store.projection
-            let task = try #require(tree.workID(for: store.canvas))
+            let workWindow = try #require(fixture.page)
+            let tree = workWindow.store.projection
+            let task = try #require(tree.workID(for: workWindow.canvas))
             let wave = try #require(tree.scopeParent(of: task))
             let repo = try #require(tree.scopeParent(of: wave))
             let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isWave($0) })
             let target = try #require(tree.children(of: sibling.id).first)
-            store.setScope(wave)
-            store.navigate(to: .init(place: .work(target.id)))
-            #expect(store.scope == repo && store.canvas == .work(target.id))
-            store.step(.back)
-            #expect(store.scope == wave && store.canvas == .work(task))
+            workWindow.setScope(wave)
+            workWindow.navigate(to: .init(place: .work(target.id)))
+            #expect(workWindow.scope == repo && workWindow.canvas == .work(target.id))
+            workWindow.step(.back)
+            #expect(workWindow.scope == wave && workWindow.canvas == .work(task))
         }
     }
 

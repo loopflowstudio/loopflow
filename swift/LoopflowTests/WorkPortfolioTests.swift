@@ -9,13 +9,13 @@ import ViewInspector
 @MainActor
 func withPalette(
     _ snapshot: DesktopSnapshotCache.Snapshot,
-    _ test: (WorkStore, WorkPaletteController) async throws -> Void
+    _ test: (WorkWindow, WorkPaletteController) async throws -> Void
 ) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot)
-    try await test(store, store.switcher)
-    await store.flushPreferences()
+    let workWindow = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot).window()
+    try await test(workWindow, workWindow.switcher)
+    await workWindow.store.flushPreferences()
 }
 
 @MainActor
@@ -34,12 +34,12 @@ struct WorkPortfolioTests {
     }
 
     @Test func paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() async throws {
-        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
             let north = ViewAddress.Place.work(WorkId("repo_101"))
             let south = ViewAddress.Place.work(WorkId("repo_102"))
-            #expect(!store.projection.hasSearchIndex)
-            palette.open(.search, in: store)
-            #expect(!store.projection.hasSearchIndex)
+            #expect(!workWindow.store.projection.hasSearchIndex)
+            palette.open(.search, in: workWindow)
+            #expect(!workWindow.store.projection.hasSearchIndex)
             palette.text = "api"
             #expect(palette.rows.map(\.note) == ["north/api", "south/api"])
             #expect(palette.highlighted == north)
@@ -52,10 +52,10 @@ struct WorkPortfolioTests {
             palette.text = "loo-12"
             #expect(palette.rows.map(\.title) == ["record-run"])
             palette.cancel()
-            store.navigate(to: .init(place: south))
-            store.navigate(to: .init(place: north))
+            workWindow.navigate(to: .init(place: south))
+            workWindow.navigate(to: .init(place: north))
             for mode in [WorkPaletteController.Mode.held, .picker, .search] {
-                palette.open(mode, in: store)
+                palette.open(mode, in: workWindow)
                 #expect(palette.rows.prefix(2).map(\.note) == ["north/api", "south/api"])
                 palette.cancel()
             }
@@ -63,10 +63,10 @@ struct WorkPortfolioTests {
     }
 
     @Test func paletteSearchesStaleVisitsOnlyByID() async throws {
-        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
             let missing = ViewAddress.Place.work(WorkId("gone-123"))
-            store.preferences.visits.record(WorkVisit(canvas: missing))
-            palette.open(.search, in: store)
+            workWindow.state.visits.record(WorkVisit(canvas: missing))
+            palette.open(.search, in: workWindow)
             palette.text = "gone"
             #expect(palette.highlighted == missing)
             #expect(palette.rows == [.init("gone-123", symbol: "doc.text", detail: "Work")])
@@ -79,15 +79,15 @@ struct WorkPortfolioTests {
                 guard case .visit(let address) = result.destination, case .work = address.place else { return nil }
                 return address.place
             }
-            #expect(works == [.work(store.projection.catalog[0].id), .work(WorkId("working"))])
+            #expect(works == [.work(workWindow.store.projection.catalog[0].id), .work(WorkId("working"))])
         }
     }
 
     @Test func paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() async throws {
         let fixture = try PortfolioFixture()
-        try await withPalette(fixture.snapshot) { store, palette in
-            store.preferences.portfolioRecords = .allRecords
-            palette.open(.search, in: store)
+        try await withPalette(fixture.snapshot) { workWindow, palette in
+            workWindow.state.portfolioRecords = .allRecords
+            palette.open(.search, in: workWindow)
             palette.text = "studio"
             #expect(palette.highlighted == .work(fixture.list.works[1].id))
             #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "4 matches in set-aside records"])
@@ -98,16 +98,16 @@ struct WorkPortfolioTests {
             palette.text = "a"
             #expect(palette.rows.count == 80)
             #expect(!palette.rows.contains { $0.detail == "All records" })
-            #expect(store.projection.catalog(matching: "archive").contains { $0.id == WorkId("task_old1") })
+            #expect(workWindow.store.projection.catalog(matching: "archive").contains { $0.id == WorkId("task_old1") })
         }
     }
 
     @Test func paletteOpensSetAsideSearchAheadOfFileHits() async throws {
         let fixture = try PortfolioFixture()
-        try await withPalette(fixture.snapshot) { store, palette in
-            store.drillDown(fixture.list.works[1].id, .working)
-            store.navigate(to: .init(place: .work(fixture.list.works[3].id)))
-            palette.open(.search, in: store)
+        try await withPalette(fixture.snapshot) { workWindow, palette in
+            workWindow.drillDown(fixture.list.works[1].id, .working)
+            workWindow.navigate(to: .init(place: .work(fixture.list.works[3].id)))
+            palette.open(.search, in: workWindow)
             palette.text = " Orphan plan "
             #expect(palette.rows == [.init("30 matches in set-aside records", symbol: "list.bullet", detail: "All records")])
             #expect(palette.highlighted == nil)
@@ -116,27 +116,27 @@ struct WorkPortfolioTests {
             }))
             #expect(palette.rows.map(\.title) == ["30 matches in set-aside records", "Orphan plan.md"])
             #expect(palette.message == nil)
-            palette.commit(in: store)
+            palette.commit(in: workWindow)
             #expect(palette.mode == nil)
-            #expect(store.canvas == .portfolio)
-            #expect(store.preferences.portfolioRecords == .allRecords)
-            #expect(store.portfolioSearch == "Orphan plan")
-            #expect(store.portfolioFilter == .all)
-            #expect(store.portfolioFocus == nil)
-            #expect(store.projection.portfolioRows(store.portfolioQuery).count == 60)
+            #expect(workWindow.canvas == .portfolio)
+            #expect(workWindow.state.portfolioRecords == .allRecords)
+            #expect(workWindow.portfolioSearch == "Orphan plan")
+            #expect(workWindow.portfolioFilter == .all)
+            #expect(workWindow.portfolioFocus == nil)
+            #expect(workWindow.store.projection.portfolioRows(workWindow.portfolioQuery).count == 60)
         }
     }
 
     @Test func paletteKeepsRecentVisitsAndRescuesPendingAttendance() async throws {
-        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
             let recent = ViewAddress.Place.work(WorkId("task_old1"))
-            store.navigate(to: .init(place: recent))
-            store.navigate(to: .init(place: .portfolio))
-            palette.open(.held, in: store)
+            workWindow.navigate(to: .init(place: recent))
+            workWindow.navigate(to: .init(place: .portfolio))
+            palette.open(.held, in: workWindow)
             #expect(palette.highlighted == recent)
             palette.cancel()
-            let pending = try #require(store.setAttended(true, for: WorkId("task_old2")))
-            palette.open(.search, in: store)
+            let pending = try #require(workWindow.store.setAttended(true, for: WorkId("task_old2"), notices: workWindow.notices))
+            palette.open(.search, in: workWindow)
             palette.text = "Orphan plan"
             #expect(palette.highlighted == recent)
             #expect(palette.rows.map(\.title) == ["Orphan plan 1", "Orphan plan 2", "2 matches in set-aside records"])
@@ -150,15 +150,15 @@ struct WorkPortfolioTests {
         var snapshot = try PortfolioFixture(largeCatalog: false).snapshot
         snapshot.machines.removeValue(forKey: "away")
         snapshot.setAside = .known(repositories: [WorkId("repo_test")])
-        try await withPalette(snapshot) { store, palette in
-            palette.open(.search, in: store)
+        try await withPalette(snapshot) { workWindow, palette in
+            palette.open(.search, in: workWindow)
             palette.text = "repo_test"
             #expect(palette.rows.map(\.title) == ["1 match in set-aside records"])
             #expect(palette.message == nil)
-            palette.commit(in: store)
-            let rows = store.projection.portfolioRows(store.portfolioQuery)
+            palette.commit(in: workWindow)
+            let rows = workWindow.store.projection.portfolioRows(workWindow.portfolioQuery)
             #expect(rows.first?.setAside.first?.value.sentence == "Temporary checkout at /tmp/test.")
-            #expect(!store.canStep(.back))
+            #expect(!workWindow.canStep(.back))
         }
     }
 
@@ -166,11 +166,11 @@ struct WorkPortfolioTests {
         var snapshot = try PortfolioFixture().snapshot
         let sentence = "No reading from Travel (unreachable: version mismatch)"
         snapshot.setAside = .unknown(sentence: sentence)
-        try await withPalette(snapshot) { store, palette in
-            #expect(store.projection.unreportedDetail == sentence)
-            #expect(store.projection.setAsideCount(attended: []) == 0)
-            #expect(store.projection.portfolioRows(.init()).count == 42)
-            palette.open(.search, in: store)
+        try await withPalette(snapshot) { workWindow, palette in
+            #expect(workWindow.store.projection.unreportedDetail == sentence)
+            #expect(workWindow.store.projection.setAsideCount(attended: []) == 0)
+            #expect(workWindow.store.projection.portfolioRows(.init()).count == 42)
+            palette.open(.search, in: workWindow)
             palette.text = "studio"
             #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "studio", "studio", "studio", "studio"])
             #expect(Set(palette.rows.compactMap(\.note)).count == 5)
@@ -237,10 +237,10 @@ struct WorkPortfolioTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
-        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
-        #expect(store.canvas == .portfolio)
-        #expect(store.preferences.expandedWork == [])
-        let tree = store.projection
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot).window()
+        #expect(workWindow.canvas == .portfolio)
+        #expect(workWindow.state.expandedWork == [])
+        let tree = workWindow.store.projection
         let leaf = fixture.list.works[3]
         #expect(leaf.title.count == 300)
         #expect(leaf.displayName == "record-run")
@@ -250,30 +250,30 @@ struct WorkPortfolioTests {
         #expect(hits.map(\.depth) == [0, 1, 2, 3])
         #expect(hits.last?.rollup == nil)
         #expect(tree.portfolioRows(.init(search: "launch sequence")).last?.id == leaf.id)
-        #expect(store.preferences.expandedWork == [])
+        #expect(workWindow.state.expandedWork == [])
         for id in path {
-            #expect(store.sidebarEntries.contains { $0.id == id && $0.expanded == false })
-            store.toggleBranch(id)
+            #expect(workWindow.sidebarEntries.contains { $0.id == id && $0.expanded == false })
+            workWindow.toggleBranch(id)
         }
-        #expect(store.sidebarEntries.contains { $0.id == leaf.id })
+        #expect(workWindow.sidebarEntries.contains { $0.id == leaf.id })
         let root = try #require(path.first)
-        store.toggleBranch(root)
-        store.preferences.portfolioRecords = .allRecords
-        #expect(!store.canStep(.back))
-        store.noteScroll(123, on: .portfolio)
-        store.navigate(to: .init(place: .work(leaf.id)))
-        #expect(store.canvas == .work(leaf.id))
-        #expect(store.preferences.expandedWork == Set(path))
-        #expect(store.sidebarEntries.contains { $0.id == leaf.id })
+        workWindow.toggleBranch(root)
+        workWindow.state.portfolioRecords = .allRecords
+        #expect(!workWindow.canStep(.back))
+        workWindow.noteScroll(123, on: .portfolio)
+        workWindow.navigate(to: .init(place: .work(leaf.id)))
+        #expect(workWindow.canvas == .work(leaf.id))
+        #expect(workWindow.state.expandedWork == Set(path))
+        #expect(workWindow.sidebarEntries.contains { $0.id == leaf.id })
         let primary = try #require(tree.states[leaf.id]?.first?.value.primarySessionId)
-        #expect(tree.chatSessions(for: store.canvas).first == .init(machine: "desk", id: primary))
-        store.step(.back)
-        #expect(store.canvas == .portfolio)
-        #expect(store.restoringVisit.scrollOffsetY == 123)
-        #expect(store.preferences.portfolioRecords == .allRecords)
-        #expect(store.attendedWork.isEmpty)
-        await store.flushPreferences()
-        #expect(DesktopPreferencesStore.load(from: directory) == store.preferences)
+        #expect(tree.chatSessions(for: workWindow.canvas).first == .init(machine: "desk", id: primary))
+        workWindow.step(.back)
+        #expect(workWindow.canvas == .portfolio)
+        #expect(workWindow.restoringVisit.scrollOffsetY == 123)
+        #expect(workWindow.state.portfolioRecords == .allRecords)
+        #expect(workWindow.store.attendedWork.isEmpty)
+        await workWindow.store.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory).windows.first == workWindow.state)
         #expect(await transport.callCount == 0)
     }
 
@@ -281,23 +281,23 @@ struct WorkPortfolioTests {
         let fixture = try PortfolioFixture()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
-        let tree = store.projection
-        let studio = try #require(store.sidebarEntries.first)
+        let workWindow = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot).window()
+        let tree = workWindow.store.projection
+        let studio = try #require(workWindow.sidebarEntries.first)
         let counts = try #require(studio.rollup)
         #expect(counts.open == 2925)
         #expect(counts.waiting == 1 && counts.working == 1 && counts.stopped == 1)
         #expect(studio.execution?.value.status == .waiting)
         #expect(tree.waiting.count == 2)
         #expect(tree.activity(in: nil).waiting == 1)
-        let stale = try #require(store.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
+        let stale = try #require(workWindow.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
         #expect(stale.working == 0 && stale.strongestExecution == nil)
         #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
-        store.drillDown(studio.id, .working)
-        let hits = tree.portfolioRows(store.portfolioQuery)
+        workWindow.drillDown(studio.id, .working)
+        let hits = tree.portfolioRows(workWindow.portfolioQuery)
         #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Stream build logs"])
-        #expect(store.preferences.expandedWork == [])
-        #expect(store.sidebarEntries.first?.expanded == false)
+        #expect(workWindow.state.expandedWork == [])
+        #expect(workWindow.sidebarEntries.first?.expanded == false)
         #expect(tree.portfolioRows(.init(filter: .working)).last?.work.title == "Outside studio")
         #expect(tree.portfolioRows(.init(filter: .idle)).isEmpty)
     }
@@ -307,28 +307,28 @@ struct WorkPortfolioTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
-        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
-        let sidebar = WorkSidebarView(store: store)
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot).window()
+        let sidebar = WorkSidebarView(window: workWindow)
         let leaf = fixture.list.works[3]
-        let expansion = store.preferences.expandedWork
-        store.preferences.expandedWork = []
+        let expansion = workWindow.state.expandedWork
+        workWindow.state.expandedWork = []
         try sidebar.inspect().find(button: "Attended").tap()
-        #expect(store.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
-        #expect(store.sidebarEntries.allSatisfy { $0.expanded == nil })
-        #expect(store.preferences.expandedWork == [])
+        #expect(workWindow.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
+        #expect(workWindow.sidebarEntries.allSatisfy { $0.expanded == nil })
+        #expect(workWindow.state.expandedWork == [])
         try sidebar.inspect().find(button: "record-run").tap()
-        #expect(store.canvas == .work(leaf.id))
-        #expect(store.preferences.expandedWork == expansion)
-        store.drillDown(leaf.id, .working)
-        store.portfolioSearch = "impossible"
+        #expect(workWindow.canvas == .work(leaf.id))
+        #expect(workWindow.state.expandedWork == expansion)
+        workWindow.drillDown(leaf.id, .working)
+        workWindow.portfolioSearch = "impossible"
         try sidebar.inspect().find(button: "34 set aside").tap()
-        #expect(store.canvas == .portfolio)
-        #expect(!store.portfolioQuery.filtered)
-        #expect(store.portfolioQuery.records == .allRecords)
-        #expect(store.sidebarQuery.records == .repositories)
-        #expect(store.attendedWork == [leaf.id])
-        await store.flushPreferences()
-        #expect(DesktopPreferencesStore.load(from: directory).sidebarFilter.attendedOnly)
+        #expect(workWindow.canvas == .portfolio)
+        #expect(!workWindow.portfolioQuery.filtered)
+        #expect(workWindow.portfolioQuery.records == .allRecords)
+        #expect(workWindow.sidebarQuery.records == .repositories)
+        #expect(workWindow.store.attendedWork == [leaf.id])
+        await workWindow.store.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory).windows.first?.sidebarFilter.attendedOnly == true)
         #expect(await transport.callCount == 0)
     }
 
@@ -349,20 +349,16 @@ struct WorkPortfolioTests {
         #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
     }
 
-    @Test func legacyPreferencesPreserveScopeAndSeedExpansionOnce() throws {
+    @Test func expansionSeedsOnlyOnceAfterTheFirstMachineReport() throws {
         let fixture = try PortfolioFixture(attended: true)
-        let decoder = JSONDecoder()
-        let saved = Data(#"{"portfolioScope":"projects","collapsedWork":["repo_00000000000000000000000000000002"]}"#.utf8)
-        var preferences = try decoder.decode(DesktopPreferences.self, from: saved)
-        #expect(preferences.portfolioRecords == .repositories)
-        preferences.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
-        #expect(preferences.expandedWork == nil)
-        preferences.seedExpansion(in: fixture.tree)
-        #expect(preferences.expandedWork == [fixture.list.works[2].id, WorkId("intermediate")])
-        preferences.expandedWork = []
-        let data = try JSONEncoder().encode(preferences)
-        #expect(!String(decoding: data, as: UTF8.self).contains("collapsedWork"))
-        var restored = try decoder.decode(DesktopPreferences.self, from: data)
+        var state = WorkWindowState()
+        state.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
+        #expect(state.expandedWork == nil)
+        state.seedExpansion(in: fixture.tree)
+        #expect(state.expandedWork?.contains(WorkId("intermediate")) == true)
+        state.expandedWork = []
+        let data = try JSONEncoder().encode(state)
+        var restored = try JSONDecoder().decode(WorkWindowState.self, from: data)
         restored.seedExpansion(in: fixture.tree)
         #expect(restored.expandedWork == [])
     }

@@ -29,7 +29,7 @@ struct RepositoriesWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .overlay(alignment: .bottom) { NoticeView(center: work.notices) }
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .ignoresSafeArea(.container, edges: .top)
         .measuredWindowMetrics()
         .font(Typography.text)
@@ -211,7 +211,7 @@ struct RepositoriesWindowView: View {
                 }
                 Spacer(minLength: 0)
                 Button("Open Work window") {
-                    work.navigate(to: .init(place: .work(seat.id)))
+                    work.window().navigate(to: .init(place: .work(seat.id)))
                     showWorkWindow()
                 }
                 .buttonStyle(LoopflowButtonStyle(.accent))
@@ -230,7 +230,7 @@ struct RepositoriesWindowView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if stage.setAside > 0 {
                 Button("\(stage.setAside.formatted()) set aside") {
-                    work.showAllRecords()
+                    work.window().showAllRecords()
                     showWorkWindow()
                 }
                 .padding(.leading, -Spacing.sm)

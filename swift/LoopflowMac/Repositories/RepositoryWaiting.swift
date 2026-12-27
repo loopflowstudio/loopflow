@@ -33,7 +33,7 @@ struct RepositoryWaiting: View {
                 let id = report.value.workId
                 HStack(spacing: Spacing.xs) {
                     title(id) {
-                        work.navigate(to: .init(place: .work(id)))
+                        work.window().navigate(to: .init(place: .work(id)))
                         showWorkWindow()
                     }
                     if let action = report.value.resumeTitle {
@@ -57,8 +57,8 @@ struct RepositoryWaiting: View {
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.xs) {
                 title(item.work) {
-                    if case .stop(let stop) = item { work.focusCheckpoint(stop) }
-                    else { work.openWaiting(item) }
+                    if case .stop(let stop) = item { work.window().focusCheckpoint(stop) }
+                    else { work.window().openWaiting(item) }
                     showWorkWindow()
                 }
                 if case .stop(let stop) = item {
@@ -69,8 +69,8 @@ struct RepositoryWaiting: View {
                 }
             }
             if expanded, case .stop(let stop) = item {
-                WorkCheckpointDock(store: work, stop: stop, focusRequest: nil) {
-                    work.focusCheckpoint(stop)
+                WorkCheckpointDock(store: work, notices: store.notices, stop: stop, focusRequest: nil) {
+                    work.window().focusCheckpoint(stop)
                     showWorkWindow()
                 }
             } else {

@@ -37,6 +37,7 @@ struct WorkStoreTests {
         let snapshot = await fixture.snapshot()
         let repo = try #require(snapshot.work?.works.first(where: \.isRepository)?.id)
         let store = WorkStore(transport: fixture, directory: directory, snapshot: snapshot)
+        let window = store.window()
         let sentence = "No reading from Mini (unreachable: offline)"
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -45,11 +46,11 @@ struct WorkStoreTests {
             let reports = store.machines
             await fixture.publishSetAside(.known(repositories: [repo, WorkId("repo_absent")]))
             try await awaitWorkChange { store.projection.setAsideCount(attended: []) == 1 }
-            #expect(store.sidebarEntries.isEmpty)
+            #expect(window.sidebarEntries.isEmpty)
             await fixture.publishSetAside(.unknown(sentence: sentence))
             try await awaitWorkChange { store.projection.unreportedDetail == sentence }
             #expect(store.machines == reports)
-            #expect(store.sidebarEntries.first?.id == repo)
+            #expect(window.sidebarEntries.first?.id == repo)
         }
         let relaunched = WorkStore(transport: fixture, directory: directory)
         #expect(relaunched.projection.unreportedDetail == sentence)
@@ -79,29 +80,30 @@ struct WorkStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
         let store = WorkStore(transport: fixture, directory: directory, snapshot: snapshot)
+        let window = store.window()
         let child = try #require(snapshot.work?.works.last)
         let parent = try #require(child.parentId)
-        store.navigate(to: .init(place: .work(child.id)))
+        window.navigate(to: .init(place: .work(child.id)))
 
-        let order = store.sidebarEntries.map(\.id)
+        let order = window.sidebarEntries.map(\.id)
         #expect(order.contains(parent) && order.last == child.id)
         let walks = store.projection.entryWalks
-        store.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
-        #expect(store.canvas == .work(parent))
-        #expect(store.sidebarEntries.map(\.id) == order)
+        window.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
+        #expect(window.canvas == .work(parent))
+        #expect(window.sidebarEntries.map(\.id) == order)
         #expect(store.projection.entryWalks == walks)
 
-        store.step(.back)
+        window.step(.back)
         let previous = order[order.count - 2]
-        store.selectSidebarWork(previous, ordered: order, extending: true, toggling: false)
-        #expect(store.sidebarSelection == [previous, child.id])
+        window.selectSidebarWork(previous, ordered: order, extending: true, toggling: false)
+        #expect(window.sidebarSelection == [previous, child.id])
         #expect(store.attendedWork.isEmpty)
-        store.clearSidebarSelection()
-        store.toggleBranch(parent)
-        #expect(store.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
-        store.step(.back)
-        #expect(store.canvas == .portfolio)
-        #expect(store.sidebarEntries.last?.hidesActive == false)
+        window.clearSidebarSelection()
+        window.toggleBranch(parent)
+        #expect(window.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
+        window.step(.back)
+        #expect(window.canvas == .portfolio)
+        #expect(window.sidebarEntries.last?.hidesActive == false)
         await store.flushPreferences()
     }
 
@@ -269,6 +271,7 @@ struct WorkStoreTests {
         try seedWorkCache(await fixture.snapshot(), in: directory)
         await fixture.disconnect(owner)
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         #expect(store.attendedWork.contains(work))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -280,13 +283,13 @@ struct WorkStoreTests {
 
             await fixture.publishState(.live(value: opened), to: owner)
             try await awaitWorkChange { store.canSetAttended(work) }
-            store.navigate(to: .init(place: .work(work)))
+            window.navigate(to: .init(place: .work(work)))
 
             let closed = try #require(initial.works.first)
             let fence = planning(opened) + 1
             let closedReceipt = try receipt(closed, on: owner, planning: fence)
             await fixture.handleAttendWrites { _, _, _ in closedReceipt }
-            let closing = try #require(store.setAttended(false, for: work))
+            let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
             #expect(await closing.value)
             #expect(!store.attendedWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
@@ -324,26 +327,27 @@ struct WorkStoreTests {
             throw ServerError(code: "unavailable", message: "Owner refused the change", data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         let page = ViewAddress.Place.work(work)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.navigationTargets.contains(page) && store.canSetAttended(work) }
-            store.navigate(to: .init(place: page))
-            let closing = try #require(store.setAttended(false, for: work))
+            try await awaitWorkChange { window.navigationTargets.contains(page) && store.canSetAttended(work) }
+            window.navigate(to: .init(place: page))
+            let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
             #expect(!store.attendedWork.contains(work))
-            #expect(store.navigationTargets.contains(page))
-            #expect(store.canvas == page)
+            #expect(window.navigationTargets.contains(page))
+            #expect(window.canvas == page)
 
-            if navigateToPortfolio { store.navigate(to: .init(place: .portfolio)) }
+            if navigateToPortfolio { window.navigate(to: .init(place: .portfolio)) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
-            #expect(store.navigationTargets.contains(page))
-            #expect(store.canvas == (navigateToPortfolio ? .portfolio : page))
+            #expect(window.navigationTargets.contains(page))
+            #expect(window.canvas == (navigateToPortfolio ? .portfolio : page))
             #expect(store.canSetAttended(work))
-            #expect(store.notices.current?.text == "Unattend · Owner refused the change")
+            #expect(window.notices.current?.text == "Unattend · Owner refused the change")
         }
     }
 
@@ -359,20 +363,21 @@ struct WorkStoreTests {
         let failure = ServerError(code: code.rawValue, message: "Owner did not confirm Open", data: .null)
         await fixture.handleAttendWrites { _, _, _ in throw failure }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         #expect(!store.attendedWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
-        store.navigate(to: .init(place: previousPage))
-        store.navigate(to: .init(place: .portfolio))
-        let previousVisits = store.preferences.visits
+        window.navigate(to: .init(place: previousPage))
+        window.navigate(to: .init(place: .portfolio))
+        let previousVisits = window.state.visits
 
-        let opening = try #require(store.setAttended(true, for: work))
+        let opening = try #require(store.setAttended(true, for: work, notices: window.notices))
         #expect(store.attendedWork.contains(work))
-        #expect(store.canvas == .portfolio)
+        #expect(window.canvas == .portfolio)
         #expect(!(await opening.value))
 
         #expect(!store.attendedWork.contains(work))
-        #expect(store.preferences.visits == previousVisits)
-        #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")
+        #expect(window.state.visits == previousVisits)
+        #expect(window.notices.current?.text == "Attend · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
 
@@ -393,27 +398,28 @@ struct WorkStoreTests {
         let closedReceipt = try receipt(closed, on: machine, planning: fence + 1)
         await fixture.handleAttendWrites { _, open, _ in open ? openedReceipt : closedReceipt }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(machine) && store.projection.work(work) != nil }
 
-            let before = store.preferences
-            try #require(await store.setAttended(true, for: work)?.value == true)
-            #expect(store.preferences == before)
-            #expect(store.setAttended(true, for: work) == nil)
+            let before = window.state
+            try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == true)
+            #expect(window.state == before)
+            #expect(store.setAttended(true, for: work, notices: window.notices) == nil)
             #expect(store.canSetAttended(work))
 
-            let closing = try #require(store.setAttended(false, for: work))
-            #expect(store.canvas == .portfolio)
+            let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
+            #expect(window.canvas == .portfolio)
             try #require(await closing.value)
             #expect(!store.isAttended(work))
-            #expect(store.setAttended(false, for: work) == nil)
+            #expect(store.setAttended(false, for: work, notices: window.notices) == nil)
             #expect(store.canSetAttended(work))
 
-            #expect(store.preferences == before)
-            #expect(!store.canStep(.back))
+            #expect(window.state == before)
+            #expect(!window.canStep(.back))
         }
     }
 
@@ -442,18 +448,19 @@ struct WorkStoreTests {
             throw ServerError(code: "outcome_unknown", message: "Owner did not confirm Close", data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
-            store.navigate(to: .init(place: .work(work)))
-            let closing = try #require(store.setAttended(false, for: work))
+            window.navigate(to: .init(place: .work(work)))
+            let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
             #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
-            #expect(store.canvas == .work(work))
-            #expect(store.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
+            #expect(window.canvas == .work(work))
+            #expect(window.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == fresh }
@@ -463,7 +470,7 @@ struct WorkStoreTests {
             try await awaitWorkChange { store.isLive(owner) }
             #expect(store.attendedWork.contains(work))
             #expect(store.canSetAttended(work))
-            #expect(store.canvas == .work(work))
+            #expect(window.canvas == .work(work))
         }
     }
 
@@ -488,12 +495,13 @@ struct WorkStoreTests {
             return answer
         }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.setAttended(true, for: work))
+            let opening = try #require(store.setAttended(true, for: work, notices: window.notices))
             defer { opening.cancel() }
             #expect(store.attendedWork.contains(work))
             try await awaitWorkChange { store.machines[owner]?.state == opened }
@@ -524,12 +532,13 @@ struct WorkStoreTests {
         let answer = try WorkFixtureTransport.receipt(try #require(opened.works.first), on: owner, revisions: revisions)
         await fixture.handleAttendWrites { _, _, _ in answer }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.setAttended(true, for: work))
+            let opening = try #require(store.setAttended(true, for: work, notices: window.notices))
             #expect(await opening.value)
             #expect(store.attendedWork.contains(work))
 
@@ -573,14 +582,15 @@ struct WorkStoreTests {
             throw ServerError(code: "conflict", message: "Owner refused the change", data: .null)
         }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) && store.projection.work(work) != nil }
-            store.navigate(to: .init(place: .work(work)))
-            try #require(await store.setAttended(true, for: work)?.value == true)
-            let closing = try #require(store.setAttended(false, for: work))
-            #expect(store.canvas == .work(work))
+            window.navigate(to: .init(place: .work(work)))
+            try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == true)
+            let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
+            #expect(window.canvas == .work(work))
             #expect(!store.isAttended(work))
             if coveredDuringWrite {
                 // Another window already closed the Work while our close was in flight.
@@ -591,8 +601,8 @@ struct WorkStoreTests {
             refuse.yield(())
             #expect(!(await closing.value))
             #expect(store.isAttended(work) == !coveredDuringWrite)
-            #expect(store.navigationTargets.contains(.work(work)))
-            #expect(store.canvas == .work(work))
+            #expect(window.navigationTargets.contains(.work(work)))
+            #expect(window.canvas == .work(work))
         }
     }
 
@@ -639,10 +649,11 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         #expect(store.projection.catalog.isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
-        store.navigate(to: .init(place: .work(work)))
+        window.navigate(to: .init(place: .work(work)))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
@@ -658,7 +669,7 @@ struct WorkStoreTests {
         let callCount = await fixture.callCount
         await store.flushPreferences()
         let relaunched = WorkStore(transport: fixture, directory: directory)
-        #expect(relaunched.preferences == store.preferences)
+        #expect(relaunched.window().state == window.state)
         #expect(relaunched.projection.catalog.count == 250)
         #expect(await fixture.callCount == callCount)
     }
@@ -673,13 +684,14 @@ struct WorkStoreTests {
         try Data("broken".utf8).write(to: preferencesURL)
 
         let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
         #expect(await fixture.callCount == 0)
         #expect(store.projection.catalog.isEmpty)
-        #expect(store.canvas == .portfolio)
-        #expect(!store.canStep(.back) && !store.canStep(.forward))
-        #expect(!store.preferences.sidebarCollapsed)
-        #expect(store.preferences.sidebarFilter == .init())
-        #expect(store.preferences.expandedWork == nil)
+        #expect(window.canvas == .portfolio)
+        #expect(!window.canStep(.back) && !window.canStep(.forward))
+        #expect(!window.state.sidebarCollapsed)
+        #expect(window.state.sidebarFilter == .init())
+        #expect(window.state.expandedWork == nil)
         #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
         #expect(!FileManager.default.fileExists(atPath: preferencesURL.path))
     }

@@ -23,7 +23,7 @@ struct WorkWindowBehaviorTests {
         let delegate = DesktopAppDelegate()
         delegate.workStore = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
                                        directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
-        delegate.workStore.window = window
+        delegate.workWindow.nsWindow = window
         return delegate
     }
 

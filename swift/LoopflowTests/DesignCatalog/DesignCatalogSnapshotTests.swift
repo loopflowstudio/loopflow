@@ -31,14 +31,14 @@ struct DesignCatalogSnapshotTests {
 
         for lowDisk in [false, true] {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk) { fixture in
-                let store = try #require(fixture.page)
+                let workWindow = try #require(fixture.page)
                 let status = lowDisk ? "degraded" : "healthy"
-                try #require(WorkHealthSummary(machines: store.machines).machineCount == (lowDisk ? 2 : 0))
+                try #require(WorkHealthSummary(machines: workWindow.store.machines).machineCount == (lowDisk ? 2 : 0))
                 for collapsed in [false, true] {
-                    if store.preferences.sidebarCollapsed != collapsed { WorkAction.sidebar.perform(store) }
+                    if workWindow.state.sidebarCollapsed != collapsed { WorkAction.sidebar.perform(workWindow) }
                     let sidebar = collapsed ? "collapsed" : "expanded"
                     for viewport in WorkWindowViewport.allCases {
-                        try capture(WorkWindowView(store: store, deck: fixture.deck), size: viewport.size,
+                        try capture(WorkWindowView(window: workWindow), size: viewport.size,
                                     surface: "work-\(status)-\(sidebar)-\(viewport.rawValue)",
                                     group: "Work windows", name: "WorkWindowView", themes: themes)
                     }

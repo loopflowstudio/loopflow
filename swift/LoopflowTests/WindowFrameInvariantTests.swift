@@ -54,10 +54,10 @@ struct WindowFrameInvariantTests {
         LoopflowDesign.bootstrapLoopflowApp()
         for failure in [nil, "Stream closed."] {
             try await WorkWindowSnapshotFixture.use(lowDisk: lowDisk, workListFailure: failure) { fixture in
-                let store = try #require(fixture.page)
-                let health = WorkHealthSummary(machines: store.machines)
+                let workWindow = try #require(fixture.page)
+                let health = WorkHealthSummary(machines: workWindow.store.machines)
                 #expect(health.machineCount == (lowDisk ? 2 : 0))
-                switch WorkTopBarView(store: store).location {
+                switch WorkTopBarView(window: workWindow).location {
                 case .runningHead(let crumbs, _):
                     #expect(failure == nil)
                     #expect(crumbs.first?.title == "Portfolio")
@@ -66,10 +66,10 @@ struct WindowFrameInvariantTests {
                 }
 
                 for collapsed in [false, true] {
-                    if collapsed { WorkAction.sidebar.perform(store) }
+                    if collapsed { WorkAction.sidebar.perform(workWindow) }
                     for density in InterfaceDensity.allCases {
                         for viewport in WorkWindowViewport.allCases {
-                            let view = WorkWindowView(store: store, deck: fixture.deck)
+                            let view = WorkWindowView(window: workWindow)
                             let name = "lowDisk=\(lowDisk), alert=\(failure != nil), collapsed=\(collapsed), \(density), \(viewport)"
                             let frame = try FrameCapture(view, size: viewport.size, theme: .dark, density: density)
                             let header = try frame.rect(.header)
@@ -114,14 +114,14 @@ struct WindowFrameInvariantTests {
     @Test func scopeHeaderMeetsTheStageAtBothDensities() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let task = try #require(store.projection.workID(for: store.canvas))
-            let wave = try #require(store.projection.scopeParent(of: task))
-            let repo = try #require(store.projection.scopeParent(of: wave))
+            let workWindow = try #require(fixture.page)
+            let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
+            let wave = try #require(workWindow.store.projection.scopeParent(of: task))
+            let repo = try #require(workWindow.store.projection.scopeParent(of: wave))
             for scope in [repo, wave] {
-                store.setScope(scope)
+                workWindow.setScope(scope)
                 for density in InterfaceDensity.allCases {
-                    let view = WorkWindowView(store: store, deck: fixture.deck)
+                    let view = WorkWindowView(window: workWindow)
                     let frame = try FrameCapture(view, size: WorkWindowViewport.narrow.size, theme: .dark, density: density)
                     let control = try frame.rect(.sidebarFirstControl)
                     let stage = try #require(frame.anchors[.stage]?.first)
@@ -137,9 +137,9 @@ struct WindowFrameInvariantTests {
     @Test func shellSpansBothPanesAndParksWithoutLeavingAStage() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            store.companion(for: store.canvas).checkout = store.projection.checkouts(for: store.canvas).first
-            let window = WorkWindowView(store: store, deck: fixture.deck)
+            let workWindow = try #require(fixture.page)
+            workWindow.companion(for: workWindow.canvas).checkout = workWindow.store.projection.checkouts(for: workWindow.canvas).first
+            let window = WorkWindowView(window: workWindow)
             @MainActor func stages(_ viewport: WorkWindowViewport) throws -> [CGRect] {
                 let frame = try FrameCapture(window, size: viewport.size, theme: .dark, density: .compact)
                 let panes = try #require(frame.anchors[.stage])
@@ -147,17 +147,17 @@ struct WindowFrameInvariantTests {
                 #expect(control.minY == panes.map(\.minY).min())
                 return panes.sorted { $0.minY < $1.minY }
             }
-            WorkAction.shell.perform(store)
+            WorkAction.shell.perform(workWindow)
             let panes = try stages(.wide)
             try #require(panes.count == 3)
             let top = panes[0].union(panes[1])
             #expect(panes[2].minY - top.maxY == Spacing.gutter)
             #expect(panes[2].minX == top.minX && panes[2].width == top.width)
             #expect(try stages(.narrow).count == 1)
-            WorkAction.zoom.perform(store)
+            WorkAction.zoom.perform(workWindow)
             #expect(try stages(.wide).count == 1)
-            WorkAction.zoom.perform(store)
-            WorkAction.shell.perform(store)
+            WorkAction.zoom.perform(workWindow)
+            WorkAction.shell.perform(workWindow)
             #expect(try stages(.wide).count == 2)
         }
     }
@@ -165,12 +165,12 @@ struct WindowFrameInvariantTests {
     @Test func openBesideSharesTheSessionStageAndKeepsItsGutter() async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let selection = try #require(store.canvas.selection)
-            let sessions = store.projection.chatSessions(for: selection)
+            let workWindow = try #require(fixture.page)
+            let selection = try #require(workWindow.canvas.selection)
+            let sessions = workWindow.store.projection.chatSessions(for: selection)
             let panes = try #require(fixture.deck.existingPanes(for: selection))
             let other = try #require(sessions.first { $0 != panes.focused })
-            let window = WorkWindowView(store: store, deck: fixture.deck)
+            let window = WorkWindowView(window: workWindow)
             @MainActor func capture() throws -> FrameCapture {
                 try FrameCapture(window, size: WorkWindowViewport.wide.size, theme: .dark, density: .compact)
             }

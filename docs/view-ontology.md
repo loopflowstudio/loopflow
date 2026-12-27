@@ -223,6 +223,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `AppUpdater.swift` | Auxiliary OS panel (Sparkle updater) | `non-view` |
 | `ChatShellRunner.swift` | Local shell command service for Chat | `non-view` |
 | `DesktopShortcutStore.swift` | Remappable shortcut store | `non-view` |
+| `LaunchArguments.swift` | Reads the checkout path supplied with `--repo` | `non-view` |
 | `LoopflowApp.swift` | App scenes (`WindowGroup` for independent Work windows, Repositories, Settings, About, Licenses, Shortcuts, error) & menus | `not yet` |
 | `MacLocalWaveAgentLauncher.swift` | Local agent launch service | `non-view` |
 | `OpenSourceLicenses.swift` | Auxiliary scene (licenses text reader) | `not yet` |

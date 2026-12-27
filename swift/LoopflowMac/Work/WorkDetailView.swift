@@ -3,7 +3,7 @@ import Loopflow
 import SwiftUI
 
 struct WorkDetailView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     var zoomed = false
     var toggleZoom: (() -> Void)?
@@ -12,9 +12,9 @@ struct WorkDetailView: View {
     var sessionNotices: [String] = []
     /// Keyboard focus landed in Companion, so the Stage follows it here.
     var didFocus: () -> Void = {}
-    var deck = WorkSessionDeckStore()
+    private var deck: WorkSessionDeckStore { window.deck }
     private var query: RegistryQuery { deck.query }
-    private var companion: WorkCompanionStore { store.companion(for: selection) }
+    private var companion: WorkCompanionStore { window.companion(for: selection) }
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
     @Environment(\.palette) private var palette
@@ -23,7 +23,7 @@ struct WorkDetailView: View {
     @State private var showBind = false
 
     private var work: Work? {
-        if case .work(let id) = selection { return store.projection.work(id) }
+        if case .work(let id) = selection { return window.store.projection.work(id) }
         return nil
     }
 
@@ -32,25 +32,25 @@ struct WorkDetailView: View {
             PaneHeader(label: companion.mode.rawValue, focused: focused, titleControl: AnyView(
                 HStack(spacing: Spacing.sm) {
                     destinationSwitcher
-                    ModeStrip(items: CompanionMode.items, selection: companion.mode, select: store.showCompanion)
+                    ModeStrip(items: CompanionMode.items, selection: companion.mode, select: window.showCompanion)
                 }
             )) {
                 if let work, companion.mode == .brief {
                     Group {
-                        if store.isAttended(work.id) {
-                            Button { store.setAttended(false, for: work.id) } label: {
+                        if window.store.isAttended(work.id) {
+                            Button { window.store.setAttended(false, for: work.id, notices: window.notices) } label: {
                                 Label("Attended", systemImage: "bell.fill")
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                             .accessibilityLabel("Unattend \(work.displayName)")
-                            .help(store.attendanceHelp(work.id))
+                            .help(window.store.attendanceHelp(work.id))
                         } else {
-                            RexIconButton("bell", store.attendanceHelp(work.id)) { store.setAttended(true, for: work.id) }
+                            RexIconButton("bell", window.store.attendanceHelp(work.id)) { window.store.setAttended(true, for: work.id, notices: window.notices) }
                         }
                     }
-                    .disabled(store.triaging || !store.canSetAttended(work.id))
+                    .disabled(window.triaging || !window.store.canSetAttended(work.id))
                     if let repository = work.isRepository
-                        ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
+                        ? work : window.store.projection.ancestors(of: work.id).first(where: \.isRepository) {
                         WorkMemoryButton(work: work, repository: repository.id, query: query) {
                             memoryRevision += 1
                         }
@@ -62,40 +62,40 @@ struct WorkDetailView: View {
                 }
             }
 
-            let generation = store.navigationGeneration
+            let generation = window.navigationGeneration
             Group {
                 switch companion.target {
                 case .brief: brief
                 case .workflow(let machine):
-                    if let id = store.projection.workID(for: selection) {
-                        WorkWorkflowView(store: store, query: query, work: id, machine: machine)
+                    if let id = window.store.projection.workID(for: selection) {
+                        WorkWorkflowView(window: window, query: query, work: id, machine: machine)
                     } else { StateView("Workflow requires a bound Work") }
                 case .changes(let machine, let turn):
-                    if let id = store.projection.workID(for: selection) {
+                    if let id = window.store.projection.workID(for: selection) {
                         changes(id, machine: machine, turn: turn)
                     } else { StateView("Changes requires a bound Work") }
                 default: checkoutMode
                 }
             }
             .simultaneousGesture(TapGesture().onEnded {
-                if store.navigationGeneration == generation { didFocus() }
+                if window.navigationGeneration == generation { didFocus() }
             })
         }
     }
 
     @ViewBuilder private func changes(_ work: WorkId, machine: String?, turn: ViewAddress.Turn?) -> some View {
-        let choices = store.projection.checkouts(for: .work(work))
-        let workspace = store.projection.workspace(selection)
+        let choices = window.store.projection.checkouts(for: .work(work))
+        let workspace = window.store.projection.workspace(selection)
         let scope = ChangesScope(choices, requested: machine ?? workspace?.machine)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
             if scope.machines.count > 1 || scope.machine == nil {
-                DropdownMenu(scope.machine.map(store.machineName) ?? "Choose a Machine", truncates: true) {
+                DropdownMenu(scope.machine.map(window.store.machineName) ?? "Choose a Machine", truncates: true) {
                     ForEach(scope.machines, id: \.self) { id in
-                        Button(store.machineName(id)) {
+                        Button(window.store.machineName(id)) {
                             if id != scope.machine {
-                                store.navigate(to: .init(place: selection, target: .changes(machineId: id)))
+                                window.navigate(to: .init(place: selection, target: .changes(machineId: id)))
                             }
                         }
                     }
@@ -106,7 +106,7 @@ struct WorkDetailView: View {
             case .chooseMachine: StateView("Select a Machine")
             case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
             case .checkout(let files):
-                WorkChangesView(store: store, companion: companion, files: files, work: work, turn: turn,
+                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn,
                                 query: query, comments: deck.reviewComments(for: work), focused: focused)
                     .id(turn).id(files)
             }
@@ -114,20 +114,20 @@ struct WorkDetailView: View {
     }
 
     @ViewBuilder private var checkoutMode: some View {
-        let choices = store.projection.checkouts(for: selection).filter { files in
+        let choices = window.store.projection.checkouts(for: selection).filter { files in
             if case .page(let machine, nil, _) = companion.target { return files.machine == machine }
             return true
         }
         let chosen = companion.resolve(choices)
-        let work = store.projection.workID(for: selection)
+        let work = window.store.projection.workID(for: selection)
         if choices.isEmpty {
             StateView("No Workspace yet")
         } else {
             if choices.count > 1 || chosen == nil {
-                DropdownMenu(chosen.map(store.checkoutLabel) ?? "Choose a Workspace", truncates: true) {
+                DropdownMenu(chosen.map(window.store.checkoutLabel) ?? "Choose a Workspace", truncates: true) {
                     ForEach(choices, id: \.self) { files in
-                        Button(store.checkoutLabel(files)) {
-                            store.navigate(to: .init(place: selection, target: companion.choose(files)))
+                        Button(window.store.checkoutLabel(files)) {
+                            window.navigate(to: .init(place: selection, target: companion.choose(files)))
                         }
                     }
                 }
@@ -135,10 +135,10 @@ struct WorkDetailView: View {
             }
             if let files = chosen {
                 if companion.mode == .files {
-                    WorkFilesView(store: store, companion: companion, files: files, query: query, bound: work != nil)
+                    WorkFilesView(window: window, companion: companion, files: files, query: query, bound: work != nil)
                         .id(files)
                 } else if let work {
-                    WorkPagesView(store: store, files: files, work: work, query: query,
+                    WorkPagesView(window: window, files: files, work: work, query: query,
                                   comments: deck.reviewComments(for: work), target: companion.target)
                         .id(files)
                 } else { StateView("Review pages require a bound Work") }
@@ -156,13 +156,13 @@ struct WorkDetailView: View {
                 }
                 if let work {
                     workFacets(work)
-                } else if let report = store.projection.workspace(selection) {
+                } else if let report = window.store.projection.workspace(selection) {
                     Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     workspaceFacet(report)
-                } else if let report = store.projection.session(selection) {
+                } else if let report = window.store.projection.session(selection) {
                     Text(workEvidence(report)).foregroundStyle(palette.textSecondary)
                     WorkFacet("Session") { sessionLine(report.value, evidence: workEvidence(report)) }
-                    if report.machine == store.localMachineId, store.projection.workID(for: selection) == nil { bindFacet }
+                    if report.machine == window.store.localMachineId, window.store.projection.workID(for: selection) == nil { bindFacet }
                 } else {
                     Text("No Machine reports this selection.")
                         .foregroundStyle(palette.textSecondary)
@@ -173,15 +173,15 @@ struct WorkDetailView: View {
             .frame(maxWidth: 1024, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .workVisitScroll(store, canvas: selection)
+        .workVisitScroll(window, canvas: selection)
         .background {
             Color.clear
                 .focusable()
                 .focusEffectDisabled()
                 .focused($detailFocused)
         }
-        .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-            if store.canvas.selection == selection, store.visitFocus == .companion {
+        .onChange(of: window.navigationGeneration, initial: true) { _, _ in
+            if window.canvas.selection == selection, window.visitFocus == .companion {
                 detailFocused = true
             }
         }
@@ -193,7 +193,7 @@ struct WorkDetailView: View {
         .task(id: DetailRead(work: work?.id, memoryRevision: memoryRevision)) {
             guard let id = work?.id else { return }
             do {
-                let value = try await store.detail(for: id)
+                let value = try await window.store.detail(for: id)
                 guard !Task.isCancelled else { return }
                 detail = value
                 detailError = nil
@@ -203,7 +203,7 @@ struct WorkDetailView: View {
             }
         }
         .sheet(isPresented: $showBind) {
-            WorkBindSheet(store: store, selection: selection)
+            WorkBindSheet(window: window, selection: selection)
         }
     }
 
@@ -222,14 +222,14 @@ struct WorkDetailView: View {
         if let detail, !detail.brief.isEmpty {
             WorkFacet("Brief") { Text(detail.brief).textSelection(.enabled) }
         }
-        let reports = store.projection.states[work.id] ?? []
-        let children = store.projection.children(of: work.id)
+        let reports = window.store.projection.states[work.id] ?? []
+        let children = window.store.projection.children(of: work.id)
         let hasExecution = reports.contains {
             $0.value.primaryRun != nil || !$0.value.workspaces.isEmpty || !$0.value.sessions.isEmpty
         }
         if !work.isRepository, work.parentId != nil, hasExecution || children.isEmpty || work.owner != nil {
             ProofOfWorkStrip(revision: reports.map(ProofRevision.init)) {
-                try await store.proof(for: work.id)
+                try await window.store.proof(for: work.id)
             }
             .id(work.id)
         }
@@ -251,11 +251,11 @@ struct WorkDetailView: View {
                 }
             }
         }
-        WorkRoutingMatrixView(store: store, work: work.id)
+        WorkRoutingMatrixView(window: window, work: work.id)
         if !children.isEmpty {
-            WorkChildrenView(store: store, work: work.id, children: children)
+            WorkChildrenView(window: window, work: work.id, children: children)
         }
-        if let detail { WorkPlanningFacets(store: store, detail: detail) }
+        if let detail { WorkPlanningFacets(window: window, detail: detail) }
     }
 
     private struct ProofRevision: Equatable {
@@ -275,7 +275,7 @@ struct WorkDetailView: View {
             Text(workEvidence(report)).metadataStyle(palette)
             Text(report.value.sentence)
             Button("View Workflow") {
-                store.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
+                window.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
             }
             .buttonStyle(LoopflowButtonStyle(.quiet))
             ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in
@@ -283,16 +283,16 @@ struct WorkDetailView: View {
                 if let path = checkpoint.pagePath, checkpoint.answer == nil {
                     Button("Open full page") {
                         let active = report.value.workspaces.filter { $0.endedAt == nil }
-                        store.navigate(to: .init(place: selection, target: .page(machineId: report.machine,
+                        window.navigate(to: .init(place: selection, target: .page(machineId: report.machine,
                             workspace: active.count == 1 ? active.first?.id : nil, path: path)))
                     }.buttonStyle(LoopflowButtonStyle(.quiet))
                 }
                 if let answer = checkpoint.answer {
                     Text("Answered \(answer.answeredValue) · by \(answer.answeredBy.answerer) · \(answer.answeredFrom)")
                         .foregroundStyle(palette.textSecondary)
-                } else if store.projection.answeringCheckpoint(for: stop.work, selected: stop.id) != nil {
+                } else if window.store.projection.answeringCheckpoint(for: stop.work, selected: stop.id) != nil {
                     CheckpointCard(title: "", question: checkpoint.question, detail: workEvidence(report)) {
-                        store.focusCheckpoint(stop)
+                        window.focusCheckpoint(stop)
                     }
                 } else {
                     Text(checkpoint.question).foregroundStyle(palette.textSecondary)
@@ -306,7 +306,7 @@ struct WorkDetailView: View {
         return WorkFacet("Workspace") {
             Text(workEvidence(report)).metadataStyle(palette)
             if case .work = selection {
-                Button { store.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
+                Button { window.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
                     HStack(spacing: Spacing.xs) {
                         Text(workspace.branch).contentStrongFont()
                         Image(systemName: "chevron.right")
@@ -332,7 +332,7 @@ struct WorkDetailView: View {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
             }
-            WorkspaceActionsView(store: store, selection: .workspace(machineId: report.machine, id: workspace.id))
+            WorkspaceActionsView(window: window, selection: .workspace(machineId: report.machine, id: workspace.id))
         }
     }
 
@@ -347,8 +347,8 @@ struct WorkDetailView: View {
     private var bindFacet: some View {
         WorkFacet("Bind") {
             Button("Bind to Work…") { showBind = true }
-                .disabled(!store.canBind(selection))
-                .help(store.canBind(selection) ? "Choose Work for this conversation" : "Binding requires a live Machine report")
+                .disabled(!window.store.canBind(selection))
+                .help(window.store.canBind(selection) ? "Choose Work for this conversation" : "Binding requires a live Machine report")
         }
     }
 }
@@ -373,7 +373,7 @@ struct WorkFacet<Content: View>: View {
 }
 
 struct WorkChildrenView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let work: WorkId
     let children: [Work]
     @State private var showingAll = true
@@ -381,7 +381,7 @@ struct WorkChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isAttended = store.isAttended(work)
+        let isAttended = window.store.isAttended(work)
         WorkFacet("Children") {
             if isAttended {
                 SegmentedSwitch(
@@ -390,14 +390,14 @@ struct WorkChildrenView: View {
                     compact: true
                 ) { showingAll = $0 }
             }
-            let visible = isAttended && !showingAll ? store.projection.reporting(to: work, attended: store.attendedWork) : children
+            let visible = isAttended && !showingAll ? window.store.projection.reporting(to: work, attended: window.store.attendedWork) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(visible, id: \.id) { child in
-                        let execution = store.projection.status(for: child.id)
-                        Button { store.navigate(to: .init(place: .work(child.id))) } label: {
+                        let execution = window.store.projection.status(for: child.id)
+                        Button { window.navigate(to: .init(place: .work(child.id))) } label: {
                             HStack(spacing: Spacing.sm) {
                                 StatusDot(execution?.statusMark ?? .none)
                                 Text(verbatim: child.displayName)
@@ -405,7 +405,7 @@ struct WorkChildrenView: View {
                                 if let state = execution?.statusWord {
                                     Text(state).metadataStyle(palette)
                                 }
-                                if let count = store.projection.rollups[child.id]?.open, count > 0 {
+                                if let count = window.store.projection.rollups[child.id]?.open, count > 0 {
                                     Text("\(count)").monospacedDigit().accessibilityLabel("\(count) open")
                                 }
                             }
@@ -423,7 +423,7 @@ struct WorkChildrenView: View {
 }
 
 struct WorkPlanningFacets: View {
-    let store: WorkStore
+    let window: WorkWindow
     let detail: WorkDetail
     @Environment(\.palette) private var palette
 
@@ -451,7 +451,7 @@ struct WorkPlanningFacets: View {
         if !detail.spend.machines.isEmpty {
             WorkFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
-                    let machine = spend.machineId == store.localMachineId ? "This Mac" : store.machineName(spend.machineId)
+                    let machine = spend.machineId == window.store.localMachineId ? "This Mac" : window.store.machineName(spend.machineId)
                     let source = MetaLine.plainText([machine, spend.syncedAt.map(MachineReport.asOf)])
                     spendLine(source, spend.usage.costUsd)
                 }
@@ -478,7 +478,7 @@ struct WorkPlanningFacets: View {
 }
 
 struct WorkBindSheet: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
@@ -491,7 +491,7 @@ struct WorkBindSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").font(Typography.lede)
             InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
-            List(store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
+            List(window.store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)
                     .padding(.leading, CGFloat(entry.depth) * Spacing.md)
@@ -507,7 +507,7 @@ struct WorkBindSheet: View {
                     Task {
                         defer { binding = false }
                         do {
-                            try await store.bind(selection, to: target)
+                            try await window.bind(selection, to: target)
                             dismiss()
                         } catch {
                             self.error = error.localizedDescription
@@ -515,7 +515,7 @@ struct WorkBindSheet: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(target == nil || binding || !store.canBind(selection))
+                .disabled(target == nil || binding || !window.store.canBind(selection))
             }
         }
         .padding(Spacing.lg)

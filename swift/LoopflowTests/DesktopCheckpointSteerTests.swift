@@ -68,36 +68,36 @@ struct DesktopCheckpointSteerTests {
     }
 
     @Test func workCheckpointDockReadsRunWhenDetailStartsEmptyAndPreservesOfflineAndStaleStates() async throws {
-        try await withLiveFixture { store, fixture in
-            let item = try #require(store.projection.waiting.first)
+        try await withLiveFixture { workWindow, fixture in
+            let item = try #require(workWindow.store.projection.waiting.first)
             guard case .stop(let stop) = item else {
                 Issue.record("Expected a waiting checkpoint")
                 return
             }
-            let localMachine = try #require(store.localMachineId)
+            let localMachine = try #require(workWindow.store.localMachineId)
             #expect(stop.machine == localMachine)
 
             let window = makeOffscreenWindow(width: 720, height: 320)
             defer { window.contentView = nil; window.close() }
             window.contentView = NSHostingView(rootView: WorkCheckpointDock(
-                store: store, stop: stop, focusRequest: nil, steer: {}
+                store: workWindow.store, notices: workWindow.notices, stop: stop, focusRequest: nil, steer: {}
             ))
             _ = window.measureFrame {}
 
             let runPosition = try #require(
-                store.projection.states[stop.work]?.first {
+                workWindow.store.projection.states[stop.work]?.first {
                     $0.machine == stop.machine && $0.value.primaryRun?.id == stop.checkpoint.runId
                 }?.value.primaryRun.map { WorkTreeProjection.RunPosition(machine: stop.machine, status: $0) }
             )
-            try await awaitWorkChange { store.runReading(at: runPosition)?.value != nil }
+            try await awaitWorkChange { workWindow.store.runReading(at: runPosition)?.value != nil }
             #expect(await fixture.runReadCount == 1)
 
             await fixture.beforeCheckpointReply {
-                #expect(store.checkpointReply(for: stop)?.state == .sending("hold"))
+                #expect(workWindow.store.checkpointReply(for: stop)?.state == .sending("hold"))
                 _ = window.measureFrame {}
                 #expect(await fixture.runReadCount == 1)
             }
-            await store.answerCheckpoint("hold", at: stop)
+            await workWindow.store.answerCheckpoint("hold", at: stop, notices: workWindow.notices)
             #expect(await fixture.checkpointWrites == [stop.answerRequest("hold")])
 
             // Verify stale checkpoint copy when no longer waiting and no reply is stored.
@@ -106,7 +106,7 @@ struct DesktopCheckpointSteerTests {
                 work: stop.work,
                 checkpoint: try makeCheckpoint(runStepId: "step_stale", generation: 99)
             )
-            let staleDock = WorkCheckpointDock(store: store, stop: stale, focusRequest: nil, steer: {})
+            let staleDock = WorkCheckpointDock(store: workWindow.store, notices: workWindow.notices, stop: stale, focusRequest: nil, steer: {})
             #expect(try staleDock.inspect().find(text: "This checkpoint is no longer waiting.").string()
                     == "This checkpoint is no longer waiting.")
 
@@ -116,15 +116,15 @@ struct DesktopCheckpointSteerTests {
                 work: stop.work,
                 checkpoint: try makeCheckpoint(runStepId: "step_offline", generation: 7)
             )
-            let offlineDock = WorkCheckpointDock(store: store, stop: offlineStop, focusRequest: nil, steer: {})
+            let offlineDock = WorkCheckpointDock(store: workWindow.store, notices: workWindow.notices, stop: offlineStop, focusRequest: nil, steer: {})
             #expect(try offlineDock.inspect().find(text: "Hold answer · Continue").string() == "Hold answer · Continue")
         }
     }
 
     @Test func workComposerStabilizesHasDraftAndBusyObservationFlags() async throws {
-        try await withLiveFixture { store, _ in
-            let work = try #require(store.projection.waiting.first?.work)
-            let area = try #require(store.projection.ancestors(of: work).first)
+        try await withLiveFixture { workWindow, _ in
+            let work = try #require(workWindow.store.projection.waiting.first?.work)
+            let area = try #require(workWindow.store.projection.ancestors(of: work).first)
             let target = WorkSteerTarget(.work(workId: area.id), title: area.title, machine: nil)
             let composer = WorkComposer()
 
@@ -160,7 +160,7 @@ struct DesktopCheckpointSteerTests {
                 busyChangesDuringSubmit.withLock { $0 += 1 }
             }
             composer.edit("Track this steer", to: target)
-            await composer.submit(to: store)
+            await composer.submit(to: workWindow)
             let steerID = try #require(composer.steerID)
             #expect(!composer.busy)
             #expect(busyChangesDuringSubmit.withLock { $0 } == 1)
@@ -171,7 +171,7 @@ struct DesktopCheckpointSteerTests {
             } onChange: {
                 busyChangesDuringTrack.withLock { $0 += 1 }
             }
-            let observer = Task { await composer.trackSteer(steerID, from: store) }
+            let observer = Task { await composer.trackSteer(steerID, from: workWindow) }
             defer { observer.cancel() }
             try await awaitWorkChange { composer.steer != nil }
             #expect(!composer.busy)
@@ -180,20 +180,20 @@ struct DesktopCheckpointSteerTests {
     }
 
     @Test func sessionSteerFiresZeroPreviewRPCsWhileWorkSteerPreviewsAndClearsOnSwitch() async throws {
-        try await withLiveFixture { store, transport in
-            let work = try #require(store.projection.waiting.first?.work)
-            let area = try #require(store.projection.ancestors(of: work).first)
-            let session = try #require(store.projection.liveSessions(for: .work(work)).first)
+        try await withLiveFixture { workWindow, transport in
+            let work = try #require(workWindow.store.projection.waiting.first?.work)
+            let area = try #require(workWindow.store.projection.ancestors(of: work).first)
+            let session = try #require(workWindow.store.projection.liveSessions(for: .work(work)).first)
             let sessionSelection = ViewAddress.Place.session(machineId: session.machine, id: session.id)
             let workSelection = ViewAddress.Place.work(area.id)
 
             let window = makeOffscreenWindow(width: 720, height: 260)
             defer { window.contentView = nil; window.close() }
-            let host = NSHostingView(rootView: WorkSessionComposerView(store: store, selection: sessionSelection))
+            let host = NSHostingView(rootView: WorkSessionComposerView(window: workWindow, selection: sessionSelection))
             window.contentView = host
             _ = window.measureFrame {}
 
-            let composer = store.composer(for: sessionSelection)
+            let composer = workWindow.composer(for: sessionSelection)
             let target = WorkSteerTarget(.session(sessionId: session.id), title: "Session", machine: session.machine)
             composer.edit("Check the diff", to: target)
             _ = window.measureFrame {}
@@ -203,7 +203,7 @@ struct DesktopCheckpointSteerTests {
                 _ = window.measureFrame {}
                 #expect(composer.draft == "Check the diff")
             }
-            await composer.submit(to: store)
+            await composer.submit(to: workWindow)
             #expect(!composer.busy)
             #expect(composer.draft.isEmpty)
             #expect(composer.steerID?.isEmpty == false)
@@ -212,7 +212,7 @@ struct DesktopCheckpointSteerTests {
             #expect(await transport.previewCalls.isEmpty)
 
             // Switching to a .work target fires previewSteer for that work.
-            host.rootView = WorkSessionComposerView(store: store, selection: workSelection)
+            host.rootView = WorkSessionComposerView(window: workWindow, selection: workSelection)
             _ = window.measureFrame {}
             let deadline = ContinuousClock.now + .seconds(5)
             while await !transport.previewCalls.contains(.work(workId: area.id)) {
@@ -223,16 +223,16 @@ struct DesktopCheckpointSteerTests {
             #expect(countAfterWork >= 1)
 
             // Switching back to .session fires zero additional previewSteer calls.
-            host.rootView = WorkSessionComposerView(store: store, selection: sessionSelection)
+            host.rootView = WorkSessionComposerView(window: workWindow, selection: sessionSelection)
             _ = window.measureFrame {}
             try await Task.sleep(for: .milliseconds(80))
             #expect(await transport.previewCalls.count == countAfterWork)
 
             // Visiting an idle .work target with zero reachable sessions also fires zero previewSteer calls.
-            let idleWork = try #require(store.projection.catalog.first {
-                store.projection.steerReach(for: $0.id).sessions.isEmpty
+            let idleWork = try #require(workWindow.store.projection.catalog.first {
+                workWindow.store.projection.steerReach(for: $0.id).sessions.isEmpty
             }?.id)
-            host.rootView = WorkSessionComposerView(store: store, selection: .work(idleWork))
+            host.rootView = WorkSessionComposerView(window: workWindow, selection: .work(idleWork))
             _ = window.measureFrame {}
             try await Task.sleep(for: .milliseconds(80))
             #expect(await transport.previewCalls.count == countAfterWork)

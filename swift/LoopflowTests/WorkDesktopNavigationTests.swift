@@ -187,38 +187,43 @@ struct WorkDesktopNavigationTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
 
-            try await awaitWorkChange { store.projection.waiting.count == 1 }
-            let checkpoint = try #require(store.projection.waiting.first)
+            try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 }
+            let checkpoint = try #require(workWindow.store.projection.waiting.first)
             #expect(checkpoint.sentence == "Land the checked head?")
-            #expect(store.navigationTargets == store.projection.topLevelIds.map(ViewAddress.Place.work))
-            store.preferences.sidebarFilter.run = .waiting
-            #expect(store.navigationTargets.last == .work(checkpoint.work))
-            let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.work)))
-            #expect(WorkAction.sidebar.perform(store))
-            #expect(WorkAction.numbered[index].perform(store))
-            #expect(store.canvas == .work(checkpoint.work))
-            store.preferences.sidebarFilter.run = .done
-            try await awaitWorkChange { store.sidebarEntries.last?.work.ended != nil }
-            let ended = try #require(store.sidebarEntries.last)
+            #expect(workWindow.navigationTargets == workWindow.store.projection.topLevelIds.map(ViewAddress.Place.work))
+            workWindow.state.sidebarFilter.run = .waiting
+            #expect(workWindow.navigationTargets.last == .work(checkpoint.work))
+            let index = try #require(workWindow.navigationTargets.firstIndex(of: .work(checkpoint.work)))
+            #expect(WorkAction.sidebar.perform(workWindow))
+            #expect(WorkAction.numbered[index].perform(workWindow))
+            #expect(workWindow.canvas == .work(checkpoint.work))
+            workWindow.state.sidebarFilter.run = .done
+            try await awaitWorkChange { workWindow.sidebarEntries.last?.work.ended != nil }
+            let ended = try #require(workWindow.sidebarEntries.last)
             #expect(ended.work.title == "Retired fixture")
-            #expect(!store.isAttended(ended.id))
+            #expect(!workWindow.store.isAttended(ended.id))
 
             let parent = try #require(ended.work.parentId)
-            #expect(store.preferences.expandedWork?.contains(parent) == true)
-            store.toggleBranch(parent)
-            #expect(store.navigationTargets.last == .work(ended.id))
-            await store.flushPreferences()
-            let relaunched = WorkStore(transport: fixture, directory: directory)
-            #expect(relaunched.preferences == store.preferences)
+            let other = workWindow.store.window(for: WorkWindowID())
+            other.reveal(ended.id)
+            #expect(other.state.expandedWork?.contains(parent) == true)
+            #expect(!other.navigationTargets.contains(.work(ended.id)))
+            #expect(!other.store.projection.portfolioRows(other.portfolioQuery).contains { $0.id == ended.id })
+            #expect(workWindow.state.expandedWork?.contains(parent) == true)
+            workWindow.toggleBranch(parent)
+            #expect(workWindow.navigationTargets.last == .work(ended.id))
+            await workWindow.store.flushPreferences()
+            let relaunched = WorkStore(transport: fixture, directory: directory).window()
+            #expect(relaunched.state == workWindow.state)
 
-            store.preferences.sidebarFilter.run = .all
-            try await awaitWorkChange { store.projection.work(ended.id) == nil }
-            #expect(store.navigationTargets.last == .work(parent))
+            workWindow.state.sidebarFilter.run = .all
+            try await awaitWorkChange { workWindow.store.projection.work(ended.id) == nil }
+            #expect(workWindow.navigationTargets.last == .work(parent))
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
     }
@@ -231,44 +236,44 @@ struct WorkDesktopNavigationTests {
         let old = #"{"page":{"_0":{"workspace":{"machineId":"studio","id":"ws_review"}}}}"#
         let place = try decoder.decode(ViewAddress.Place.self, from: Data(old.utf8))
         #expect(place == .workspace(machineId: "studio", id: WorkspaceId(rawValue: "ws_review")))
-        var preferences = DesktopPreferences(selection: place)
+        var preferences = WorkWindowState(selection: place)
         preferences.primarySplitRatio = 0.55
         preferences.shellHeightRatio = 0.32
         preferences.zoomed = true
         let saved = try JSONEncoder().encode(preferences)
-        #expect(try decoder.decode(DesktopPreferences.self, from: saved) == preferences)
+        #expect(try decoder.decode(WorkWindowState.self, from: saved) == preferences)
     }
 
     @Test func reselectingTheCurrentPlaceKeepsTargetAndFocus() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let place = store.canvas
-            store.showCompanion(.workflow)
-            let session = try #require(store.projection.retainedSessions.first)
+            let workWindow = try #require(fixture.page)
+            let place = workWindow.canvas
+            workWindow.showCompanion(.workflow)
+            let session = try #require(workWindow.store.projection.retainedSessions.first)
             for focus in [PaneFocus.terminal(session), .checkpoint, .companion] {
-                store.noteFocus(focus, on: place)
-                let generation = store.navigationGeneration
-                let visit = store.restoringVisit
-                store.navigate(to: .init(place: place))
-                #expect(store.visitFocus == focus)
-                #expect(store.navigationGeneration == generation)
-                #expect(store.restoringVisit == visit)
+                workWindow.noteFocus(focus, on: place)
+                let generation = workWindow.navigationGeneration
+                let visit = workWindow.restoringVisit
+                workWindow.navigate(to: .init(place: place))
+                #expect(workWindow.visitFocus == focus)
+                #expect(workWindow.navigationGeneration == generation)
+                #expect(workWindow.restoringVisit == visit)
             }
-            store.navigate(to: .init(place: place), focus: .composer)
-            #expect(store.visitFocus == .composer && store.restoringVisit.target == .workflow())
+            workWindow.navigate(to: .init(place: place), focus: .composer)
+            #expect(workWindow.visitFocus == .composer && workWindow.restoringVisit.target == .workflow())
         }
     }
 
     @Test func fileLinksSelectTheReportedCheckoutAndUpdateOneHistoryEntry() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let report = try #require(store.projection.states.values.flatMap { $0 }.first {
+            let workWindow = try #require(fixture.page)
+            let report = try #require(workWindow.store.projection.states.values.flatMap { $0 }.first {
                 $0.value.workspaces.contains { $0.endedAt == nil }
             })
             let checkout = try #require(report.value.workspaces.first { $0.endedAt == nil })
             let work = report.value.workId
-            store.navigate(to: .init(place: .work(work)))
-            let visit = store.restoringVisit.id
+            workWindow.navigate(to: .init(place: .work(work)))
+            let visit = workWindow.restoringVisit.id
             let url = try #require(URL(string: "loopflow://fixture/task/example?path=Sources/Main.swift&line=42"))
             let response = """
                 [{"label":"File","url":"\(url)","markdown":"","fallback_argv":[],
@@ -277,10 +282,10 @@ struct WorkDesktopNavigationTests {
                   "conversation":"unknown","route":{"host":null,"reason":""}}]
                 """
             let query = RegistryQuery(serve: { _ in ReadOutput(response) })
-            try await store.openChatLink(url, using: query)
-            let coldStore = WorkStore(transport: store.transport, directory: FileManager.default.temporaryDirectory,
+            try await workWindow.openChatLink(url, using: query)
+            let coldStore = WorkStore(transport: workWindow.store.transport, directory: FileManager.default.temporaryDirectory,
                                       snapshot: nil)
-            let machine = try #require(store.machines[report.machine])
+            let machine = try #require(workWindow.store.machines[report.machine])
             let state = try #require(machine.state)
             let rows = [MachineReading(machine: report.machine, label: machine.label, reading: .live(value: state))]
             let fleetJSON = try JSONEncoder().encode(FleetState(machines: rows, setAside: .known(repositories: [])))
@@ -291,23 +296,23 @@ struct WorkDesktopNavigationTests {
             #expect(try await coldStore.resolveLink(url, using: coldQuery) == .init(place: .work(work),
                 target: .file(machineId: report.machine, workspace: checkout.id,
                               path: "Sources/Main.swift", line: 42, revision: nil)))
-            #expect(store.restoringVisit.id == visit)
-            #expect(store.visitFocus == .companion)
-            #expect(store.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,
+            #expect(workWindow.restoringVisit.id == visit)
+            #expect(workWindow.visitFocus == .companion)
+            #expect(workWindow.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,
                                                          path: "Sources/Main.swift", line: 42, revision: nil))
-            store.navigate(to: .init(place: .portfolio))
-            store.step(.back)
-            #expect(store.restoringVisit.id == visit && store.restoringVisit.target != nil)
+            workWindow.navigate(to: .init(place: .portfolio))
+            workWindow.step(.back)
+            #expect(workWindow.restoringVisit.id == visit && workWindow.restoringVisit.target != nil)
 
-            let remote = try #require(store.projection.unboundWorkspaces.first { $0.machine != store.localMachineId })
+            let remote = try #require(workWindow.store.projection.unboundWorkspaces.first { $0.machine != workWindow.store.localMachineId })
             let place = ViewAddress.Place.workspace(machineId: remote.machine, id: remote.value.id)
-            let address = try store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
+            let address = try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value,
                                                 path: remote.value.path + "/README.md", line: 7)
             #expect(address.target == .file(machineId: remote.machine, workspace: remote.value.id,
                                             path: "README.md", line: 7, revision: nil))
             for path in ["../escape", "/outside", "./", "src/../outside"] {
                 #expect(throws: RegistryQueryError.self) {
-                    try store.fileAddress(in: place, machine: remote.machine, checkout: remote.value, path: path, line: nil)
+                    try workWindow.store.fileAddress(in: place, machine: remote.machine, checkout: remote.value, path: path, line: nil)
                 }
             }
         }
@@ -315,36 +320,36 @@ struct WorkDesktopNavigationTests {
 
     @Test func terminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            let checkouts = store.projection.unboundWorkspaces
-            let local = try #require(checkouts.first { $0.machine == store.localMachineId })
-            let remote = try #require(checkouts.first { $0.machine != store.localMachineId })
+            let workWindow = try #require(fixture.page)
+            let checkouts = workWindow.store.projection.unboundWorkspaces
+            let local = try #require(checkouts.first { $0.machine == workWindow.store.localMachineId })
+            let remote = try #require(checkouts.first { $0.machine != workWindow.store.localMachineId })
             let path = "swift/Loopflow/Models/TerminalHyperlink.swift"
             for checkout in [local, remote] {
                 let place = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.value.id)
                 for target in [path + ":42", checkout.value.path + "/" + path + ":42:10",
                                "file://" + checkout.value.path + "/" + path + "#L42"] {
-                    store.navigate(to: .init(place: place, target: .brief))
-                    store.openTerminalLink(.init(target: target), in: place, machine: checkout.machine,
+                    workWindow.navigate(to: .init(place: place, target: .brief))
+                    workWindow.openTerminalLink(.init(target: target), in: place, machine: checkout.machine,
                                            workspace: checkout.value.id, query: fixture.deck.query)
-                    #expect(store.visitFocus == .companion)
-                    #expect(store.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
+                    #expect(workWindow.visitFocus == .companion)
+                    #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
                 }
             }
 
-            let generation = store.navigationGeneration
+            let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
-            store.openTerminalLink(.init(target: foreign), in: store.canvas, machine: local.machine,
+            workWindow.openTerminalLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
                                    workspace: local.value.id, query: fixture.deck.query)
-            #expect(store.notices.current?.text == "File is on another Machine.")
-            store.openTerminalLink(.init(target: "/outside/file"), in: store.canvas, machine: remote.machine,
+            #expect(workWindow.notices.current?.text == "File is on another Machine.")
+            workWindow.openTerminalLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
                                    workspace: remote.value.id, query: fixture.deck.query)
-            #expect(store.notices.current?.text == "This file is on \(store.machineName(remote.machine)).")
-            store.openTerminalLink(.init(target: "./AGENTS.md:12"), in: store.canvas, machine: local.machine,
+            #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
+            workWindow.openTerminalLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
                                    workspace: nil, query: fixture.deck.query)
-            #expect(store.notices.current?.text == "This file needs an active Workspace on \(store.machineName(local.machine)).")
-            #expect(store.navigationGeneration == generation)
+            #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
+            #expect(workWindow.navigationGeneration == generation)
         }
     }
 
@@ -365,46 +370,45 @@ struct WorkDesktopNavigationTests {
         var values = try fields(#require(snapshot.machines[local]?.state?.unboundWorkspaces.first))
         values["path"] = checkout.path
         let workspace: Workspace = try decode(values)
-        let store = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local)
-        let generation = store.navigationGeneration
+        let workWindow = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local).window()
+        let generation = workWindow.navigationGeneration
         var revealed: [String] = []
         func open(_ target: String) throws {
             guard case .file(let file) = TerminalHyperlink(target: target) else {
                 Issue.record("Expected a terminal file link")
                 return
             }
-            try store.openTerminalFile(file, in: store.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
+            try workWindow.openTerminalFile(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
         try open("./swift")
         try open(outside.path)
         #expect(throws: RegistryQueryError.self) { try open("./escape") }
         #expect(revealed == [folder, outside].map { $0.resolvingSymlinksInPath().path })
-        #expect(store.navigationGeneration == generation)
+        #expect(workWindow.navigationGeneration == generation)
     }
 
-    @Test func olderDesktopPreferencesKeepTheirSelection() throws {
-        let old = try JSONDecoder().decode(DesktopPreferences.self, from: Data("""
-            {"selection":{"work":{"_0":"task_old"}}}
-            """.utf8))
-        #expect(old.visits.current.canvas.selection == .work(WorkId("task_old")))
-        #expect(old.sidebarFilter == WorkSidebarFilter())
-        #expect(old.expandedWork == nil)
-    }
-
-    @Test func readyVisitAndRunningFilterMigrateInSavedPreferences() throws {
+    @Test func flatPreferencesMigrateToOneWindowWithSharedShellTabs() throws {
         let id = "18572094-2FF9-4FFE-9FE3-A25F2511E786"
         let json = """
             {"sidebarFilter":{"run":"running","machine":"studio"},"sidebarCollapsed":true,
+             "shellTabs":[{"workspace":"ws_review","machine":"studio"},["first","second"]],
+             "primarySplitRatio":0.55,"portfolioScope":"allRecords","expandedWork":["task_old"],
              "visits":{"visits":[{"id":"\(id)","canvas":{"ready":{}},"focus":{"page":{}},"scrollOffsetY":41}],
                        "trail":["\(id)"],"cursor":0}}
             """
         let decoder = JSONDecoder()
         let saved = try decoder.decode(DesktopPreferences.self, from: Data(json.utf8))
-        #expect(saved.visits.current.canvas == .portfolio)
-        #expect(saved.visits.current.scrollOffsetY == 41)
-        #expect(saved.visits.current.focus == .companion)
-        #expect(saved.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
-        #expect(saved.sidebarCollapsed)
+        let state = try #require(saved.windows.first)
+        #expect(saved.windows.count == 1 && state.visits.current.scope == nil)
+        #expect(state.visits.current.canvas == .portfolio)
+        #expect(state.visits.current.scrollOffsetY == 41)
+        #expect(state.visits.current.focus == .companion)
+        #expect(state.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
+        #expect(state.sidebarCollapsed)
+        #expect(state.primarySplitRatio == 0.55 && state.portfolioRecords == .allRecords)
+        #expect(state.expandedWork == [WorkId("task_old")])
+        let checkout = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_review"), machine: "studio")
+        #expect(saved.shellTabs[checkout] == ["first", "second"])
         #expect(try decoder.decode(WorkStatusFilter.self, from: Data(#""any""#.utf8)) == .all)
         let persisted = try JSONEncoder().encode(saved)
         #expect(try decoder.decode(DesktopPreferences.self, from: persisted) == saved)
@@ -415,43 +419,43 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         let local = ViewAddress.Place.work(WorkId("task_local"))
         let remote = ViewAddress.Place.session(machineId: "studio", id: "session_remote")
         let checkout = ViewAddress.Place.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
         let pane = PaneFocus.terminal(.init(machine: "studio", id: "session_remote"))
 
-        store.noteScroll(74, on: .portfolio)
-        store.navigate(to: .init(place: local))
-        store.noteFocus(.composer, on: local)
-        store.noteScroll(345, on: local)
-        store.navigate(to: .init(place: remote))
-        store.noteFocus(pane, on: remote)
-        store.noteScroll(82, on: remote)
+        workWindow.noteScroll(74, on: .portfolio)
+        workWindow.navigate(to: .init(place: local))
+        workWindow.noteFocus(.composer, on: local)
+        workWindow.noteScroll(345, on: local)
+        workWindow.navigate(to: .init(place: remote))
+        workWindow.noteFocus(pane, on: remote)
+        workWindow.noteScroll(82, on: remote)
 
-        #expect(WorkAction.back.perform(store))
-        #expect(store.canvas == local)
-        #expect(store.restoringVisit.focus == .composer)
-        #expect(store.restoringVisit.scrollOffsetY == 345)
-        #expect(store.recent == [local, remote])
+        #expect(WorkAction.back.perform(workWindow))
+        #expect(workWindow.canvas == local)
+        #expect(workWindow.restoringVisit.focus == .composer)
+        #expect(workWindow.restoringVisit.scrollOffsetY == 345)
+        #expect(workWindow.recent == [local, remote])
 
-        store.step(.back)
-        #expect(store.canvas == .portfolio)
-        #expect(store.restoringVisit.scrollOffsetY == 74)
-        store.step(.forward)
-        store.step(.forward)
-        #expect(store.canvas == remote)
-        #expect(store.restoringVisit.focus == pane)
-        #expect(store.restoringVisit.scrollOffsetY == 82)
+        workWindow.step(.back)
+        #expect(workWindow.canvas == .portfolio)
+        #expect(workWindow.restoringVisit.scrollOffsetY == 74)
+        workWindow.step(.forward)
+        workWindow.step(.forward)
+        #expect(workWindow.canvas == remote)
+        #expect(workWindow.restoringVisit.focus == pane)
+        #expect(workWindow.restoringVisit.scrollOffsetY == 82)
 
-        store.step(.back)
-        store.navigate(to: .init(place: checkout))
-        #expect(!store.canStep(.forward))
-        #expect(store.recent == [checkout, local, remote])
-        await store.flushPreferences()
-        let relaunched = WorkStore(transport: fixture, directory: directory)
+        workWindow.step(.back)
+        workWindow.navigate(to: .init(place: checkout))
+        #expect(!workWindow.canStep(.forward))
+        #expect(workWindow.recent == [checkout, local, remote])
+        await workWindow.store.flushPreferences()
+        let relaunched = WorkStore(transport: fixture, directory: directory).window()
         #expect(relaunched.canvas == checkout)
-        #expect(relaunched.recent == store.recent)
+        #expect(relaunched.recent == workWindow.recent)
         relaunched.step(.back)
         #expect(relaunched.restoringVisit.scrollOffsetY == 345)
     }
@@ -481,7 +485,7 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -497,47 +501,47 @@ struct WorkDesktopNavigationTests {
         }
         window.contentView?.addSubview(responder)
         #expect(window.makeFirstResponder(responder))
-        let monitor = WorkKeyMonitor.Coordinator(store: store)
+        let monitor = WorkKeyMonitor.Coordinator(workWindow: workWindow)
         monitor.install(for: responder)
         defer { monitor.uninstall(); window.close() }
 
         let first = ViewAddress.Place.work(WorkId("task_first"))
         let second = ViewAddress.Place.session(machineId: "studio", id: "session_second")
         let third = ViewAddress.Place.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_third"))
-        store.navigate(to: .init(place: first))
-        store.navigate(to: .init(place: second))
-        store.navigate(to: .init(place: third))
+        workWindow.navigate(to: .init(place: first))
+        workWindow.navigate(to: .init(place: second))
+        workWindow.navigate(to: .init(place: third))
         let tab = try event(.keyDown, flags: .control, text: "\t", code: 48)
         let reverse = try event(.keyDown, flags: [.control, .shift], text: "\u{19}", code: 48)
         let release = try event(.flagsChanged, flags: [], text: "", code: 59)
         let escape = try event(.keyDown, flags: .control, text: "\u{1b}", code: 53)
 
         #expect(monitor.handle(tab, in: window))
-        #expect(store.switcher.highlighted == second)
+        #expect(workWindow.switcher.highlighted == second)
         #expect(monitor.handle(reverse, in: window))
-        #expect(store.switcher.highlighted == third)
+        #expect(workWindow.switcher.highlighted == third)
         #expect(monitor.handle(reverse, in: window))
-        #expect(store.switcher.highlighted == first)
-        #expect(store.canvas == third)
+        #expect(workWindow.switcher.highlighted == first)
+        #expect(workWindow.canvas == third)
         #expect(!monitor.handle(release, in: window))
-        #expect(store.canvas == first)
-        #expect(store.switcher.mode == nil)
+        #expect(workWindow.canvas == first)
+        #expect(workWindow.switcher.mode == nil)
 
         #expect(monitor.handle(tab, in: window))
         #expect(monitor.handle(escape, in: window))
         #expect(!monitor.handle(release, in: window))
-        #expect(store.canvas == first)
+        #expect(workWindow.canvas == first)
         for boundary in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification] {
             #expect(monitor.handle(tab, in: window))
             NotificationCenter.default.post(name: boundary, object: window)
-            #expect(store.switcher.mode == nil)
+            #expect(workWindow.switcher.mode == nil)
             #expect(!monitor.handle(release, in: window))
-            #expect(store.canvas == first)
+            #expect(workWindow.canvas == first)
         }
 
         let ordinaryM = try event(.keyDown, flags: [], text: "m", code: 46)
         #expect(!monitor.handle(ordinaryM, in: window))
-        #expect(store.canvas == first)
+        #expect(workWindow.canvas == first)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -546,42 +550,42 @@ struct WorkDesktopNavigationTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.projection.waiting.count == 1 && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 && workWindow.store.machines.values.allSatisfy { $0.stateReach.isLive } }
 
-            let reply = try #require(store.projection.waiting.first)
-            let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let workspace = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
+            let reply = try #require(workWindow.store.projection.waiting.first)
+            let studio = try #require(workWindow.store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            let workspace = try #require(workWindow.store.projection.unboundWorkspaces.first { $0.machine == studio })
             try await fixture.reportWorkspace(workspace.value, on: studio, for: reply.work)
-            try await awaitWorkChange { store.projection.waiting.count == 2 }
+            try await awaitWorkChange { workWindow.store.projection.waiting.count == 2 }
 
-            let landing = try #require(store.projection.waiting.first { $0.machine == studio })
+            let landing = try #require(workWindow.store.projection.waiting.first { $0.machine == studio })
             #expect(landing.id == .landing(machine: studio, workspace: workspace.value.id))
-            #expect(store.projection.waiting.allSatisfy { $0.work == reply.work })
-            let waitingTrigger = try WorkTopBarView(store: store).inspect()
+            #expect(workWindow.store.projection.waiting.allSatisfy { $0.work == reply.work })
+            let waitingTrigger = try WorkTopBarView(window: workWindow).inspect()
                 .find(viewWithAccessibilityIdentifier: "work-waiting")
             _ = try waitingTrigger.find(text: "2")
-            let waitingFilter = try WorkSidebarView(store: store).inspect().find(button: "Waiting")
+            let waitingFilter = try WorkSidebarView(window: workWindow).inspect().find(button: "Waiting")
             _ = try waitingFilter.find(text: "1")
             try waitingFilter.tap()
-            #expect(store.preferences.sidebarFilter.run == .waiting)
-            #expect(store.sidebarEntries.filter { $0.execution?.value.status == .waiting }.map(\.id) == [reply.work])
-            store.navigate(to: .init(place: .portfolio))
-            for item in store.projection.waiting + [store.projection.waiting[0]] {
-                #expect(WorkAction.nextWaiting.perform(store))
-                #expect(store.canvas == .work(reply.work))
-                #expect(store.selectedWaitingItem == item.id)
-                #expect(store.restoringVisit.focus == (item.id == landing.id ? .companion : .checkpoint))
+            #expect(workWindow.state.sidebarFilter.run == .waiting)
+            #expect(workWindow.sidebarEntries.filter { $0.execution?.value.status == .waiting }.map(\.id) == [reply.work])
+            workWindow.navigate(to: .init(place: .portfolio))
+            for item in workWindow.store.projection.waiting + [workWindow.store.projection.waiting[0]] {
+                #expect(WorkAction.nextWaiting.perform(workWindow))
+                #expect(workWindow.canvas == .work(reply.work))
+                #expect(workWindow.selectedWaitingItem == item.id)
+                #expect(workWindow.restoringVisit.focus == (item.id == landing.id ? .companion : .checkpoint))
             }
             await fixture.disconnect(studio)
-            try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }
-            store.navigate(to: .init(place: .portfolio))
-            store.openWaiting(landing)
-            #expect(store.canvas == .portfolio)
-            #expect(store.selectedWaitingItem == nil)
+            try await awaitWorkChange { workWindow.store.projection.waiting.map(\.id) == [reply.id] }
+            workWindow.navigate(to: .init(place: .portfolio))
+            workWindow.openWaiting(landing)
+            #expect(workWindow.canvas == .portfolio)
+            #expect(workWindow.selectedWaitingItem == nil)
         }
     }
 
@@ -592,35 +596,35 @@ struct WorkDesktopNavigationTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 200),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let monitor = WorkKeyMonitor.Coordinator(store: store)
+        let monitor = WorkKeyMonitor.Coordinator(workWindow: workWindow)
         let undo = try event(.keyDown, flags: .command, text: "z", code: 6)
         let portfolio = try event(.keyDown, flags: [], text: "m", code: 46)
         #expect(!monitor.handle(undo, in: window))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            try await awaitWorkChange { workWindow.store.localMachineId != nil && workWindow.store.machines.values.allSatisfy { $0.stateReach.isLive } }
             let works = try [4, 5, 6].map { index in
-                try #require(store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
+                try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
-            for work in works { try #require(await store.setAttended(true, for: work)?.value == true) }
-            store.reveal(works[0])
-            let ordered = store.sidebarEntries.map(\.id)
-            store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
-            store.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
-            #expect(Set(store.sidebarSelection) == Set(works))
-            store.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
-            #expect(Set(store.sidebarSelection) == [works[0], works[2]])
-            await store.triage(.unattend)
-            #expect(store.attendedWork.intersection(works) == [works[1]])
-            #expect(store.sidebarSelection.isEmpty)
-            #expect(store.canUndoTriage)
+            for work in works { try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value == true) }
+            workWindow.reveal(works[0])
+            let ordered = workWindow.sidebarEntries.map(\.id)
+            workWindow.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
+            workWindow.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
+            #expect(Set(workWindow.sidebarSelection) == Set(works))
+            workWindow.selectSidebarWork(works[1], ordered: ordered, extending: false, toggling: true)
+            #expect(Set(workWindow.sidebarSelection) == [works[0], works[2]])
+            await workWindow.triage(.unattend)
+            #expect(workWindow.store.attendedWork.intersection(works) == [works[1]])
+            #expect(workWindow.sidebarSelection.isEmpty)
+            #expect(workWindow.canUndoTriage)
 
             let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
             var responders: [NSView] = [NSTextView(), web]
@@ -635,13 +639,13 @@ struct WorkDesktopNavigationTests {
                 responder.removeFromSuperview()
             }
             #expect(window.makeFirstResponder(nil))
-            let canvas = store.canvas
+            let canvas = workWindow.canvas
             #expect(monitor.handle(undo, in: window))
-            try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.attendedWork) }
-            #expect(store.canvas == canvas)
+            try await awaitWorkChange { !workWindow.triaging && Set(works).isSubset(of: workWindow.store.attendedWork) }
+            #expect(workWindow.canvas == canvas)
             #expect(!monitor.handle(undo, in: window))
             #expect(monitor.handle(portfolio, in: window))
-            #expect(store.canvas == .portfolio)
+            #expect(workWindow.canvas == .portfolio)
         }
     }
 
@@ -650,37 +654,37 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.localMachineId.map(store.isLive) == true && store.projection.catalog.count == 250 }
-            let first = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
-            let second = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-            try await awaitWorkChange { store.projection.status(for: first)?.status == .working }
-            store.reveal(first)
-            let ordered = store.sidebarEntries.map(\.id)
+            try await awaitWorkChange { workWindow.store.localMachineId.map(workWindow.store.isLive) == true && workWindow.store.projection.catalog.count == 250 }
+            let first = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            try await awaitWorkChange { workWindow.store.projection.status(for: first)?.status == .working }
+            workWindow.reveal(first)
+            let ordered = workWindow.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
-                store.clearSidebarSelection()
+                workWindow.clearSidebarSelection()
                 for work in [first, second] {
-                    store.selectSidebarWork(work, ordered: ordered, extending: false, toggling: true)
+                    workWindow.selectSidebarWork(work, ordered: ordered, extending: false, toggling: true)
                 }
             }
             selectBoth()
-            await store.triage(.pause)
+            await workWindow.triage(.pause)
             // Only the first Work has a current Run to pause.
             #expect(await fixture.triageWrites.map(\.work) == [first])
-            #expect(!store.canUndoTriage)
+            #expect(!workWindow.canUndoTriage)
             await fixture.handleTriageWrites { action, work in
                 if action == "complete" && work == second { throw RegistryQueryError("There are open children.") }
             }
             selectBoth()
-            await store.triage(.complete)
-            #expect(store.sidebarSelection == [second])
-            #expect(store.notices.current?.text == "Complete fixture-5 · There are open children.")
-            await store.undoTriage()
+            await workWindow.triage(.complete)
+            #expect(workWindow.sidebarSelection == [second])
+            #expect(workWindow.notices.current?.text == "Complete fixture-5 · There are open children.")
+            await workWindow.undoTriage()
             #expect(await fixture.triageWrites.filter { $0.action == "reopen" }.map(\.work) == [first])
-            #expect(!store.canUndoTriage)
+            #expect(!workWindow.canUndoTriage)
         }
     }
 
@@ -689,42 +693,42 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         var saves = await fixture.observeDraftUpdates().makeAsyncIterator()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
             let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
             try await awaitWorkChange {
-                store.projection.hasLiveSession(live)
-                    && store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
+                workWindow.store.projection.hasLiveSession(live)
+                    && workWindow.store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
             }
-            let work = try #require(store.projection.work(for: live))
-            let local = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
+            let work = try #require(workWindow.store.projection.work(for: live))
+            let local = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let link = try #require(URL(string: "https://example.com/design"))
             let file = directory.appending(path: "Screen capture.png")
             let text = "Take a look at this"
             let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
-            try await store.stageDrop(try await snippet.value, onto: work)
-            #expect(store.canvas == .portfolio)
-            #expect(store.notices.current?.text == "Staged in fixture-4 draft")
-            let open = try #require(store.notices.current?.action)
+            try await workWindow.stageDrop(try await snippet.value, onto: work)
+            #expect(workWindow.canvas == .portfolio)
+            #expect(workWindow.notices.current?.text == "Staged in fixture-4 draft")
+            let open = try #require(workWindow.notices.current?.action)
             #expect(open.title == "Open")
             open.perform()
-            #expect(store.canvas == .work(work))
-            #expect(store.restoringVisit.focus == .composer)
+            #expect(workWindow.canvas == .work(work))
+            #expect(workWindow.restoringVisit.focus == .composer)
             let save = try #require(await saves.next(isolation: MainActor.shared))
             #expect(save.session == live.id && save.text == text)
             #expect(save.seat == .installation(device: "Mac"))
 
-            try await store.stageDrop(.url(link), onto: local)
-            try await store.stageDrop(.url(file), onto: local)
-            let draft = store.composer(for: .work(local))
+            try await workWindow.stageDrop(.url(link), onto: local)
+            try await workWindow.stageDrop(.url(file), onto: local)
+            let draft = workWindow.composer(for: .work(local))
             #expect(draft.draft == "\(link.absoluteString)\n\n\(file.absoluteString)")
             let invalid = try #require(URL(string: "javascript:alert(1)"))
-            await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await store.stageDrop(.url(invalid), onto: local) }
+            await #expect(throws: WorkDrop.Failure.unsupportedURL) { try await workWindow.stageDrop(.url(invalid), onto: local) }
             await #expect(throws: WorkDrop.Failure.tooLarge) {
-                try await store.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
+                try await workWindow.stageDrop(.text(String(repeating: "é", count: 16_385)), onto: local)
             }
             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
             let provider = NSItemProvider()
@@ -733,19 +737,19 @@ struct WorkDesktopNavigationTests {
                 return nil
             }
             let image = try #require(WorkDrop.load(provider))
-            try await store.stageDrop(try await image.value, onto: local)
+            try await workWindow.stageDrop(try await image.value, onto: local)
             let savedImage = try #require(draft.draft.components(separatedBy: "\n\n").last.flatMap(URL.init(string:)))
             #expect(savedImage.isFileURL)
             #expect(try Data(contentsOf: savedImage) == png)
 
-            store.composer(for: .work(work)).clear()
+            workWindow.composer(for: .work(work)).clear()
             let cleared = try #require(await saves.next(isolation: MainActor.shared))
             #expect(cleared.session == live.id && cleared.text.isEmpty)
 
-            let waitingWork = try #require(store.projection.waiting.first?.work)
-            let answering = store.composer(for: .work(waitingWork))
+            let waitingWork = try #require(workWindow.store.projection.waiting.first?.work)
+            let answering = workWindow.composer(for: .work(waitingWork))
             answering.edit("An unsent steer", to: WorkSteerTarget(.work(workId: waitingWork), title: "Review", machine: nil))
-            try await store.stageDrop(.text("Steer with this"), onto: waitingWork)
+            try await workWindow.stageDrop(.text("Steer with this"), onto: waitingWork)
             #expect(answering.draft == "An unsent steer\n\nSteer with this")
         }
     }
@@ -754,16 +758,16 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         let work = WorkId("work")
-        let composer = store.composer(for: .work(work))
+        let composer = workWindow.composer(for: .work(work))
         let chat = WorkTreeProjection.SessionAddress(machine: "studio", id: "shared")
         let other = WorkTreeProjection.SessionAddress(machine: "laptop", id: "shared")
         let model = SessionChatModel()
         model.draft = "Unsent text"
         let otherModel = SessionChatModel()
         composer.offerChatDropTarget(chat, host: UUID())
-        try await store.stageDrop(.text("Look at this"), onto: work)
+        try await workWindow.stageDrop(.text("Look at this"), onto: work)
 
         await composer.consumePendingDrop(into: otherModel, at: other)
         #expect(otherModel.draft.isEmpty)
@@ -778,14 +782,14 @@ struct WorkDesktopNavigationTests {
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: fixture, directory: directory)
+        let workWindow = WorkStore(transport: fixture, directory: directory).window()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
+            group.addTask { await workWindow.store.observe() }
             defer { group.cancelAll() }
             let session = WorkTreeProjection.SessionAddress(
                 machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
-            try await awaitWorkChange { store.projection.hasLiveSession(session) }
-            let work = try #require(store.projection.work(for: session))
+            try await awaitWorkChange { workWindow.store.projection.hasLiveSession(session) }
+            let work = try #require(workWindow.store.projection.work(for: session))
             let pageLink = try #require(URL(string: "loopflow://fixture/task/example"))
             let sessionLink = try #require(URL(string: pageLink.absoluteString + "?session=\(session.id)"))
             let response = """
@@ -799,10 +803,10 @@ struct WorkDesktopNavigationTests {
                 return ReadOutput(response)
             })
 
-            try await store.openChatLink(pageLink, using: query)
-            #expect(store.canvas == .work(work))
-            try await store.openChatLink(sessionLink, using: query)
-            #expect(store.canvas == .session(machineId: session.machine, id: session.id))
+            try await workWindow.openChatLink(pageLink, using: query)
+            #expect(workWindow.canvas == .work(work))
+            try await workWindow.openChatLink(sessionLink, using: query)
+            #expect(workWindow.canvas == .session(machineId: session.machine, id: session.id))
         }
     }
 

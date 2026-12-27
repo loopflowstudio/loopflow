@@ -18,10 +18,25 @@ struct ChatCheckpointTests {
         }
         await reply.submit(checkpoint.options[1].value, connected: false, notices: notices, reply: submit)
         #expect(sent.isEmpty && reply.state == .held(checkpoint.options[1].value))
-        await reply.sendHeldAnswer(notices: notices, reply: submit)
-        await reply.sendHeldAnswer(notices: notices, reply: submit)
+        await reply.sendHeldAnswer(reply: submit)
+        await reply.sendHeldAnswer(reply: submit)
         #expect(sent == [target.id])
         #expect(reply.sentence == "Already answered · Choice 0 · by Session reviewer from Mini")
+    }
+
+    @Test func heldFailureGoesToTheWindowThatSubmittedTheAnswer() async throws {
+        let checkpoint = try stop()
+        let reply = CheckpointReply(target: .init(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint))
+        let origin = NoticeCenter()
+        let other = NoticeCenter()
+        let refuse: CheckpointReply.Submit = { _, _, _ in
+            throw ServerError(code: "invalid", message: "Choice unavailable", data: .null)
+        }
+        await reply.submit("choice-0", connected: false, notices: origin, reply: refuse)
+        await reply.submit("choice-1", connected: false, notices: other, reply: refuse)
+        await reply.sendHeldAnswer(reply: refuse)
+        #expect(origin.current?.text == "Choice unavailable")
+        #expect(other.current == nil)
     }
 
     @Test func cancellingAnOfflineAnswerLeavesItUnsent() async throws {
@@ -35,7 +50,7 @@ struct ChatCheckpointTests {
         await reply.submit(checkpoint.options[0].value, connected: false, notices: notices, reply: submit)
         #expect(reply.state == .held(checkpoint.options[0].value))
         reply.cancelHeldAnswer()
-        await reply.sendHeldAnswer(notices: notices, reply: submit)
+        await reply.sendHeldAnswer(reply: submit)
         #expect(reply.state == .ready)
     }
 

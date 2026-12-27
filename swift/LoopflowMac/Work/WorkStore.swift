@@ -16,9 +16,7 @@ final class WorkStore {
     private let cache: DesktopSnapshotCache
     private let preferencesStore: DesktopPreferencesStore
     @ObservationIgnored private var preferencesSave: Task<Void, Never>?
-    private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
-    @ObservationIgnored weak var window: NSWindow?
     private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
@@ -28,26 +26,10 @@ final class WorkStore {
     @ObservationIgnored private var setAside: SetAside?
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
-    private(set) var navigationGeneration = 0
     private(set) var observationGeneration = 0
-    private var waitingSelection: WaitingItem?
-    var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
     @ObservationIgnored var openRepositoriesWindow: (() -> Void)?
-    let switcher = WorkPaletteController()
-    var shellDock: WorkShellDockStore?
-    @ObservationIgnored var narrowCanvas = false
-    private(set) var visitFocus: PaneFocus?
-    @ObservationIgnored var portfolioCursor: ViewAddress.Place?
-    @ObservationIgnored private var scrollOffsetY: Double
-    @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
-    @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
-    private var selectionAnchor: WorkId?
-    private var selectedWorkIDs: Set<WorkId> = []
-    private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
-    private(set) var triaging = false
-    let notices = NoticeCenter()
 
     // A request belongs to a live Run position, not to a scrolling row. Each
     // row observes only its Run, even when several reads finish together.
@@ -79,10 +61,40 @@ final class WorkStore {
     private(set) var localMachineId: String?
     private(set) var workListError: String?
     private(set) var fleetError: String?
-    var canvas: ViewAddress.Place { restoringVisit.canvas }
-    var scope: WorkId? { projection.resolvedScope(restoringVisit.scope, at: canvas) }
-    var restoringVisit: WorkVisit { preferences.visits.current }
-    var preferences: DesktopPreferences {
+
+    private struct WindowReference {
+        weak var window: WorkWindow?
+    }
+
+    private var windows: [WindowReference] = []
+    var openWindows: [WorkWindow] { windows.compactMap(\.window) }
+
+    func window(for id: WorkWindowID? = nil, deck: WorkSessionDeckStore? = nil) -> WorkWindow {
+        let id = id ?? preferences.windows.first?.id ?? WorkWindowID()
+        if let existing = openWindows.first(where: { $0.state.id == id }) { return existing }
+        var state = preferences.windows.first { $0.id == id } ?? WorkWindowState(id: id)
+        state.seedExpansion(in: projection)
+        let window = WorkWindow(store: self, state: state, deck: deck ?? WorkSessionDeckStore())
+        windows.removeAll { $0.window == nil }
+        windows.append(WindowReference(window: window))
+        if !preferences.windows.contains(where: { $0.id == id }) { preferences.windows.append(state) }
+        else { save(state) }
+        return window
+    }
+
+    func save(_ state: WorkWindowState) {
+        guard let index = preferences.windows.firstIndex(where: { $0.id == state.id }),
+              preferences.windows[index] != state else { return }
+        preferences.windows[index] = state
+    }
+
+    var shellTabs: [WorkspaceAddress: [String]] {
+        get { preferences.shellTabs }
+        set { preferences.shellTabs = newValue }
+    }
+
+    let imageDirectory: URL
+    private var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
             let store = preferencesStore, previous = preferencesSave, latest = preferences, logger = logger
@@ -115,12 +127,7 @@ final class WorkStore {
         cache = DesktopSnapshotCache(directory: directory, snapshot: snapshot)
         preferencesStore = DesktopPreferencesStore(directory: directory)
         imageDirectory = directory.appending(path: "work-drops", directoryHint: .isDirectory)
-        let savedPreferences = DesktopPreferencesStore.load(from: directory)
-        preferences = savedPreferences
-        let focus = savedPreferences.visits.current.focus
-        visitFocus = focus == .shell ? .companion : focus
-        scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
-        portfolioCursor = savedPreferences.visits.current.portfolioCursor
+        preferences = DesktopPreferencesStore.load(from: directory)
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
@@ -129,10 +136,9 @@ final class WorkStore {
         setAside = snapshot?.setAside
         projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines,
                                         setAside: snapshot?.setAside)
-        preferences.seedExpansion(in: projection)
     }
 
-    /// One app observation feeds the Work window and repository windows after init publishes the cache.
+    /// One app observation feeds all windows after init publishes the cache.
     func observe() async {
         async let identify: Void = identifyLocalMachine()
         var reader: Task<Void, Never>?
@@ -158,77 +164,7 @@ final class WorkStore {
         if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
-    var portfolioSearch = "" { didSet { portfolioFocus = nil } }
-    var portfolioFilter = WorkStatusFilter.all { didSet { portfolioFocus = nil } }
-    var portfolioFocus: WorkId?
-
-    var portfolioQuery: PortfolioQuery {
-        PortfolioQuery(root: scope, records: preferences.portfolioRecords, filter: portfolioFilter, attended: attendedWork,
-                       search: portfolioSearch.trimmingCharacters(in: .whitespacesAndNewlines),
-                       expanded: preferences.expandedWork ?? [], focusBranch: portfolioFocus)
-    }
-
-    func drillDown(_ branch: WorkId, _ status: WorkStatusFilter) {
-        portfolioSearch = ""
-        portfolioFilter = status
-        portfolioFocus = branch
-    }
-
-    func showAllRecords(search: String = "", filter: WorkStatusFilter = .all) {
-        portfolioFilter = filter
-        portfolioSearch = search
-        preferences.portfolioRecords = .allRecords
-        navigate(to: .init(place: .portfolio), in: nil)
-    }
-
-    var sidebarQuery: PortfolioQuery {
-        let filter = preferences.sidebarFilter
-        return PortfolioQuery(root: scope, filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,
-                              machine: machines.count > 1 ? filter.machine : nil, expanded: preferences.expandedWork ?? [])
-    }
-
-    var sidebarEntries: [WorkTreeProjection.PortfolioRow] {
-        projection.portfolioRows(sidebarQuery, active: projection.workID(for: canvas))
-    }
-
-    var navigationTargets: [ViewAddress.Place] {
-        sidebarEntries.map { .work($0.id) }
-    }
-
-    func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {
-        if triaging {
-            if !extending && !toggling { navigate(to: .init(place: .work(id))) }
-            return
-        }
-        if extending, let anchor = selectionAnchor ?? projection.workID(for: canvas),
-           let first = ordered.firstIndex(of: anchor), let last = ordered.firstIndex(of: id) {
-            selectionAnchor = anchor
-            selectedWorkIDs = Set(ordered[min(first, last)...max(first, last)])
-        } else if extending || toggling {
-            selectionAnchor = id
-            if !toggling || selectedWorkIDs.remove(id) == nil { selectedWorkIDs.insert(id) }
-        } else {
-            clearSidebarSelection()
-            navigate(to: .init(place: .work(id)))
-        }
-    }
-
-    func clearSidebarSelection() {
-        selectedWorkIDs.removeAll()
-        selectionAnchor = nil
-    }
-
-    func isSelectedForTriage(_ id: WorkId) -> Bool { selectedWorkIDs.contains(id) }
-
-    var sidebarSelection: [WorkId] {
-        sidebarEntries.map(\.id).filter(selectedWorkIDs.contains)
-    }
-
-    func canTriage(_ action: WorkTriageAction, selection: [WorkId]) -> Bool {
-        !triaging && selection.contains { canApply(action, to: $0) }
-    }
-
-    private func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
+    func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
         if action == .unattend { return isAttended(id) && canSetAttended(id) }
         guard let work = projection.work(id), work.ended == nil, !work.isRepository,
               projection.ancestors(of: id).contains(where: \.isRepository) else { return false }
@@ -239,101 +175,15 @@ final class WorkStore {
     }
 
     /// The Run a live Machine reports as the Work's current one.
-    private func currentRun(of id: WorkId) -> RunId? {
+    func currentRun(of id: WorkId) -> RunId? {
         (projection.states[id] ?? []).lazy
             .filter { $0.cachedAt == nil }
             .compactMap(\.value.primaryRun)
             .first { $0.state != .ended }?.id
     }
 
-    func triage(_ action: WorkTriageAction) async {
-        let works = sidebarSelection
-        guard canTriage(action, selection: works) else { return }
-        triaging = true
-        defer { triaging = false }
-        var undoable: [WorkId] = []
-        // The sidebar is in preorder. Resolve selected children before their parent.
-        for id in works.reversed() {
-            guard canApply(action, to: id) else {
-                reportTriageFailure(action.rawValue, work: id, detail: "Work is unavailable for this action.")
-                continue
-            }
-            do {
-                switch action {
-                case .unattend:
-                    guard let write = setAttended(false, for: id, failureAction: "Unattend"), await write.value else { continue }
-                case .pause:
-                    guard let run = currentRun(of: id) else { continue }
-                    try await transport.pauseWork(id, run: run)
-                case .complete: try await transport.completeWork(id)
-                }
-                selectedWorkIDs.remove(id)
-                if action != .pause { undoable.append(id) }
-            } catch {
-                reportTriageFailure(action.rawValue, work: id, detail: error.localizedDescription)
-            }
-        }
-        if !undoable.isEmpty {
-            undoBatches.append((action, undoable))
-            if undoBatches.count > 20 { undoBatches.removeFirst() }
-        }
-    }
-
-    var canUndoTriage: Bool { !triaging && !undoBatches.isEmpty }
-
-    func undoTriage() async {
-        guard canUndoTriage, let batch = undoBatches.popLast() else { return }
-        triaging = true
-        defer { triaging = false }
-        var remaining: [WorkId] = []
-        for id in batch.works.reversed() {
-            if batch.action == .unattend {
-                guard !isAttended(id) else { continue }
-                guard canSetAttended(id), let write = setAttended(true, for: id, failureAction: "Undo Unattend") else {
-                    reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.")
-                    remaining.append(id)
-                    continue
-                }
-                if !(await write.value) { remaining.append(id) }
-            } else {
-                do { try await transport.reopenWork(id) }
-                catch {
-                    reportTriageFailure("Undo Complete", work: id, detail: error.localizedDescription)
-                    remaining.append(id)
-                }
-            }
-        }
-        if !remaining.isEmpty { undoBatches.append((batch.action, Array(remaining.reversed()))) }
-    }
-
-    private func reportTriageFailure(_ action: String, work: WorkId, detail: String) {
+    func reportTriageFailure(_ action: String, work: WorkId, detail: String, notices: NoticeCenter) {
         notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
-    }
-
-    func moveHorizontally(in rows: [WorkTreeProjection.PortfolioRow], from index: Int, right: Bool) -> Int? {
-        let row = rows[index]
-        if let expanded = row.expanded, expanded != right {
-            toggleBranch(row.id)
-            return index
-        }
-        if right {
-            let next = index + 1
-            return rows.indices.contains(next) && rows[next].depth > row.depth ? next : nil
-        }
-        return rows[..<index].lastIndex { $0.depth < row.depth }
-    }
-
-    func toggleBranch(_ id: WorkId) {
-        var expanded = preferences.expandedWork ?? []
-        if !expanded.insert(id).inserted { expanded.remove(id) }
-        preferences.expandedWork = expanded
-    }
-
-    func reveal(_ id: WorkId) {
-        let path = projection.branchPath(to: id)
-        guard !path.isEmpty else { return }
-        let expanded = preferences.expandedWork ?? []
-        if !expanded.isSuperset(of: path) { preferences.expandedWork = expanded.union(path) }
     }
 
     func detail(for work: WorkId) async throws -> WorkDetail {
@@ -344,102 +194,7 @@ final class WorkStore {
         try await transport.workProof(work)
     }
 
-    func companion(for place: ViewAddress.Place) -> WorkCompanionStore {
-        if let existing = companions[place] { return existing }
-        let companion = WorkCompanionStore()
-        if place == canvas, let target = restoringVisit.target { companion.select(target) }
-        companions[place] = companion
-        return companion
-    }
-
-    func showCompanion(_ mode: CompanionMode) {
-        guard let place = canvas.selection else { return }
-        navigate(to: .init(place: place, target: companion(for: place).destination(mode)))
-    }
-
-    func setScope(_ id: WorkId?) {
-        let place = projection.scope(id, contains: canvas) ? canvas : .portfolio
-        navigate(to: .init(place: place), in: id)
-    }
-
-    func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
-        var root = scope
-        while let id = root, !projection.scope(id, contains: address.place) {
-            root = projection.scopeParent(of: id)
-        }
-        navigate(to: address, in: root, focus: focus)
-    }
-
-    private func navigate(to address: ViewAddress, in scope: WorkId?, focus: PaneFocus? = nil) {
-        let canvas = address.place
-        let focus: PaneFocus? = address.target == nil ? focus : .companion
-        guard canvas != self.canvas || scope != restoringVisit.scope || focus != nil else { return }
-        var log = capturedVisits
-        let target = address.target ?? companions[canvas]?.target
-        var visit = WorkVisit(canvas: canvas, scope: scope, target: target, focus: focus)
-        if canvas == self.canvas, scope != restoringVisit.scope, canvas != .portfolio {
-            visit.target = target ?? restoringVisit.target
-            visit.focus = focus ?? visitFocus
-            visit.scrollOffsetY = scrollOffsetY
-        }
-        log.record(visit)
-        restore(log)
-    }
-
-    func noteFocus(_ focus: PaneFocus, on canvas: ViewAddress.Place) {
-        if canvas == self.canvas { visitFocus = focus }
-    }
-
-    func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {
-        if canvas == self.canvas { scrollOffsetY = offset }
-    }
-
-    func saveViewport() { preferences.visits = capturedVisits }
-
-    func canStep(_ direction: WorkHistoryDirection) -> Bool {
-        direction == .back ? preferences.visits.canGoBack : preferences.visits.canGoForward
-    }
-
-    func step(_ direction: WorkHistoryDirection) {
-        var log = capturedVisits
-        guard log.step(direction) else { return }
-        restore(log)
-    }
-
-    func revisit(_ place: ViewAddress.Place) {
-        var log = capturedVisits
-        log.revisit(place)
-        restore(log)
-    }
-
-    var recent: [ViewAddress.Place] { preferences.visits.recent }
-
-    func jumpToNextWaiting() {
-        let waiting = projection.waiting
-        guard !waiting.isEmpty else { return }
-        let current = waiting.firstIndex { $0.id == selectedWaitingItem }
-        openWaiting(waiting[current.map { ($0 + 1) % waiting.count } ?? 0])
-    }
-
-    func focusCheckpoint(_ stop: WaitingStop) {
-        navigate(to: .init(place: .work(stop.work)), focus: .checkpoint)
-        waitingSelection = .stop(stop)
-    }
-
-    func openWaiting(_ item: WaitingItem) {
-        guard projection.waitingItems(for: item.work).contains(where: { $0.id == item.id }) else { return }
-        switch item {
-        case .stop(let stop): focusCheckpoint(stop)
-        case .landing:
-            navigate(to: .init(place: .work(item.work)), focus: .companion)
-            waitingSelection = item
-        }
-    }
-
     func checkpointTarget(for work: WorkId) -> WaitingStop? {
-        if case .stop(let selected) = waitingSelection, selected.work == work, canvas.selection == .work(work) {
-            return projection.answeringCheckpoint(for: work, selected: selected.id) ?? selected
-        }
         let replies = checkpointReplies[work] ?? []
         return replies.last(where: \.isPending)?.target
             ?? projection.answeringCheckpoint(for: work) ?? replies.last { $0.state != .ready }?.target
@@ -449,7 +204,7 @@ final class WorkStore {
         checkpointReplies[stop.work]?.first { $0.target.id == stop.id }
     }
 
-    func answerCheckpoint(_ value: String, at stop: WaitingStop) async {
+    func answerCheckpoint(_ value: String, at stop: WaitingStop, notices: NoticeCenter) async {
         let reply: CheckpointReply
         if let existing = checkpointReply(for: stop) {
             reply = existing
@@ -463,56 +218,10 @@ final class WorkStore {
         await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: transport.reply)
     }
 
-    func readCheckpoint(_ reply: CheckpointReply) async {
+    func readCheckpoint(_ reply: CheckpointReply, notices: NoticeCenter) async {
         await reply.checkStatus(notices: notices, read: transport.checkpointOutcome)
         // Desktop returns the dock to the live choices after a waiting read.
         if reply.canSubmit { checkpointReplies[reply.target.work]?.removeAll { $0 === reply } }
-    }
-
-    private var capturedVisits: WorkVisitLog {
-        var log = preferences.visits
-        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY, portfolioCursor: portfolioCursor)
-        return log
-    }
-
-    private func restore(_ log: WorkVisitLog) {
-        navigationGeneration += 1
-        waitingSelection = nil
-        if restoringVisit.scope != log.current.scope {
-            portfolioFocus = nil
-            clearSidebarSelection()
-        }
-        if let place = log.current.canvas.selection {
-            if let id = projection.workID(for: place) { reveal(id) }
-            companion(for: place).select(log.current.target ?? .brief)
-        }
-        if canvas != log.current.canvas { shellDock = nil }
-        visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .companion : log.current.focus
-        scrollOffsetY = log.current.scrollOffsetY
-        portfolioCursor = log.current.portfolioCursor
-        preferences.visits = log
-    }
-
-    func composer(for selection: ViewAddress.Place) -> WorkComposer {
-        if let composer = composers[selection] { return composer }
-        let composer = WorkComposer()
-        composers[selection] = composer
-        return composer
-    }
-
-    func openDeepLink(_ url: URL, using query: RegistryQuery) {
-        Task {
-            do { try await openChatLink(url, using: query) }
-            catch is CancellationError {}
-            catch { notices.post(Notice(error.localizedDescription)) }
-        }
-    }
-
-    func openChatLink(_ url: URL, using query: RegistryQuery) async throws {
-        let generation = navigationGeneration
-        let address = try await resolveLink(url, using: query)
-        guard navigationGeneration == generation else { return }
-        navigate(to: address)
     }
 
     func resolveLink(_ url: URL, using query: RegistryQuery) async throws -> ViewAddress {
@@ -567,60 +276,6 @@ final class WorkStore {
             path: relative, line: line, revision: nil))
     }
 
-    func openTerminalFile(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                          checkout: Workspace?, reveal: (URL) -> Void) throws {
-        let local = machine == localMachineId
-        if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
-
-        let address: ViewAddress
-        do {
-            address = try fileAddress(in: place, machine: machine, checkout: checkout, path: file.path, line: file.line)
-        } catch where file.path.hasPrefix("/") {
-            guard local else { throw RegistryQueryError("This file is on \(machineName(machine)).") }
-            reveal(try file.openableURL())
-            return
-        }
-
-        if local, let checkout, case .file(_, _, let path, _, _) = address.target,
-           let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) {
-            reveal(folder)
-        } else {
-            navigate(to: address)
-        }
-    }
-
-    func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {
-        let selection = ViewAddress.Place.work(id)
-        let title = projection.title(for: selection)
-        let text = try await drop.draftText(imageDirectory: imageDirectory)
-        let composer = composer(for: selection)
-        let visibleChat = composer.chatDropSession
-        let session = composer.pendingDrop?.session ?? visibleChat ?? projection.liveSessions(for: selection).first
-        let write: (@MainActor (String) async -> Void)?
-        if let address = session, address != visibleChat {
-            write = { [transport, logger] text in
-                do {
-                    try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
-                                                          seat: .installation(device: "Mac"), text: text)
-                } catch {
-                    logger.error("Could not sync Work draft: \(String(describing: type(of: error)))")
-                }
-            }
-        } else {
-            write = nil
-        }
-        let target = WorkSteerTarget(.work(workId: id), title: projection.work(id)?.title ?? title, machine: nil)
-        do {
-            try composer.stage(text, to: target, session: session, write: write)
-        } catch {
-            if case .image = drop, let saved = URL(string: text) { try? FileManager.default.removeItem(at: saved) }
-            throw error
-        }
-        notices.post(Notice("Staged in \(title) draft", action: .init("Open") { [weak self] in
-            self?.navigate(to: .init(place: selection), focus: .composer)
-        }))
-    }
-
     func isAttended(_ id: WorkId) -> Bool {
         pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
     }
@@ -670,7 +325,7 @@ final class WorkStore {
     }
 
     @discardableResult
-    func setAttended(_ attended: Bool, for id: WorkId, failureAction: String? = nil) -> Task<Bool, Never>? {
+    func setAttended(_ attended: Bool, for id: WorkId, notices: NoticeCenter, failureAction: String? = nil) -> Task<Bool, Never>? {
         guard pendingAttendance[id]?.isSending != true, isAttended(id) != attended else { return nil }
         let previousChange = pendingAttendance[id]
         let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
@@ -692,7 +347,7 @@ final class WorkStore {
                     releaseAnswered(id, in: projection)
                 }
                 if let failureAction {
-                    reportTriageFailure(failureAction, work: id, detail: error.localizedDescription)
+                    reportTriageFailure(failureAction, work: id, detail: error.localizedDescription, notices: notices)
                 } else {
                     notices.post(Notice("\(attended ? "Attend" : "Unattend") · \(error.localizedDescription)"))
                 }
@@ -754,14 +409,6 @@ final class WorkStore {
         return projection.session(selection) != nil && projection.workID(for: selection) == nil && isLive(machine)
     }
 
-    func bind(_ selection: ViewAddress.Place, to work: WorkId) async throws {
-        guard case .session(let machine, let id) = selection, canBind(selection), projection.work(work) != nil else {
-            throw WorkBindingUnavailable()
-        }
-        try await transport.bindSession(id, on: machine, to: work)
-        if canvas == selection { navigate(to: .init(place: .work(work))) }
-    }
-
     func canOperateWorkspace(_ selection: ViewAddress.Place) -> Bool {
         guard case .workspace(let machine, _) = selection,
               let report = projection.workspace(selection) else { return false }
@@ -772,19 +419,6 @@ final class WorkStore {
         guard case .workspace(let source, _) = selection, source == localMachineId,
               projection.workspace(selection)?.value.workId != nil else { return [] }
         return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
-    }
-
-    func perform(_ action: WorkspaceAction, on selection: ViewAddress.Place) async throws -> Workspace {
-        guard case .workspace(let source, let id) = selection,
-              canOperateWorkspace(selection) else { throw WorkspaceUnavailable() }
-        if case .move(let destination) = action {
-            guard workspaceDestinations(from: selection).contains(destination) else { throw WorkMachineUnavailable() }
-        }
-        let workspace = try await transport.perform(action, workspace: id, on: source)
-        if case .move(let destination) = action, canvas == selection {
-            navigate(to: .init(place: .workspace(machineId: destination, id: workspace.id)))
-        }
-        return workspace
     }
 
     func isLive(_ id: String) -> Bool {
@@ -855,7 +489,7 @@ final class WorkStore {
     private func observeWorkTree() async {
         var previous: Bool?
         var reader: Task<Void, Never>?
-        let changes = Observations { self.preferences.sidebarFilter.run == .done }
+        let changes = Observations { self.openWindows.contains { $0.state.sidebarFilter.run == .done } }
         for await includeEnded in changes where includeEnded != previous {
             reader?.cancel()
             await reader?.value
@@ -943,20 +577,22 @@ final class WorkStore {
             runReads.removeValue(forKey: position)?.request?.cancel()
         }
         if publishedWorkTree, let attentionNotifications {
-            let focused: WorkId? = if NSApp?.isActive == true, window?.isKeyWindow == true {
-                canvas.selection.flatMap(next.workID)
+            let focused: WorkId? = if NSApp?.isActive == true, let key = openWindows.first(where: { $0.nsWindow?.isKeyWindow == true }) {
+                key.canvas.selection.flatMap(next.workID)
             } else { nil }
             attentionNotifications.publish(from: projection, to: next, focused: focused)
         }
         publishedWorkTree = workList != nil
         projection = next
-        if preferences.expandedWork == nil { preferences.seedExpansion(in: next) }
-        if let id = next.workID(for: canvas), previous.work(id) == nil { reveal(id) }
+        for window in openWindows {
+            if window.state.expandedWork == nil { window.state.seedExpansion(in: next) }
+            if let id = next.workID(for: window.canvas), previous.work(id) == nil { window.reveal(id) }
+        }
         for reply in checkpointReplies.values.joined() {
             guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {
                 guard isLive(reply.target.machine) else { return }
-                await reply.sendHeldAnswer(notices: notices, reply: transport.reply)
+                await reply.sendHeldAnswer(reply: transport.reply)
             }
         }
     }
@@ -981,15 +617,6 @@ extension WorkLink.Target {
     }
 }
 
-private struct WorkBindingUnavailable: LocalizedError {
-    var errorDescription: String? { "Binding requires a live Machine and an unbound Session or Workspace." }
-}
-
-private struct WorkMachineUnavailable: LocalizedError {
+struct WorkMachineUnavailable: LocalizedError {
     var errorDescription: String? { "The target Machine is not live." }
-}
-
-
-private struct WorkspaceUnavailable: LocalizedError {
-    var errorDescription: String? { "Workspace actions require a live checkout." }
 }

@@ -742,6 +742,7 @@ struct WorkTreeProjection: Sendable {
         result.reserveCapacity(portfolio == nil && matcher == nil ? works.count : roots.count)
         func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {
             guard let work = works[id] else { return }
+            if let portfolio, portfolio.filter != .done, work.ended != nil { return }
             let inBranch = inBranch || filter?.focusBranch == id
             let match = ancestorMatches ? .name : matcher?.match(work)
             let matches = inBranch && match != nil

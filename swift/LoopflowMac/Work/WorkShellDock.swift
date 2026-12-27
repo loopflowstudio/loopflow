@@ -14,17 +14,20 @@ final class WorkShellDockStore {
     }
 
     let checkout: WorkspaceAddress
-    private(set) var tabs: [String]
+    private let store: WorkStore
+    var tabs: [String] { store.shellTabs[checkout] ?? [] }
     private(set) var selected: String
     private(set) var viewers: [String: Viewer] = [:]
     var mountedTabs: [String] { tabs.filter { viewers[$0] != nil } }
     var isDocked = true
     var previousFocus: PaneFocus = .companion
 
-    init(checkout: WorkspaceAddress, saved: [String]) {
+    init(checkout: WorkspaceAddress, store: WorkStore) {
+        self.store = store
+        let saved = store.shellTabs[checkout] ?? []
         self.checkout = checkout
         let first = saved.first ?? UUID().uuidString
-        tabs = saved.isEmpty ? [first] : saved
+        if saved.isEmpty { store.shellTabs[checkout] = [first] }
         selected = first
         viewers[first] = Viewer(create: saved.isEmpty)
     }
@@ -44,26 +47,25 @@ final class WorkShellDockStore {
         if viewers[id] == nil { viewers[id] = Viewer() }
     }
 
-    func select(_ id: String, in store: WorkStore) {
+    func select(_ id: String, in window: WorkWindow) {
         mount(id)
-        store.noteFocus(.shell, on: store.canvas)
+        window.noteFocus(.shell, on: window.canvas)
     }
 
-    func add(in store: WorkStore, replacingEnded ended: String? = nil) {
+    func add(in window: WorkWindow, replacingEnded ended: String? = nil) {
         let id = UUID().uuidString
         if let ended {
             guard let index = tabs.firstIndex(of: ended), viewers[ended]?.close != .pending else { return }
-            tabs[index] = id
-            viewers[ended] = nil
+            store.shellTabs[checkout]?[index] = id
+            removeViewer(ended)
         } else {
-            tabs.append(id)
+            store.shellTabs[checkout, default: []].append(id)
         }
         viewers[id] = Viewer(create: true)
-        store.preferences.shellTabs[checkout] = tabs
-        select(id, in: store)
+        select(id, in: window)
     }
 
-    func close(_ id: String, in store: WorkStore) async {
+    func close(_ id: String) async {
         guard tabs.contains(id), viewers[id]?.close != .pending else { return }
         viewers[id, default: Viewer()].close = .pending
         do {
@@ -74,25 +76,29 @@ final class WorkShellDockStore {
             viewers[id]?.close = .failed(error.localizedDescription)
             return
         }
-        tabs.removeAll { $0 == id }
-        viewers[id] = nil
-        store.preferences.shellTabs[checkout]?.removeAll { $0 == id }
-        if store.preferences.shellTabs[checkout]?.isEmpty == true { store.preferences.shellTabs[checkout] = nil }
-        guard store.shellDock === self else { return }
-        guard selected == id else { return }
-        if let next = tabs.first {
-            mount(next)
-        } else {
-            if store.visitFocus == .shell { store.noteFocus(previousFocus, on: store.canvas) }
-            store.shellDock = nil
+        store.shellTabs[checkout]?.removeAll { $0 == id }
+        if tabs.isEmpty { store.shellTabs[checkout] = nil }
+        removeViewer(id)
+    }
+
+    private func removeViewer(_ id: String) {
+        for window in store.openWindows {
+            guard let dock = window.shellDock, dock.checkout == checkout else { continue }
+            dock.viewers[id] = nil
+            if dock.selected == id, let next = tabs.first {
+                dock.mount(next)
+            } else if tabs.isEmpty {
+                if window.visitFocus == .shell { window.noteFocus(dock.previousFocus, on: window.canvas) }
+                window.shellDock = nil
+            }
         }
     }
 }
 
-extension WorkStore {
+extension WorkWindow {
     func toggleShell() {
         if let dock = shellDock {
-            let singlePane = narrowCanvas || preferences.zoomed
+            let singlePane = narrowCanvas || state.zoomed
             if dock.isDocked && (!singlePane || visitFocus == .shell) {
                 dock.isDocked = false
                 if visitFocus == .shell { noteFocus(dock.previousFocus, on: canvas) }
@@ -101,7 +107,7 @@ extension WorkStore {
             }
             return
         }
-        let choices = projection.checkouts(for: canvas)
+        let choices = store.projection.checkouts(for: canvas)
         if let checkout = companion(for: canvas).resolve(choices) ?? (choices.count == 1 ? choices.first : nil) {
             openShell(in: checkout)
         } else if choices.isEmpty {
@@ -112,7 +118,7 @@ extension WorkStore {
     }
 
     func openShell(in checkout: WorkspaceAddress) {
-        guard projection.checkouts(for: canvas).contains(checkout) else {
+        guard store.projection.checkouts(for: canvas).contains(checkout) else {
             notices.post(Notice("Workspace unavailable."))
             return
         }
@@ -120,10 +126,9 @@ extension WorkStore {
             revealShell(shellDock)
             return
         }
-        let dock = WorkShellDockStore(checkout: checkout, saved: preferences.shellTabs[checkout] ?? [])
+        let dock = WorkShellDockStore(checkout: checkout, store: store)
         dock.previousFocus = shellDock?.previousFocus ?? .companion
         shellDock = dock
-        preferences.shellTabs[checkout] = dock.tabs
         revealShell(dock)
     }
 
@@ -135,8 +140,8 @@ extension WorkStore {
 }
 
 struct WorkShellDockView: View {
-    let store: WorkStore
-    let deck: WorkSessionDeckStore
+    let window: WorkWindow
+    private var deck: WorkSessionDeckStore { window.deck }
     let dock: WorkShellDockStore
     let id: String
     let focused: Bool
@@ -155,26 +160,26 @@ struct WorkShellDockView: View {
         Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
                 PaneHeader(label: "Shell", focused: focused, titleControl: AnyView(tabs)) {
-                    RexIconButton("plus", "New shell") { dock.add(in: store) }
-                    RexIconButton("chevron.down", "Hide Shell (⌘J)") { store.toggleShell() }
+                    RexIconButton("plus", "New shell") { dock.add(in: window) }
+                    RexIconButton("chevron.down", "Hide Shell (⌘J)") { window.toggleShell() }
                     PaneOptionsMenu("Shell options") {
-                        Button(store.preferences.zoomed ? "Restore panes" : "Zoom Shell") {
-                            dock.select(id, in: store)
-                            WorkAction.zoom.perform(store)
+                        Button(window.state.zoomed ? "Restore panes" : "Zoom Shell") {
+                            dock.select(id, in: window)
+                            WorkAction.zoom.perform(window)
                         }
-                        Button("Close shell") { Task { await dock.close(id, in: store) } }
+                        Button("Close shell") { Task { await dock.close(id) } }
                             .disabled(close == .pending || (failure == nil && (state == nil || state == .connecting)))
                     }
                 }
                 if case .failed(let error) = close {
                     InlineCallout("Could not confirm shell closure", detail: error) {
-                        Button("Retry") { Task { await dock.close(id, in: store) } }
+                        Button("Retry") { Task { await dock.close(id) } }
                     }
                 }
                 if let failure, !deck.surfaces.hasSurface(terminal) {
                     StateView("Shell unavailable", sentence: failure) {
                         Button("Reattach") { attempt += 1 }
-                        Button("New shell") { dock.add(in: store) }
+                        Button("New shell") { dock.add(in: window) }
                     }
                 } else if let attachment {
                     GhosttyTerminalView(attachment: attachment, terminal: terminal, surfacePool: deck.surfaces,
@@ -182,9 +187,9 @@ struct WorkShellDockView: View {
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },
                         recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
-                        onFocus: { dock.select(id, in: store) },
+                        onFocus: { dock.select(id, in: window) },
                         onOpenLink: {
-                            store.openTerminalLink($0, in: store.canvas, machine: dock.checkout.machine,
+                            window.openTerminalLink($0, in: window.canvas, machine: dock.checkout.machine,
                                                    workspace: dock.checkout.workspace, query: deck.query)
                         })
                         .id(attempt)
@@ -201,7 +206,7 @@ struct WorkShellDockView: View {
     }
 
     private func recoveryAction(ended: Bool) -> (title: String, perform: () -> Void) {
-        if ended { return ("New shell", { dock.add(in: store, replacingEnded: id) }) }
+        if ended { return ("New shell", { dock.add(in: window, replacingEnded: id) }) }
         return ("Reattach", {
             attachment = nil
             attempt += 1
@@ -211,12 +216,12 @@ struct WorkShellDockView: View {
     private var tabs: some View {
         HStack(spacing: Spacing.sm) {
             destinationSwitcher
-            let choices = store.projection.checkouts(for: store.canvas)
-            let label = store.checkoutLabel(dock.checkout)
+            let choices = window.store.projection.checkouts(for: window.canvas)
+            let label = window.store.checkoutLabel(dock.checkout)
             if choices.contains(where: { $0 != dock.checkout }) {
                 DropdownMenu(label, truncates: true) {
                     ForEach(choices, id: \.self) { checkout in
-                        Button(store.checkoutLabel(checkout)) { store.openShell(in: checkout) }
+                        Button(window.store.checkoutLabel(checkout)) { window.openShell(in: checkout) }
                     }
                 }
                 .disabled(dock.viewers.values.contains { $0.close == .pending })
@@ -228,7 +233,7 @@ struct WorkShellDockView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: Spacing.xs) {
                         ForEach(Array(dock.tabs.enumerated()), id: \.element) { offset, tab in
-                            Button { dock.select(tab, in: store) } label: {
+                            Button { dock.select(tab, in: window) } label: {
                                 Label("Shell \(offset + 1)", systemImage: "terminal")
                                     .padding(.horizontal, Spacing.sm)
                                     .frame(minHeight: HitTarget.control)
@@ -253,7 +258,7 @@ struct WorkShellDockView: View {
         await deck.surfaces.retirement(of: terminal)?.value
         guard !Task.isCancelled else { return }
         do {
-            let launch = try await dock.attachment(id, using: store.transport)
+            let launch = try await dock.attachment(id, using: window.store.transport)
             guard !Task.isCancelled else { return }
             attachment = launch
         } catch { if !Task.isCancelled { failure = error.localizedDescription } }

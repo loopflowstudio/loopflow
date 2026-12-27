@@ -142,11 +142,11 @@ final class WorkPaletteController {
         return address.place
     }
 
-    func open(_ mode: Mode, in store: WorkStore) {
-        let recent = store.recent
+    func open(_ mode: Mode, in workWindow: WorkWindow) {
+        let recent = workWindow.recent
         guard mode == .search || mode == .shell || !recent.isEmpty else { return }
         if self.mode == nil {
-            window = store.window
+            window = workWindow.nsWindow
             let responder = window?.firstResponder as? NSView
             if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSTextField {
                 previousFirstResponder = field
@@ -156,18 +156,18 @@ final class WorkPaletteController {
             }
         }
         self.mode = mode
-        place = store.canvas
+        place = workWindow.canvas
         if mode == .shell {
-            results = store.projection.checkouts(for: place).map { checkout in
-                Result(row: .init(store.checkoutLabel(checkout), symbol: "terminal", detail: "Open Shell"),
+            results = workWindow.store.projection.checkouts(for: place).map { checkout in
+                Result(row: .init(workWindow.store.checkoutLabel(checkout), symbol: "terminal", detail: "Open Shell"),
                        destination: .shell(checkout))
             }
             index = 0
             message = nil
             return
         }
-        let projection = store.projection
-        let attended = store.attendedWork
+        let projection = workWindow.store.projection
+        let attended = workWindow.store.attendedWork
         let recentWork = recent.compactMap { place -> WorkId? in
             if case .work(let id) = place { return id }
             return nil
@@ -182,8 +182,8 @@ final class WorkPaletteController {
             return
         }
         checkout = projection.workID(for: place) == nil ? nil
-            : store.companion(for: place).resolve(projection.checkouts(for: place))
-        let commands = WorkAction.commands.filter { $0.enabled(store) }
+            : workWindow.companion(for: place).resolve(projection.checkouts(for: place))
+        let commands = WorkAction.commands.filter { $0.enabled(workWindow) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)
         catalog.identityPositions.reserveCapacity(projection.catalog.count)
@@ -195,7 +195,7 @@ final class WorkPaletteController {
             let prefix = mode == nil ? "Command" : "Companion"
             catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(action.title)"))
         }
-        if store.openRepositoriesWindow != nil {
+        if workWindow.store.openRepositoriesWindow != nil {
             let title = "Open Repositories"
             let row = PaletteShell.Row(title, symbol: "folder")
             catalog.append(.keywords(Result(row: row, destination: .repositories), "Command \(title)"))
@@ -234,10 +234,10 @@ final class WorkPaletteController {
         }
     }
 
-    func cycle(_ offset: Int, in store: WorkStore) {
+    func cycle(_ offset: Int, in workWindow: WorkWindow) {
         if mode == nil || mode == .shell {
-            open(.held, in: store)
-            if store.canvas == .portfolio && offset > 0 { return }
+            open(.held, in: workWindow)
+            if workWindow.canvas == .portfolio && offset > 0 { return }
         }
         if mode == .picker { mode = .held }
         move(offset)
@@ -248,11 +248,11 @@ final class WorkPaletteController {
         index = (index + offset + results.count) % results.count
     }
 
-    func commit(_ choice: Int? = nil, in store: WorkStore) {
+    func commit(_ choice: Int? = nil, in workWindow: WorkWindow) {
         let choice = choice ?? index
         guard results.indices.contains(choice) else { return }
         let destination = results[choice].destination
-        if case .visit(let address) = destination, address.place == store.canvas, address.target == nil {
+        if case .visit(let address) = destination, address.place == workWindow.canvas, address.target == nil {
             cancel()
             return
         }
@@ -260,13 +260,13 @@ final class WorkPaletteController {
         dismiss()
         switch destination {
         case .visit(let address):
-            if recent { store.revisit(address.place) }
-            else { store.navigate(to: address) }
+            if recent { workWindow.revisit(address.place) }
+            else { workWindow.navigate(to: address) }
         case .shell(let checkout):
-            if place == store.canvas { store.openShell(in: checkout) }
-        case .command(let action): action.choose(in: store)
-        case .repositories: store.openRepositoriesWindow?()
-        case .setAsideRecords(let search): store.showAllRecords(search: search)
+            if place == workWindow.canvas { workWindow.openShell(in: checkout) }
+        case .command(let action): action.choose(in: workWindow)
+        case .repositories: workWindow.store.openRepositoriesWindow?()
+        case .setAsideRecords(let search): workWindow.showAllRecords(search: search)
         }
     }
 
@@ -301,15 +301,15 @@ final class WorkPaletteController {
 }
 
 struct WorkPaletteView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let query: RegistryQuery
 
     var body: some View {
-        @Bindable var controller = store.switcher
+        @Bindable var controller = window.switcher
         PaletteShell(search: controller.mode == .search ? $controller.text : nil,
                      placeholder: "Search Work, Conversations, files and commands",
                      rows: controller.rows, selection: controller.index, message: controller.message,
-                     choose: { controller.commit($0, in: store) }, cancel: controller.cancel)
+                     choose: { controller.commit($0, in: window) }, cancel: controller.cancel)
             .task(id: controller.text) { await controller.findFiles(using: query) }
             .accessibilityIdentifier(controller.mode == .search ? "work-command-palette" : "work-recent-switcher")
     }

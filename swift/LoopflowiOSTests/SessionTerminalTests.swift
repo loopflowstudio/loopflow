@@ -148,7 +148,7 @@ final class SessionTerminalTests: XCTestCase {
         defer { workspace.terminal.close() }
         let view = try workspace.inspect().find(TerminalView.self).actualView()
         for (target, message) in [
-            ("slack://channel", "Terminal links cannot start apps. Open it yourself: slack://channel"),
+            ("slack://channel", "App link blocked · slack://channel"),
             ("https://user@example.com", "Invalid web link."),
             ("/checkout/loo-10/file", "This file reference is outside the Workspace."),
         ] {

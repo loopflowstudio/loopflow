@@ -10,6 +10,7 @@ struct MobileReadyView: View {
     private var hasRecovery: Bool { ready.warning != nil || !ready.receipts.isEmpty }
     let retry: () -> Void
     let open: (MobileTask) -> Void
+    let openDeepLink: (URL) -> Void
     @State private var opening: MobileTask?
     @State private var selected: Entry?
     @State private var previewingSession = false
@@ -132,9 +133,12 @@ struct MobileReadyView: View {
                 Section("Conversations") {
                     ForEach(entry.work.sessions, id: \.id) { session in
                         NavigationLink(session.title) {
-                            ReadySessionView(entry: entry, session: session, feed: feed)
-                                .onAppear { previewingSession = true }
-                                .onDisappear { previewingSession = false }
+                            ReadySessionView(entry: entry, session: session, feed: feed) { url in
+                                selected = nil
+                                openDeepLink(url)
+                            }
+                            .onAppear { previewingSession = true }
+                            .onDisappear { previewingSession = false }
                         }
                     }
                 }
@@ -253,17 +257,19 @@ private struct ReadySessionView: View {
     let entry: MobileReadyView.Entry
     let session: SessionStatus
     let feed: TaskFeed
+    let openWork: (URL) -> Void
+    @Environment(\.openURL) private var openURL
     @State private var stream: SessionTranscriptStream?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if let stream {
+                let links = MobileLinks(notices: feed.notices,
+                    files: .unavailable("Choose Open Work to view files."), openWork: openWork,
+                    leave: { [openURL] in openURL($0) })
                 SessionChatContainerView(feed: feed, stream: stream, session: nil, machine: nil,
-                                         checkout: nil, directory: { nil }, pullRequest: nil,
-                                         openFile: { _ in
-                    feed.notices.post(Notice("Choose Open Work to view files."))
-                }, visible: true)
+                                         pullRequest: nil, links: links, visible: true)
             } else {
                 ProgressView()
             }

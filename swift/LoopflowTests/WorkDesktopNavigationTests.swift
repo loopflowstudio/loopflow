@@ -327,7 +327,7 @@ struct WorkDesktopNavigationTests {
         }
     }
 
-    @Test func terminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
+    @Test func chatAndTerminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let workWindow = try #require(fixture.page)
             let checkouts = workWindow.store.projection.unboundWorkspaces
@@ -336,11 +336,15 @@ struct WorkDesktopNavigationTests {
             let path = "swift/Loopflow/Models/TerminalHyperlink.swift"
             for checkout in [local, remote] {
                 let place = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.value.id)
-                for target in [path + ":42", checkout.value.path + "/" + path + ":42:10",
-                               "file://" + checkout.value.path + "/" + path + "#L42"] {
+                for link in [
+                    TerminalHyperlink(path: path, line: 42),
+                    TerminalHyperlink(target: path + ":42"),
+                    TerminalHyperlink(target: checkout.value.path + "/" + path + ":42:10"),
+                    TerminalHyperlink(target: "file://" + checkout.value.path + "/" + path + "#L42"),
+                ] {
                     workWindow.navigate(to: .init(place: place, target: .brief))
-                    workWindow.openTerminalLink(.init(target: target), in: place, machine: checkout.machine,
-                                           workspace: checkout.value.id, query: fixture.deck.query)
+                    workWindow.openLink(link, in: place, machine: checkout.machine,
+                                        workspace: checkout.value.id)
                     #expect(workWindow.visitFocus == .companion)
                     #expect(workWindow.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
                                                                 path: path, line: 42, revision: nil))
@@ -349,20 +353,20 @@ struct WorkDesktopNavigationTests {
 
             let generation = workWindow.navigationGeneration
             let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
-            workWindow.openTerminalLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
-                                   workspace: local.value.id, query: fixture.deck.query)
+            workWindow.openLink(.init(target: foreign), in: workWindow.canvas, machine: local.machine,
+                                workspace: local.value.id)
             #expect(workWindow.notices.current?.text == "File is on another Machine.")
-            workWindow.openTerminalLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
-                                   workspace: remote.value.id, query: fixture.deck.query)
+            workWindow.openLink(.init(target: "/outside/file"), in: workWindow.canvas, machine: remote.machine,
+                                workspace: remote.value.id)
             #expect(workWindow.notices.current?.text == "This file is on \(workWindow.store.machineName(remote.machine)).")
-            workWindow.openTerminalLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
-                                   workspace: nil, query: fixture.deck.query)
+            workWindow.openLink(.init(target: "./AGENTS.md:12"), in: workWindow.canvas, machine: local.machine,
+                                workspace: nil)
             #expect(workWindow.notices.current?.text == "This file needs an active Workspace on \(workWindow.store.machineName(local.machine)).")
             #expect(workWindow.navigationGeneration == generation)
         }
     }
 
-    @Test func terminalRevealsLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
+    @Test func fileLinksRevealLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         let checkout = root.appending(path: "checkout")
@@ -382,16 +386,16 @@ struct WorkDesktopNavigationTests {
         let workWindow = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local).window()
         let generation = workWindow.navigationGeneration
         var revealed: [String] = []
-        func open(_ target: String) throws {
-            guard case .file(let file) = TerminalHyperlink(target: target) else {
-                Issue.record("Expected a terminal file link")
+        func open(_ link: TerminalHyperlink) throws {
+            guard case .file(let file) = link else {
+                Issue.record("Expected a file link")
                 return
             }
-            try workWindow.openTerminalFile(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
+            try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
-        try open("./swift")
-        try open(outside.path)
-        #expect(throws: RegistryQueryError.self) { try open("./escape") }
+        try open(.init(target: "./swift"))
+        try open(.init(path: outside.path, line: 7))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
         #expect(revealed == [folder, outside].map { $0.resolvingSymlinksInPath().path })
         #expect(workWindow.navigationGeneration == generation)
     }

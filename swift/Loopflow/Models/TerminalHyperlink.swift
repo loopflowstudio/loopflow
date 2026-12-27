@@ -13,9 +13,34 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case externalScheme(URL)
     case refused(String)
 
+    /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.
+    public init(url: URL) {
+        if url.scheme != nil {
+            self.init(target: url.absoluteString)
+        } else if let path = url.absoluteString.removingPercentEncoding, !path.isEmpty,
+                  !Self.hasUnsafeCharacters(path), let link = Self.rawFileLink(path) {
+            self = link
+        } else {
+            self = .refused("Invalid link.")
+        }
+    }
+
+    /// A printed path or tool reference already separated from its line number.
+    public init(path: String, line: Int?) {
+        guard !Self.hasUnsafeCharacters(path) else {
+            self = .refused("Invalid link.")
+            return
+        }
+        if let line, !(1..<NSNotFound).contains(line) {
+            self = .refused("Use a positive line and column in a file link.")
+            return
+        }
+        self = Self.fileLink(path: path, host: nil, line: line)
+    }
+
     public init(target: String?) {
         guard let target, !target.isEmpty, !Self.hasUnsafeCharacters(target) else {
-            self = .refused("Invalid terminal link.")
+            self = .refused("Invalid link.")
             return
         }
         self = Self.rawFileLink(target) ?? Self.urlLink(target)
@@ -46,7 +71,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
               let url = URL(string: target, encodingInvalidCharacters: false),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased() else {
-            return .refused("Invalid terminal link.")
+            return .refused("Invalid link.")
         }
         switch scheme {
         case "http", "https":
@@ -82,7 +107,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     public static func externalSchemeMessage(for url: URL) -> String {
-        "Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"
+        "App link blocked · \(url.absoluteString)"
     }
 
     private static func hasUnsafeCharacters(_ text: String) -> Bool {
@@ -94,13 +119,6 @@ public enum TerminalHyperlink: Equatable, Sendable {
     }
 
     private static func fileLink(path: String, host: String?, fragment: String?, position: [Substring] = []) -> Self {
-        let components = path.split(separator: "/")
-        guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
-            return .refused("Invalid file link.")
-        }
-        guard !components.contains("..") else {
-            return .refused("File links need a path without parent-directory segments.")
-        }
         let line: Int?
         if let fragment {
             guard position.isEmpty else { return .refused("Use either :line or #L in a file link.") }
@@ -114,6 +132,17 @@ public enum TerminalHyperlink: Equatable, Sendable {
                 return .refused("Use a positive line and column in a file link.")
             }
             line = numbers.first
+        }
+        return fileLink(path: path, host: host, line: line)
+    }
+
+    private static func fileLink(path: String, host: String?, line: Int?) -> Self {
+        let components = path.split(separator: "/")
+        guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
+            return .refused("Invalid file link.")
+        }
+        guard !components.contains("..") else {
+            return .refused("File links need a path without parent-directory segments.")
         }
         return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line))
     }
@@ -137,11 +166,11 @@ public enum TerminalHyperlink: Equatable, Sendable {
 }
 
 /// Resolve a printed or linked path from the checkout root on its owning Machine.
-public func checkoutRelativePath(_ path: String, in checkout: String?) -> String? {
+public func checkoutRelativePath(_ path: String, in checkout: String) -> String? {
     guard !path.contains("\0") else { return nil }
     let relative: Substring
     if path.hasPrefix("/") {
-        guard let checkout, !checkout.isEmpty else { return nil }
+        guard !checkout.isEmpty else { return nil }
         let prefix = checkout.hasSuffix("/") ? checkout : checkout + "/"
         guard path.hasPrefix(prefix) else { return nil }
         relative = path.dropFirst(prefix.count)

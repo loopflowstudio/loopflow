@@ -238,7 +238,7 @@ struct MobileDeckView: View {
                 .accessibilityHidden(deck.homePage != .work)
                 if deck.homePage == .waiting {
                     MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && sheet.top == nil,
-                                    retry: { connectionRetry += 1 }, open: open)
+                                    retry: { connectionRetry += 1 }, open: open, openDeepLink: requestDeepLink)
                 }
             }
         }

@@ -1602,10 +1602,27 @@ One-shot helper for custom hosts (it works without macOS or Desktop):
 lf --work LOO-12 open --link --json       # target, fallback command, and route
 ```
 
-Programs running in a Desktop shell can also emit OSC 7501 (Rex's Program
-Status protocol) to mark a pane available when waiting for input.
-A live interactive Session that reports a finished turn is Available once
-its last working report clears. Typing dismisses finished and error reports.
+**Program Status (OSC 7501).** Programs running inside a Session's terminal
+can emit Rex's Program Status escape sequence, for example when waiting on a
+prompt:
+
+```bash
+printf '\033]7501;state=blocked:kind=question:msg=%s\033\\' \
+  "$(printf 'Approve migration?' | base64)"
+```
+
+The Session's terminal records reports even when no viewer is attached.
+In `lf session ls --json`, look for the question in `program_status.records`.
+A `blocked` record makes `availability` read `"available"` even if another
+record says `working`. For interactive Sessions, `idle` also makes the Session
+available, as does `done` when no record says `working`. A shell prompt or
+exit clears `blocked`, `working`, and `idle`. Typing dismisses `done` and `error`.
+
+- **Desktop** shows **Waiting in terminal** with **Open TUI** in Chat when
+  a live interactive Session's terminal reports `blocked`. Other states
+  have no banner. A standalone Shell pane has no Session to update.
+- **Mobile** displays no Program Status reports. On both platforms, Work
+  rows reflect Run state.
 
 ## Reference
 

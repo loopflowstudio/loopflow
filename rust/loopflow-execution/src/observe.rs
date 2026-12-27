@@ -2061,14 +2061,7 @@ mod tests {
     ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch(include_str!("../tests/fixtures/task_activity.sql"))
-            .unwrap();
         store.test_session("session", &crate::session_record::new_artifact_key());
-        store.conn.lock().unwrap().execute("UPDATE agent_sessions SET repo='/repo',task_id='task_22222222222222222222222222222222',wave_id='11111111-1111-1111-1111-111111111111' WHERE id='session'", []).unwrap();
         let attachment = crate::process::attachment::claim_session_attachment(
             &store,
             "session",
@@ -2102,19 +2095,8 @@ mod tests {
         (home, store)
     }
 
-    fn task_available(store: &loopflow_storage::sqlite::SqliteStore) -> bool {
-        let task =
-            loopflow_model::durable::TaskId::from_raw("task_22222222222222222222222222222222");
-        crate::store::selections::task_activity(store, "/repo")
-            .unwrap()
-            .get(&task)
-            .is_some_and(|states| {
-                states.contains(&loopflow_storage::work::selection::SelectionState::Available)
-            })
-    }
-
     #[test]
-    fn quiet_deadline_repages_sessions_and_task_activity_without_a_write() {
+    fn quiet_deadline_repages_sessions_without_a_write() {
         use crate::session::SessionFilter;
         let (_home, store) = session_projection_fixture(std::process::id());
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
@@ -2125,15 +2107,10 @@ mod tests {
         };
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
-        let read = || {
-            (
-                crate::store::session_projection::session_summaries(&store, &filter, now).unwrap(),
-                task_available(&store),
-            )
-        };
+        let read =
+            || crate::store::session_projection::session_summaries(&store, &filter, now).unwrap();
         let (before, dependencies) = cache.capture(read);
-        assert!(before.0.is_empty());
-        assert!(!before.1);
+        assert!(before.is_empty());
         // Advance the observed deadline deterministically, without advancing SQL.
         let mut advanced = false;
         for (fact, slot) in cache.entries.lock().unwrap().iter() {
@@ -2147,13 +2124,12 @@ mod tests {
         assert!(advanced, "the read must register its quiet deadline");
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
-        assert_eq!(after.0[0].id.as_str(), "session");
-        assert!(after.1);
+        assert_eq!(after[0].id.as_str(), "session");
         assert_eq!(store.revisions().unwrap(), revision);
     }
 
     #[test]
-    fn process_death_invalidates_session_pages_and_task_activity_without_a_write() {
+    fn process_death_invalidates_session_pages_without_a_write() {
         use crate::session::SessionFilter;
         struct Child(std::process::Child);
         impl Drop for Child {
@@ -2182,22 +2158,16 @@ mod tests {
         };
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
-        let read = || {
-            (
-                crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap(),
-                task_available(&store),
-            )
-        };
+        let read =
+            || crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap();
         let (before, dependencies) = cache.capture(read);
-        assert_eq!(before.0.len(), 1);
-        assert!(before.1);
+        assert_eq!(before.len(), 1);
         child.0.kill().unwrap();
         child.0.wait().unwrap();
         cache.refresh_all();
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
-        assert!(after.0.is_empty());
-        assert!(!after.1);
+        assert!(after.is_empty());
         assert_eq!(store.revisions().unwrap(), revision);
     }
 

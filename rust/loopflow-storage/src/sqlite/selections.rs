@@ -1,14 +1,13 @@
-//! Task activity for roadmap rows and the inventory for native workspaces.
+//! Task ordering and inventory for native workspaces.
 use super::children::{task_wave_scope, TASK_VISIBLE};
-use super::{AutoState, SqliteStore};
+use super::SqliteStore;
 use crate::execution::{TaskSection, TaskState};
-use crate::work::selection::SelectionState;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection};
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 #[derive(Debug)]
 pub struct WorkspaceTask {
@@ -125,47 +124,9 @@ fn start_times_in<'a>(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn task_selection_states(
-    state: Option<TaskState>,
-    section: TaskSection,
-    claimed_or_published: bool,
-    auto: Option<AutoState>,
-    at_breakpoint: bool,
-    activity: Option<&BTreeSet<SelectionState>>,
-) -> BTreeSet<SelectionState> {
-    let mut states = activity.cloned().unwrap_or_default();
-    let open = matches!(section, TaskSection::Backlog | TaskSection::Working);
-    if claimed_or_published && open {
-        states.insert(SelectionState::Open);
-    }
-    if auto == Some(AutoState::On) && open {
-        states.insert(SelectionState::Auto);
-    }
-    if at_breakpoint && open && state == Some(TaskState::Active) {
-        states.insert(SelectionState::Breakpoint);
-    }
-    states.extend(state.map(|state| match state {
-        TaskState::Unstarted => SelectionState::Unstarted,
-        TaskState::Idle => SelectionState::Idle,
-        TaskState::Active => SelectionState::Active,
-        TaskState::Moving => SelectionState::Moving,
-        TaskState::Done | TaskState::Abandoned => SelectionState::Done,
-    }));
-    states.extend(match section {
-        TaskSection::Area => None,
-        TaskSection::Backlog => Some(SelectionState::Backlog),
-        TaskSection::Working => Some(SelectionState::Working),
-        TaskSection::Done | TaskSection::Abandoned => Some(SelectionState::Done),
-    });
-    states
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{task_selection_states, task_sort_key, AutoState};
-    use crate::execution::{TaskSection, TaskState};
-    use crate::work::selection::SelectionState;
-    use std::collections::BTreeSet;
+    use super::task_sort_key;
 
     #[test]
     fn workspace_includes_nested_started_tasks_only_in_the_wave() {
@@ -219,56 +180,5 @@ mod tests {
         ];
         tasks.sort_by_cached_key(|(id, rank, start)| task_sort_key(id, *rank, *start));
         assert_eq!(tasks.map(|(id, ..)| id), ["a", "b", "c", "f", "d", "e"]);
-    }
-
-    #[test]
-    fn task_selection_states_show_only_observed_runtime_states() {
-        use SelectionState::{Active, Auto, Breakpoint, Open, Working};
-        for state in [TaskState::Unstarted, TaskState::Idle, TaskState::Active] {
-            let states = task_selection_states(
-                state.observed_here(true),
-                TaskSection::Working,
-                true,
-                Some(AutoState::On),
-                true,
-                None,
-            );
-            assert_eq!(states, BTreeSet::from([Open, Working, Auto]));
-        }
-        let parked = task_selection_states(
-            Some(TaskState::Active),
-            TaskSection::Working,
-            true,
-            None,
-            true,
-            None,
-        );
-        assert_eq!(parked, BTreeSet::from([Open, Working, Active, Breakpoint]));
-        let idle = task_selection_states(
-            Some(TaskState::Idle),
-            TaskSection::Working,
-            true,
-            None,
-            true,
-            None,
-        );
-        assert!(!idle.contains(&Breakpoint));
-        for (state, expected) in [
-            (TaskState::Moving, SelectionState::Moving),
-            (TaskState::Done, SelectionState::Done),
-            (TaskState::Abandoned, SelectionState::Done),
-        ] {
-            let section = TaskSection::of(state, true, true, false);
-            let states = task_selection_states(
-                state.observed_here(true),
-                section,
-                true,
-                Some(AutoState::On),
-                true,
-                None,
-            );
-            assert!(states.contains(&expected));
-            assert!(!states.contains(&Breakpoint));
-        }
     }
 }

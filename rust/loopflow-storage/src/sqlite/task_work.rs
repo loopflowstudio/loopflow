@@ -1587,11 +1587,7 @@ mod tests {
         drop(store);
         let store = crate::test_fixture::open(&path).unwrap();
         let graph = store.task_graph_row(&task.id).unwrap().unwrap();
-        let (_, details) = store
-            .saved_task_detail_facts(&[&task], &mut |_| Ok(false))
-            .unwrap();
         assert_eq!(graph.auto.as_ref(), Some(&stopped));
-        assert_eq!(details.auto.get(&task.id), Some(&stopped));
         assert_eq!(store.task_auto(&task.id).unwrap(), graph.auto);
         store.set_task_auto(&task.id, &stopped, false).unwrap();
         assert!(store.task_auto(&task.id).unwrap().unwrap().at > stopped.at);

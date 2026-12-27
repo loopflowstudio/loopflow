@@ -58,6 +58,7 @@ enum WorkflowStage: String, Sendable {
         _ = add("Pair a second Mac", under: 2)
         group("Desktop", under: 1, ["Review page links", "Restore pane focus", "Sidebar shortcuts"])
         group("Run history", under: 1, ["Trace step retries", "Export receipts"])
+        _ = add("Update release notes", under: 1)
         let bot = add("manabot", under: 0, repository: true)
         group("Match engine", under: bot, ["Replay turn order", "Resolve tied scores", "Rank openings"])
         group("Tournament", under: bot, ["Import pairings", "Check deck lists", "Publish standings"])

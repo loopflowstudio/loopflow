@@ -159,11 +159,11 @@ Machine is live and healthy.
 │ Portfolio              M  │ ├──────────────────────────────┤ ├───────────────────┤ │
 │ Waiting 2 Working 1 Att.  │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
 │                           │ │ the transport suite.         │ │                   │ │
-│ ▾ platform                │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
-│   ● wire-server           │ │                              │ │ ▸ Proof-of-work   │ │
-│   ○ delivery              │ ├──────────────────────────────┤ │   receipts · 4    │ │
-│ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
-│                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
+│ ● platform                │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│   1 waiting · 1 working   │ │                              │ │ ▸ Proof-of-work   │ │
+│   ─────────────────────── │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│ ● billing                 │ │ Checkpoint · ship-review     │ │                   │ │
+│   1 waiting · 7 open      │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
 │                           │ ├──────────────────────────────┤ │ Children,         │ │
 │                           │ │ Steer …                      │ │ Workspaces,       │ │
 │ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
@@ -176,15 +176,20 @@ without changing attendance or starting a Session or Run. Use **Companion**
 to review changes, read files and follow the workflow alongside it.
 
 - **Scope a window.** Click **All repositories ⌄** above Search and pick a
-  Repository or Wave. Choose `loopflow`, for example, and the sidebar lists its
-  children under `[L] loopflow ⌄`. Use `‹ All repositories` beside the sidebar
-  toggle to go up one level. The current Work stays open if it belongs to the
-  new scope. Otherwise the window shows **Portfolio**.
+  Repository or Wave, or scope directly from the sidebar: double-click a
+  Repository or Wave row, press `→` on it, or click the chevron revealed on
+  hover or focus. Choose `loopflow`, for example, and the sidebar narrows to
+  its Waves and loose Work under `[L] loopflow ⌄`. Use `‹ All repositories`
+  beside the sidebar toggle—or press `←` on a top-level non-expanded row—to
+  go up one level and land the cursor on the scope you just left. Clicking a
+  row or pressing `Return` opens its page without changing the window's scope.
+  When the scope changes, the current Work stays open if it belongs to the
+  new scope; otherwise the window shows **Portfolio**.
   - The header shows the scope's status and selection. Choose **Open “loopflow”**
     from its menu to see the repository's own Brief and Sessions. The picker
     hides set-aside repositories unless you're inside one.
   - Right-click a Repository or Wave and choose **Scope Window to “\<name\>”**
-    to change scope directly. **⌘[** undoes the change.
+    to change scope from a context menu. **⌘[** undoes the change.
 - **Open another window.** Press **⌘N** or choose **Open in New Window** in
   the scope picker for a fresh Portfolio at the same scope. Each window keeps
   its own history, sidebar, split dividers and terminal viewers. Two windows can
@@ -280,33 +285,58 @@ to review changes, read files and follow the workflow alongside it.
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Desktop saves your **Repositories │ All records** choice in
     that window's preferences without adding a Back/Forward history entry.
-- **Sidebar tree and quiet status.** Below the scope header, **Search**
-  (**⌘K**), **Portfolio** (`M`), and the filter chips, the sidebar renders the
-  recursive project tree starting at the current scope's children (or top-level
-  repositories at **All repositories**, unwrapping `My Work`). Expansion and
-  selection are shared with **Portfolio** inside each window, so expanding a
-  branch in either keeps it open in both, and opening any Work reveals its
-  ancestors in the tree without altering attendance. At **All repositories**,
-  the sidebar lists **Repositories** while set-aside records stay in
-  **Portfolio → All records**. Each row is single-line with its short name (plus
-  any project disambiguator) and carries no trailing status words when healthy.
-  Attended rows show a quiet trailing bell icon; hover or keyboard focus reveals
-  a bell button to **Attend** or **Unattend**. A single leading `6 pt` dot marks
-  state from live Machine reports: **amber** for **Waiting** (an unanswered
-  checkpoint addressed to you or a blocked PR landing), **red** for failed
-  **Stopped** (a failed Run or CI incident), a **hollow neutral dot** for
-  **Working** (a live Run moving with no open reply or stop), a **muted neutral
-  dot** for normal **Stopped** (held or interrupted), and blank for **Idle**.
-  Pausing Work clears its failure dot on that Machine. Expanded parents show
-  only their own state. Collapsed parents roll up the highest-priority
-  descendant dot and show a subtle marker when they contain the active Work.
-  Hover any dot for the full status sentence and Machine. Navigate the tree
-  with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The Portfolio
-  shortcut takes precedence over type-ahead. The sidebar footer holds Settings
-  (**⌘,**) on the left; at **All repositories**, **N set aside** opens
-  **Portfolio → All records** and clears the Portfolio search and status
-  filters (or shows **Nothing set aside** and names any Machine that hasn't
-  reported).
+- **Sidebar index.** Below **Search** (**⌘K**), **Portfolio** (`M`) and the
+  filters, **All repositories** shows each Repository and its direct Waves.
+
+  ```text
+  [L] loopflow             ▁▄▂▆
+      1 waiting · 1 failed · 3 working
+    ● platform
+      1 waiting · 2 working · 9 open
+      ──────────────────────────
+    ○ billing
+      1 working · 7 open
+  [A] api (north/api)      ▂▁▅▃
+      Last turn Dec 4 at 3 PM
+  ```
+
+  - **Repositories** have a monogram and a serif name. The 24-hour sparkline
+    appears when at least one hour has measured tokens. Below the name you'll
+    see Run counts, **Last known activity** for cached reports, or the last
+    turn when available. Set-aside records stay in **Portfolio → All records**.
+  - **Waves** have a semibold name. The dot shows the most urgent live Run in
+    the branch, including the Wave’s own Run. The summary shows nonzero counts
+    and the owning Machine when remote.
+  - **Tasks** appear when you scope into a Repository or Wave. Child Waves
+    come first, then a hairline and the Tasks outside those Waves. Expand a
+    Task to see sub-Tasks. **Portfolio** shares that expansion state.
+
+  An amber dot means **Waiting**, red means **Failed**, a hollow circle means
+  **Working**, and a muted dot means **Stopped** without failure. **Idle**
+  leaves the slot empty. Hover a dot for the full sentence and Machine.
+  Pausing Work clears its failure dot on that Machine. A bell marks attended
+  Work. If the current Work is hidden, its nearest visible ancestor is highlighted.
+
+  Use the arrow keys or type a name prefix to move, `Return` to open and
+  `Space` to toggle triage selection. `M` always opens **Portfolio**.
+  The footer holds Settings (**⌘,**). At **All repositories**, **N set aside**
+  opens **Portfolio → All records** and clears its search and status filters.
+  If nothing is set aside, the footer names any Machine that hasn't reported.
+- **Crew drawer.** Click a Wave or Repository to open its conversation.
+  When Work beneath it has live Runs, the active Session shows a bar such as
+  **› Crew  1 waiting · 2 working** below the composer or TUI. Click **Crew**
+  to see up to five rows at a time and scroll for more. Each row shows the
+  title, status and remote Machine. Click a row to open it in this window.
+  **Back** returns to the conversation.
+
+  Crew counts each descendant once, including nested Waves, using its most
+  urgent live report. **Waiting** comes first, then **Failed**, **Working**
+  and other **Stopped** Runs. The scope’s own Run stays in its Session pane.
+
+  Each window remembers whether you expanded Crew. It starts collapsed and
+  stays available when you hide the sidebar (**⌘\\**). With **Open beside**,
+  only the active Session shows Crew. Without a Session or active crew, find
+  children in **Brief**.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
   header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
@@ -323,19 +353,19 @@ to review changes, read files and follow the workflow alongside it.
   If the Machine refuses, Desktop restores attendance unless another window
   already changed it. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
-- **Sidebar filters.** **Waiting** lists unended Work below the current scope
-  in `waiting` state (an unanswered checkpoint addressed to you or a blocked PR
-  landing, matching `lf ready`), including Work you aren't attending.
-  Checkpoints addressed to a parent's Session stay out of Waiting. **Working**
-  lists live working Runs below the current scope outside Waiting. Each chip
-  count matches the exact number of Work rows that clicking the filter lists
-  (each Work counted once).
-  **Attended** narrows the tree to attended Work and its ancestors and can
-  combine with the status and Machine filters. Failed Runs and CI incidents
-  stay out of **Waiting** and appear under **Stopped** in **Portfolio**.
-  Their failure dot remains in the sidebar and new failures trigger
-  notifications. If you have multiple Machines, use the **Machine** menu to
-  narrow the tree to one. Clearing filters returns to the scoped project tree.
+- **Sidebar filters.** Each chip counts matching Work below the current scope
+  once. A single Wave row can represent several matches. Scope into the Wave
+  to see individual Tasks, open **Crew**, or click `● N` for waiting items.
+
+  **Waiting** matches `lf ready`, including unattended Work with a checkpoint
+  addressed to you or a blocked PR landing. Checkpoints addressed to a parent’s
+  Session stay out of Waiting. **Working** shows live working Runs outside
+  Waiting. Failed Runs and CI incidents appear under **Stopped** in **Portfolio**.
+  New failures trigger notifications.
+
+  Combine **Attended** with a status or choose a **Machine** to narrow the
+  list. Filters keep enclosing branches visible. Their summaries still cover
+  the whole branch.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
   sidebar scope header. It carries icon buttons for Back/Forward (`‹ ›`),
@@ -525,11 +555,10 @@ Sessions. Click **TUI** in the pane strip (or press **⌘⇧G**) on a live
 interactive Session to attach its terminal lazily, and click **Chat** to
 return. Selecting a Work with a dormant conversation shows its brief, PR,
 Run status, and any saved transcript. Sending a message from **Chat** starts
-or wakes its provider. Choosing **TUI** connects the terminal and unmounts the
-composer, moving the harness and model switcher into the Session pane
-header/menu so TUI keeps zero bottom chrome bar (when the Work has a live
-checkpoint, a compact one-row pointer jumps back to **Chat** and focuses the
-answering card). Returning to **Chat** saves **Chat** as
+or wakes its provider. Choosing **TUI** connects the terminal, unmounts the
+composer and moves the harness and model switcher into the Session header.
+For a live checkpoint, a one-row pointer jumps to **Chat** and focuses the
+answering card. Returning to **Chat** saves **Chat** as
 the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.
@@ -975,9 +1004,11 @@ It opens on the repository with the most measured tokens in the last 24 hours,
 or the first in display order if none were measured.
 
 Click a card or use **↑** and **↓** then **Return** to swap repositories.
-Cards show 30-day totals and move above the graph in narrow windows. Each
-refresh sorts them by waiting and stopped Work, then by weekly usage, monthly
-usage and name. Answering a checkpoint leaves the cards in place.
+Cards show 30-day totals and move above the graph in narrow windows. Card
+status lines share the sidebar's counts, separating `N failed` (failure ink)
+from muted `N stopped`. Each refresh sorts them by waiting and stopped Work,
+then by weekly usage, monthly usage and name. Answering a checkpoint leaves the
+cards in place.
 
 #### Read the graph
 
@@ -991,7 +1022,9 @@ Unmetered turns count toward the summary but contribute no bar. The footer
 reports missing hourly detail, Machines that haven't reported, sync errors,
 and turns from set-aside or unknown repositories. Usage and membership
 refresh when you open or focus the window, press **⌘R**, or edit membership.
-Work counts update live.
+While a sidebar shows **All repositories**, Desktop also refreshes usage
+every ten minutes. The sidebar and this window share that reading. Work
+counts update live.
 
 #### Act on Work
 

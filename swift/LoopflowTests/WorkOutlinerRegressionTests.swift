@@ -80,7 +80,7 @@ struct WorkOutlinerRegressionTests {
         #expect(table.numberOfRows == 8 + unboundCount)
         let leaf = fixture.list.works[3]
         for id in workWindow.store.projection.branchPath(to: leaf.id).reversed() {
-            let index = try #require(workWindow.sidebarEntries.firstIndex { $0.id == id })
+            let index = try #require(workWindow.store.projection.portfolioRows(workWindow.portfolioQuery).firstIndex { $0.id == id })
             #expect(table.selectedRow == index)
             try key(124)
             try key(124)
@@ -361,7 +361,7 @@ struct WorkOutlinerRegressionTests {
             table.keyDown(with: try terminalKeyEvent("", 36))
         }
 
-        #expect(workWindow.canvas == .work(workWindow.sidebarEntries[25].id))
+        #expect(workWindow.canvas == .work(workWindow.store.projection.portfolioRows(workWindow.portfolioQuery)[25].id))
         workWindow.step(.back)
         #expect(workWindow.canvas == .portfolio)
         #expect(abs(workWindow.restoringVisit.scrollOffsetY - targetY) < 2)
@@ -574,13 +574,15 @@ struct WorkOutlinerRegressionTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot()).window()
+        let wave = try #require(workWindow.sidebarEntries.last)
         let (window, host) = mountWindow(WorkSidebarView(window: workWindow), size: CGSize(width: 244, height: 720))
         defer { teardownWindow(window) }
         let expand = window.measureFrame {
+            workWindow.setScope(wave.id)
             workWindow.state.expandedWork = Set(workWindow.store.projection.rollups.keys)
         }
         let rows = workWindow.sidebarEntries
-        #expect(rows.count == 1_000)
+        #expect(rows.count == 998)
         let scroll = try #require(host.tallestScrollView)
         let page = scroll.contentView.bounds.height
         let scrollMs = window.measureFrame {

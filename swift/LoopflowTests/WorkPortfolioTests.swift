@@ -252,10 +252,10 @@ struct WorkPortfolioTests {
         #expect(tree.portfolioRows(.init(search: "launch sequence")).last?.id == leaf.id)
         #expect(workWindow.state.expandedWork == [])
         for id in path {
-            #expect(workWindow.sidebarEntries.contains { $0.id == id && $0.expanded == false })
+            #expect(tree.portfolioRows(workWindow.portfolioQuery).contains { $0.id == id && $0.expanded == false })
             workWindow.toggleBranch(id)
         }
-        #expect(workWindow.sidebarEntries.contains { $0.id == leaf.id })
+        #expect(tree.portfolioRows(workWindow.portfolioQuery).contains { $0.id == leaf.id })
         let root = try #require(path.first)
         workWindow.toggleBranch(root)
         workWindow.state.portfolioRecords = .allRecords
@@ -264,7 +264,7 @@ struct WorkPortfolioTests {
         workWindow.navigate(to: .init(place: .work(leaf.id)))
         #expect(workWindow.canvas == .work(leaf.id))
         #expect(workWindow.state.expandedWork == Set(path))
-        #expect(workWindow.sidebarEntries.contains { $0.id == leaf.id })
+        #expect(tree.portfolioRows(workWindow.portfolioQuery).contains { $0.id == leaf.id })
         let primary = try #require(tree.states[leaf.id]?.first?.value.primarySessionId)
         #expect(tree.chatSessions(for: workWindow.canvas).first == .init(machine: "desk", id: primary))
         workWindow.step(.back)
@@ -313,12 +313,15 @@ struct WorkPortfolioTests {
         let expansion = workWindow.state.expandedWork
         workWindow.state.expandedWork = []
         try sidebar.inspect().find(button: "Attended").tap()
-        #expect(workWindow.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
+        #expect(workWindow.sidebarEntries.map(\.title) == ["studio", "delivery"])
+        workWindow.setScope(fixture.list.works[2].id)
+        #expect(workWindow.sidebarEntries.map(\.title) == ["Sprint", "record-run"])
         #expect(workWindow.sidebarEntries.allSatisfy { $0.expanded == nil })
         #expect(workWindow.state.expandedWork == [])
         try sidebar.inspect().find(button: "record-run").tap()
         #expect(workWindow.canvas == .work(leaf.id))
         #expect(workWindow.state.expandedWork == expansion)
+        workWindow.setScope(nil)
         workWindow.drillDown(leaf.id, .working)
         workWindow.portfolioSearch = "impossible"
         try sidebar.inspect().find(button: "34 set aside").tap()
@@ -372,7 +375,8 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false) throws {
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false,
+         editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -444,6 +448,7 @@ struct PortfolioFixture {
         }
         setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
+        try editWorks(&nodes)
         body["works"] = nodes
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
 

@@ -7,6 +7,7 @@ import Testing
 import ViewInspector
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
@@ -61,15 +62,20 @@ struct WorkDesktopNavigationTests {
         #expect(projection.status(for: works[5].id)?.status == .stopped)
         #expect(projection.status(for: works[5].id)?.failed == false)
         let waiting = PortfolioQuery(filter: .waiting)
-        let expanded = projection.portfolioRows(waiting, active: reply.workId)
+        let expanded = projection.portfolioRows(waiting)
         #expect(expanded.filter { $0.execution != nil }.map(\.id) == [reply.workId])
         #expect(expanded.first { $0.id == parent }?.execution == nil)
 
-        let collapsed = projection.portfolioRows(.init(expanded: Set(projection.branchPath(to: parent))), active: reply.workId)
+        let collapsed = projection.sidebarEntries(.init())
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
-        #expect(group.hidesActive)
         #expect(group.execution?.value.status == .waiting)
+        #expect(projection.sidebarAncestor(of: reply.workId, in: .init()) == parent)
+        for row in collapsed {
+            let facts = row.activity.repositoryStatus(usage: nil)
+            #expect(facts.map(\.text) == ["1 waiting", "1 failed", "1 stopped"])
+            #expect(facts.map(\.tone) == [.warning, .failure, nil])
+        }
 
         let stopped = PortfolioQuery(filter: .stopped, machine: studio)
         let filtered = projection.portfolioRows(stopped)
@@ -195,7 +201,9 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 }
             let checkpoint = try #require(workWindow.store.projection.waiting.first)
             #expect(checkpoint.sentence == "Land the checked head?")
-            #expect(workWindow.sidebarEntries.map(\.id) == workWindow.store.projection.topLevelIds)
+            let wave = try #require(workWindow.store.projection.scopeParent(of: checkpoint.work))
+            #expect(workWindow.sidebarEntries.map(\.title) == ["studio", "delivery"])
+            workWindow.setScope(wave)
             workWindow.state.sidebarFilter.run = .waiting
             #expect(workWindow.sidebarEntries.last?.id == checkpoint.work)
             let index = try #require(workWindow.sidebarEntries.firstIndex { $0.id == checkpoint.work })
@@ -223,7 +231,8 @@ struct WorkDesktopNavigationTests {
 
             workWindow.state.sidebarFilter.run = .all
             try await awaitWorkChange { workWindow.store.projection.work(ended.id) == nil }
-            #expect(workWindow.sidebarEntries.last?.id == parent)
+            #expect(workWindow.scope == parent)
+            #expect(workWindow.sidebarEntries.first?.id == checkpoint.work)
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
     }
@@ -405,6 +414,7 @@ struct WorkDesktopNavigationTests {
         #expect(state.visits.current.focus == .companion)
         #expect(state.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
         #expect(state.sidebarCollapsed)
+        #expect(!state.crewExpanded)
         #expect(state.primarySplitRatio == 0.55 && state.portfolioRecords == .allRecords)
         #expect(state.expandedWork == [WorkId("task_old")])
         let checkout = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_review"), machine: "studio")
@@ -481,7 +491,7 @@ struct WorkDesktopNavigationTests {
 
     @Test(arguments: SwitcherFocus.allCases)
     func modifierReleaseCommitsWithTerminalOrWebFocus(focus: SwitcherFocus) throws {
-        bootstrapLoopflowApp()
+        Loopflow.bootstrapLoopflowApp()
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -572,7 +582,9 @@ struct WorkDesktopNavigationTests {
             _ = try waitingFilter.find(text: "1")
             try waitingFilter.tap()
             #expect(workWindow.state.sidebarFilter.run == .waiting)
-            #expect(workWindow.sidebarEntries.filter { $0.execution?.value.status == .waiting }.map(\.id) == [reply.work])
+            #expect(workWindow.sidebarEntries.map(\.title) == ["studio", "delivery"])
+            workWindow.setScope(workWindow.store.projection.scopeParent(of: reply.work))
+            #expect(workWindow.sidebarEntries.map(\.id) == [reply.work])
             workWindow.navigate(to: .init(place: .portfolio))
             for item in workWindow.store.projection.waiting + [workWindow.store.projection.waiting[0]] {
                 #expect(WorkAction.nextWaiting.perform(workWindow))
@@ -591,7 +603,7 @@ struct WorkDesktopNavigationTests {
 
     @Test(.timeLimit(.minutes(1)))
     func sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() async throws {
-        bootstrapLoopflowApp()
+        Loopflow.bootstrapLoopflowApp()
         let fixture = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -614,7 +626,7 @@ struct WorkDesktopNavigationTests {
                 try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
             for work in works { try #require(await workWindow.store.setAttended(true, for: work, notices: workWindow.notices)?.value == true) }
-            workWindow.reveal(works[0])
+            workWindow.setScope(workWindow.store.projection.scopeParent(of: works[0]))
             let ordered = workWindow.sidebarEntries.map(\.id)
             workWindow.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
             workWindow.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
@@ -662,7 +674,7 @@ struct WorkDesktopNavigationTests {
             let first = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(workWindow.store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             try await awaitWorkChange { workWindow.store.projection.status(for: first)?.status == .working }
-            workWindow.reveal(first)
+            workWindow.setScope(workWindow.store.projection.scopeParent(of: first))
             let ordered = workWindow.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
                 workWindow.clearSidebarSelection()

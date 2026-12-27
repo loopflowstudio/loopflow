@@ -14,8 +14,8 @@ The design assigns every surface to one of five roles. Place, Pane, Mode, Layer 
  Search            ⌘K  │                              │  │                             │
  Portfolio          M  │                              │  │                             │
  Waiting 1  Att.       │                              │  │                             │
- ▾ Delivery            │                              │  │                             │
-                       └──────────────────────────────┘  └─────────────────────────────┘
+ ● Delivery            │                              │  │                             │
+   1 waiting · 2 open  └──────────────────────────────┘  └─────────────────────────────┘
 ```
 
 Each Work window pairs a **scope** (`All repositories`, a single `Repository`, or a single `Wave`) with its active **Place** (`ViewAddress.Place.work` above). Its **Panes** show one primary Session at rest beside **Companion** (additional Sessions switch in place or split horizontally via `"Open beside"`). Switching the Session's **Mode** between Chat and TUI—or Companion's **Mode** across `Brief`, `Changes`, `Files`, `Workflow`, and `Review`—keeps the current history entry. Clicking `● 1` opens `WaitingPopover` with one-row `CheckpointCard(.pointer)` entries across the fleet; clicking the warning icon + count opens `MachineHealthPopover` with each Machine's name, verbatim sentence, observation time, and **Retry**. Pressing `⌘J` docks a full-width **Shell** beneath the canvas; pressing `⌘K` (or holding `⌃Tab`) opens `PaletteShell`. The sidebar's `ScopeHeader` and top-row panes share their top edge in both healthy and degraded windows.
@@ -32,7 +32,14 @@ Each surface has one role.
 | **Layer** | Transient surface above the Place. | Explicit draft, dirty-state, cancel, save, conflict, and return-focus semantics. `Esc` restores `previousFirstResponder` (through `GhosttyMetalView.requestFocus()` for terminals) and never silently drops unsaved input without a draft store or explicit discard. | `PaletteShell` (`⌘K` Command Palette, `⌃Tab` held MRU switcher and Shell Workspace picker), `WaitingPopover`, `MachineHealthPopover`, New Work sheet, destructive action confirmation, `NoticeView` |
 | **Signal** | A statement rendered inside a declared slot of another construct. | `WindowHeader.alert` and trailing header triggers preserve header height and top-row stage anchors. Local notices occupy their own slot with an explicit content and scroll policy. | `WindowHeader.alert`, header `● N` / warning triggers, `CheckpointCard`, `InlineCallout`, `StateView`, `StatusDot` |
 
-The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` leads with `ScopeHeader` (and a quiet parent-scope back link in `WorkSidebarHeader` when scoped) above the shared recursive project tree on `TreeRow` and `SidebarRow`, with a quiet Settings icon and—at **All repositories**—the set-aside summary in its footer. Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
+The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action.
+
+`WorkSidebarView` puts `ScopeHeader` above the [sidebar index](surfaces.md).
+Repositories and Waves narrow the window scope. Tasks expand inline within
+that scope. The footer holds Settings and, at **All repositories**, the
+set-aside summary.
+
+Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
 
 **Auxiliary scenes and OS panels (beside the primary Place grammar):**
 Desktop also owns independent scenes and native system panels (Repositories, Settings, About, Open Source Licenses, Keyboard Shortcuts, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
@@ -119,6 +126,7 @@ Desktop keeps checkpoint replies in `WorkStore`. Mobile uses `CheckpointReply` i
 - `CheckpointCard(.interactive)` docks directly above the scoped `Composer` in the owning Work's Session pane with a clean top hairline and zero left stripe. A Work with zero Sessions and an active checkpoint mounts that same framed Session pane beside `Brief`.
 - `CheckpointCard(.pointer)` renders the compact one-row jump affordance in `WaitingPopover`, `Brief`, `Workflow`, and the TUI footer (clicking switches TUI → Chat and focuses the answering card).
 - The scoped `Composer` (`72–76 pt` resting height) mounts in the Session pane's footer while Chat is visible, unmounts under TUI (moving the model switcher into the Session header/menu), and is dedicated to steering (for an Area with children and zero Sessions, it docks in the `Brief` pane footer for subtree Steer).
+- `CrewDrawer` docks below the active Session’s composer or TUI on Repository and Wave pages. It appears only for Waiting, Working or Stopped descendants.
 
 ---
 
@@ -158,7 +166,7 @@ resolves to the nearest live scope enclosing the Place, leaving history intact.
   update in place.
 - Preferences store `[WorkWindowState]` in key order and shared Shell tab IDs.
   Each window saves visits, expanded branches, filters, sidebar visibility,
-  Portfolio view, split ratios and zoom. Closing a window removes its state
+  Crew drawer expansion, Portfolio view, split ratios and zoom. Closing a window removes its state
   unless it was the last window. Quit freezes the list before AppKit closes
   windows. Restoration never starts a shell. Legacy `allWork`, `ready`, `page`,
   and `pages` entries still decode, and flat single-window preferences upgrade
@@ -178,7 +186,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 |---|---|---|
 | **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
 | **Portfolio & set aside** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, `found_at`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`); Desktop Repositories/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
-| **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `harness.catalog`, `repo.tracker`. | Use repository rows from Portfolio's **Repositories** view (`WorkTreeProjection.portfolioRows`). Unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar. |
+| **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `harness.catalog`, `repo.tracker`. | Use repository rows from Portfolio's **Repositories** view (`WorkTreeProjection.portfolioRows`). Shared `WorkStore.repositoryUsage` feeds both the Repositories window and `PlaceRow` sparklines; unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar, and `PlaceRow` leaves the sparkline empty while loading, failed, or all-zero. |
 | **Checkout membership** | `portfolio.get`, `portfolio.set` (required `machine`, null for local, and `change`). | Send `add` for displayed local checkouts before `manual`. Offer **Remove from this Mac** only for live local `explicitly_added` checkouts in manual mode. When the fleet conclusion is known, preview removal using the remaining current checkouts and reported subtree execution. Keep peer responses out of the local portfolio cache. |
 | **Missing checkouts** | `MachineState.repositories` (`found_at`, verbatim `sentence`), `portfolio.set` with `relocate` or `remove`. | Show one row per reporting Machine in **Setup → Checkouts**, this Mac first. For set-aside repositories, group only `checkout_missing` by Machine in the footer. **Fix or remove** reveals four rows at a time. Offer **Reconnect** (`relocate`) for each path in `found_at`. Exclude local matches from untracked folders. Exclude forgotten (`not_selected`) and deleted temporary (`temporary`) checkouts. Disable **Reconnect**, **Locate…**, and **Remove** on cached rows. |
 | **Checkpoints** | `question`, ordered `value`/`label` options, `page_path`, `addressee`, `generation`, `answer`; `run.answer` (`accepted`/`already_answered`) and `checkpoint.get` (`waiting`/`answered`/`stale`/`not_found`). | The protocol has no `default_option`, no expiry, and no checkpoint Undo RPC. Ship neutral ordered options (never accent index `0`) and a winner receipt; keep `steer.retract` strictly for steers. |
@@ -195,7 +203,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 - Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
 - Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
-- Content typography rule (`Old Standard TT` reserved strictly for standalone full-canvas editorial views; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
+- Content typography rule (`Old Standard TT` reserved for standalone full-canvas editorial views plus the scoped Desktop `PlaceRow` Repository-title exception in neutral `text` ink; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
 ### Mobile interaction & frame
 
@@ -215,7 +223,7 @@ Runs. Each app supplies the current Run and its own checkpoint navigation.
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
-- **`framed`:** composes from `LoopflowDesign` frame primitives (`WindowScaffold`, `WindowHeader`, `Pane`, `PaneHeader`, `SettingRow`, `TreeRow`, `DataTable`, `Composer`, `CheckpointCard`, `InlineCallout`, `StateView`).
+- **`framed`:** composes from `LoopflowDesign` frame primitives (`WindowScaffold`, `WindowHeader`, `Pane`, `PaneHeader`, `SettingRow`, `PlaceRow`, `InitiativeRow`, `TreeRow`, `CrewDrawer`, `DataTable`, `Composer`, `CheckpointCard`, `InlineCallout`, `StateView`).
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
@@ -237,7 +245,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Design/GhosttyThemeConfiguration.swift` | Ghostty terminal palette bridge | `non-view` |
 | `Design/NativeTextPalette.swift` | AppKit text palette bridge | `non-view` |
 | `Design/ThemeLibrary.swift` | Theme catalog & personal-theme import/export store | `non-view` |
-| `Repositories/RepositoriesStore.swift` | Repository usage, membership, Run actions and seat order | `non-view` |
+| `Repositories/RepositoriesStore.swift` | Repository membership, Run actions and seat order (reads shared usage from `WorkStore`) | `non-view` |
 | `Repositories/RepositoriesWindowView.swift` | Auxiliary scene (`Repositories` window on `WindowScaffold`, `WindowHeader`, `StudioLayout`, `Pane`) | `framed` |
 | `Repositories/RepositoryGraph.swift` | Token totals, time scales, mirrored usage graph and month brush | `framed` |
 | `Repositories/RepositorySettings.swift` | Repository Work overrides and tracker status | `non-view` |
@@ -291,6 +299,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkChangesView.swift` | Companion comparison, hunk navigation and review notes | `framed` |
 | `Work/WorkCheckpointDock.swift` | Checkpoint reply and zero-Session Conversation pane | `framed` |
 | `Work/WorkCompanionStore.swift` | Per-Place Companion targets and checkout resolution | `non-view` |
+| `Work/WorkCrewDrawer.swift` | Collapsible active-crew drawer docked beneath active Repository/Wave Session panes (`CrewDrawer`) | `framed` |
 | `Work/WorkDetailView.swift` | Companion `PaneHeader`, `ModeStrip` and Brief | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
@@ -304,10 +313,10 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
 | `Work/WorkShellDock.swift` | Workspace shell tabs and their mounted Ghostty views | `framed` |
-| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, and scoped recursive project tree on `TreeRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
-| `Work/WorkStore.swift` | App-wide Work tree, Machine reports, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
+| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, and three-level scope index on `PlaceRow`, `InitiativeRow`, `TreeRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
+| `Work/WorkStore.swift` | App-wide Work tree, Machine reports, shared `repositoryUsage`, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter with scope-aware crumb folding, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
-| `Work/WorkTreeProjection.swift` | Shared project tree, scope resolution & choices, set-aside projection, subtree rollups, attendance, and scoped waiting/working projection | `non-view` |
+| `Work/WorkTreeProjection.swift` | Shared project tree, scope resolution & choices, per-scope sidebar rows, set-aside projection, subtree rollups (`failed` included), active crew projection (`crew(of:)`), attendance, and scoped waiting/working projection | `non-view` |
 | `Work/WorkVisitLog.swift` | Per-window scope + Place Back/Forward & MRU history store | `non-view` |
 | `Work/WorkWindow.swift` | Per-window scope, history, sidebar state, split ratios, terminal deck, composers & notices | `non-view` |
 | `Work/WorkWindowView.swift` | Primary frame host (`WindowScaffold`, `.measuredWindowMetrics()`) | `framed` |

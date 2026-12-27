@@ -86,10 +86,10 @@ Migration-only pieces: none.
 ## Boundaries & security
 
 - **Size & ring limits:** OSC 52 sequences emitted by Pi are capped at 100,000 base64 bytes (~75 KB raw), well inside `terminal_holder`'s 2 MiB ring and `wire::MAX_PAYLOAD`. Oversized control strings cannot wedge `loopflow-terminal`'s parser.
-- **Replay safety:** Fresh-attach snapshots strip OSC 52 (`replay::history`), so opening or reattaching a Session never overwrites the local clipboard with an earlier copy.
+- **Replay safety:** Fresh-attach snapshots strip OSC 52 (`replay::history`), so a fresh view skips earlier copies. Implementation finding: a position-based continuation in `hosted.rs::catch_up` streams missed bytes as `Tag::Out`, including OSC 52. The fresh snapshot guarantee does not cover that case.
 - **Clipboard read protection:** Both Desktop (`GhosttyManager.swift`) and Mobile (`GhosttySurface.swift`) deny `GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ`, so remote programs cannot exfiltrate local clipboard contents via OSC 52 `?` queries.
 - **User opt-out respected:** Desktop does not override a person's personal `~/.config/ghostty/config` `clipboard-write = deny`, and `held_environment()` does not overwrite an explicit `PI_CLIPBOARD_OSC52` setting.
-- **Multi-viewer behavior:** Live `Tag::Out` broadcasts to all currently attached viewers of that Session, matching standard shared-terminal semantics; detached Sessions emit nothing to unattached viewers and snapshots strip it.
+- **Multi-viewer behavior:** Live `Tag::Out` broadcasts to all currently attached viewers of that Session, matching standard shared-terminal semantics; fresh snapshots strip it, while continuations can receive missed output.
 - **`lf security-review` needed?** No. No auth, secrets, outbound network paths, or untrusted input parsers change; clipboard read remains denied and no `SSH_*` or host credentials are forged.
 
 ---
@@ -107,21 +107,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1 — Default Pi's OSC 52 on held terminals, pin live OSC 52 transport, and update docs
-
-1. **`rust/loopflow-execution/src/transport/registry.rs`**:
-   - In `held_environment()`, after `TERM_PROGRAM`, add `env.entry("PI_CLIPBOARD_OSC52".into()).or_insert_with(|| "1".into());`.
-2. **`rust/loopflow-execution/src/transport/registry_tests.rs`**:
-   - Extend or add a `held_`-prefixed test beside the existing held-environment assertions: a held start carries `PI_CLIPBOARD_OSC52=1`, has no `SSH_TTY`/`SSH_CONNECTION`/`SSH_CLIENT`, and keeps an explicit `PI_CLIPBOARD_OSC52=0` supplied in the launch env.
-   - Add `live_viewer_receives_osc52_unchanged`: a held terminal emits `\x1b]52;c;Y3Jvc3MtbWFjaGluZQ==\x07` and an already-attached viewer receives those exact bytes on `Tag::Out`. Do not re-assert snapshot stripping; the gap-replay test already does.
-3. **`docs/surfaces.md` & `docs/dev/environment.md`**:
-   - `### Copy in terminal panes` in `docs/surfaces.md` says what a person sees: copies made inside Pi and OpenCode arrive on this Mac from any Machine; for Codex, Claude Code, and Antigravity running on another Mac, use **Shift-drag** then **⌘C**; a personal Ghostty `clipboard-write = deny` turns OSC 52 copies off. No version numbers or upstream file paths.
-   - `## Terminal-host context` in `docs/dev/environment.md` records `TERM_PROGRAM=ghostty`, that held launches never forge `SSH_*`, that held terminals default `PI_CLIPBOARD_OSC52=1`, and (one sentence) that Codex falls back to OSC 52 only where the Machine has no native clipboard.
-4. **Verify:**
-   - Run the two focused commands under **Headless acceptance check** (with `LF_*` unset and `< /dev/null`).
-   - Run `cargo fmt --check` and `uv run python scripts/check_repo_rules.py`.
-
----
+Pass 1 complete in `846b62cd7`. Three focused tests, formatting and repository rules passed. Fresh snapshots filter OSC 52, while position-based continuations can deliver missed copies.
 
 ## Deferred findings
 

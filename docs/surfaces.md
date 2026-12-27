@@ -507,13 +507,20 @@ workflow alongside it.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
-    line, Shift-click the end of the range, then choose **Pin note**.
-    Draft and pinned notes tint the range in both Changes and Chat when they
-    show the same snapshot. Changed words stay highlighted, and long lines
-    scroll horizontally and copy in full. The grey cursor
-    marks your place across **Whole file** and **Back to diff**. Choose a
-    Machine for Work on several Machines. Changes needs a bound Work and cannot
-    distinguish two of its active Workspaces on the same Machine.
+    line, Shift-click the end of the range, write a note, and choose **Pin note**.
+    Draft and pinned notes tint matching lines in Changes and Chat. Changes
+    also shows the tint for notes the Machine saves from any open Session of
+    this Work. The note text and time stay in Chat. Failed or unconfirmed
+    messages leave no tint. **Dismiss** on the receipt or relaunching Desktop
+    clears the sent tint.
+
+    After **Refresh changes**, pinned and sent tints follow lines that moved
+    and clear if the lines were rewritten or their new location is ambiguous.
+    Changed words stay highlighted, and long lines scroll horizontally and copy
+    in full. The grey cursor marks your place across **Whole file** and **Back
+    to diff**. Choose a Machine for Work on several Machines. Changes needs a
+    bound Work and cannot distinguish two of its active Workspaces on the same
+    Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
     filenames, click a file reference in Chat, or **⌘-click** a checkout path
     in a Session TUI or Shell pane to jump to the cited line. The reader flags
@@ -1312,7 +1319,8 @@ time. You can reply again when a live report arrives. In **Work**, choose
 **Stopped** and **Idle** use live Run status. Cached and unreachable Work
 stays under **All** and never appears under **Idle** or in **Agents**.
 
-At **All repositories**, live **Agents** appear above the repository list.
+At **All repositories**, one row summarizes live **Agents** above the list
+(`› Agents  2 waiting · 1 failed · 3 working`).
 Direct links still open Work in repositories you’ve set aside. Tap a repository
 to see its open children. A semibold row with a chevron shows the number of
 open descendants and the most urgent live status in that branch. Tap the row
@@ -1322,9 +1330,9 @@ from the left edge to go up one level. Hold Back to jump to any ancestor.
 
 Search or choose a filter other than **All** to see matches at every depth
 below you. Each result opens directly, including parents. Filters keep
-**Agents** visible. Search hides the tiles until you clear the query, open Work
-or jump to **Agents**. Expand **N without a conversation** to see quiet leaves.
-Parents and live rows stay visible.
+**Agents** visible. Search hides **Agents** until you clear the query, open
+Work or jump to **Agents**. Expand **N without a conversation** to see quiet
+leaves. Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,
@@ -1342,18 +1350,20 @@ steering and switching Work preserve the terminal grid on your Machine.
   **Review** displays compiled review pages for the Work’s Workspace.
   Returning to a Work restores its last reading mode. Open **Shell**
   explicitly to connect.
-- **Agents.** The grid shows **Waiting**, **Working** and **Stopped** Work
-  below you, most pressing first. At the root it also includes live repositories.
-  When no Work qualifies, the grid and heading disappear. Each tile shows
-  status, title and, for remote Work, the Machine. A conversation shows a live
-  snippet or a saved one with its time today or date on earlier days. Tap it
-  to open **Chat**. Work without a conversation shows its status sentence
-  and opens **Companion**.
+- **Agents.** Tap the summary row at any level to show or hide the grid.
+  Changing levels or opening Work folds it again. The grid shows **Waiting**,
+  **Working** and **Stopped** Work below you, most pressing first. The root
+  also includes live repositories. When no Work qualifies, the row disappears.
 
-  To jump to **All repositories**, tap the grid button or the Work title,
-  pinch inward in **Chat**, or press **⌘O**. The open Work’s tile is highlighted
-  if it has one. **Idle** Work has no tile. Tap **Chat** or press **⌘O** again
-  to return to Chat.
+  Each tile shows status, title and, for remote Work, the Machine. Conversations
+  show a live snippet or a saved one with its time today or date on earlier
+  days. Tap a tile to open **Chat**. Work without a conversation shows its
+  status sentence and opens **Companion**.
+
+  To open the grid at **All repositories**, tap the grid button or the open
+  Work’s title, pinch inward in **Chat**, or press **⌘O**. The open Work’s
+  tile is highlighted if it has one. **Idle** Work has no tile. Tap **Chat**
+  or press **⌘O** again to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
   scope. Inside a repository or nested scope, a fresh draft pre-selects that
   repository. Write or dictate a request, choose a repository if needed, and
@@ -1557,7 +1567,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   |---|---|
   | `1`–`9` | Answer an open Flow Checkpoint option in served order |
   | **⌘[** / **⌘]** | Move left or right across the three panels (Work · Chat · Companion) |
-  | **⌘O** | Toggle between **All repositories** (with live **Agents**) and **Chat** when a Work is open |
+  | **⌘O** | When Work is open, expand **Agents** at **All repositories** or return to **Chat** if already expanded there |
   | **⌘F** | Find in the loaded transcript |
   | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
   | **⌘S** | Stash or restore the current draft |

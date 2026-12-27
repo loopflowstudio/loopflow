@@ -72,7 +72,7 @@ struct ChatTurnDiffTests {
         comments.select(path: file.path, source: source, line: 8, extend: true)
         let selection = try #require(comments.selection)
         comments.draft = "Use one scope"
-        comments.add(anchor: selection.excerpt(in: file))
+        comments.pin(in: file)
         #expect(comments.items.first?.anchor == [#"let scope = "new scope""#, "scope.isEmpty"])
 
         let chat = SessionChatModel()

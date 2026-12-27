@@ -7,6 +7,7 @@ use loopflow_model::durable::RepositoryId;
 use loopflow_storage::sqlite::SqliteStore;
 use serde::{Deserialize, Serialize};
 
+use crate::config::{files, keys};
 use crate::git::worktree_root;
 use crate::git::worktrees::main_repo_root;
 use crate::repository::{location, CanonicalRepo};
@@ -198,7 +199,7 @@ fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<SelectedRep
 
 pub fn read_in(directory: &Path) -> Result<Repositories> {
     reading(
-        &crate::config::files::read(&crate::store::lf_home_dir().join("config.yaml"))?,
+        &files::read(&crate::store::lf_home_dir().join("config.yaml"))?,
         directory,
     )
 }
@@ -237,19 +238,15 @@ pub(crate) fn register_joined(config: &serde_yaml_ng::Value, directory: &Path) -
         return Ok(());
     }
     let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
-    register_checkouts(&store.sqlite, &repositories, &BTreeSet::new())
+    register_checkouts(&store.sqlite, &repositories.repos, &BTreeSet::new())
 }
 
 fn register_checkouts(
     store: &SqliteStore,
-    repositories: &Repositories,
+    repos: &[SelectedRepository],
     joined: &BTreeSet<PathBuf>,
 ) -> Result<()> {
-    for repo in repositories
-        .repos
-        .iter()
-        .filter(|repo| repo.error.is_none())
-    {
+    for repo in repos.iter().filter(|repo| repo.error.is_none()) {
         let path = Path::new(&repo.path);
         if repo.explicitly_added && !joined.contains(path) {
             reconnect(store, path, None)?;
@@ -278,12 +275,8 @@ fn edit_selection(
     directory: &Path,
     edit: impl FnOnce(&mut Option<Selection>, &mut serde_yaml_ng::Value) -> Result<()>,
 ) -> Result<Repositories> {
-    let config = crate::config::files::update(&home.join("config.yaml"), |config| {
-        crate::config::keys::gather(
-            config,
-            &["repositories"],
-            crate::config::keys::Root::General,
-        );
+    let config = files::update(&home.join("config.yaml"), |config| {
+        keys::gather(config, &["repositories"], keys::Root::General);
         let mut list = selection(config)?;
         edit(&mut list, config)?;
         if let Some(list) = list {
@@ -380,7 +373,7 @@ fn change_at(
             });
         }
     };
-    register_checkouts(store, &repositories, &joined)?;
+    register_checkouts(store, &repositories.repos, &joined)?;
     Ok(repositories)
 }
 

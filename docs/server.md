@@ -750,23 +750,13 @@ count gives `hourly_missing`. Machines with no rollups ever report
 local identity. `sync_error` covers this Machine's Personal Hub connection.
 
 `repositories.get` reads `~/.lf/config.yaml` and checkout layouts on this
-Machine without opening SQLite. Both operations return the target Machine's
-`Repositories`, with `explicitly_added` on every checkout.
+Machine without opening SQLite. Both `repositories.get` and `repositories.set`
+return the target Machine's
+[`Repositories`](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_get_answer.json)
+with `explicitly_added` on every checkout.
 
 ```json
 {"kind": "repositories.get"}
-```
-
-```json
-{
-  "configured": false,
-  "mode": "folder",
-  "root": "/src",
-  "repos": [
-    { "path": "/src/loopflow", "explicitly_added": false, "error": null }
-  ],
-  "error": null
-}
 ```
 
 `repositories.set` requires `change` and `machine`. Send `"machine": null` for
@@ -775,11 +765,8 @@ Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
 retry. Keep the local repositories cache intact after a peer write and read the
 peer's registrations from `machines.state` as its `planning` revision advances.
 
-For one release, `portfolio.get` and `portfolio.set` still decode on a
-revision-42 server into the same `repositories.get` and `repositories.set`
-operations (sharing idempotency keys). Because protocol revision 42 requires an
-exact handshake match, those aliases apply only to callers that already send
-revision 42.
+After a revision-42 handshake, callers can still use `portfolio.get` and
+`portfolio.set` for this release. Both spellings share idempotency keys.
 
 | `change.action` | Other fields in `change` | Effect on the target Machine |
 | --- | --- | --- |

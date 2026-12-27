@@ -3910,7 +3910,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         }
 
         Write::RepositoriesSet { .. } => {
-            unreachable!("repositories membership is exercised over the wire")
+            unreachable!("repository membership is exercised over the wire")
         }
         Write::ConfigSet { .. }
         | Write::ConfigPromote { .. }

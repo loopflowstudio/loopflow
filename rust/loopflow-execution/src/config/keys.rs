@@ -7,6 +7,8 @@
 //! that released layout, the one both builds read, before they edit it.
 use serde_yaml_ng::{Mapping, Value};
 
+const REPOSITORIES_ALIAS: &str = "portfolio";
+
 pub(super) const CONTEXT_ALIASES: &[(&str, &str)] = &[
     ("docs", "docs"),
     ("exclude", "exclude"),
@@ -116,9 +118,7 @@ pub fn typed(parts: &[&str]) -> Vec<String> {
             [vec!["planning".into()], owned(rest)].concat()
         }
         ["skill", name, rest @ ..] => [vec!["skills".into(), (*name).into()], owned(rest)].concat(),
-        [super::REPOSITORIES_ALIAS, rest @ ..] => {
-            [vec!["repositories".into()], owned(rest)].concat()
-        }
+        [REPOSITORIES_ALIAS, rest @ ..] => [vec!["repositories".into()], owned(rest)].concat(),
         ["wave", "graph"] => vec!["graph".into()],
         ["wave" | "waves", id, rest @ ..] => {
             [vec!["waves".into(), (*id).into()], typed(rest)].concat()
@@ -198,10 +198,7 @@ pub fn spellings(parts: &[&str], root: Root) -> Vec<Vec<String>> {
             rest,
         ),
         ["repositories", rest @ ..] => group(
-            vec![
-                vec!["repositories".into()],
-                vec![super::REPOSITORIES_ALIAS.into()],
-            ],
+            vec![vec!["repositories".into()], vec![REPOSITORIES_ALIAS.into()]],
             rest,
         ),
         ["graph"] if root == Root::General => {
@@ -306,11 +303,13 @@ pub fn fold(document: &mut Value) {
             }
         }
     }
-    if let Some(selection) = map.remove(super::REPOSITORIES_ALIAS) {
-        map.entry("repositories".into()).or_insert(selection);
-    }
-    if let Some(graph) = map.remove(super::GRAPH_ALIAS) {
-        map.entry("graph".into()).or_insert(graph);
+    for (alias, key) in [
+        (REPOSITORIES_ALIAS, "repositories"),
+        (super::GRAPH_ALIAS, "graph"),
+    ] {
+        if let Some(value) = map.remove(alias) {
+            map.entry(key.into()).or_insert(value);
+        }
     }
     // Released lf's `graph: auto` is `code` with auto on. Remove once the
     // release reading `auto:` is installed (Task d3af77).
@@ -393,7 +392,7 @@ pub fn shorthands(key: &str) -> Vec<String> {
         shorthands.push(key.to_owned());
     }
     if key == "repositories" {
-        shorthands.push(super::REPOSITORIES_ALIAS.into());
+        shorthands.push(REPOSITORIES_ALIAS.into());
     }
     if key == "planning" {
         shorthands.push("tracker".into());

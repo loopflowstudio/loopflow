@@ -74,13 +74,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1 — Align `ThemeCard`, `ThemeEditor` labels, and theme README + verify screenshots
-1. Update `ThemeCard` in `swift/LoopflowMac/Views/ThemeChooser.swift` (`palette.workSelectedText` → `palette.text`, `palette.workSelectedFill` → `palette.selectionFill`).
-2. Relabel the selection group and opacity slider in `swift/LoopflowMac/Views/ThemeEditor.swift`; row selection first; delete the secondary-text picker.
-3. In `swift/LoopflowDesign/Tokens/BrandColors.swift`, rename the line-172 check label to `"text selection text"` and delete the line-173 check.
-4. `swift/LoopflowDesign/Themes/README.md` (already updated in `write-docs`).
-5. Run `scripts/test_desktop.sh --filter "ThemeWorkflowTests|ThemeTests|WorkPaletteTests|DesignRatchetTests|DesignDisciplineTests"` and `uv run python scripts/check_swift_multiplatform_boundaries.py`.
-6. Run `uv run python scripts/loopflow-dev.py screenshots --themes "Loopflow Dark,Loopflow Light,Terracotta"` and inspect the `settings` and `work` PNGs directly to confirm readability and parity across all three themes.
+Pass 1 complete in `2ac1c56242` (docs `f29414a2b6`). All 62 focused tests and Swift boundaries passed, including the ratchet. Inspected Settings and both Work widths in all three themes. Settings opens on light cards, so see `.lf/scratch/preview-*.png` for all three cards and selected rows before and after applying 5% opacity through the slider.
 
 ## Edited docs
 

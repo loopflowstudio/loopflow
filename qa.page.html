@@ -1,0 +1,9 @@
+<h1>QA: WorkScopes rollup consolidation</h1>
+<h2>Could not run</h2>
+<p>The host has Xcode 16.4 / Swift 6.1.2. <code>swift/Package.swift</code> needs Swift 6.2 and macOS 26, so I could not build Desktop or iOS. I also could not run the Dev bundle, the screenshots, the Simulator, or the 1,000–3,000 Work benchmark. QA is <b>incomplete</b> for those.</p>
+<h2>Checked</h2>
+<ul><li><code>check_swift_multiplatform_boundaries.py</code> passes.</li>
+<li>Earlier passes checked the shared logic with a Swift 6.1 fixture executable. That covered behavior only, not Desktop timings or the iOS suite.</li></ul>
+<h2>Still owed</h2>
+<ul><li>On a macOS 26 / Xcode 26 host, run the test filter and <code>syntheticPairedBenchmark</code> from the plan, on both base and HEAD.</li>
+<li>Run <code>scripts/test_ios.py</code> and a Desktop/iPhone look at the Work tree rollups. This change has no intended visual diff, so check the rollup counts and chips against base.</li></ul>

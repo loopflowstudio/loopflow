@@ -1,0 +1,14 @@
+at: 939da73f0d6b15d6fe23dfcab979b025a67cd7d5
+first:
+  - path: swift/Loopflow/Models/WorkScopes.swift
+    why: Shared preorder, Reading, Rollup, summarize
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Desktop now consumes shared rollups
+  - path: swift/LoopflowMobile/MobileTaskList.swift
+    why: Mobile consumes the same rollups
+  - path: swift/LoopflowMobile/MobileAgents.swift
+  - path: swift/LoopflowTests/WorkScopesTests.swift
+    why: Shared parity tests
+hide:
+  - path: docs/view-ontology.md
+    why: one-line doc rename

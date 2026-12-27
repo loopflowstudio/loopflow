@@ -5,7 +5,7 @@ use loopflow_model::contract::{FollowUp, LandedRow, UnixSeconds, WorkReview};
 use loopflow_model::id::{WorkId, WorkspaceId};
 use rusqlite::{params, Connection};
 
-use super::SqliteStore;
+use super::{work_detail::WORK_OPEN, SqliteStore};
 use crate::StoreResult;
 
 #[derive(Debug)]
@@ -24,17 +24,21 @@ const SUBTREE: &str = "WITH RECURSIVE subtree(id,depth) AS (
     WHERE s.depth<64
 )";
 
-// Every Machine must page the same Work, even when only one has a PR's
-// exact merge time. Rank by synced completion (undated last), then Work ID.
-// Fetch local detail and large bodies only for the requested window.
-const LANDED: &str = ", merged AS MATERIALIZED (
-    SELECT t.id,COALESCE(unixepoch(t.planning_completed_at),0) AS completed
-    FROM subtree s CROSS JOIN tasks t ON t.id=s.id
-    WHERE json_extract(t.planning_pull_request,'$.phase')='merged'
+// Merge can precede Work completion. Keep open landings above all completion
+// times and join Machine-local PR details only after paging by synced fields.
+fn landed_sql() -> String {
+    format!(
+        "{SUBTREE}, merged AS MATERIALIZED (
+    SELECT w.id,CASE
+        WHEN {WORK_OPEN} AND w.planning_state NOT IN ('completed','canceled') THEN {open_rank}
+        ELSE COALESCE(unixepoch(w.planning_completed_at),0)
+    END AS rank
+    FROM subtree s CROSS JOIN tasks w ON w.id=s.id
+    WHERE json_extract(w.planning_pull_request,'$.phase')='merged'
 ), page AS MATERIALIZED (
     SELECT * FROM merged
-    WHERE ?2 IS NULL OR (completed,id)<(SELECT completed,id FROM merged WHERE id=?2)
-    ORDER BY completed DESC,id DESC LIMIT ?3
+    WHERE ?2 IS NULL OR (rank,id)<(SELECT rank,id FROM merged WHERE id=?2)
+    ORDER BY rank DESC,id DESC LIMIT ?3
 )
 SELECT t.id,t.sync_channel,t.parent_task_id,json_extract(t.planning_pull_request,'$.number'),
        json_extract(t.planning_pull_request,'$.url'),
@@ -46,7 +50,10 @@ LEFT JOIN pull_requests p ON p.id=(
     SELECT id FROM pull_requests WHERE task_id=t.id
       AND github_number=json_extract(t.planning_pull_request,'$.number')
     ORDER BY sequence DESC LIMIT 1)
-ORDER BY page.completed DESC,page.id DESC";
+ORDER BY page.rank DESC,page.id DESC",
+        open_rank = i64::MAX
+    )
+}
 
 const WORKSPACES: &str = "
 SELECT t.id,COALESCE(t.issue_title,t.id),w.id,w.path,w.branch
@@ -82,7 +89,7 @@ impl SqliteStore {
             .collect::<Result<Vec<_>, _>>()?;
         let limit = limit.unwrap_or(50).clamp(1, 200) as usize;
         let mut landed = snapshot
-            .prepare_cached(&format!("{SUBTREE}{LANDED}"))?
+            .prepare_cached(&landed_sql())?
             .query_map(params![root, after, limit + 1], |row| {
                 Ok(LandedRow {
                     work_id: row.get(0)?,

@@ -4190,32 +4190,55 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let fixture = register_task_with_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let root = served_task(home.path());
     let repository = WorkId::parse(fixture.task.repository_id.as_str()).unwrap();
-    let child = loopflow_execution::durable::TaskId::new();
     let store = loopflow_execution::store::open_sqlite(&fixture.database).unwrap();
-    store
-        .create_task(&loopflow_execution::work::task::NewTask {
-            parent_task_id: Some(fixture.task.id.clone()),
-            id: child.clone(),
-            repository_id: fixture.task.repository_id.clone(),
-            project_id: None,
-            title: "Synced only".into(),
-            description: "Read the brief".into(),
-            due_date: None,
-        })
-        .unwrap();
     let db = rusqlite::Connection::open(&fixture.database).unwrap();
-    for (id, number, day) in [(root.as_str(), 42, "01"), (child.as_str(), 43, "02")] {
+    let child = || {
+        store
+            .create_task(&loopflow_execution::work::task::NewTask {
+                parent_task_id: Some(fixture.task.id.clone()),
+                id: loopflow_execution::durable::TaskId::new(),
+                repository_id: fixture.task.repository_id.clone(),
+                project_id: None,
+                title: "Synced only".into(),
+                description: "Read the brief".into(),
+                due_date: None,
+            })
+            .unwrap()
+            .id
+    };
+    let completed = child();
+    let mut open = [child(), child()];
+    open.sort_by(|a, b| b.as_str().cmp(a.as_str()));
+    let abandoned = child();
+    for (id, number, state, completed_at) in [
+        (root.as_str(), 42, Some("completed"), Some("2026-01-01")),
+        (
+            completed.as_str(),
+            43,
+            Some("completed"),
+            Some("2026-01-02"),
+        ),
+        (open[0].as_str(), 44, Some("started"), None),
+        (open[1].as_str(), 45, Some("started"), None),
+        (child().as_str(), 46, Some("canceled"), None),
+        (child().as_str(), 47, None, None),
+        (abandoned.as_str(), 48, Some("started"), None),
+    ] {
         let pr = serde_json::json!({
             "number": number, "phase": "merged", "url": format!("https://example.com/pull/{number}")
         });
         db.execute(
-            "UPDATE tasks SET planning_pull_request=?2,planning_completed_at=?3 WHERE id=?1",
-            rusqlite::params![id, pr.to_string(), format!("2026-01-{day}T00:00:00Z")],
+            "UPDATE tasks SET planning_pull_request=?2,planning_state=?3,planning_completed_at=?4 WHERE id=?1",
+            rusqlite::params![id, pr.to_string(), state, completed_at],
         )
         .unwrap();
     }
-    // Local merge time (Jan 3) enriches the row but must not move it to
-    // another Machine's first page ahead of the Jan 2 completion.
+    db.execute(
+        "UPDATE tasks SET abandoned_at=1 WHERE id=?1",
+        [abandoned.as_str()],
+    )
+    .unwrap();
+    // A local Jan 3 merge must not outrank the synced Jan 2 completion.
     db.execute(
         "UPDATE pull_requests SET publication_requested_at=1767225500,github_number=42,
          github_url='https://example.com/pull/42',pr_title='Local detail',pr_body='Summary',
@@ -4239,12 +4262,17 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     let first = review(None);
     assert_eq!(first.pages.len(), 1);
     assert_eq!(first.pages[0].path, ".lf/scratch/check/review.html");
-    assert_eq!(first.landed.len(), 1);
-    assert_eq!(first.landed[0].number, 43);
-    assert_eq!(first.landed[0].brief.as_deref(), Some("Read the brief"));
-    assert!(first.landed[0].body.is_none());
-    let cursor = first.landed_next.unwrap();
-    assert_eq!(cursor.as_str(), child.as_str());
+    let second = review(first.landed_next);
+    assert_eq!(first.landed[0].work_id.as_str(), open[0].as_str());
+    assert_eq!(second.landed[0].work_id.as_str(), open[1].as_str());
+
+    let latest = review(second.landed_next.clone());
+    assert_eq!(latest.landed.len(), 1);
+    assert_eq!(latest.landed[0].number, 43);
+    assert_eq!(latest.landed[0].brief.as_deref(), Some("Read the brief"));
+    assert!(latest.landed[0].body.is_none());
+    let cursor = latest.landed_next.unwrap();
+    assert_eq!(cursor.as_str(), completed.as_str());
     let older = review(Some(cursor.clone()));
     assert_eq!(older.landed.len(), 1);
     assert_eq!(older.landed[0].work_id, root);
@@ -4252,7 +4280,16 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     assert_eq!(older.landed[0].title, "Local detail");
     assert_eq!(older.landed[0].landed_at.0, 1767398400);
     assert_eq!(older.landed[0].merge_commit.as_deref(), Some("abc"));
-    assert!(older.landed_next.is_none());
+    let mut after = older.landed_next.clone();
+    let mut undated = [0; 3];
+    for number in &mut undated {
+        let page = review(after);
+        *number = page.landed[0].number;
+        after = page.landed_next;
+    }
+    assert!(after.is_none());
+    undated.sort();
+    assert_eq!(undated, [46, 47, 48]);
     let cli: WorkReview = serde_json::from_str(&read(
         repo.path(),
         home.path(),
@@ -4262,6 +4299,8 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
             root.as_str(),
             "--after",
             cursor.as_str(),
+            "--limit",
+            "1",
             "--json",
         ],
         None,
@@ -4284,7 +4323,7 @@ fn work_review_joins_live_pages_synced_landings_and_filed_follow_ups() {
     };
     server_write(follow.clone());
     server_write(follow);
-    let links = review(None).follow_ups;
+    let links = review(second.landed_next).follow_ups;
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].follows, cursor);
     assert_eq!(links[0].title, "Clarify the brief");

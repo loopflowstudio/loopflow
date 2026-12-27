@@ -334,9 +334,10 @@ combines synced landings with details from the answering Machine.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
-- `landed` lists Work whose synced PR merged, newest completion first and
-  undated Work last. Local PR data can refine `landed_at` without changing
-  the order. Without that data, `body` and `merge_commit` are null.
+- `landed` lists Work whose synced PR merged. Open Work comes first, followed
+  by completed Work (newest completion first), then other undated Work.
+  Work ID breaks ties in descending order. Local PR data can refine `landed_at`
+  without changing the order. Without it, `body` and `merge_commit` are null.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
 - `follow_ups` lists follow-ups and reverts filed on this Machine for the

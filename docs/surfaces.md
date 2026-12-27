@@ -353,17 +353,21 @@ to review changes, read files and follow the workflow alongside it.
   › Crew  1 waiting · 2 working
   ```
 
-  Click the bar to expand a scrollable list (up to five visible rows) of every
-  **Waiting**, **Working**, and **Stopped** Work beneath that Wave or
-  Repository, nested Waves included, ordered with Waiting first. Each row shows
-  its status dot, title, status sentence, and Machine name when remote; click a
-  row to open that Work. The drawer counts and lists Work beneath the scope—the
-  Wave's own status and checkpoints stay in its Session pane. It stays hidden
-  when no active crew exists or when the scope has no Session (where **Brief**
-  already lists Children), appears once on the active Session pane when split
-  with **Open beside**, stays available when scoped to that Wave so it still
-  works with the sidebar collapsed (**⌘\\**), toggles instantaneously so TUI
-  resizes cleanly, and remembers its expanded state per window.
+  Click **Crew** to see up to five rows at a time. Scroll for more. Each row
+  shows a status dot, the Work title, the status sentence and, for remote Work,
+  the Machine name. Click a row to open that Work in the same window. **Back**
+  returns to the conversation.
+
+  The counts and rows cover the same Work beneath the Wave or Repository,
+  including nested Waves. Each Work appears once, using its most urgent live
+  report. **Waiting** comes first, followed by **Failed**, **Working** and
+  other **Stopped** Runs. The scope’s own Run stays in its Session pane.
+
+  The drawer starts collapsed and remembers your choice per window. With
+  **Open beside**, only the active Session shows it. It stays available with
+  the sidebar collapsed (**⌘\\**) and resizes the TUI immediately. If there
+  is no active crew or no Session, the bar stays hidden. You can still find
+  children in **Brief**.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
   which conversations wake automatically. Click the bell in the **Brief**
   header (**Attend** / **Attended**) or on a hovered or focused sidebar row.

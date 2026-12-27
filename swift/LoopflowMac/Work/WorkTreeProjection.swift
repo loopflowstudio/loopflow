@@ -356,7 +356,7 @@ struct WorkTreeProjection: Sendable {
         var strongestExecution: Report<WorkExecution>?
         var staleMachines: [String: UnixSeconds] = [:]
 
-        fileprivate mutating func include(_ report: Report<WorkExecution>) {
+        mutating func include(_ report: Report<WorkExecution>) {
             switch report.value.status {
             case .waiting: waiting += 1
             case .working: working += 1
@@ -457,6 +457,8 @@ struct WorkTreeProjection: Sendable {
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var waiting: [WaitingItem] = []
     private var activityCounts: [WorkId?: (waiting: Int, working: Int)] = [:]
+    private var activeReports: [Report<WorkExecution>] = []
+    private var crewRanges: [WorkId: Range<Int>] = [:]
     private var waitingRanges: [WorkId: Range<Int>] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
@@ -564,6 +566,11 @@ struct WorkTreeProjection: Sendable {
 
     func waitingItems(for work: WorkId) -> ArraySlice<WaitingItem> {
         waitingRanges[work].map { waiting[$0] } ?? []
+    }
+
+    func crew(of scope: WorkId) -> [Report<WorkExecution>] {
+        guard let range = crewRanges[scope] else { return [] }
+        return activeReports[range].sorted { $0.value.statusPriority > $1.value.statusPriority }
     }
 
     func attention(in repository: WorkId, expanded: WaitingStop.ID?) -> (
@@ -771,6 +778,7 @@ struct WorkTreeProjection: Sendable {
                 return
             }
             branch.include(best)
+            if best.value.status != .idle { activeReports.append(best) }
             guard best.value.status == .waiting else { return }
             let start = waiting.count
             for report in reports where report.cachedAt == nil && report.value.status == .waiting {
@@ -799,10 +807,15 @@ struct WorkTreeProjection: Sendable {
                 }
                 var branch = Rollup()
                 includeReports(entry, in: &branch)
-                // Chips exclude the scope itself and count Work with a visible stop only.
+                // Preorder keeps active descendants contiguous, excluding the scope's own Run.
+                let crewStart = activeReports.count
+                // The Waiting chip counts Work with a visible stop only.
                 let waitingBefore = waitingRanges.count
                 let workingBefore = branch.working
                 visit(depth: depth + 1, parent: &branch)
+                if crewStart < activeReports.count, isScope(entry.work) {
+                    crewRanges[entry.id] = crewStart..<activeReports.count
+                }
                 activityCounts[entry.id] = (waitingRanges.count - waitingBefore, branch.working - workingBefore)
                 rollups[entry.id] = branch
                 parent.include(branch)

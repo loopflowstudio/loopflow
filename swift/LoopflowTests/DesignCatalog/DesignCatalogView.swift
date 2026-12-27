@@ -13,7 +13,7 @@ struct DesignCatalogView: View {
             switch self {
             case .foundations: CGSize(width: 720, height: 300)
             case .chrome: CGSize(width: 820, height: 410)
-            case .controls: CGSize(width: 720, height: 812)
+            case .controls: CGSize(width: 720, height: 928)
             case .companion: CGSize(width: 980, height: 640)
             case .repositories: CGSize(width: 1120, height: 576)
             case .shelf: CGSize(width: 820, height: 762)
@@ -235,6 +235,14 @@ struct DesignCatalogView: View {
                     RexIconButton("arrow.up", "Send") {}
                 }
                 .padding(Spacing.sm)
+            }
+            CrewDrawer(["Release notes", "Build Desktop"], id: \.self,
+                       facts: [.init("1 waiting", tone: .warning), .init("1 working")], expanded: .constant(true)) { title in
+                if title == "Release notes" {
+                    CrewRow(title, mark: .filled(.warning), sentence: "Waiting for review.") {}
+                } else {
+                    CrewRow(title, mark: .hollow, sentence: "Running tests.", machine: "Studio Mac") {}
+                }
             }
             CheckpointCard(title: "Release notes", question: "Publish the release notes?", detail: "Review · Desktop") {}
             InlineCallout("Connection unavailable", machine: "Stream closed.") {

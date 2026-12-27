@@ -415,6 +415,7 @@ struct WorkDesktopNavigationTests {
         #expect(state.visits.current.focus == .companion)
         #expect(state.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
         #expect(state.sidebarCollapsed)
+        #expect(!state.crewExpanded)
         #expect(state.primarySplitRatio == 0.55 && state.portfolioRecords == .allRecords)
         #expect(state.expandedWork == [WorkId("task_old")])
         let checkout = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_review"), machine: "studio")

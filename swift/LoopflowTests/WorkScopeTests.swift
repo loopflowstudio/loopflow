@@ -22,9 +22,11 @@ struct WorkScopeTests {
         scoped.navigate(to: .init(place: task))
         scoped.state.primarySplitRatio = 0.42
         scoped.state.sidebarCollapsed = true
+        scoped.state.crewExpanded = true
         all.navigate(to: .init(place: .work(wave)))
         all.step(.back)
         #expect(all.scope == nil && all.canvas == .portfolio && all.canStep(.forward))
+        #expect(!all.state.crewExpanded)
         #expect(!all.state.sidebarCollapsed && all.state.primarySplitRatio == nil)
         #expect(scoped.canvas == task && scoped.scope == wave && !scoped.canStep(.forward))
         #expect(all.deck.surfaces !== scoped.deck.surfaces)
@@ -197,6 +199,24 @@ struct WorkScopeTests {
         #expect(expanded.map(\.title) == ["build", "Sprint", "record-run", "Verify release notes"])
         #expect(expanded.map(\.depth) == [0, 0, 1, 0])
         #expect(tree.sidebarEntries(.init(root: wave, filter: .working)).map(\.title) == ["build"])
+        #expect(tree.crew(of: wave).map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(tree.crew(of: sprint).isEmpty)
+    }
+
+    @Test func crewIncludesLooseTasksAndUsesOnlyTheStrongestLiveReportPerWork() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        var records = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sample.list.works)) as? [[String: Any]])
+        // Turn the Wave into an ordinary parent Task, leaving the Repository without Waves.
+        records[2]["short_name"] = NSNull()
+        records[2]["tracker"] = NSNull()
+        let works = try JSONDecoder().decode([Work].self, from: JSONSerialization.data(withJSONObject: records))
+        let tree = WorkTreeProjection(works: works, machines: sample.machines)
+        let crew = tree.crew(of: works[1].id)
+        #expect(crew.map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(crew.map(\.value.status) == [.waiting, .stopped, .working])
+        #expect(crew.first { $0.value.failed }?.machine == "desk")
+        #expect(tree.crew(of: works[2].id).isEmpty)
+        #expect(tree.crew(of: WorkId("repo_offline")).isEmpty)
     }
 
     @Test func waveShowsItsOwnCheckpointEvenWhenItsChildrenAreIdle() throws {
@@ -216,6 +236,8 @@ struct WorkScopeTests {
         #expect(row.activity.statusFacts.map(\.text) == ["1 waiting"])
         #expect(row.activity.statusFacts.first?.tone == .warning)
         #expect(tree.activity(in: wave).waiting == 0)
+        #expect(tree.crew(of: wave).isEmpty)
+        #expect(tree.crew(of: works[1].id).map(\.value.workId) == [wave])
     }
 
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {

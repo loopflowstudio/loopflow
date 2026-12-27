@@ -11,7 +11,7 @@ import XCTest
 /// every write unanswered or refuses it.
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
-    private let works: [[String: Any]]
+    private var works: [[String: Any]]
     private var executions: [[String: Any]]
     private var answered = false
     private(set) var checkpointWrites = 0
@@ -99,6 +99,24 @@ actor HeldServer: ServerCarrier {
         }
         self.works = works
         self.executions = executions
+    }
+
+    func nestWork(quiet: Bool = false) {
+        let project = "project_flow"
+        let parent = Self.task(5)
+        works[0]["title"] = "loopflow"
+        for index in 1...3 { works[index]["parent_id"] = parent }
+        works.append(Self.work(project, parent: Self.repository, title: "flow", kind: "project"))
+        works.append(Self.work(parent, parent: project, title: "LOO-1270"))
+        if quiet {
+            executions[0]["status"] = "idle"
+            executions[0]["sentence"] = "Idle."
+        } else {
+            executions[2]["status"] = "stopped"
+            executions[2]["sentence"] = "Stopped at review."
+            executions.append(Self.execution(5, status: "waiting", session: nil, workspace: nil,
+                                             sentence: "Waiting for approval."))
+        }
     }
 
     func recordAnswer(reopenOn number: Int? = nil) {
@@ -736,8 +754,10 @@ final class TaskFeedTests: XCTestCase {
         try await until { identifiers(feed).count == 3 }
         let first = WorkId(HeldServer.task(1))
         XCTAssertEqual(feed.shown(in: nil).agents.map(\.id), [first])
-        XCTAssertEqual(feed.shown(in: nil, matching: "LOO-2").rows.map(\.id), [WorkId(HeldServer.task(2))])
-        XCTAssertTrue(feed.shown(in: nil, matching: "LOO-2").agents.isEmpty)
+        feed.search = " LOO-2 "
+        XCTAssertEqual(feed.shown(in: nil).rows.map(\.id), [WorkId(HeldServer.task(2))])
+        XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
+        feed.search = ""
         feed.filter = .working
         XCTAssertEqual(identifiers(feed), ["LOO-1"], "only LOO-1 is running")
         feed.filter = .idle

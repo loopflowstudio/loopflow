@@ -440,24 +440,38 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         await fixture.server.showTranscript(try fixture.page(message: "First live reply"))
-        let root = fixture.root.environment(\.hardwareKeyboardConnected, true)
+        let root = fixture.root
         let reading = fixture.feed.reading
-        try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
+        try await capture(root.scene(.dark), name: "work-chat") { window in
             try await Self.until { fixture.feed.reading > reading }
+            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
+            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
             let first = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
             try root.inspect().find(AgentsGrid.self).find(button: fixture.task.title).tap()
-            try await Self.until { first.isLive }
+            try await Self.until { first.isLive && bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
             let subscriptions = await fixture.server.transcriptSubscriptions
+            root.deck.drag(deltaX: 300, width: 390)
+            root.deck.endDrag(predictedRemainingX: 0, width: 390)
+            XCTAssertEqual(root.deck.resting, .list)
+            XCTAssertEqual(bar.backItem?.title, "All repositories")
+            root.deck.rest(on: .chat)
             let workspace = try root.inspect().find(TaskWorkspaceView.self)
             try workspace.find(button: fixture.task.title).tap()
+            try await Self.until { bar.topItem?.title == "All repositories" && navigation.transitionCoordinator == nil }
+            fixture.feed.search = "LOO-2"
+            XCTAssertTrue(fixture.feed.shown(in: nil).agents.isEmpty)
+            root.deck.rest(on: .chat)
+            try workspace.find(ViewType.Button.self, where: { try $0.accessibilityIdentifier() == "task-agents" }).tap()
+            XCTAssertEqual(fixture.feed.search, "")
             let grid = try root.inspect().find(AgentsGrid.self)
             XCTAssertEqual(try grid.actualView().cards.map(\.row.primarySession), [fixture.sessionID])
             XCTAssertEqual(try grid.actualView().active, fixture.task.id)
-            XCTAssertEqual(fixture.root.deck.resting, .list)
+            XCTAssertEqual(root.deck.resting, .list)
             let after = await fixture.server.transcriptSubscriptions
             XCTAssertEqual(after, subscriptions)
             try grid.find(button: fixture.task.title).tap()
-            XCTAssertEqual(fixture.root.deck.resting, .chat)
+            XCTAssertEqual(root.deck.resting, .chat)
+            try await Self.until { bar.topItem?.title == "fixture" && navigation.transitionCoordinator == nil }
             XCTAssertThrowsError(try workspace.find(TerminalView.self))
         }
     }
@@ -488,6 +502,79 @@ final class SessionChatTests: XCTestCase {
                                    scope: nil, active: nil, stepIn: { _ in XCTFail("A filtered row stepped in") })
         try results.link(live).inspect().find(button: live.title).tap()
         XCTAssertEqual(opened?.id, live.id.rawValue)
+    }
+
+    func testWorkScopesAcrossThemes() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "scope")
+        defer { defaults.set(saved, forKey: "scope") }
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for (scene, theme, scope) in [
+            ("root", ThemeDefinition.light, ""), ("quiet", .dark, ""),
+            ("repository", terracotta, HeldServer.repository),
+            ("nested", .dark, HeldServer.task(5)), ("waiting", .light, HeldServer.repository),
+            ("large", terracotta, HeldServer.task(5))
+        ] {
+            defaults.set(scope, forKey: "scope")
+            let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+            await server.nestWork(quiet: scene == "quiet")
+            let feed = TaskFeed(client: server.client())
+            defer { try? feed.forget() }
+            if scene == "waiting" { feed.filter = .waiting }
+            let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+            root.deck.homePage = .work
+            let view = root.scene(theme).environment(\.dynamicTypeSize, scene == "large" ? .accessibility3 : .large)
+            try await capture(view, name: "work-" + scene, width: 375) { window in
+                try await Self.until { feed.reading > 0 }
+                let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
+                let expected = scope.isEmpty ? "All repositories" : scope == HeldServer.repository ? "loopflow" : "LOO-1270"
+                let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+                try await Self.until { bar.topItem?.title == expected && navigation.transitionCoordinator == nil }
+                let shown = feed.shown(in: scope.isEmpty ? nil : WorkId(scope))
+                XCTAssertEqual(shown.agents.isEmpty, scene == "quiet")
+                if scene == "waiting" { XCTAssertEqual(shown.rows.map(\.title), ["LOO-1270"]) }
+            }
+        }
+    }
+
+    func testLinkBeforeWorkListRestoresAncestorsAndBackUpdatesScope() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "scope")
+        defer { defaults.set(saved, forKey: "scope") }
+        defaults.removeObject(forKey: "scope")
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        await server.nestWork()
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let address = "loopflow://loopflow/task/LOO-1"
+        let activity = SceneActivity()
+        activity.workLink = URL(string: address)
+        await server.showWorkLink(.object([
+            "label": .string("LOO-1"), "url": .string(address), "markdown": .string(""),
+            "fallback_argv": .array([]), "conversation": .string("unknown"), "conversation_reason": .null,
+            "target": .object(["kind": .string("task"), "repo_path": .string("/repo"), "task": .string("LOO-1"),
+                               "task_id": .string(HeldServer.task(1)), "path": .null, "line": .null]),
+            "route": .object(["host": .null, "reason": .string("fixture")]),
+        ]), url: address)
+        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {})
+        try await capture(root.scene(.light, phase: .inactive).environment(activity), name: "work-linked") { window in
+            try await Self.until { root.deck.resting == .chat }
+            XCTAssertFalse(feed.loaded)
+            await feed.start()
+            try await Self.until { feed.reading > 0 }
+            root.deck.drag(deltaX: 300, width: 390)
+            root.deck.endDrag(predictedRemainingX: 0, width: 390)
+            let bar = try XCTUnwrap(window.firstView(UINavigationBar.self))
+            let navigation = try XCTUnwrap(bar.delegate as? UINavigationController)
+            try await Self.until { bar.topItem?.title == "LOO-1270" && navigation.transitionCoordinator == nil }
+            XCTAssertEqual(bar.items?.compactMap(\.title), ["All repositories", "loopflow", "flow", "LOO-1270"])
+            XCTAssertEqual(bar.backItem?.title, "flow")
+            navigation.popViewController(animated: true)
+            try await Self.until {
+                navigation.transitionCoordinator == nil && defaults.string(forKey: "scope") == "project_flow"
+            }
+            XCTAssertEqual(bar.topItem?.title, "flow")
+        }
     }
 
     func testWorkListScrollsAtLargeText() async throws {

@@ -25,6 +25,9 @@ final class TaskFeed {
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
+    var search = ""
+    var term: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
@@ -78,8 +81,9 @@ final class TaskFeed {
         }
     }
 
-    func shown(in scope: WorkId?, matching term: String = "") -> (agents: [MobileTaskRow], rows: [MobileTaskRow]) {
+    func shown(in scope: WorkId?) -> (agents: [MobileTaskRow], rows: [MobileTaskRow]) {
         guard let tree else { return ([], []) }
+        let term = self.term
         let candidates = filter == .all && term.isEmpty ? tree.rows(in: scope) : tree.descendants(of: scope)
         let rows = pendingChanges.apply(to: candidates, readAt: tasks.readAt).filter { row in
             row.belongs(to: filter) && (term.isEmpty || row.title.localizedStandardContains(term)
@@ -258,7 +262,6 @@ struct TaskListView: View {
     let scope: WorkId?
     let active: String?
     let stepIn: (WorkId) -> Void
-    @State private var search = ""
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var captureError: String?
@@ -287,14 +290,13 @@ struct TaskListView: View {
         return (visible, quiet)
     }
 
-    private var term: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var current: MobileTaskRow? { scope.flatMap(feed.row) }
 
     var body: some View {
         @Bindable var feed = feed
-        let pending = pending(matching: term)
+        let pending = pending(matching: feed.term)
         feed.project()
-        let shown = feed.shown(in: scope, matching: term)
+        let shown = feed.shown(in: scope)
         let (visible, quiet) = grouped(shown.rows)
         let title = scope.flatMap { feed.tree?.scopes.works[$0]?.displayName } ?? "All repositories"
         return List {
@@ -334,7 +336,7 @@ struct TaskListView: View {
         .refreshable { await feed.refresh() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Search Work")
+        .searchable(text: $feed.search, prompt: "Search Work")
         .textInputAutocapitalization(.never)
         .onChange(of: feed.reading) { _, _ in feed.observed() }
         .sheet(item: $creation, onDismiss: {
@@ -350,12 +352,17 @@ struct TaskListView: View {
         .toolbar {
             if let current {
                 ToolbarItem(placement: .principal) {
-                    Button(title) {
-                        search = ""
+                    Button {
                         open(MobileTask(current))
+                    } label: {
+                        Text(verbatim: title)
+                            .font(Typography.textStrong)
+                            .foregroundStyle(.tint)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityHint("Open Work")
                 }
             }
@@ -419,13 +426,13 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private func emptyState(_ title: String) -> some View {
-        if term.isEmpty {
+        if feed.term.isEmpty {
             StateView(scope != nil && feed.filter == .all ? "No open Work in \(title)" : feed.emptyTitle) {
                 Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
             }
         } else {
-            StateView("No results for “\(term)”") {
-                Button("Clear search") { search = "" }.buttonStyle(LoopflowButtonStyle(.accent))
+            StateView("No results for “\(feed.term)”") {
+                Button("Clear search") { feed.search = "" }.buttonStyle(LoopflowButtonStyle(.accent))
             }
         }
     }
@@ -454,7 +461,7 @@ struct TaskListView: View {
     }
 
     func link(_ task: MobileTaskRow) -> some View {
-        let parent = feed.tree?.parent(task.id, filter: feed.filter, search: term)
+        let parent = feed.tree?.parent(task.id, filter: feed.filter, search: feed.term)
         let status = parent?.strongest.map {
             TaskRowStatus.execution($0.status, failed: $0.failed, sentence: $0.sentence)
         } ?? task.status
@@ -462,7 +469,6 @@ struct TaskListView: View {
             if parent != nil {
                 stepIn(task.id)
             } else {
-                search = ""
                 open(MobileTask(task))
             }
         } label: {

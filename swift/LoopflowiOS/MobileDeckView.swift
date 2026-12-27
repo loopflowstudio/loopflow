@@ -33,6 +33,7 @@ struct MobileDeckView: View {
     @State private var terminal = MobileTerminal()
     @State private var incomingLink: URL?
     @State private var selectedSession: String?
+    @State private var awaitingScope = false
     @AppStorage("scope") private var savedScope = ""
     @Environment(SceneActivity.self) private var activity: SceneActivity?
     @Environment(\.scenePhase) private var scenePhase
@@ -47,7 +48,11 @@ struct MobileDeckView: View {
             guard !feed.loaded || feed.tree?.rows[id]?.ended == false else { return nil }
             return id
         }
-        nonmutating set { savedScope = newValue?.rawValue ?? "" }
+        nonmutating set {
+            feed.search = ""
+            awaitingScope = false
+            savedScope = newValue?.rawValue ?? ""
+        }
     }
 
     private var path: Binding<[WorkId]> {
@@ -105,6 +110,11 @@ struct MobileDeckView: View {
                 requestDeepLink(url)
                 activity?.workLink = nil
             }
+        }
+        .onChange(of: feed.reading) { _, _ in
+            guard awaitingScope, let task = deck.task,
+                  let enclosing = feed.tree?.scopes.nearestScope(of: WorkId(task.id)) else { return }
+            scope = enclosing
         }
         .task(id: incomingLink) {
             guard let url = incomingLink else { return }
@@ -307,7 +317,10 @@ struct MobileDeckView: View {
     private func open(_ task: MobileTask) {
         let id = WorkId(task.id)
         feed.submissions.opened(id)
-        scope = feed.tree?.scopes.nearestScope(of: id) ?? scope
+        // A cold link can open Chat before the first list reading.
+        let enclosing = feed.tree?.scopes.nearestScope(of: id)
+        scope = enclosing ?? scope
+        awaitingScope = enclosing == nil
         incomingLink = nil
         selectedSession = nil
         terminal.close()

@@ -1266,17 +1266,17 @@ children instead of a flat list. Any repository or Work with open children
 appears in semibold with its strongest live subtree status, open count, and a
 trailing chevron—tap `flow`, then `LOO-1270` to step down the tree, or tap the
 scope title (`LOO-1270`) in the navigation bar to open that parent’s own
-conversation and Companion. Use the back button (labelled with the parent),
-swipe from the left edge to go up one level, or long-press back to jump to any
-ancestor up to **All repositories**.
+conversation and Companion. Tap the back button or swipe from the left edge
+to go up one level. Long-press back to jump to any ancestor up to
+**All repositories**.
 
 Choosing any status filter other than **All** (or searching) flattens the
 current scope to every matching descendant. Every row in a filtered or
 searched list opens its Work directly—parents included—with no chevron or open
 count. Status filters keep **Agents** visible. Typing a search hides the tiles
-until you clear the search or open a result. Quiet leaves without a
-conversation stay collapsed under **N without a conversation**; parents and
-live rows stay visible.
+until you clear the search, open Work, or jump to **Agents**. Quiet leaves
+without a conversation stay collapsed under **N without a conversation**.
+Parents and live rows stay visible.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,

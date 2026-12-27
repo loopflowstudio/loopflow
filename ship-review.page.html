@@ -1,0 +1,147 @@
+<h1>Ship review: copy program-drawn selections across Machines via OSC 52</h1>
+
+<p>Task <code>acd7e6</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2291">#2291</a> · base <code>ad5a3e159</code> → <code>a87cf5051</code>. Four files touched: one default in <code>held_environment()</code>, two transport tests, and two doc sections. No schema, wire DTO, or Swift UI changes.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><b>Pi</b> in any held terminal on another Machine (work Sessions and Desktop Shell panes alike) now sends copies to this Mac's clipboard over OSC 52 by default via <code>PI_CLIPBOARD_OSC52=1</code>, without Loopflow inventing <code>SSH_*</code> or multiplexer markers. Set <code>PI_CLIPBOARD_OSC52=0</code> in the Machine or launch environment (or <code>clipboard-write = deny</code> in Ghostty) to opt out.</li>
+  <li><b>OpenCode</b> already emits OSC 52 alongside host clipboard writes (<code>destination: "all-available"</code>), and is now documented as copying across Machines by default.</li>
+  <li><b>Codex</b>, <b>Claude Code</b>, and <b>Antigravity</b> have no per-program OSC 52 toggle today (<code>openai/codex#53208</code>). On remote macOS or desktop-session Machines their copy stays on that Machine; <b>Shift-drag + ⌘C</b> copies directly to this Mac. On headless Linux without a display server, Codex falls back to OSC 52.</li>
+</ul>
+
+<p>Check the held launch environment in a remote Desktop Shell pane on <code>mini</code> (then run <code>pi</code>, copy a reply, and paste on the laptop):</p>
+
+<pre><code>printf 'PI_CLIPBOARD_OSC52=%s SSH_TTY=%s\n' "${PI_CLIPBOARD_OSC52-&lt;unset&gt;}" "${SSH_TTY-&lt;unset&gt;}"
+# Expected: PI_CLIPBOARD_OSC52=1 SSH_TTY=&lt;unset&gt;</code></pre>
+
+<p>Focused transport verification at <code>a87cf5051</code>:</p>
+
+<pre><code>$ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+    cargo test -p loopflow-execution --lib \
+    'transport::registry::tests::held_start_defaults_pi_clipboard_without_faking_ssh' &lt; /dev/null
+test transport::registry::tests::held_start_defaults_pi_clipboard_without_faking_ssh ... ok
+
+$ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+    cargo test -p loopflow-execution --lib \
+    'transport::registry::tests::adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer' &lt; /dev/null
+test transport::registry::tests::adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer ... ok</code></pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="env" title="held_environment()" kicker="Launch env" delta="+3 lines" diff="changed">Sets <code>PI_CLIPBOARD_OSC52=1</code> unless already set; scrubs <code>HOST_CONTEXT</code> and never adds <code>SSH_*</code>.</lf-node>
+      <lf-node key="live" title="Live &amp; catch_up" kicker="Tag::Out">Streams live OSC 52 bytes verbatim; position-based resume also uses <code>Tag::Out</code>.</lf-node>
+      <lf-node key="snapshot" title="Fresh snapshot" kicker="replay::history">OSC allowlist drops OSC 52 so fresh attaches skip earlier copies.</lf-node>
+      <lf-node key="viewer" title="Desktop &amp; Mobile" kicker="Ghostty">Accepts OSC 52 writes unless personal Ghostty sets <code>deny</code>; always denies OSC 52 reads.</lf-node>
+      <lf-tier label="Held launch">env</lf-tier>
+      <lf-tier label="PTY transport">live snapshot</lf-tier>
+      <lf-tier label="Viewer">viewer</lf-tier>
+      <lf-edge from="env" to="live" />
+      <lf-edge from="env" to="snapshot" />
+      <lf-edge from="live" to="viewer" />
+      <lf-edge from="snapshot" to="viewer" />
+    </lf-map>
+  </div>
+  <div>
+    <section data-panel="node:env">
+      <h3>Held launch environment</h3>
+      <p><code>held_environment()</code> runs in both <code>Registry::machine_environment()</code> (called by work Sessions in <code>session_runtime.rs</code> and Shell panes in <code>desktop/shells.rs</code>) and <code>held_start()</code>. Using <code>entry().or_insert_with()</code> lets an explicit Machine or launch value—including <code>0</code> or empty—win. Direct interactive chats never go through <code>held_environment()</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/registry.rs">
+        <lf-note line="1365">Single owner for Sessions and Shell panes; leaves <code>SSH_TTY</code>, <code>SSH_CONNECTION</code>, and <code>SSH_CLIENT</code> untouched.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/transport/registry_tests.rs" lines="447-470">
+        <lf-note line="462">Pins default <code>"1"</code>, explicit <code>"0"</code> opt-out, empty string preservation, and absence of forged <code>SSH_*</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:live">
+      <h3>Live output and reconnect continuation</h3>
+      <p>Live PTY bytes travel on <code>Tag::Out</code> unmodified, so OSC 52 sequences emitted during an active view reach every attached viewer. Position-based reconnects (<code>hosted.rs::catch_up</code>) also replay missed ring bytes on <code>Tag::Out</code>, so copies made during a short interruption can land on resume.</p>
+      <lf-diff path="rust/loopflow-execution/src/transport/registry_tests.rs" lines="1075-1086">
+        <lf-note line="1079">Checks that live <code>Tag::Out</code> delivers <code>\x1b]52;c;aGlzdG9yeQ==\x07</code> verbatim after the gap snapshot stripped historical OSC 52.</lf-note>
+      </lf-diff>
+      <lf-file path="rust/loopflow-execution/src/transport/hosted.rs" lines="808-824"></lf-file>
+    </section>
+
+    <section data-panel="node:snapshot">
+      <h3>Fresh-attach snapshot filter</h3>
+      <p>When a viewer attaches fresh (or after the ring rolls past its saved position), <code>replay::history</code> keeps only an explicit OSC allowlist (palette, hyperlinks, OSC 133). OSC 52 is absent from the allowlist and dropped.</p>
+      <lf-file path="rust/loopflow-terminal/src/replay.rs" lines="28-51"></lf-file>
+    </section>
+
+    <section data-panel="node:viewer">
+      <h3>Desktop and Mobile viewers (unchanged)</h3>
+      <p>Both viewers already accept live OSC 52 writes and deny OSC 52 reads, so no Swift changes were needed:</p>
+      <ul>
+        <li><b>Desktop</b> (<code>swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift</code>): <code>write_clipboard_cb</code> writes <code>NSPasteboard.general</code>; <code>confirm_read_clipboard_cb</code> allows <code>GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE</code> for <code>ask</code>, respects personal <code>clipboard-write = deny</code>, and denies <code>GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ</code>.</li>
+        <li><b>Mobile</b> (<code>swift/LoopflowiOS/GhosttySurface.swift</code>): <code>GhosttyRuntime</code> defaults to <code>clipboard-write = allow</code>, writes <code>UIPasteboard.general.string</code>, and denies OSC 52 reads.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<h3>Provider matrix (<code>HarnessKind::ALL</code>)</h3>
+
+<table>
+  <thead>
+    <tr><th>Harness</th><th>Remote macOS / desktop Machine (no <code>SSH_*</code>)</th><th>Per-program OSC 52 switch</th><th>Status in this branch</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>Pi</b></td><td>Checks <code>SSH_* || MOSH_CONNECTION || PI_CLIPBOARD_OSC52 === "1"</code>; skips OSC 52 without it on macOS.</td><td><code>PI_CLIPBOARD_OSC52=1</code> (caps at 100k base64 chars ≈ 75 KB raw).</td><td>Defaulted in <code>held_environment()</code>.</td></tr>
+    <tr><td><b>OpenCode</b></td><td>Writes host clipboard + OSC 52 unconditionally (<code>destination: "all-available"</code>).</td><td>None needed.</td><td>Documented as working; no code change.</td></tr>
+    <tr><td><b>Codex</b></td><td>Native clipboard succeeds on macOS (no OSC 52); falls back to OSC 52 on headless Linux without a display server.</td><td>None (<code>openai/codex#53208</code>).</td><td>Documented limit + Shift-drag workaround.</td></tr>
+    <tr><td><b>Claude Code</b></td><td>Native clipboard on macOS without <code>SSH_*</code>; OSC 52 gated on SSH or missing native clipboard.</td><td>None found (<code>claude 2.1.346</code>).</td><td>Documented limit + Shift-drag workaround.</td></tr>
+    <tr><td><b>Antigravity</b></td><td>No OSC 52 force override found in <code>agy</code> binary.</td><td>None found.</td><td>Documented limit + Shift-drag workaround.</td></tr>
+  </tbody>
+</table>
+
+<h3>Documentation updated</h3>
+
+<lf-diff path="docs/surfaces.md">
+  <lf-note line="982">Splits agents that copy across Machines by default from those needing Shift-drag + ⌘C, and states the reconnect caveat.</lf-note>
+</lf-diff>
+
+<lf-diff path="docs/dev/environment.md">
+  <lf-note line="24">Records the <code>PI_CLIPBOARD_OSC52=1</code> default, explicit override precedence, and the no-forged-<code>SSH_*</code> invariant.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><b>Never forge <code>SSH_*</code> or multiplexer markers:</b> Setting <code>SSH_TTY</code>, <code>SSH_CONNECTION</code>, <code>HERDR_ENV</code>, <code>HC_TERMINAL_ID</code>, or <code>TERM_PROGRAM=rex</code> to coerce Codex into OSC 52 breaks paste routing, file-link resolution, and startup probes and leaks into child shells. Keeping Codex's documented limit until <code>openai/codex#53208</code> lands is cleaner.</li>
+  <li><b>Default in <code>held_environment()</code> instead of <code>Pi::open()</code>:</b> Covers <code>pi</code> launched inside a Desktop Shell pane on <code>mini</code>, not only Pi work Sessions. Reversible in one line (<code>.lf/scratch/questions.md</code>).</li>
+  <li><b>No new <code>lf</code> config flag:</b> <code>PI_CLIPBOARD_OSC52=0</code> and personal Ghostty <code>clipboard-write = deny</code> already cover opt-out without introducing a second switch.</li>
+  <li><b>Security boundary:</b> OSC 52 writes are already accepted by Desktop/Mobile for any program that emits them (including OpenCode today); this change enables Pi's own opt-in emitter by default in held terminals. Clipboard reads (<code>GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ</code>) stay denied, Pi caps payloads at ~75 KB inside the 2 MiB ring, and no auth, secrets, or outbound network paths change. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Strip OSC 52 on reconnect continuations (hosted.rs::catch_up)" recommendation="Drop">
+  <p><b>Gap:</b> Fresh-attach snapshots strip OSC 52 via <code>replay::history</code>, but a position-based reconnect (<code>hosted.rs::catch_up</code>) replays missed ring bytes on <code>Tag::Out</code>—so a copy made on another device while the laptop slept can update the laptop clipboard on wake. Predates this branch for OpenCode; Pi now joins it and <code>docs/surfaces.md</code> states the behavior. Fixing it means adding an OSC scanner to the continuation path with no real report yet.</p>
+  <button data-lf='{"kind":"work.create","title":"Strip OSC 52 from held-terminal reconnect continuations"}'>File Task</button>
+</lf-component>
+
+<p><b>Dropped (no card):</b></p>
+<ul>
+  <li><b>Same-Mac double write:</b> Pi writes natively then emits OSC 52 with the same text; Desktop accepts silently, and the holder cannot know whether attached viewers are local or remote, so no locality gate belongs here.</li>
+  <li><b><code>transport</code> names one provider variable:</b> Reversible in one line; add a second switch beside it if <code>openai/codex#53208</code> ships, and move to a harness table only at three.</li>
+  <li><b>Provider matrix is a point-in-time snapshot:</b> Codex 0.180.0, Claude 2.1.346, and <code>agy</code> have no OSC 52 toggle today; recheck when upstream adds one.</li>
+  <li><b>Dev doc Codex sentence (<code>concept-review</code> <code>f5</code>):</b> Already removed in <code>b5ce1ccaa</code>.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Reconnect continuation OSC 52 (f1)">
+  <p><b>1.</b> Keep <code>hosted.rs::catch_up</code> streaming missed OSC 52 bytes as documented, or file a follow-up Task to strip OSC 52 on reconnect continuations?</p>
+  <button data-value="1a">1a. Drop f1 — keep catch_up pass-through (recommended)</button>
+  <button data-value="1b">1b. File Task — scan and strip OSC 52 in hosted.rs::catch_up</button>
+</div>
+
+<div data-choice="q2" data-label="2. Unobserved live copy &amp; provider notes">
+  <p><b>2.</b> Headless tests verified env injection and live OSC 52 passthrough; Pi emitting OSC 52, OpenCode's default, and Codex's headless-Linux fallback rest on upstream source inspection rather than an observed clipboard write from <code>mini</code>. Keep the OpenCode and Codex-headless sentences in <code>docs/surfaces.md</code> (and spot-check Pi/OpenCode live on <code>mini</code>), or trim unexercised provider lines before merge?</p>
+  <button data-value="2a">2a. Keep documented OpenCode/Codex-headless lines and spot-check live on mini (recommended)</button>
+  <button data-value="2b">2b. Trim OpenCode and Codex-headless claims from docs/surfaces.md until observed live</button>
+</div>

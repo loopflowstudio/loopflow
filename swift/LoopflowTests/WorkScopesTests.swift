@@ -33,8 +33,38 @@ struct WorkScopesTests {
         let scopes = WorkScopes(works: Array(works.dropFirst()))
         let repo = works[1].id
         #expect(scopes.topLevel.contains(repo))
+        #expect(scopes.subtree(of: works[2].id).isEmpty)
+        #expect(scopes.subtree(of: works[3].id).isEmpty)
         #expect(scopes.scopePath(repo) == [repo])
         #expect(scopes.scopePath(works[2].id) == [WorkId("intermediate"), works[3].id, works[2].id])
+    }
+
+    @Test func summaryKeepsOpenDescendantsAcrossEndedBranchesAndSeparatesCachedReadings() throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            records[2]["ended"] = ["at": 1, "reason": "completed"] as [String: Any]
+        }
+        let works = sample.list.works
+        let repo = works[1].id
+        let ended = works[2].id
+        let task = works[3].id
+        let scopes = WorkScopes(works: works + [works[3]])
+        let tree = sample.tree
+        let cached = UnixSeconds(rawValue: 42)
+        let summary: WorkScopes.Summary<WorkExecution> = scopes.summarize { id in
+            #expect(id != works[0].id && id != ended)
+            if id == WorkId("working") { return .lastKnown(["away": cached]) }
+            return tree.execution(for: id).map { .live($0.value) }
+        }
+        let branch = try #require(summary.rollups[repo])
+        #expect(branch.open == 4)
+        #expect(branch.waiting == 1 && branch.stopped == 1 && branch.failed == 1)
+        #expect(branch.working == 0)
+        #expect(branch.staleMachines == ["away": cached])
+        #expect(branch.strongest?.workId == task)
+        #expect(summary.activeAgents(under: repo).map(\.workId) == [task, WorkId("failed")])
+        #expect(summary.activeAgents(under: ended).isEmpty)
+        #expect(summary.activeAgents(under: works[0].id).isEmpty)
+        #expect(scopes.descendants(of: repo).count == 5)
     }
 
     @Test func mobileAndDesktopAgreeOnParentsAndLiveDescendants() throws {
@@ -83,9 +113,11 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
-    @Test func aRepositoryRunAppearsOnlyAboveTheRepository() throws {
+    @Test(arguments: [true, false])
+    func aRepositoryRunAppearsOnlyAboveTheRepository(hasChildren: Bool) throws {
         let sample = try PortfolioFixture(largeCatalog: false)
-        let repo = sample.list.works[1].id
+        let repo = hasChildren ? sample.list.works[1].id : WorkId("repo_101")
+        let empty = WorkId("repo_102")
         var state = try loadFixture("contract_machine_state.json")
         var executions = try #require(state["works"] as? [[String: Any]])
         executions[0]["work_id"] = repo.rawValue
@@ -97,10 +129,24 @@ struct MobileWorkTreeTests {
         #expect(tree.agents(under: nil).map(\.id) == [repo])
         #expect(tree.agents(under: repo).isEmpty)
         #expect(tree.parentRollup(repo)?.strongest?.workId == repo)
+        let summary: WorkScopes.Summary<WorkExecution> = tree.scopes.summarize(under: [repo, empty]) { id in
+            machine.works.first { $0.workId == id }.map { .live($0) }
+        }
+        #expect(summary.activeAgents(under: nil).map(\.workId) == [repo])
+        #expect(summary.activeAgents(under: repo).isEmpty)
+        if hasChildren {
+            #expect(summary.rollups[repo]?.strongest?.workId == repo)
+        } else {
+            #expect(summary.rollups.isEmpty)
+        }
+        #expect(tree.parentRollup(repo)?.waiting == 1)
+        #expect(tree.parentRollup(empty) == MobileWorkTree.Rollup())
         let hidden = FleetState(machines: fleet.machines, setAside: .known(repositories: [repo]))
         let withoutRepo = MobileWorkTree(works: sample.list.works, fleet: hidden)
         #expect(withoutRepo.agents(under: nil).isEmpty)
         #expect(withoutRepo.rows(in: repo).isEmpty)
+        #expect(withoutRepo.descendants(of: repo).isEmpty)
+        #expect(withoutRepo.parentRollup(repo) == nil)
     }
 
     @Test func scopeRowsKeepTreeOrderAndRollUpOpenDescendants() throws {

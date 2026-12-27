@@ -19,18 +19,12 @@ public extension MobileTaskRow {
 
 public extension Array where Element == MobileTaskRow {
     var agentStatusFacts: [MetaLine.Fact] {
-        var waiting = 0, working = 0, stopped = 0, failed = 0
-        for row in self {
-            switch row.status {
-            case .execution(.waiting, _, _): waiting += 1
-            case .execution(.working, _, _): working += 1
-            case .execution(.stopped, let failure, _):
-                stopped += 1
-                if failure { failed += 1 }
-            default: break
-            }
+        var counts = WorkScopes.Rollup<WorkExecution>()
+        for row in self where !row.ended && row.unread == nil {
+            if let execution = row.execution { counts.include(execution) }
         }
-        return MetaLine.Fact.agentStatus(waiting: waiting, working: working, stopped: stopped, failed: failed)
+        return MetaLine.Fact.agentStatus(waiting: counts.waiting, working: counts.working,
+                                         stopped: counts.stopped, failed: counts.failed)
     }
 }
 

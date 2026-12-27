@@ -107,7 +107,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     }
 
     /// The most pressing of the Machines' answers.
-    fileprivate var execution: WorkExecution? {
+    var execution: WorkExecution? {
         placements.lazy.filter { $0.cachedAt == nil }.map(\.execution).max { $0.statusPriority < $1.statusPriority }
     }
 
@@ -141,31 +141,14 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
 /// Visible repository subtrees. Preorder makes each scope a contiguous slice,
 /// even when work.ls lists a child before its parent.
 public struct MobileWorkTree: Equatable, Sendable {
-    public struct Rollup: Equatable, Sendable {
-        public fileprivate(set) var open: Int
-        public fileprivate(set) var strongest: WorkExecution?
-        fileprivate let index: Int
-        fileprivate var count = 0
-
-        fileprivate var descendants: Range<Int> { (index + 1)..<(index + 1 + count) }
-
-        fileprivate mutating func include(_ child: Rollup) {
-            open += child.open
-            count += child.count + 1
-            if let execution = child.strongest, execution.statusPriority > (strongest?.statusPriority ?? -1) {
-                strongest = execution
-            }
-        }
-    }
+    public typealias Rollup = WorkScopes.Rollup<WorkExecution>
 
     public let scopes: WorkScopes
     public let rows: [WorkId: MobileTaskRow]
     public let repositories: [WorkId]
     public let machineLabels: [String: String]
     public let liveMachines: Set<String>
-    private let order: [WorkId]
-    private let activeIndices: [Int]
-    private let rollups: [WorkId: Rollup]
+    private let summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState, restored: Bool = false) {
         let scopes = WorkScopes(works: works)
@@ -208,39 +191,23 @@ public struct MobileWorkTree: Equatable, Sendable {
         liveMachines = live
 
         var rows: [WorkId: MobileTaskRow] = [:]
-        var order: [WorkId] = []
-        var rollups: [WorkId: Rollup] = [:]
-        var activeIndices: [Int] = []
-        var stack = repositories.reversed().map { ($0, $0) }
-        while let (id, repository) = stack.popLast() {
-            guard rows[id] == nil, let work = scopes.works[id] else { continue }
-            let children = scopes.children[id] ?? []
-            let owner = work.owner?.machineId
-            let row = MobileTaskRow(
-                id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
-                shortName: work.shortName, repository: repository,
-                openChildren: scopes.openChildCount(id), placements: placements[id] ?? [],
-                unread: placements[id] == nil ? owner.flatMap { unread[$0] } : nil,
-                ended: work.ended != nil, owned: work.owner != nil)
-            rows[id] = row
-            let execution = row.execution
-            if execution?.status.isAgent == true { activeIndices.append(order.count) }
-            rollups[id] = Rollup(open: row.openChildren, strongest: row.ended ? nil : execution, index: order.count)
-            order.append(id)
-            for child in children.reversed() { stack.append((child, repository)) }
+        for repository in repositories {
+            for node in scopes.subtree(of: repository) {
+                let id = node.id
+                guard let work = scopes.works[id] else { continue }
+                let owner = work.owner?.machineId
+                rows[id] = MobileTaskRow(
+                    id: id, identifier: work.tracker?.identifier, title: work.title, owner: owner,
+                    shortName: work.shortName, repository: repository,
+                    openChildren: scopes.openChildCount(id), placements: placements[id] ?? [],
+                    unread: placements[id] == nil ? owner.flatMap { unread[$0] } : nil,
+                    ended: work.ended != nil, owned: work.owner != nil)
+            }
         }
         self.rows = rows
-        self.order = order
-        self.activeIndices = activeIndices
-
-        for id in order.reversed() {
-            guard var branch = rollups[id] else { continue }
-            for child in scopes.children[id] ?? [] {
-                if let subtree = rollups[child] { branch.include(subtree) }
-            }
-            rollups[id] = branch
+        summary = scopes.summarize(under: repositories) { id in
+            rows[id]?.execution.map { .live($0) }
         }
-        self.rollups = rollups
     }
 
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {
@@ -248,20 +215,21 @@ public struct MobileWorkTree: Equatable, Sendable {
         return ids.compactMap { rows[$0] }
     }
 
-    private func descendantRange(of scope: WorkId?) -> Range<Int> {
-        guard let scope else { return order.indices }
-        return rollups[scope]?.descendants ?? 0..<0
-    }
-
     public func descendants(of scope: WorkId?) -> [MobileTaskRow] {
-        order[descendantRange(of: scope)].compactMap { rows[$0] }
+        if let scope {
+            guard rows[scope] != nil else { return [] }
+            return scopes.descendants(of: scope).compactMap { rows[$0.id] }
+        }
+        return repositories.flatMap { repository in
+            scopes.subtree(of: repository).compactMap { rows[$0.id] }
+        }
     }
 
     public func reviewCheckpoints(in root: WorkId) -> [ReviewPageItem] {
-        guard let branch = rollups[root] else { return [] }
+        guard rows[root] != nil else { return [] }
         var pointers: [ReviewPageItem] = []
-        for id in order[branch.index..<branch.descendants.upperBound] {
-            guard let row = rows[id] else { continue }
+        for node in scopes.subtree(of: root) {
+            guard let row = rows[node.id] else { continue }
             for report in row.placements where report.cachedAt == nil && !report.execution.checkpoints.isEmpty {
                 pointers += report.execution.reviewCheckpoints(machine: report.machine, title: row.title)
             }
@@ -270,8 +238,7 @@ public struct MobileWorkTree: Equatable, Sendable {
     }
 
     public func agents(under scope: WorkId?, applying changes: ([MobileTaskRow]) -> [MobileTaskRow] = { $0 }) -> [MobileTaskRow] {
-        let range = descendantRange(of: scope)
-        let candidates = activeIndices.compactMap { range.contains($0) ? rows[order[$0]] : nil }
+        let candidates = summary.activeAgents(under: scope).compactMap { rows[$0.workId] }
         // A pending pause changes priority. Completion or unassign can remove a tile.
         return changes(candidates).compactMap { row -> (MobileTaskRow, Int)? in
             guard !row.ended, let execution = row.execution, execution.status.isAgent else { return nil }
@@ -280,7 +247,8 @@ public struct MobileWorkTree: Equatable, Sendable {
     }
 
     public func parentRollup(_ id: WorkId) -> Rollup? {
-        scopes.canScope(id) ? rollups[id] : nil
+        guard scopes.canScope(id), let row = rows[id] else { return nil }
+        return summary.rollups[id] ?? Rollup(including: row.execution)
     }
 }
 

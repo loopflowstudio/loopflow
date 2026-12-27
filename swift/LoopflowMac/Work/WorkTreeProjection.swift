@@ -342,43 +342,7 @@ struct WorkTreeProjection: Sendable {
         var id: WorkId { work.id }
     }
 
-    struct Rollup: Sendable {
-        var open = 0
-        var waiting = 0
-        var working = 0
-        var stopped = 0
-        var failed = 0
-        var strongestExecution: Report<WorkExecution>?
-        var staleMachines: [String: UnixSeconds] = [:]
-
-        mutating func include(_ report: Report<WorkExecution>) {
-            switch report.value.status {
-            case .waiting: waiting += 1
-            case .working: working += 1
-            case .stopped:
-                stopped += 1
-                if report.value.failed { failed += 1 }
-            case .idle: break
-            }
-            prefer(report)
-        }
-
-        fileprivate mutating func include(_ branch: Self) {
-            open += branch.open
-            waiting += branch.waiting
-            working += branch.working
-            stopped += branch.stopped
-            failed += branch.failed
-            if let strongest = branch.strongestExecution { prefer(strongest) }
-            staleMachines.merge(branch.staleMachines) { first, _ in first }
-        }
-
-        private mutating func prefer(_ report: Report<WorkExecution>) {
-            if report.value.statusPriority > (strongestExecution?.value.statusPriority ?? -1) {
-                strongestExecution = report
-            }
-        }
-    }
+    typealias Rollup = WorkScopes.Rollup<Report<WorkExecution>>
 
     struct PortfolioRow: Identifiable, Sendable {
         let work: Work
@@ -395,10 +359,7 @@ struct WorkTreeProjection: Sendable {
 
         // Leaf rows have no disclosure rollup, but can run directly.
         var activity: Rollup {
-            if let rollup { return rollup }
-            var counts = Rollup()
-            if let execution { counts.include(execution) }
-            return counts
+            rollup ?? Rollup(including: execution)
         }
     }
 
@@ -435,7 +396,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     private let memo: OSAllocatedUnfairLock<Memo>
-    private(set) var catalog: [Entry] = []
+    let catalog: [Entry]
     private let scopes: WorkScopes
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
@@ -446,16 +407,14 @@ struct WorkTreeProjection: Sendable {
     var topLevelIds: [WorkId] { scopes.topLevel }
     private(set) var unreportedDetail: String?
 
-    private(set) var rollups: [WorkId: Rollup] = [:]
+    private let summary: WorkScopes.Summary<Report<WorkExecution>>
+    var rollups: [WorkId: Rollup] { summary.rollups }
     private(set) var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private var setAside: Set<WorkId>?
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var reportedRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var waiting: [WaitingItem] = []
-    private var activityCounts: [WorkId?: (waiting: Int, working: Int)] = [:]
-    private var activeReports: [Report<WorkExecution>] = []
-    private var agentRanges: [WorkId: Range<Int>] = [:]
     private var waitingRanges: [WorkId: Range<Int>] = [:]
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
@@ -475,13 +434,16 @@ struct WorkTreeProjection: Sendable {
             })
         } else {
             memo = OSAllocatedUnfairLock(initialState: Memo())
-            scopes = WorkScopes(works: works)
-            catalog = entries(roots: scopes.roots)
+            let scopes = WorkScopes(works: works)
+            self.scopes = scopes
+            catalog = scopes.preorder.compactMap { node in
+                scopes.works[node.id].map { Entry(work: $0, depth: node.depth, isMatch: true) }
+            }
         }
 
         switch setAside {
         case .known(let repositories):
-            self.setAside = Set(repositories).intersection(topLevelIds)
+            self.setAside = Set(repositories).intersection(scopes.topLevel)
         case .unknown(let sentence):
             unreportedDetail = sentence
         case nil:
@@ -523,7 +485,14 @@ struct WorkTreeProjection: Sendable {
             }
             providerLimits += body.providerLimits.map(state.withValue)
         }
-        summarize(catalog)
+        summary = scopes.summarize { [states] id in
+            guard let reports = states[id] else { return nil }
+            if let best = Self.strongestLive(reports) { return .live(best) }
+            var stale: [String: UnixSeconds] = [:]
+            for report in reports { stale[report.machine] = report.cachedAt }
+            return .lastKnown(stale)
+        }
+        collectWaiting()
     }
 
     func waitingItems(for work: WorkId) -> ArraySlice<WaitingItem> {
@@ -535,8 +504,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     func agents(under scope: WorkId) -> [Report<WorkExecution>] {
-        guard let range = agentRanges[scope] else { return [] }
-        return activeReports[range].sorted { $0.value.statusPriority > $1.value.statusPriority }
+        summary.activeAgents(under: scope).sorted { $0.value.statusPriority > $1.value.statusPriority }
     }
 
     func attention(in repository: WorkId, expanded: WaitingStop.ID?) -> (
@@ -567,10 +535,10 @@ struct WorkTreeProjection: Sendable {
 
     func execution(for id: WorkId, machine: String? = nil) -> Report<WorkExecution>? {
         guard let reports = states[id], let work = works[id], work.ended == nil else { return nil }
-        return strongestLive(reports, machine: machine)
+        return Self.strongestLive(reports, machine: machine)
     }
 
-    private func strongestLive(_ reports: [Report<WorkExecution>], machine: String? = nil) -> Report<WorkExecution>? {
+    private static func strongestLive(_ reports: [Report<WorkExecution>], machine: String? = nil) -> Report<WorkExecution>? {
         reports.lazy.filter { $0.cachedAt == nil && (machine == nil || $0.machine == machine) }
             .max { $0.value.statusPriority < $1.value.statusPriority }
     }
@@ -712,7 +680,7 @@ struct WorkTreeProjection: Sendable {
         let filter = portfolio.flatMap { $0.filtered ? $0 : nil }
         let expanded = filter == nil ? portfolio?.expanded : nil
         var result: [Entry] = []
-        result.reserveCapacity(portfolio == nil && matcher == nil ? works.count : roots.count)
+        result.reserveCapacity(roots.count)
         func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {
             guard let work = works[id] else { return }
             if let portfolio, portfolio.filter != .done, work.ended != nil { return }
@@ -733,20 +701,11 @@ struct WorkTreeProjection: Sendable {
         return result
     }
 
-    // Visit live stops in tree order and finish each rollup as we leave
-    // its branch. Leaves contribute directly to the enclosing branch.
-    private mutating func summarize(_ entries: [Entry]) {
+    private mutating func collectWaiting() {
         var seen: Set<WaitingItem.ID> = []
-        var index = 0
-        func includeReports(_ entry: Entry, in branch: inout Rollup) {
-            guard entry.work.ended == nil, let reports = states[entry.id] else { return }
-            guard let best = strongestLive(reports) else {
-                for report in reports { branch.staleMachines[report.machine] = report.cachedAt }
-                return
-            }
-            branch.include(best)
-            if best.value.status.isAgent { activeReports.append(best) }
-            guard best.value.status == .waiting else { return }
+        for agent in summary.activeAgents(under: nil) where agent.value.status == .waiting {
+            let id = agent.value.workId
+            let reports = states[id] ?? []
             let start = waiting.count
             for report in reports where report.cachedAt == nil && report.value.status == .waiting {
                 for stop in report.value.waitingStops(on: report.machine) {
@@ -755,46 +714,23 @@ struct WorkTreeProjection: Sendable {
                 }
                 for workspace in report.value.workspaces where workspace.endedAt == nil {
                     guard let landing = workspace.landing, landing.state == .blocked else { continue }
-                    let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
+                    let item = WaitingItem.landing(work: id, machine: report.machine, workspace: workspace.id,
                                                   sentence: landing.sentence)
                     if seen.insert(item.id).inserted { waiting.append(item) }
                 }
             }
-            if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
+            if start < waiting.count { waitingRanges[id] = start..<waiting.count }
         }
-
-        func visit(depth: Int, parent: inout Rollup) {
-            while index < entries.count, entries[index].depth == depth {
-                let entry = entries[index]
-                index += 1
-                if entry.work.ended == nil { parent.open += 1 }
-                guard index < entries.count, entries[index].depth > depth else {
-                    includeReports(entry, in: &parent)
-                    continue
-                }
-                var branch = Rollup()
-                includeReports(entry, in: &branch)
-                // Preorder keeps active descendants contiguous, excluding the scope's own Run.
-                let agentStart = activeReports.count
-                // The Waiting chip counts Work with a visible stop only.
-                let waitingBefore = waitingRanges.count
-                let workingBefore = branch.working
-                visit(depth: depth + 1, parent: &branch)
-                if agentStart < activeReports.count, scopes.isOpenWork(entry.work) {
-                    agentRanges[entry.id] = agentStart..<activeReports.count
-                }
-                activityCounts[entry.id] = (waitingRanges.count - waitingBefore, branch.working - workingBefore)
-                rollups[entry.id] = branch
-                parent.include(branch)
-            }
-        }
-        var forest = Rollup()
-        visit(depth: 0, parent: &forest)
-        activityCounts[nil] = scopes.personalRoot.flatMap { activityCounts[$0] } ?? (waitingRanges.count, forest.working)
     }
 
     func activity(in scope: WorkId?) -> (waiting: Int, working: Int) {
-        activityCounts[scope] ?? (0, 0)
+        var waiting = 0, working = 0
+        for report in summary.activeAgents(under: scope) {
+            // Delegated waits without a visible stop do not count toward the chip.
+            if waitingRanges[report.value.workId] != nil { waiting += 1 }
+            if report.value.status == .working { working += 1 }
+        }
+        return (waiting, working)
     }
 
     func activity(for query: PortfolioQuery) -> (waiting: Int, working: Int) {
@@ -820,8 +756,8 @@ struct WorkTreeProjection: Sendable {
               current.first?.value == report.value else { return false }
 
         // Cached execution and execution on ended Work still hold the card.
-        return !subtree(id).contains { child in
-            states[child]?.contains { report in
+        return !scopes.subtree(of: id).contains { child in
+            states[child.id]?.contains { report in
                 let work = report.value
                 return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
                     || work.primaryRun != nil || work.status != .idle
@@ -849,7 +785,7 @@ struct WorkTreeProjection: Sendable {
 
     /// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
     func projectCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
-        let hidden = Set(setAsideIDs(attended: attended).flatMap(subtree))
+        let hidden = Set(setAsideIDs(attended: attended).flatMap { scopes.subtree(of: $0).map(\.id) })
         return catalog.lazy.filter { !hidden.contains($0.id) }
     }
 
@@ -905,7 +841,7 @@ struct WorkTreeProjection: Sendable {
         let rollup = rollups[id]
         let expandable = !summarized && !query.filtered && hasOpenChildren(id)
         let disclosure = expandable ? query.expanded.contains(id) : nil
-        let status = summarized || disclosure == false ? (rollup?.strongestExecution ?? direct) : direct
+        let status = summarized || disclosure == false ? (rollup?.strongest ?? direct) : direct
         return PortfolioRow(work: entry.work, depth: entry.depth, rollup: rollup,
                             setAside: setAside, disambiguator: label, expanded: disclosure,
                             execution: status, machine: query.machine ?? machine)
@@ -998,7 +934,7 @@ struct WorkTreeProjection: Sendable {
     }
 
     func steerReach(for id: WorkId) -> SteerReach {
-        let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
+        let sessions = scopes.subtree(of: id).flatMap { workSessions($0.id) }.filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
             guard let machine = machines[id], !machine.stateReach.isLive else { return nil }
             return MachineRef(id: id, label: machine.label)
@@ -1115,16 +1051,8 @@ struct WorkTreeProjection: Sendable {
     static func isAttachable(_ session: SessionStatus) -> Bool {
         session.state == .active || session.state == .detached
     }
+}
 
-    private func subtree(_ root: WorkId) -> [WorkId] {
-        var pending = [root]
-        var seen: Set<WorkId> = []
-        var result: [WorkId] = []
-        while let id = pending.popLast() {
-            guard seen.insert(id).inserted else { continue }
-            result.append(id)
-            pending.append(contentsOf: (scopes.children[id] ?? []).reversed())
-        }
-        return result
-    }
+extension WorkTreeProjection.Report: WorkExecutionReading where Value == WorkExecution {
+    var execution: WorkExecution { value }
 }

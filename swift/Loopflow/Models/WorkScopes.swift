@@ -1,4 +1,8 @@
 public extension Work {
+    fileprivate func isOpen(excluding personalRoot: WorkId?) -> Bool {
+        ended == nil && id != personalRoot
+    }
+
     var displayName: String {
         guard let shortName, !shortName.isEmpty else { return title }
         return shortName
@@ -7,6 +11,14 @@ public extension Work {
 
 public extension WorkExecutionStatus {
     var isAgent: Bool { self != .idle }
+}
+
+public protocol WorkExecutionReading: Sendable {
+    var execution: WorkExecution { get }
+}
+
+extension WorkExecution: WorkExecutionReading {
+    public var execution: WorkExecution { self }
 }
 
 /// Planning structure in work.ls order, independent of Machine readings and visibility.
@@ -18,12 +30,31 @@ public struct WorkScopes: Equatable, Sendable {
     public let children: [WorkId: [WorkId]]
     private let openChildren: [WorkId: Int]
 
+    public struct Node: Equatable, Sendable {
+        public let id: WorkId
+        public let depth: Int
+        public let isOpen: Bool
+        fileprivate var descendants: Range<Int>
+        fileprivate var openDescendants = 0
+    }
+
+    public let preorder: [Node]
+    private let indices: [WorkId: Int]
+
     public init(works: [Work]) {
-        let byID = Dictionary(works.lazy.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var byID: [WorkId: Work] = [:]
+        byID.reserveCapacity(works.count)
+        let unique = works.indices.filter { index in
+            let work = works[index]
+            guard byID[work.id] == nil else { return false }
+            byID[work.id] = work
+            return true
+        }
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
         var openChildren: [WorkId: Int] = [:]
-        for work in works {
+        for index in unique {
+            let work = works[index]
             if let parent = work.parentId, byID[parent] != nil {
                 children[parent, default: []].append(work.id)
                 if work.ended == nil { openChildren[parent, default: 0] += 1 }
@@ -43,12 +74,44 @@ public struct WorkScopes: Equatable, Sendable {
             personalRoot = nil
             topLevel = roots
         }
+
+        // Each ID has one parent. Cycles have no root and stay outside the catalog.
+        let personal = personalRoot
+        var nodes: [Node] = []
+        var indices: [WorkId: Int] = [:]
+        nodes.reserveCapacity(byID.count)
+        indices.reserveCapacity(byID.count)
+        func visit(_ id: WorkId, depth: Int) -> Int {
+            let index = nodes.count
+            indices[id] = index
+            let isOpen = byID[id]?.isOpen(excluding: personal) == true
+            nodes.append(Node(id: id, depth: depth, isOpen: isOpen, descendants: 0..<0))
+            var open = 0
+            for child in children[id] ?? [] {
+                open += visit(child, depth: depth + 1)
+            }
+            nodes[index].descendants = (index + 1)..<nodes.count
+            nodes[index].openDescendants = open
+            return open + (isOpen ? 1 : 0)
+        }
+        for root in roots { _ = visit(root, depth: 0) }
+        self.preorder = nodes
+        self.indices = indices
+    }
+
+    public func subtree(of id: WorkId) -> ArraySlice<Node> {
+        guard let index = indices[id] else { return [] }
+        return preorder[index..<preorder[index].descendants.upperBound]
+    }
+
+    public func descendants(of id: WorkId) -> ArraySlice<Node> {
+        subtree(of: id).dropFirst()
     }
 
     public func openChildCount(_ id: WorkId) -> Int { openChildren[id, default: 0] }
 
     public func isOpenWork(_ work: Work) -> Bool {
-        work.ended == nil && work.id != personalRoot
+        work.isOpen(excluding: personalRoot)
     }
 
     public func canScope(_ id: WorkId) -> Bool {
@@ -90,3 +153,113 @@ public struct WorkScopes: Equatable, Sendable {
         return nearestScope(of: id)
     }
 }
+
+public extension WorkScopes {
+    enum Reading<Report: WorkExecutionReading>: Sendable {
+        case live(Report)
+        case lastKnown([String: UnixSeconds])
+    }
+
+    struct Rollup<Report: WorkExecutionReading>: Sendable {
+        public let open: Int
+        public private(set) var waiting = 0
+        public private(set) var working = 0
+        public private(set) var stopped = 0
+        public private(set) var failed = 0
+        public private(set) var strongest: Report?
+        public fileprivate(set) var staleMachines: [String: UnixSeconds] = [:]
+
+        public init(open: Int = 0, including report: Report? = nil) {
+            self.open = open
+            if let report { include(report) }
+        }
+
+        public mutating func include(_ report: Report) {
+            switch report.execution.status {
+            case .waiting: waiting += 1
+            case .working: working += 1
+            case .stopped:
+                stopped += 1
+                if report.execution.failed { failed += 1 }
+            case .idle: break
+            }
+            prefer(report)
+        }
+
+        fileprivate mutating func include(_ branch: Self) {
+            waiting += branch.waiting
+            working += branch.working
+            stopped += branch.stopped
+            failed += branch.failed
+            if let strongest = branch.strongest { prefer(strongest) }
+            staleMachines.merge(branch.staleMachines) { first, _ in first }
+        }
+
+        private mutating func prefer(_ report: Report) {
+            if report.execution.statusPriority > (strongest?.execution.statusPriority ?? -1) {
+                strongest = report
+            }
+        }
+    }
+
+    struct Summary<Report: WorkExecutionReading>: Sendable {
+        public fileprivate(set) var rollups: [WorkId: Rollup<Report>] = [:]
+        fileprivate var agents: [Report] = []
+        fileprivate var agentRanges: [WorkId: Range<Int>] = [:]
+
+        public func activeAgents(under scope: WorkId?) -> ArraySlice<Report> {
+            guard let scope else { return agents[...] }
+            return agentRanges[scope].map { agents[$0] } ?? []
+        }
+    }
+
+    /// Read disjoint subtrees in order. A branch includes its own Run in the
+    /// rollup, but only its descendants appear in the scoped Agents list.
+    func summarize<Report: WorkExecutionReading>(
+        under subtrees: [WorkId]? = nil, reading: (WorkId) -> Reading<Report>?
+    ) -> Summary<Report> {
+        var result = Summary<Report>()
+        func record(_ node: Node, in branch: inout Rollup<Report>) {
+            guard node.isOpen, let value = reading(node.id) else { return }
+            switch value {
+            case .live(let report):
+                branch.include(report)
+                if report.execution.status.isAgent { result.agents.append(report) }
+            case .lastKnown(let machines):
+                branch.staleMachines.merge(machines) { first, _ in first }
+            }
+        }
+
+        func visit(_ nodes: ArraySlice<Node>, parent: inout Rollup<Report>) {
+            var index = nodes.startIndex
+            while index < nodes.endIndex {
+                let node = nodes[index]
+                index = node.descendants.upperBound
+                if node.descendants.isEmpty {
+                    record(node, in: &parent)
+                    continue
+                }
+                var branch = Rollup<Report>(open: node.openDescendants)
+                record(node, in: &branch)
+                let start = result.agents.count
+                visit(preorder[node.descendants], parent: &branch)
+                if node.isOpen, start < result.agents.count {
+                    result.agentRanges[node.id] = start..<result.agents.count
+                }
+                result.rollups[node.id] = branch
+                parent.include(branch)
+            }
+        }
+
+        var forest = Rollup<Report>()
+        if let subtrees {
+            for id in subtrees { visit(subtree(of: id), parent: &forest) }
+        } else {
+            visit(preorder[...], parent: &forest)
+        }
+        return result
+    }
+}
+
+extension WorkScopes.Rollup: Equatable where Report: Equatable {}
+extension WorkScopes.Summary: Equatable where Report: Equatable {}

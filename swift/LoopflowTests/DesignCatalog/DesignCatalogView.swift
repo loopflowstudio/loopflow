@@ -227,10 +227,8 @@ struct DesignCatalogView: View {
                             .fixedSize()
                     }
                     RowChrome(select: {}) {
-                        RowLabel("Release notes", subtitle: "Studio Mac", trailing: {
-                            StatusDot(.filled(.warning)).accessibilityLabel("Waiting")
-                        })
-                        .accessibilityValue("Waiting · Studio Mac")
+                        RowLabel("Release notes", subtitle: "Studio Mac", trailing: { StatusDot(.filled(.warning)) })
+                            .accessibilityValue("Waiting · Studio Mac")
                     } actions: { _ in
                         RexIconButton("checkmark", "Complete") {}
                     }

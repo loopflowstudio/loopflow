@@ -22,17 +22,12 @@ public struct RowLabel<Leading: View, Trailing: View>: View {
         HStack(spacing: Spacing.xs) {
             leading
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: title)
-                    .font(Typography.text)
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
+                Text(verbatim: title).font(Typography.text).foregroundStyle(palette.text)
                 if let subtitle {
-                    Text(verbatim: subtitle)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
+                    Text(verbatim: subtitle).metadataStyle(palette)
                 }
             }
+            .lineLimit(1)
             Spacer(minLength: 0)
             trailing
         }

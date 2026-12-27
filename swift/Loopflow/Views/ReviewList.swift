@@ -126,37 +126,20 @@ public struct ReviewList: View {
             LazyVStack(alignment: .leading, spacing: Spacing.xs) {
                 if !pages.isEmpty {
                     SectionHeading("Review pages").padding(Spacing.sm)
-                    ForEach(pages) { page in
-                        let machine = machineName(page.address.machine)
-                        let filename = (page.path as NSString).lastPathComponent
-                        let title = page.title ?? filename
-                        let metadata = [page.title == nil ? nil : filename, page.workTitle, machine, page.branch]
-                        RowChrome(selected: page.id == selected, select: { select(page.id) }) {
-                            RowLabel(title, subtitle: MetaLine.plainText(metadata), trailing: {
-                                if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
-                            })
-                            .accessibilityLabel(title)
-                            .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil] + metadata))
-                            .help(MetaLine.plainText([machine, page.branch, page.path]))
-                        }
-                    }
+                    ForEach(pages, content: pageRow)
                 }
                 if !groups.openMerged.isEmpty {
                     SectionHeading("Open merged", detail: "\(groups.openMerged.count)").padding(Spacing.sm)
                     // LazyVStack reuses rows across both loops by ID. Give the
                     // actionable row a distinct identity so its checkmark stays here.
                     ForEach(groups.openMerged, id: \.target) { item in
-                        let action = complete(item.id)
-                        landing(item) {
-                            RexIconButton("checkmark", "Complete") { action?() }
-                                .disabled(action == nil)
-                        }
+                        landingRow(item, showComplete: true)
                     }
                 }
                 if !groups.landed.isEmpty {
                     SectionHeading("Landed").padding(Spacing.sm)
                     ForEach(groups.landed) { item in
-                        landing(item) { EmptyView() }
+                        landingRow(item, showComplete: false)
                     }
                 }
                 if let earlier {
@@ -169,12 +152,29 @@ public struct ReviewList: View {
         }
     }
 
-    private func landing(_ item: ReviewLanding, @ViewBuilder actions: @escaping () -> some View) -> some View {
-        RowChrome(selected: item.target == selected || item.retainedPages.contains { $0.id == selected },
-                  select: { select(item.target) }) {
+    private func pageRow(_ page: ReviewPageItem) -> some View {
+        let machine = machineName(page.address.machine)
+        let filename = (page.path as NSString).lastPathComponent
+        let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
+        return RowChrome(selected: page.id == selected, select: { select(page.id) }) {
+            RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {
+                if page.waiting { StatusDot(.filled(.warning)) }
+            })
+            .accessibilityValue(MetaLine.plainText(["Waiting", subtitle]), isEnabled: page.waiting)
+            .help(MetaLine.plainText([machine, page.branch, page.path]))
+        }
+    }
+
+    private func landingRow(_ item: ReviewLanding, showComplete: Bool) -> some View {
+        let isSelected = item.target == selected || item.retainedPages.contains { $0.id == selected }
+        return RowChrome(selected: isSelected, select: { select(item.target) }) {
             RowLabel(item.row.title, subtitle: MetaLine.plainText(item.metadata))
         } actions: { _ in
-            actions()
+            if showComplete {
+                let action = complete(item.id)
+                RexIconButton("checkmark", "Complete") { action?() }
+                    .disabled(action == nil)
+            }
         }
     }
 }

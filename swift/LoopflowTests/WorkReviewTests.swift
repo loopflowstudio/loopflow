@@ -158,11 +158,15 @@ struct WorkReviewTests {
         }
     }
 
-    @Test(arguments: [("", "Waiting"), ("Studio Mac", "Waiting · Studio Mac")])
-    func waitingPageAnnouncesStatusOnceWithOrWithoutMetadata(machine: String, value: String) async throws {
+    @Test(arguments: [
+        (true, "", "Waiting"),
+        (true, "Studio Mac", "Waiting · Studio Mac"),
+        (false, "Studio Mac", "Studio Mac"),
+    ])
+    func pageAnnouncesStatusAndMetadataOnce(waiting: Bool, machine: String, value: String) async throws {
         let page = ReviewPageItem(address: .init(workspace: CompanionFixture.workspace, machine: "desk"),
                                   path: "notes.html", work: CompanionFixture.work, workTitle: "",
-                                  title: nil, branch: "", modified: nil, waiting: true)
+                                  title: nil, branch: "", modified: nil, waiting: waiting)
         let list = ReviewList(pages: [page], groups: .init([], completed: { _ in false }, next: nil),
                               selected: nil, machineName: { _ in machine }, select: { _ in },
                               complete: { _ in nil }, earlier: nil, loading: false)

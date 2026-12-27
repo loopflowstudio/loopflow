@@ -115,34 +115,27 @@ impl SqliteStore {
 
 fn follow_ups(conn: &Connection, landed: &[LandedRow]) -> StoreResult<Vec<FollowUp>> {
     // The read-only Work reader can open a store before its first migrated write.
-    if landed.is_empty()
-        || !conn
-            .prepare_cached(
-                "SELECT 1 FROM sqlite_schema WHERE name='work_follow_ups' AND type='table'",
-            )?
-            .exists([])?
-    {
+    if landed.is_empty() || !conn.table_exists(Some("main"), "work_follow_ups")? {
         return Ok(Vec::new());
     }
     let ids = super::children::ids_json(landed.iter().map(|row| row.work_id.as_str()));
     let mut stmt = conn.prepare_cached(
-        "SELECT f.follows_work_id,t.id,COALESCE(t.issue_title,t.id),json_quote(f.kind),t.planning_pull_request
+        "SELECT f.follows_work_id,t.id,COALESCE(t.issue_title,t.id),f.kind,t.planning_pull_request
          FROM json_each(?1) ids CROSS JOIN work_follow_ups f ON f.follows_work_id=ids.value
-         CROSS JOIN tasks t ON t.id=f.work_id ORDER BY f.created_at,t.id")?;
-    let mut rows = stmt.query([ids])?;
-    let mut links = Vec::new();
-    while let Some(row) = rows.next()? {
-        links.push(FollowUp {
+         CROSS JOIN tasks t ON t.id=f.work_id ORDER BY f.created_at,t.id",
+    )?;
+    let links = stmt.query_and_then([ids], |row| {
+        Ok(FollowUp {
             follows: row.get(0)?,
             work_id: row.get(1)?,
             title: row.get(2)?,
-            kind: serde_json::from_str(&row.get::<_, String>(3)?)?,
+            kind: serde_json::from_value(serde_json::Value::String(row.get(3)?))?,
             pull_request: row
                 .get::<_, Option<String>>(4)?
                 .as_deref()
                 .map(serde_json::from_str)
                 .transpose()?,
-        });
-    }
-    Ok(links)
+        })
+    })?;
+    links.collect()
 }

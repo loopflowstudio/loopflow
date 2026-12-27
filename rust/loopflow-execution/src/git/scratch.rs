@@ -6,6 +6,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -61,6 +62,23 @@ pub(crate) fn is_compiled_page(path: &Path) -> bool {
             let name = name.to_ascii_lowercase();
             name.ends_with(".html") && !name.ends_with(".page.html")
         })
+}
+
+pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
+    let (paths, _) = paths(root)?;
+    let mut pages = Vec::new();
+    for path in paths
+        .into_iter()
+        .filter(|path| is_compiled_page(Path::new(path)))
+    {
+        match fs::symlink_metadata(root.join(&path)) {
+            Ok(meta) if meta.is_file() => pages.push((path, meta.mtime())),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(pages)
 }
 
 pub(crate) fn paths(checkout: &Path) -> io::Result<(Vec<String>, bool)> {

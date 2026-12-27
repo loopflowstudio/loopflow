@@ -251,7 +251,7 @@ struct WorkCompanionTests {
 
     @Test func pageRefreshKeepsRenderedHTML() async throws {
         let outage = CheckoutOutage()
-        let query = Fixture.query(stage: .kickoff) { try await outage.read($0) }
+        let query = Fixture.query { try await outage.read($0) }
         struct Reader: View {
             let query: RegistryQuery
             let files: WorkspaceAddress
@@ -260,9 +260,9 @@ struct WorkCompanionTests {
             var body: some View {
                 VStack {
                     Button("Reload") { attempt += 1 }
-                    PageReader(query: query, address: files, path: ".lf/scratch/review.html", content: { _, html in
+                    PageReader(query: query, address: files, path: ".lf/scratch/review.html", attempt: $attempt) { _, html in
                         Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
-                    }, attempt: $attempt, listFailure: nil)
+                    }
                 }
             }
         }
@@ -414,10 +414,6 @@ enum CompanionFixture {
             switch read {
             case .runLs: return earlierRuns
             case .sessionTurnDiffs: return ReadOutput("[]")
-            case .workspaceFilesFind where stage != nil:
-                return ReadOutput("""
-                    {"paths":[],"scratch":[".lf/scratch/review.html"],"latest_scratch_page":".lf/scratch/review.html","truncated":false}
-                    """)
             case .workspaceFilesLs(_, _, ".", nil, _) where stage != nil:
                 return ReadOutput("""
                     {"path":"","next_cursor":null,"entries":[{"path":".lf","kind":"directory"},

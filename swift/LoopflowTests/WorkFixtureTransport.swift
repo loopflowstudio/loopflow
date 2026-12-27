@@ -390,9 +390,9 @@ actor WorkFixtureTransport: WorkTransport {
         ])
     }
 
-    private var reviewRead: (@Sendable (WorkId, WorkId?, String?) throws -> WorkReview)?
+    private var reviewRead: (@Sendable (WorkId, WorkId?, String) throws -> WorkReview)?
 
-    func onReview(_ read: @escaping @Sendable (WorkId, WorkId?, String?) throws -> WorkReview) {
+    func onReview(_ read: @escaping @Sendable (WorkId, WorkId?, String) throws -> WorkReview) {
         reviewRead = read
     }
 
@@ -402,7 +402,7 @@ actor WorkFixtureTransport: WorkTransport {
         return try decode(fields)
     }
 
-    func workReview(_ work: WorkId, limit: Int?, after: WorkId?, on machine: String?) throws -> WorkReview {
+    func workReview(_ work: WorkId, after: WorkId?, on machine: String) throws -> WorkReview {
         if let reviewRead { return try reviewRead(work, after, machine) }
         return try Self.reviewWindow()
     }

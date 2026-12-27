@@ -28,8 +28,8 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.workShow(work: work.rawValue))
     }
 
-    func workReview(_ work: WorkId, limit: Int?, after: WorkId?, on machine: String?) async throws -> WorkReview {
-        try await read(.workReview(work: work, limit: limit, after: after, machine: machine))
+    func workReview(_ work: WorkId, after: WorkId?, on machine: String) async throws -> WorkReview {
+        try await read(.workReview(work: work, limit: nil, after: after, machine: machine))
     }
 
     func workProof(_ work: WorkId, on machine: String?) async throws -> WorkProof {

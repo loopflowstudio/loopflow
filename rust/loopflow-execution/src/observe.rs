@@ -273,7 +273,9 @@ impl Fact {
 
     fn observe(&self) -> Answer {
         match self {
-            Self::ScratchPages(path) => Answer::ScratchPages(retained(scan_pages(path))),
+            Self::ScratchPages(path) => {
+                Answer::ScratchPages(retained(crate::git::scratch::compiled_pages(path)))
+            }
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
             }
@@ -1362,25 +1364,6 @@ fn read(fact: Fact) -> Answer {
 
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
-}
-
-fn scan_pages(root: &Path) -> io::Result<Vec<(String, i64)>> {
-    use crate::git::scratch;
-
-    let (paths, _) = scratch::paths(root)?;
-    let mut pages = Vec::new();
-    for path in paths
-        .into_iter()
-        .filter(|path| scratch::is_compiled_page(Path::new(path)))
-    {
-        match std::fs::symlink_metadata(root.join(&path)) {
-            Ok(meta) if meta.is_file() => pages.push((path, meta.mtime())),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(pages)
 }
 
 pub(crate) fn scratch_pages(path: &Path) -> io::Result<Vec<(String, i64)>> {

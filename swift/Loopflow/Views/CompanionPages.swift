@@ -7,7 +7,6 @@ public struct CompanionPages<Content: View>: View {
     private let query: RegistryQuery
     private let address: WorkspaceAddress
     private let checkpoints: [Checkpoint]
-    private let offline: String?
     @Binding private var requested: String?
     private let message: (any Error) -> String
     private let content: (String, String) -> Content
@@ -15,13 +14,12 @@ public struct CompanionPages<Content: View>: View {
     @State private var attempt = 0
 
     public init(query: RegistryQuery, address: WorkspaceAddress, checkpoints: [Checkpoint],
-                requested: Binding<String?>, offline: String? = nil,
+                requested: Binding<String?>,
                 message: @escaping (any Error) -> String = { $0.localizedDescription },
                 @ViewBuilder content: @escaping (_ path: String, _ html: String) -> Content) {
         self.query = query
         self.address = address
         self.checkpoints = checkpoints
-        self.offline = offline
         _requested = requested
         self.message = message
         self.content = content
@@ -37,25 +35,21 @@ public struct CompanionPages<Content: View>: View {
                 }
             } else if let path = paths.first {
                 let title = (path as NSString).lastPathComponent
-                let choices = ForEach(paths, id: \.self) { item in
-                    Button(item) { requested = item }
-                }
                 Menu(title) {
-                    choices
+                    ForEach(paths, id: \.self) { item in
+                        Button(item) { requested = item }
+                    }
                     Button("Refresh") { attempt += 1 }
                 }
                 .frame(minHeight: HitTarget.touch)
                 .padding(.horizontal, Spacing.md)
-                PageReader(query: query, address: address, path: path, message: message, content: content,
-                           attempt: $attempt, listFailure: offline ?? discovery.failure)
+                PageReader(query: query, address: address, path: path, attempt: $attempt,
+                           listFailure: discovery.failure, message: message, content: content)
                     .id(path)
             } else if let failure = discovery.failure {
                 StateView("Pages unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
             } else if discovery.isLoading { StateView("Finding pages…") }
             else { StateView("No compiled pages") { Button("Refresh") { attempt += 1 } } }
-        }
-        .onChange(of: offline) { _, reason in
-            if reason == nil { attempt += 1 }
         }
         .task(id: attempt) {
             do {
@@ -83,10 +77,9 @@ public struct PageReader<Content: View>: View {
     @Binding var attempt: Int
     let listFailure: String?
 
-    public init(query: RegistryQuery, address: WorkspaceAddress, path: String,
-                message: @escaping (any Error) -> String = { $0.localizedDescription },
-                @ViewBuilder content: @escaping (String, String) -> Content,
-                attempt: Binding<Int>, listFailure: String?) {
+    public init(query: RegistryQuery, address: WorkspaceAddress, path: String, attempt: Binding<Int>,
+                listFailure: String? = nil, message: @escaping (any Error) -> String = { $0.localizedDescription },
+                @ViewBuilder content: @escaping (String, String) -> Content) {
         self.query = query
         self.address = address
         self.path = path

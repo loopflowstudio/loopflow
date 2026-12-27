@@ -35,7 +35,9 @@ public struct ReviewLanding: Identifiable, Sendable {
 
     public var id: WorkId { row.workId }
     public var target: ViewAddress.Target { .landed(work: id) }
-    public var time: String? {
+    var metadata: [String] { ["#\(row.number)", time, parent].compactMap { $0 } }
+
+    private var time: String? {
         guard row.landedAt.rawValue > 0 else { return nil }
         let date = row.landedAt.date
         return Calendar.current.isDateInToday(date)
@@ -80,12 +82,13 @@ public struct ReviewList: View {
                     SectionHeading("Review pages").padding(Spacing.sm)
                     ForEach(pages) { page in
                         let machine = machineName(page.address.machine)
-                        SidebarRow(title: (page.path as NSString).lastPathComponent,
+                        let filename = (page.path as NSString).lastPathComponent
+                        SidebarRow(title: filename,
                                    subtitle: MetaLine.plainText([page.title, machine, page.branch]),
                                    selected: page.id == selected, action: { select(page.id) }, trailing: {
                             if page.waiting { StatusDot(.filled(.warning)).accessibilityLabel("Waiting") }
                         })
-                        .accessibilityLabel((page.path as NSString).lastPathComponent)
+                        .accessibilityLabel(filename)
                         .accessibilityValue(MetaLine.plainText([page.waiting ? "Waiting" : nil, page.title, machine, page.branch]))
                         .help(MetaLine.plainText([machine, page.branch, page.path]))
                     }
@@ -93,7 +96,7 @@ public struct ReviewList: View {
                 if !landed.isEmpty {
                     SectionHeading("Landed").padding(Spacing.sm)
                     ForEach(landed) { item in
-                        let facts = MetaLine.plainText(["#\(item.row.number)", item.time, item.parent])
+                        let facts = MetaLine.plainText(item.metadata)
                         SidebarRow(title: item.row.title, subtitle: facts,
                                    selected: item.target == selected, action: { select(item.target) })
                             .accessibilityLabel(item.row.title)

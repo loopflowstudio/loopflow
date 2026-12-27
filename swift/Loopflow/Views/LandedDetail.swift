@@ -115,8 +115,7 @@ public struct LandedDetail: View {
     }
 
     private var header: some View {
-        let facts = ["#\(item.row.number)", item.time, item.parent].compactMap { $0 }
-        let metadata = MetaLine(facts.map { .init($0) })
+        let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: item.row.title).font(Typography.textStrong)
             if let url = URL(string: item.row.url), Self.isWebURL(url) {

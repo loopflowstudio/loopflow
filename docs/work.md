@@ -306,60 +306,6 @@ channel, keeping `usage` (`input_tokens` including cache reads and cache writes,
 or its descendants recorded a cost, cost stays omitted (`null` in JSON), never
 `$0.00`.
 
-### Review pages and landed work
-
-```bash
-lf work review flow                            # pages in live Workspaces and merged PRs under flow
-lf work review flow --limit 20 --json          # structured pages, landed rows, cursor, and follow-ups
-lf --machine mini work review flow --json      # inspect mini's live scratch pages and local PR details
-```
-
-```json
-{
-  "pages": [
-    {
-      "work_id": "task_6e32be…",
-      "work_title": "Unify lf page and landed review",
-      "workspace_id": "ws_…",
-      "workspace_branch": "jack-heart/6e32be-unify-lf-page",
-      "path": ".lf/scratch/ship-review.html",
-      "modified_at": 1766774400
-    }
-  ],
-  "landed": [
-    {
-      "work_id": "task_…",
-      "repository_id": "repo_…",
-      "parent_id": "task_flow…",
-      "number": 2272,
-      "url": "https://github.com/loopflowstudio/loopflow/pull/2272",
-      "title": "Tighten checkpoint retry backoff",
-      "brief": "Keep retry backoff bounded across reconnects.",
-      "body": "## Summary\n…",
-      "merge_commit": "a1b2c3d4…",
-      "landed_at": 1766770680
-    }
-  ],
-  "landed_next": "task_…",
-  "follow_ups": []
-}
-```
-
-`lf work review <WORK>` works on a Task, area (Wave), or repository. On the
-answering Machine, `pages` scans `.lf/scratch/` in live Workspaces under
-`<WORK>` for compiled `.html` pages (excluding `.page.html` sources). `landed`
-returns every Work in the subtree whose synced PR merged—including PRs merged on
-other Machines—ordered by synced completion time, newest first, with undated
-Work last. A local merge time can refine `landed_at` without changing the page
-order. The list is capped by `--limit N` (default `50`, clamped
-`1..=200`) with `landed_next` set when older landings remain. Pass that Work ID
-to `--after` to read the next page. When the answering
-Machine did not run a landed PR locally, `body` and `merge_commit` are `null`
-while `number`, `url`, `title`, and `brief` still travel from the synced plan.
-`follow_ups` lists follow-up and revert Work filed against those landed items on
-the answering Machine. In Loopflow Desktop, **Companion → Review** (**⌥⌘5**)
-combines `work.review` across every live Machine ([Surfaces](surfaces.md#loopflow-desktop)).
-
 Planning reads query this Machine's local store, so they answer instantly and
 work offline. `lf machine state` and `lf ready` add live registered
 peers (bounded to 3 seconds per unreachable peer).
@@ -374,6 +320,30 @@ Inspect a stopped Run with `lf work show LOO-12` and `lf run show <run-id>`.
 Fix the cause, then run `lf run LOO-12` or `lf run <run-id>` to resume the
 frozen Flow at the stopped step. The Task keeps its
 Workspace, branch, and PR throughout.
+
+### Review pages and landed work
+
+```bash
+lf work review flow --limit 20 --json | jq '{landed: [.landed[].title], landed_next}'
+lf --machine mini work review flow
+```
+
+`lf work review <WORK>` covers the selected Task, Wave or repository and its
+descendants. The [JSON response](../tests/fixtures/dto/contract_work_review.json)
+combines synced landings with details from the answering Machine.
+
+- `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
+  newest first. Source files ending in `.page.html` stay out of the list.
+- `landed` lists Work whose synced PR merged, newest completion first and
+  undated Work last. Local PR data can refine `landed_at` without changing
+  the order. Without that data, `body` and `merge_commit` are null.
+- `landed_next` gives the Work ID to pass to `--after`, or null at the end.
+  `--limit` applies to landings only and defaults to 50, clamped to 1–200.
+- `follow_ups` lists follow-ups and reverts filed on this Machine for the
+  returned landings.
+
+[Loopflow Desktop](surfaces.md#loopflow-desktop) combines these responses
+across live Machines in **Companion → Review** (**⌥⌘5**).
 
 ## Adopt work already in progress
 

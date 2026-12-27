@@ -58,7 +58,7 @@ struct WorkReviewTests {
                 fields["pages"] = []
             }
             await transport.onReview { work, after, machine in
-                guard wave == work, let machine else { throw RegistryQueryError("Missing route") }
+                guard wave == work else { throw RegistryQueryError("Missing route") }
                 if after == cursor { return second }
                 return machine == local ? first : remote
             }
@@ -76,7 +76,7 @@ struct WorkReviewTests {
             #expect(item.mergeCommit == "abc")
             #expect(item.followUps == first.followUps)
             #expect(review.next == cursor)
-            review.append(await store.review(wave, after: review.next))
+            review.apply(await store.review(wave, after: cursor), after: cursor)
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
@@ -97,7 +97,7 @@ struct WorkReviewTests {
                 if machine == peer { throw RegistryQueryError("Unavailable") }
                 return first
             }
-            let partial = await store.review(repository, after: nil)
+            var partial = await store.review(repository, after: nil)
             #expect(partial.unavailableMachines == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
             #expect(partial.landed.map(\.row) == first.landed)
@@ -106,7 +106,9 @@ struct WorkReviewTests {
             try await awaitWorkChange { !store.isLive(local) }
             let failure = await store.review(repository, after: nil)
             #expect(!failure.hasAnswer)
-            #expect(Set(failure.unavailableMachines) == [peer, local])
+            partial.apply(failure, after: nil)
+            #expect(Set(partial.unavailableMachines) == [peer, local])
+            #expect(partial.landed.map(\.row) == first.landed)
         }
     }
 

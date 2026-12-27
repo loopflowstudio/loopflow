@@ -9,19 +9,17 @@ struct WorkReviewView: View {
     let target: ViewAddress.Target
     @State private var review = ReviewContents()
     @State private var loading = true
-    @State private var after: WorkId?
-    @State private var attempt = 0
+    @State private var request = Request()
     @State private var pageAttempt = 0
 
     private struct Request: Equatable {
-        let after: WorkId?
-        let attempt: Int
+        var after: WorkId?
+        var attempt = 0
     }
 
     var body: some View {
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let pointers = Set(store.projection.reviewCheckpoints(in: work).map(\.id))
-        let request = Request(after: after, attempt: attempt)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(store.machineName).formatted()
@@ -52,15 +50,11 @@ struct WorkReviewView: View {
         .onChange(of: reach) { reload() }
         .onChange(of: store.localMachineId) { reload() }
         .onChange(of: pointers) { reload() }
-        .task(id: request) {
+        .task(id: request) { [request] in
             loading = true
             let window = await store.review(work, after: request.after)
             guard !Task.isCancelled else { return }
-            if request.after != nil || !window.hasAnswer {
-                review.append(window)
-            } else {
-                review = window
-            }
+            review.apply(window, after: request.after)
             loading = false
         }
     }
@@ -72,7 +66,7 @@ struct WorkReviewView: View {
             if wide || selected == nil {
                 ReviewList(pages: review.pages, landed: review.landed, selected: selected,
                            machineName: store.machineName, select: select,
-                           earlier: review.next.map { id in { after = id } }, loading: loading)
+                           earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
             }
             if wide { Divider() }
@@ -96,11 +90,12 @@ struct WorkReviewView: View {
 
     private var count: Int { review.pages.count + review.landed.count }
 
-    private func showEarlier() { after = review.next }
+    private var showEarlier: (() -> Void)? {
+        review.next.map { cursor in { request.after = cursor } }
+    }
 
     private func reload() {
-        after = nil
-        attempt += 1
+        request = Request(attempt: request.attempt + 1)
         pageAttempt += 1
     }
 
@@ -109,8 +104,15 @@ struct WorkReviewView: View {
     }
 
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
-        if let page = review.pages.first(where: { $0.id == selected }) ?? linkedPage(selected) {
-            reader(page).id(page.id)
+        if case .page(let machine, let id, let path) = selected {
+            let files = id.map { WorkspaceAddress(workspace: $0, machine: machine) }
+            let workspace = files.flatMap { store.projection.workspace($0.place)?.value }
+            let listed = review.pages.first { $0.id == selected }
+            if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
+                reader(files, workspace: workspace, path: path, owner: owner).id(selected)
+            } else {
+                unavailable("This page is no longer available")
+            }
         } else if let item = review.landed.first(where: { $0.target == selected }) {
             LandedDetail(item: item, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
@@ -122,34 +124,27 @@ struct WorkReviewView: View {
                 store.revealChildren(of: submission.parent)
             })
             .id(item.id)
-        } else if case .landed = selected, review.next != nil {
+        } else if case .landed = selected, let showEarlier {
             StateView("This Work may be on an earlier page") {
                 Button("Show earlier", action: showEarlier).disabled(loading)
             }
         } else {
-            StateView(isPage ? "This page is no longer available" : "This Work is no longer available") {
-                Button("Back to Review") { select(.review) }
-            }
+            unavailable("This Work is no longer available")
         }
     }
 
-    // Chat and Workflow can point directly to a compiled file outside the
-    // discovery window. Only the addressed Workspace can supply its Work.
-    private func linkedPage(_ selected: ViewAddress.Target) -> ReviewPageItem? {
-        guard case .page(let machine, let id?, let path) = selected,
-              !TaskFileInventory.compiledPages([path]).isEmpty else { return nil }
-        let address = WorkspaceAddress(workspace: id, machine: machine)
-        guard let workspace = store.projection.workspace(address.place)?.value, workspace.endedAt == nil,
-              let owner = workspace.workId,
-              owner == work || store.projection.ancestors(of: owner).contains(where: { $0.id == work }) else { return nil }
-        return ReviewPageItem(address: address, path: path, work: owner,
-                              title: store.projection.title(for: .work(owner)), branch: workspace.branch,
-                              modified: nil, waiting: false)
+    private func unavailable(_ message: String) -> some View {
+        StateView(message) {
+            Button("Back to Review") { select(.review) }
+        }
     }
 
-    private var isPage: Bool {
-        if case .page = target { return true }
-        return false
+    // Direct links can name files outside the bounded scratch walk.
+    private func linkedOwner(_ workspace: Workspace?, path: String) -> WorkId? {
+        guard let workspace, workspace.endedAt == nil, let owner = workspace.workId,
+              !TaskFileInventory.compiledPages([path]).isEmpty,
+              owner == work || store.projection.ancestors(of: owner).contains(where: { $0.id == work }) else { return nil }
+        return owner
     }
 
     static func baseURL(machine: String, local: String?, directory: String, path: String) -> URL? {
@@ -157,16 +152,14 @@ struct WorkReviewView: View {
         return URL(fileURLWithPath: directory).appending(path: path)
     }
 
-    private func reader(_ page: ReviewPageItem) -> some View {
-        let files = page.address
-        let workspace = store.projection.workspace(files.place)?.value
+    private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String, owner: WorkId) -> some View {
         let query = deck.query
-        return PageReader(query: query, address: files, path: page.path, content: { path, html in
+        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: deck.reviewComments(for: page.work), path: path, localDirectoryOverride: {
+                ? TaskHTMLBridge(comments: deck.reviewComments(for: owner), path: path, localDirectoryOverride: {
                     if base != nil { return nil }
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
@@ -174,6 +167,6 @@ struct WorkReviewView: View {
             TaskHTMLView(html: html, baseURL: base, bridge: bridge) { url in
                 store.openDeepLink(url, using: query)
             }
-        }, attempt: $pageAttempt, listFailure: nil)
+        }
     }
 }

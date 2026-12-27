@@ -79,7 +79,7 @@ struct WorkDetailView: View {
                         WorkReviewView(store: store, work: id, deck: deck, target: companion.target)
                             .id(id)
                     } else { StateView("Review requires a bound Work") }
-                case .files, .file: checkoutMode
+                case .files, .file: filesMode
                 }
             }
             .simultaneousGesture(TapGesture().onEnded {
@@ -118,7 +118,7 @@ struct WorkDetailView: View {
         }
     }
 
-    @ViewBuilder private var checkoutMode: some View {
+    @ViewBuilder private var filesMode: some View {
         let choices = store.projection.checkouts(for: selection)
         let chosen = companion.resolve(choices)
         let work = store.projection.workID(for: selection)

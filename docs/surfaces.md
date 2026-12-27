@@ -384,37 +384,24 @@ beside your conversation.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
-  - **Review (⌥⌘5)** brings compiled review pages and landed PRs together for
-    the selected Work and its entire subtree across every reporting Machine.
-    On a Task, it lists that Task's compiled pages and its own merged PR; on a
-    Wave, every live child Workspace's pages above every landed Work under the
-    Wave, right beside the Wave's Chat (**⇧⌘↩** zooms Review to the full
-    canvas); on a Repository, every Wave's pages and landed Work. **Review
-    pages** lists compiled `.html` pages from `.lf/scratch` newest first
-    (source fragments ending in `.page.html` stay out of the list; a filled
-    amber dot marks a page linked from an unanswered checkpoint). **Landed**
-    lists merged Work across Machines in order of completion, newest first.
-    **Show earlier** loads older landings. Opening a row only changes the
-    selection. At `720 pt` or wider, the list sits beside the detail. In a
-    narrower pane, use **‹ All N** to return to the list.
-    - Selecting a **page** opens the interactive `lf page` offline in place,
-      routing comments, choices, and confirmed action buttons to that Task's
-      conversation.
-    - Selecting a **landed** item shows the Work title, PR link, time and
-      parent. Review shows the PR summary and **Proof-of-work receipts** from
-      the Machine that supplied it. If the summary is unavailable, Review
-      shows the Work's brief and checks the local Machine for receipts.
-      Links below the summary show **Follow-up filed**, **Revert opened**
-      or **Reverted by #N**. **File follow-up**
-      opens a note field and files a new Work under the landed Work's parent
-      (falling back to the repository). **Revert…** expands an inline
-      confirmation explaining that a revert PR goes through normal checks,
-      takes an optional reason, and starts a new Work carrying the PR URL and
-      merge commit when known. Follow-up and revert links stay on the Machine
-      where they were filed.
-    - If a Machine cannot answer, **Review unavailable on `<name>`** appears
-      above the list with **Retry**. Other Machines can still show synced
-      landings, but some pages and PR details may be missing.
+  - **Review (⌥⌘5)** shows [pages and landed Work](work.md#review-pages-and-landed-work)
+    for the selected Task, Wave or repository and its descendants across
+    reporting Machines. Press **⇧⌘↩** to zoom. At 720 pt or wider the list
+    stays beside the detail. In a narrower pane, use **‹ All N** to go back.
+    - **Review pages** lists compiled HTML from `.lf/scratch` newest first.
+      An amber dot marks an unanswered checkpoint. Pages open offline.
+      Comments, choices and confirmed actions go to the page’s Task.
+    - **Landed** lists merged PRs newest first. **Show earlier** loads older
+      landings. Select a PR to read its summary and verification receipts
+      from the Machine that supplied it. If the summary is missing, Review
+      shows the Work’s brief and checks the local Machine for receipts.
+    - **File follow-up** files your note under the same parent or, if absent,
+      the repository. **Revert…** asks for confirmation and an optional
+      reason, then starts a Run to open a revert PR for review. Links to
+      both kinds of Work stay on the filing Machine. A merged revert shows
+      **Reverted by #N**.
+    - If a Machine cannot answer, use **Retry** above the list. Other
+      Machines can still show synced landings.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
   Workspace, even when unbound. If several are available, choose one when
   prompted or switch using the Machine and branch in the Shell header.

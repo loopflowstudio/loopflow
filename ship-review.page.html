@@ -1,0 +1,172 @@
+<h1>Ship review: Rex live tab naming and scope-aware overviews</h1>
+
+<p><strong>Branch:</strong> <code>e04dd029e</code> against base <code>ff0c3332d</code> · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2283">#2283</a> · <strong>Verdict:</strong> <code>advance</code>.</p>
+<p><code>concept-review</code> (<code>.lf/scratch/concept-review.html</code>) passed with one fix-before-ship item (rejecting unsupported hosts on <code>--explain</code>) and a nested-Wave doc sentence; both landed in <code>0b78f9abe</code>, so no additional code edits were needed here. Fast CI checks (<code>architecture-check</code>, <code>rust-lint</code>, <code>migration-check</code>, <code>python-test</code>, <code>website-test</code>, <code>e2e-smoke</code>) passed; <code>rust-build</code>, <code>task-installation</code>, and <code>macos/*</code> are still running on PR #2283.</p>
+
+<h2>What changes for the person</h2>
+
+<h3>1. Scope-aware native overviews (<code>--scope</code> and <code>--workspace</code>)</h3>
+<p><code>lf open --host rex --scope &lt;all|repo|repo/wave&gt;</code> works from any directory and opens one named Rex session (or cmux group / Herdr workspace) expanded exactly one level down. <code>lf open [TARGET] --workspace</code> now runs the same expansion instead of dumping every started leaf Task across a repository or fanning out over SSH to peer Machines.</p>
+
+<table>
+  <tr><th>Scope</th><th>Container name</th><th>Tabs opened (all on the calling Machine)</th></tr>
+  <tr><td><code>all</code></td><td><code>all</code></td><td>One tab per active registered repository on disk; missing paths land in <code>unknown</code>.</td></tr>
+  <tr><td><code>&lt;repo&gt;</code> or <code>--workspace</code></td><td><code>&lt;repo&gt;</code></td><td>Repository conversation, open top-level Waves, and started unfinished Tasks outside any Wave.</td></tr>
+  <tr><td><code>&lt;repo&gt;/&lt;wave&gt;</code> or <code>&lt;wave&gt; --workspace</code></td><td><code>&lt;repo&gt;/&lt;wave&gt;</code></td><td>Wave conversation and its started unfinished Tasks (including nested Waves and remotely claimed Tasks).</td></tr>
+</table>
+
+<p>Try a dry run against your live store without opening a window:</p>
+<pre><code>lf open --scope loopflow/flow --host rex --explain</code></pre>
+<p>Observed output on this checkout's store (<code>target/debug/lf</code>, 13 tabs for <code>loopflow/flow</code>; unsupported hosts fail fast):</p>
+<pre><code>$ target/debug/lf open --scope loopflow/flow --host rex --explain
+flow  lf open loopflow://loopflow/wave/flow
+Generate builtin lf page theme.css from scripts/theme_catalogue.py and retire drifted cream copy · c9676b  lf open loopflow://loopflow/task/c9676b
+Restore visual differentiation between Repositories, Waves, and Runs in Desktop left pane · d5c4cd  lf open loopflow://loopflow/task/d5c4cd
+Add HostNames::Rex live tab naming and scope-aware lf open --host rex · dce167  lf open loopflow://loopflow/task/dce167
+... (9 more started Tasks in flow)
+
+$ target/debug/lf open --scope all --host tmux --explain
+Error: tmux does not support workspaces</code></pre>
+
+<p><strong>Upgrade order:</strong> the retired hidden <code>--local-workspace</code> peer request means the calling Machine should upgrade first; an older caller fanning out to an upgraded peer gets a failed receipt naming that peer (documented in <code>release/unreleased/scope-overviews.md</code>).</p>
+
+<h3>2. Live Rex tab naming (and shared Run standing across hosts)</h3>
+<p>Interactive Sessions in Rex, cmux, and tmux now keep their tab/window titles current with Session title, availability, and Run standing—sourced from the same <code>WorkExecutionStatus</code> the Work list and Desktop display:</p>
+<pre><code>LOO-12 Add tab naming · Working · Implement
+LOO-12 Add tab naming · Available · Waiting · After-explore
+LOO-12 Add tab naming · Stopped · Gate
+loopflow/platform
+loopflow · Available
+Resume repair</code></pre>
+<p>Inside Rex, <code>HostNames::Rex</code> labels only its own window over the local Unix socket, never renames the enclosing Rex session, skips detached blocks, and follows a block if its window transfers to another Rex session. Headless runs (<code>lf -b</code>, Flow workers) never rename the caller's tab.</p>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="scope" title="OpenScope overview" kicker="open/workspace.rs" diff="changed">Parses --scope and --workspace into one expansion and opens local tabs in one container.</lf-node>
+      <lf-node key="rex-host" title="HostNames::Rex &amp; RexBlock" kicker="terminal_title.rs · terminal_host.rs" diff="added">Resolves the block's current session and window per rename over the local Rex Unix socket.</lf-node>
+      <lf-node key="storage" title="Scope SQL &amp; registry" kicker="selections.rs · repositories.rs" diff="changed">Lists active repos and started Tasks (including remote claims) scoped to a Wave or outside Waves.</lf-node>
+      <lf-node key="status" title="Shared standing &amp; revisions" kicker="machine_state.rs · revisions.rs" diff="changed">Projects WorkExecutionStatus + step name and wakes title sweeps on the runs revision domain.</lf-node>
+      <lf-tier label="Present">scope rex-host</lf-tier>
+      <lf-tier label="Project">storage status</lf-tier>
+      <lf-edge from="scope" to="storage" diff="changed"/>
+      <lf-edge from="rex-host" to="status" diff="added"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:scope">
+      <h3><code>OpenScope</code> unifies <code>--scope</code> and <code>--workspace</code></h3>
+      <p>Both spellings resolve to <code>OpenScope::{All, Area(Box&lt;Resolved&gt;)}</code>, validate host support before previewing, and build one tab list. Tasks owned on another Machine open as local tabs running <code>lf --work &lt;id&gt; open --here</code> instead of SSHing to the peer.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/open/workspace.rs" lines="370-430">
+        <lf-note line="407">Unsupported hosts (--host tmux, --host terminal) are rejected before the --explain preview returns; automatic routing from a plain terminal can still preview.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:rex-host">
+      <h3><code>RexBlock</code> follows the block without caching <code>REX_SESSION</code></h3>
+      <p>Native Rex windows omit <code>REX_SESSION</code> and windows can transfer between sessions. Each rename resolves the block via <code>target.resolve</code>, verifies <code>placement == "placed"</code> via <code>session.list_blocks</code>, and calls <code>session.set_window_label</code> (control-stripped, capped at 128 chars). <code>HostRename::Workspace</code> is a no-op so the Rex session label stays intact.</p>
+      <lf-diff path="rust/loopflow-execution/src/terminal_host.rs" lines="227-292">
+        <lf-note line="239">RexBlock routes through rex_endpoint(), enforcing unix:// transport and principal.transport == "unix".</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/terminal_title.rs" lines="75-115">
+        <lf-note line="93">Detached blocks (placement != "placed" or missing window_id) skip renaming without touching another window.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:storage">
+      <h3>Storage filters Wave vs wave-less and counts remote claims as started</h3>
+      <p><code>SqliteStore::open_workspace_tasks</code> now takes <code>Option&lt;&amp;WorkId&gt;</code> (unified named Work and legacy Waves share one query). When <code>None</code>, it selects only wave-less Tasks via <code>nearest_area('t.id') IS NULL</code> and keeps remotely claimed Tasks using <code>TaskSection::Working</code>.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/selections.rs" lines="27-95">
+        <lf-note line="80">Remote claims count as Working even without local execution rows, so remote-owned Tasks appear in the overview.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:status">
+      <h3>Tab standing shares <code>project_execution</code> and wakes on <code>runs</code></h3>
+      <p><code>machine_state::title_standing</code> runs the Work list's own <code>project_execution</code> without loading the conversation inventory and returns the step name alongside <code>WorkExecutionStatus</code>. <code>StoreRevisions.runs</code> (and <code>TitleRevisions.runs</code>) wakes title readers when primary Runs move without bumping <code>planning</code> or <code>graphs</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="344-370">
+        <lf-note line="346">One status projection feeds Work list, Desktop, and terminal titles—no second Run-state vocabulary.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/terminal_title.rs" lines="970-1010">
+        <lf-note line="990">Idle is silent; Working, Waiting, and Stopped join with the active step or breakpoint name.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Contracts future work builds on</h3>
+<table>
+  <tr><th>Surface</th><th>Contract</th></tr>
+  <tr><td>Database &amp; wire DTOs</td><td>Zero SQLite migrations and zero wire DTO schema changes.</td></tr>
+  <tr><td><code>SqliteStore::active_repository_paths</code></td><td>New storage <code>pub fn</code> reading <code>repository_plans WHERE selected=1 AND removed_at IS NULL</code>.</td></tr>
+  <tr><td><code>StoreRevisions.runs</code></td><td>New domain field on <code>StoreRevisions</code> / <code>TitleRevisions</code> tracking the existing <code>runs</code> revision triggers.</td></tr>
+  <tr><td><code>terminal_host::rex_call</code></td><td>Shared local IPC wrapper (<code>--autostart=false</code>, caller timeout, argv array) used by both <code>open/rex.rs</code> and <code>HostNames::Rex</code>.</td></tr>
+  <tr><td><code>OpenArgs.scope</code></td><td>CLI flag <code>--scope &lt;all|repo|repo/wave&gt;</code>; rejects positional targets, <code>--work</code>/<code>--task</code>/<code>--wave</code>, <code>--session</code>, <code>--machine</code>, and other open modes.</td></tr>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>One overview behind both flags:</strong> <code>--workspace</code> was collapsed into <code>OpenScope</code> (deleting <code>remote_open</code> and <code>--local-workspace</code>) rather than keeping two different expansions side by side.</li>
+  <li><strong>Fresh container per launch:</strong> <code>--scope</code> always creates a new named Rex session rather than reconciling existing sessions by label, keeping Loopflow free of host layout state and never mutating hand-arranged sessions.</li>
+  <li><strong>No cached <code>(session, window)</code> in <code>HostNames::Rex</code>:</strong> resolving the block per rename costs 3 local Unix IPCs only when the rendered title changes (throttled ≥ 500 ms and gated on <code>TitleRevisions</code> + <code>next_deadline</code>), eliminating cache invalidation and retry paths.</li>
+  <li><strong>Security:</strong> <code>RexBlock::current()</code> enforces local <code>unix://</code> transport (<code>principal.transport == "unix"</code>) via <code>rex_endpoint()</code>, passes argv arrays with <code>--autostart=false</code>, and strips control characters capped at 128 chars. No secrets, auth, credential forwarding, telemetry, or release/install code changed; <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Two spellings of one overview (--scope vs --workspace)" recommendation="File Task">
+  <p><code>lf open --scope loopflow/flow --link</code> prints <code>lf open --workspace loopflow://loopflow/wave/flow</code>, which already works from any directory—so <code>all</code> is the only value <code>--scope</code> alone expresses, while <code>--workspace</code> overloads the Workspace noun (a checkout on one Machine). Retiring <code>--workspace</code> touches docs, Desktop's caller, error text, and needs a deprecation release.</p>
+  <p><strong>1a.</strong> File a Task to deprecate and retire <code>--workspace</code> in favor of <code>--scope</code>. <strong>1b.</strong> Keep both spellings (<code>--scope</code> from anywhere, <code>--workspace</code> relative to the current checkout or target).</p>
+  <button data-lf='{"kind":"work.create","title":"Deprecate and retire lf open --workspace in favor of --scope"}'>File deprecation Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Two answers to which Rex session holds a block (RexBlock vs RexLocation)" recommendation="File Task">
+  <p>Live titles resolve the block's session from Rex on each rename, while <code>RexLocation::current()</code> still prefers the inherited <code>REX_SESSION</code> env var. After moving a window between Rex sessions, the tab title follows it, but <code>lf open --tab</code> still opens a sibling tab in the old session. Pre-existing before this branch (~40 lines).</p>
+  <lf-file path="rust/loopflow-execution/src/terminal_host.rs" lines="275-292"></lf-file>
+  <p><strong>2a.</strong> File a Task so <code>RexLocation::current()</code> resolves the live session from the block. <strong>2b.</strong> Drop.</p>
+  <button data-lf='{"kind":"work.create","title":"Resolve RexLocation session from RexBlock so moved windows place tabs in their current session"}'>File RexLocation Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Initial tab label flicker and remote-Machine tab labels" recommendation="Drop">
+  <p>Scope tabs are created as <code>&lt;title&gt; · &lt;id&gt;</code> (often &gt;100 chars with the ID at the end), then relabeled by the local Session to <code>&lt;id&gt; &lt;purpose&gt; · &lt;state&gt;</code> on attach. For a Task owned by another Machine, <code>HostNames::Rex</code> reads the local store and does not relabel the remote Session's window—only the remote Session's OSC 0 arrives—so the long initial label may stick if Rex prefers explicit window labels over OSC.</p>
+  <p><strong>3a.</strong> File a Task to seed scope tabs with the short ID-first label and verify remote-tab OSC behavior in live Rex. <strong>3b.</strong> Drop for now and revisit after living with Rex overviews.</p>
+  <button data-lf='{"kind":"work.create","title":"Seed scope overview tabs with short ID-first labels and verify remote-Machine Rex titles"}'>File tab-label Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Container name travels inside route.reason on --explain --json" recommendation="Drop">
+  <p><code>--explain --json</code> encodes the container name at the end of prose (<code>"Rex was requested in loopflow/flow"</code>), while launch receipts have a typed <code>container</code> field. Adding <code>container</code> to <code>WorkLink</code> requires a DTO fixture under <code>tests/fixtures/dto/</code> and a Swift mirror.</p>
+  <p><strong>4a.</strong> Drop unless Desktop or a JSON caller needs structured container previews. <strong>4b.</strong> File a Task to add <code>container</code> to the link wire DTO and Swift mirror.</p>
+</lf-component>
+
+<h3>Dropped without cards</h3>
+<ul>
+  <li><strong>Shared Wave address parser</strong> (<code>--scope repo/parent/child</code> vs <code>parent/child --workspace</code> vs <code>loopflow://</code>): the repository-first rule is documented in <code>docs/workspaces.md</code>; a shared parser adds indirection without a user problem.</li>
+  <li><strong><code>&lt;repo&gt;/</code> prefix on Wave tab titles:</strong> kept so standalone Wave tabs stay unambiguous across repositories; a one-line change if tabs feel crowded.</li>
+  <li><strong>Two <code>lf</code> Sessions split inside one Rex window:</strong> they rename the shared window label in turn, matching tmux pane behavior.</li>
+  <li><strong>Separating failed vs held inside <code>Stopped</code> titles:</strong> kept aligned with <code>WorkExecutionStatus</code>; if needed later, surface <code>WorkExecution.failed</code> across every UI at once.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. --scope vs --workspace">
+  <p>Should we retire <code>--workspace</code> in a follow-up Task, or keep both overview spellings?</p>
+  <button data-value="1a">1a. File deprecation Task for --workspace</button>
+  <button data-value="1b">1b. Keep both spellings</button>
+</div>
+<div data-choice="q2" data-label="2. RexLocation after window transfer">
+  <p>Should we file a Task so <code>RexLocation::current()</code> resolves the session from the block like live titles do?</p>
+  <button data-value="2a">2a. File RexLocation follow-up Task</button>
+  <button data-value="2b">2b. Drop</button>
+</div>
+<div data-choice="q3" data-label="3. Initial tab labels &amp; remote-Machine tabs">
+  <p>Want a follow-up for short ID-first initial tab labels and verifying remote-Machine OSC titles in Rex?</p>
+  <button data-value="3a">3a. File follow-up Task</button>
+  <button data-value="3b">3b. Drop and test in Rex first</button>
+</div>
+<div data-choice="q4" data-label="4. Typed container field on --explain --json">
+  <p>Keep <code>container</code> out of the <code>WorkLink</code> wire DTO unless Desktop needs it?</p>
+  <button data-value="4a">4a. Drop for now</button>
+  <button data-value="4b">4b. File wire DTO Task</button>
+</div>

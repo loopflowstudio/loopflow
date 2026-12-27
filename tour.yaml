@@ -1,11 +1,16 @@
 at: e04dd029ed4fe1626c4a64ffaaa448c59c9a3faa
 first:
   - path: docs/workspaces.md
-    why: user-facing behavior of scope overviews
+    why: user-facing behavior of scope overviews and live tab titles
+  - path: release/unreleased/scope-overviews.md
+    why: breaking --workspace change and peer upgrade order
   - path: rust/loopflow/src/lf/commands/open/workspace.rs
-    why: overview expansion shared by --scope and --workspace
+    why: OpenScope overview expansion shared by --scope and --workspace
+  - path: rust/loopflow-storage/src/sqlite/selections.rs
+    why: Wave and wave-less started Task query, including remote claims
+  - path: rust/loopflow-execution/src/terminal_host.rs
+    why: shared rex_call wrapper and RexBlock session resolution
   - path: rust/loopflow-execution/src/terminal_title.rs
-    why: live Rex tab naming
-hide:
-  - path: release/unreleased/
-    why: release note stub
+    why: live Rex window labeling and shared Run standing titles
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: title_standing projection over the shared Work execution status

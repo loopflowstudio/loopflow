@@ -447,6 +447,20 @@ fn same_named_repositories_need_a_qualifier_and_change_nothing() {
             .unwrap(),
         ));
     }
+    let scope = lf(
+        home.path(),
+        elsewhere.path(),
+        None,
+        &["open", "--scope", "same", "--link"],
+    );
+    assert!(!scope.status.success());
+    let message = String::from_utf8_lossy(&scope.stderr);
+    for (path, _) in &ids {
+        assert!(
+            message.contains(&format!("lf --cwd {} open --workspace", path.display())),
+            "{message}"
+        );
+    }
     let ambiguous = lf(
         home.path(),
         elsewhere.path(),
@@ -568,8 +582,6 @@ fn opening_an_unplaced_task_places_it_and_starts_its_conversation() {
     );
 }
 
-/// `--workspace` from a Task opens its repository's overview, which shows the
-/// Task even before it starts, and places nothing.
 /// A Task is one conversation: `--workspace` names the overview to open instead
 /// and creates nothing.
 #[test]
@@ -1400,41 +1412,181 @@ fn rex_reply(bin: &Path, method: &str, reply: Value) {
 }
 
 #[test]
-fn workspace_receipt_links_the_task_opened_in_rex() {
+fn scope_preview_rejects_unsupported_hosts() {
+    let home = tempfile::tempdir().unwrap();
+    for host in ["tmux", "terminal"] {
+        let result = lf(
+            home.path(),
+            home.path(),
+            None,
+            &["open", "--scope", "all", "--host", host, "--explain"],
+        );
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && message.contains("does not support workspaces"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn scope_rex_expands_one_level_and_matches_workspace() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let bin = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     let registered = register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     rex_peer(bin.path());
-    let url = format!("loopflow://{}", folder(repo.path()));
-    let report = json(&lf(
+    let name = folder(repo.path());
+    let wave = format!("{name}/task-pr-tests");
+    let preview = json(&lf(
         home.path(),
-        repo.path(),
-        Some(bin.path()),
+        home.path(),
+        None,
         &[
             "open",
-            "--workspace",
-            &url,
             "--host",
             "rex",
-            "--no-focus",
+            "--scope",
+            &wave,
+            "--explain",
             "--json",
         ],
     ));
-    let receipt = &report["receipts"][0];
+    assert_eq!(preview[0]["label"], "task-pr-tests");
+    assert!(preview[0]["route"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains(&wave));
+    assert_eq!(preview[1]["target"]["task_id"], registered.task.id.as_str());
+    let link = json(&lf(
+        home.path(),
+        home.path(),
+        None,
+        &["open", "--scope", &wave, "--link", "--json"],
+    ));
     assert_eq!(
-        receipt["label"],
-        format!("INF-123 · {}", registered.task.title)
+        link[0]["fallback_argv"],
+        serde_json::json!([
+            "lf",
+            "open",
+            "--workspace",
+            format!("loopflow://{name}/wave/task-pr-tests")
+        ])
     );
-    assert_eq!(receipt["url"], format!("{url}/task/INF-123"));
+    assert_eq!(sessions(home.path()), 0);
+    let launch = |cwd: &Path, selection: &[&str]| {
+        let mut args = vec!["open", "--host", "rex", "--no-focus", "--json"];
+        args.extend_from_slice(selection);
+        json(&lf(home.path(), cwd, Some(bin.path()), &args))
+    };
+    let all = launch(home.path(), &["--scope", "all"]);
+    assert_eq!(all["receipts"].as_array().unwrap().len(), 1);
+    assert_eq!(all["receipts"][0]["label"], name);
+    let root = launch(home.path(), &["--scope", &name]);
+    assert_eq!(root["receipts"].as_array().unwrap().len(), 2, "{root}");
+    assert_eq!(root["receipts"][1]["label"], "task-pr-tests");
+    assert_eq!(
+        root,
+        launch(repo.path(), &["--workspace", &format!("loopflow://{name}")])
+    );
+    let report = launch(home.path(), &["--scope", &wave]);
+    assert_eq!(
+        report,
+        launch(repo.path(), &["task-pr-tests", "--workspace"])
+    );
+    assert_eq!(report["receipts"].as_array().unwrap().len(), 2);
+    let receipt = &report["receipts"][1];
+    assert_eq!(receipt["label"], preview[1]["label"]);
+    assert_eq!(receipt["url"], format!("loopflow://{name}/task/INF-123"));
     assert_eq!(receipt["container"], "session:fixture");
     assert_eq!(receipt["destination"], "window:fixture");
+    let calls = |method: &str| {
+        std::fs::read_to_string(bin.path().join(format!("{method}.requests")))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let created = calls("session.create");
+    assert_eq!(created.len(), 5);
+    assert_eq!(created[0]["label"], "all");
+    assert_eq!(created[1]["label"], name);
+    assert_eq!(created[3]["label"], wave);
+    let windows = calls("session.new_window");
+    assert_eq!(windows.len(), 9);
+    assert!(windows
+        .iter()
+        .all(|window| window["focus"] == false && window["session_id"] == "session:fixture"));
+    assert!(!bin.path().join("session.focus.requests").exists());
+    assert!(windows[6].to_string().contains(registered.task.id.as_str()));
+    for bad in [
+        "unknown",
+        &format!("{name}/missing"),
+        &format!("{name}/INF-123"),
+    ] {
+        let result = lf(
+            home.path(),
+            home.path(),
+            None,
+            &["open", "--scope", bad, "--explain"],
+        );
+        assert!(!result.status.success(), "{bad}");
+    }
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let nested = loopflow_model::durable::TaskId::new();
+    db.execute("INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_title,created_at,planning_rank)
+         SELECT ?1,repository_id,id,'nested','Nested',1,0 FROM tasks WHERE short_name='task-pr-tests'",
+         [nested.as_str()]).unwrap();
+    db.execute(
+        "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+        [nested.as_str(), registered.task.id.as_str()],
+    )
+    .unwrap();
+    let child = launch(home.path(), &["--scope", &format!("{wave}/nested")]);
+    assert_eq!(child["receipts"][0]["label"], "task-pr-tests/nested");
+    assert_eq!(child["receipts"][1]["url"], receipt["url"]);
+    db.execute(
+        "UPDATE tasks SET parent_task_id=repository_id WHERE id=?1",
+        [registered.task.id.as_str()],
+    )
+    .unwrap();
+    let root = launch(home.path(), &["--scope", &name]);
+    assert_eq!(root["receipts"][2]["url"], receipt["url"], "{root}");
+    db.execute(
+        "DELETE FROM workspaces WHERE work_id=?1",
+        [registered.task.id.as_str()],
+    )
+    .unwrap();
+    assert_eq!(
+        launch(repo.path(), &["--workspace"]),
+        launch(home.path(), &["--scope", &name])
+    );
+    let missing = home.path().join("absent");
+    db.execute(
+        "INSERT INTO repository_plans(repo,id,selected) VALUES (?1,?2,1)",
+        rusqlite::params![
+            missing.display().to_string(),
+            loopflow_model::durable::RepositoryId::new().as_str()
+        ],
+    )
+    .unwrap();
+    let all = launch(home.path(), &["--scope", "all"]);
+    assert_eq!(all["receipts"].as_array().unwrap().len(), 1);
+    assert!(all["unknown"][0].as_str().unwrap().contains("absent"));
+    db.execute(
+        "UPDATE repository_plans SET removed_at=1 WHERE repo=?1",
+        [missing.display().to_string()],
+    )
+    .unwrap();
+    assert_eq!(
+        launch(home.path(), &["--scope", "all"])["unknown"],
+        serde_json::json!([])
+    );
 }
 
-/// Another Machine opens its own Tasks of the overview; nothing falls back here.
 #[test]
-fn a_remote_machine_opens_its_part_of_an_overview() {
+fn scope_remote_claim_opens_in_the_local_rex_session() {
     use loopflow_execution::durable::MachineId;
 
     let repo = TestRepo::new();
@@ -1448,7 +1600,7 @@ fn a_remote_machine_opens_its_part_of_an_overview() {
         .unwrap();
     loopflow_execution::store::ownership::claim_task(&store, &registered.task.id).unwrap();
     loopflow_execution::store::ownership::move_claim(&store, &registered.task.id, &peer).unwrap();
-    // Remote checkout state is not copied here; the peer decides eligibility.
+    // A remote claim counts as Working without local checkout state.
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
@@ -1457,47 +1609,34 @@ fn a_remote_machine_opens_its_part_of_an_overview() {
         )
         .unwrap();
     rex_peer(bin.path());
-    let url = format!("loopflow://{}", folder(repo.path()));
-    let receipt = serde_json::json!({"receipts":[{
-        "label":"INF-123 · Task","url":format!("{url}/task/INF-123"),"host":"rex",
-        "destination":"window:remote","container":"session:remote","status":"opening",
-        "reason":"Created","fallback_argv":[]}],"unknown":[]});
-    let requests = host(bin.path(), "ssh", &receipt.to_string(), 0);
-    let launch = lf(
+    let requests = host(bin.path(), "ssh", "", 1);
+    let wave = format!("{}/task-pr-tests", folder(repo.path()));
+    let report = json(&lf(
         home.path(),
-        repo.path(),
+        home.path(),
         Some(bin.path()),
         &[
             "open",
-            "--workspace",
-            &url,
+            "--scope",
+            &wave,
             "--host",
             "rex",
             "--server",
             "unix:///fixture/rex.sock",
+            "--no-focus",
             "--json",
         ],
-    );
-    assert!(
-        launch.status.success(),
-        "{}",
-        String::from_utf8_lossy(&launch.stderr)
-    );
-    let report: Value = serde_json::from_slice(&launch.stdout).unwrap();
+    ));
     assert_eq!(
-        report["receipts"][0]["destination"], "window:remote",
+        report["receipts"][1]["container"], "session:fixture",
         "{report}"
     );
-    let sent = std::fs::read_to_string(&requests).unwrap();
+    assert!(!requests.exists());
+    let windows = std::fs::read_to_string(bin.path().join("session.new_window.requests")).unwrap();
     assert!(
-        sent.contains("'--local-workspace'") && !sent.contains("'--work'"),
-        "{sent}"
+        windows.contains(registered.task.id.as_str()) && windows.contains("--here"),
+        "{windows}"
     );
-    assert!(
-        !bin.path().join("session.new_window.requests").exists(),
-        "no local fallback"
-    );
-    assert!(!bin.path().join("session.create.requests").exists());
 }
 
 #[test]
@@ -1730,6 +1869,101 @@ fn rex_unavailable_context_never_falls_through_to_desktop() {
     }
     assert!(!desktop.exists());
     assert_eq!(sessions(home.path()), 1);
+}
+
+#[test]
+#[ignore = "requires LOOPFLOW_TEST_REX and an isolated Rex server"]
+fn scope_live_rex_follows_a_task_checkpoint_without_renaming_the_session() {
+    use loopflow_execution::store::task_work::BreakpointArrival;
+    use loopflow_execution::task_graph::CapturedGraph;
+    use loopflow_storage::sqlite::task_work::SavedTaskGraphRecord;
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let repo = TestRepo::new();
+    let home = root.path().join("lf");
+    let bin = root.path().join("bin");
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&bin).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(bin.join("claude"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 2.1.302; exit; fi\necho ready\nread -r answer < /dev/tty\n").unwrap();
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(home.join("config.yaml"), "default_agent: claude\n").unwrap();
+    let _env = EnvGuard::with_lf_home(&[], &home);
+    let registered = register_task_without_pr(&home, repo.path(), "main", &repo.head_sha());
+    let _machine = loopflow_test_support::MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &home,
+        &format!("{}:/usr/bin:/bin", bin.display()),
+    );
+    let server = IsolatedRex::start(root.path(), &bin, Path::new(env!("CARGO_BIN_EXE_lf")));
+    let name = format!("{}/task-pr-tests", folder(repo.path()));
+    let report = json(&lf(
+        &home,
+        repo.path(),
+        Some(&bin),
+        &[
+            "open",
+            "--host",
+            "rex",
+            "--server",
+            &server.endpoint,
+            "--scope",
+            &name,
+            "--no-focus",
+            "--json",
+        ],
+    ));
+    let session = report["receipts"][0]["container"].as_str().unwrap();
+    let task = report["receipts"][1]["destination"].as_str().unwrap();
+    let wait_for = |expected: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let view = server.call("session.view", serde_json::json!({"session_id":session}));
+            assert_eq!(view["label"], name, "{view}");
+            let windows = view["windows"].as_array().unwrap();
+            assert_eq!(windows.len(), 2);
+            let window = windows.iter().find(|w| w["window_id"] == task).unwrap();
+            let label = window["label"].as_str().unwrap();
+            if label.starts_with("INF-123 ") && label.contains(expected) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                let screens = server
+                    .block_ids(session)
+                    .iter()
+                    .map(|id| server.screen(session, id))
+                    .collect::<Vec<_>>();
+                panic!("expected {expected}, saw {label}: {screens:?}");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait_for("INF-123");
+    let graph = CapturedGraph::load("feature", repo.path())
+        .unwrap()
+        .unwrap();
+    let arrival = BreakpointArrival {
+        graph_process: None,
+        position: None,
+        id: loopflow_model::id::LfProcessId::new(),
+        cursor: graph.find("after-explore").unwrap().cursor(),
+    };
+    registered
+        .store
+        .sqlite
+        .place_moved_task_graph(
+            &registered.task.id,
+            &SavedTaskGraphRecord {
+                graph: serde_json::to_string(&graph).unwrap(),
+                step: "after-explore".into(),
+                breakpoint: Some(serde_json::to_string(&arrival).unwrap()),
+                run_start: None,
+            },
+            None,
+        )
+        .unwrap();
+    wait_for("Waiting · After-explore");
 }
 
 /// Installed-host acceptance stays opt-in; CI and ordinary tests use bounded peers.

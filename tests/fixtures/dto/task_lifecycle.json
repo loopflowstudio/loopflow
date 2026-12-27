@@ -136,7 +136,8 @@
         "pull_request": {
           "number": 1,
           "url": "https://github.com/loopflowstudio/fixture/pull/1",
-          "phase": "merged"
+          "phase": "merged",
+          "merged_at": null
         },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
@@ -731,7 +732,8 @@
           "pull_request": {
             "number": 1,
             "url": "https://github.com/loopflowstudio/fixture/pull/1",
-            "phase": "merged"
+            "phase": "merged",
+            "merged_at": null
           },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
@@ -1119,7 +1121,8 @@
         "pull_request": {
           "number": 1,
           "url": "https://github.com/loopflowstudio/fixture/pull/1",
-          "phase": "merged"
+          "phase": "merged",
+          "merged_at": null
         },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
@@ -1682,7 +1685,8 @@
           "pull_request": {
             "number": 1,
             "url": "https://github.com/loopflowstudio/fixture/pull/1",
-            "phase": "merged"
+            "phase": "merged",
+            "merged_at": null
           },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
@@ -2070,7 +2074,8 @@
         "pull_request": {
           "number": 1,
           "url": "https://github.com/loopflowstudio/fixture/pull/1",
-          "phase": "merged"
+          "phase": "merged",
+          "merged_at": null
         },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
@@ -2641,7 +2646,8 @@
           "pull_request": {
             "number": 1,
             "url": "https://github.com/loopflowstudio/fixture/pull/1",
-            "phase": "merged"
+            "phase": "merged",
+            "merged_at": null
           },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",

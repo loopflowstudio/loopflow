@@ -376,7 +376,8 @@
           "pull_request": {
             "number": 899,
             "url": "https://github.com/loopflow/loopflow/pull/899",
-            "phase": "open"
+            "phase": "open",
+            "merged_at": null
           },
           "workspace": {
             "machine_id": "home_00000000000000000000000000000001",

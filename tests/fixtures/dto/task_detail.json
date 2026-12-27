@@ -167,7 +167,8 @@
   "pr": {
     "number": 1719,
     "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
-    "phase": "open"
+    "phase": "open",
+    "merged_at": null
   },
   "next": "lf run LOO-2",
   "runs_on": null,

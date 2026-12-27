@@ -9,7 +9,7 @@ receive `incompatible` until upgraded.
   Hub so `lf work review` and Desktop **Companion → Review** show them on every
   synced Machine.
 - `PublishedPullRequest` now carries a required-nullable `merged_at` timestamp
-  (Unix seconds when `phase` is `merged`, otherwise `null`). Clients decoding
+  (Unix seconds for a known merge time, otherwise `null`). Clients decoding
   `work.review` or planning rows must decode `merged_at`. Open and completed
   landings sort newest merge first across every Machine (falling back to
   completion time for completed Work without a synced merge time).

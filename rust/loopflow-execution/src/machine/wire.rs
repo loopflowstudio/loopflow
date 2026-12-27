@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 40 adds retained Review pages and on-demand landed PR reads.
-pub const REVISION: u32 = 40;
-pub const MIN_REVISION: u32 = 40;
+/// Revision 41 requires merged_at on published PR summaries.
+pub const REVISION: u32 = 41;
+pub const MIN_REVISION: u32 = 41;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

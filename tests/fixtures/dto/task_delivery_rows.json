@@ -33,7 +33,8 @@
       "pull_request": {
         "number": 123,
         "url": "https://github.com/loopflowstudio/loopflow/pull/123",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": null
       },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
@@ -324,7 +325,8 @@
       "pull_request": {
         "number": 123,
         "url": "https://github.com/loopflowstudio/loopflow/pull/123",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": null
       },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
@@ -615,7 +617,8 @@
       "pull_request": {
         "number": 123,
         "url": "https://github.com/loopflowstudio/loopflow/pull/123",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": null
       },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
@@ -1068,7 +1071,8 @@
       "pull_request": {
         "number": 123,
         "url": "https://github.com/loopflowstudio/loopflow/pull/123",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": null
       },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
@@ -1359,7 +1363,8 @@
       "pull_request": {
         "number": 123,
         "url": "https://github.com/loopflowstudio/loopflow/pull/123",
-        "phase": "merged"
+        "phase": "merged",
+        "merged_at": null
       },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",

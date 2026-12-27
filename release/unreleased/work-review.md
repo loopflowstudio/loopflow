@@ -1,7 +1,7 @@
 ### Update clients together for Review
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI and connected Machine servers
-together to protocol revision 40. Decode the required `pages` array on each
+together to protocol revision 41. Decode the required `pages` array on each
 landed row in `work.review`. Use `work.review.page` on the same Machine to read
 a retained page and `work.review.pr` to request a missing summary on demand.
 

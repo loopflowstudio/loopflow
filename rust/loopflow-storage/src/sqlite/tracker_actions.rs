@@ -13,7 +13,7 @@ use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WaveId, WorkId};
-use loopflow_model::plan::WorkValue;
+use loopflow_model::plan::{PublishedPullRequest, WorkValue};
 
 #[derive(
     Debug,
@@ -1154,10 +1154,15 @@ fn uncreated(
 pub(crate) fn queue_pr_link(
     conn: &Connection,
     task: &str,
-    pr: &loopflow_model::plan::PublishedPullRequest,
+    pr: &PublishedPullRequest,
+    previous: Option<&PublishedPullRequest>,
     tracker: Option<TrackerKind>,
 ) -> StoreResult<()> {
     use loopflow_model::plan::PublishedPrPhase;
+    // Tracker links carry the PR state, so learning its merge time needs no write.
+    if previous.is_some_and(|old| old.same_publication(pr)) {
+        return Ok(());
+    }
     let owner = ActionOwner::Task(TaskId::from_raw(task));
     let tracker = match tracker {
         Some(tracker) => tracker,

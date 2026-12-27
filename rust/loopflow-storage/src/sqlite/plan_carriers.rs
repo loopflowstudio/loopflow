@@ -1202,18 +1202,11 @@ fn import_hub_page(
             let id = record.id().as_str();
             let cleared = clear.execute(params![repo, table, id])?;
             if cleared != 0 && kind == Work {
-                let publication = record.fields().iter().find_map(|field| match field {
-                    PlanField::PullRequest(pr) => Some(pr),
-                    _ => None,
-                });
+                let publication = work_records::field!(record.fields(), PullRequest);
                 if publication.is_none_or(|pr| pr.merged_at.is_none()) {
                     preserve_publication.execute(params![repo, id, publication.is_none()])?;
                 }
-                if !record
-                    .fields()
-                    .iter()
-                    .any(|field| matches!(field, PlanField::Follows(_)))
-                {
+                if work_records::field!(record.fields(), Follows).is_none() {
                     preserve_follows.execute(params![repo, id])?;
                 }
             }

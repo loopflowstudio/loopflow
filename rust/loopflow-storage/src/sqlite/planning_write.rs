@@ -229,15 +229,9 @@ fn write_record(
     let mut changes = Vec::new();
     for &edit in fields {
         crate::work::edit::validate(edit)?;
-        if let WorkValue::TaskPullRequest(pr) = edit {
-            if pr.merged_at.is_none()
-                && publication
-                    .is_some_and(|old| old.same_publication(pr) && old.merged_at.is_some())
-            {
-                continue;
-            }
-        }
-        if before.contains(edit) {
+        if before.contains(edit)
+            || matches!(edit, WorkValue::TaskPullRequest(pr) if pr.loses_merge_time_from(publication))
+        {
             continue;
         }
         if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
@@ -379,11 +373,6 @@ fn write_record(
     }
     for change in changes {
         match (origin, change) {
-            (_, WorkValue::TaskPullRequest(pr))
-                if publication.is_some_and(|old| old.same_publication(pr)) =>
-            {
-                continue
-            }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
                 if origin == WriteOrigin::Local
                     || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
@@ -393,7 +382,7 @@ fn write_record(
                     WriteOrigin::Spoke(tracker) => tracker,
                     _ => None,
                 };
-                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+                super::tracker_actions::queue_pr_link(conn, id, pr, publication, tracker)?;
             }
             (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
                 super::tracker_actions::enqueue_change(conn, table, id, change)?;

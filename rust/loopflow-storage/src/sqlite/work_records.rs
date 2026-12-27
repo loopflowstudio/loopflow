@@ -140,6 +140,8 @@ macro_rules! field {
     };
 }
 
+pub(super) use field;
+
 pub(super) fn insert_leaf(at: &mut Value, key: &str, value: Value) {
     let Some((head, tail)) = key.split_once('.') else {
         if !at.is_object() {
@@ -833,13 +835,9 @@ pub(super) fn apply_work(
     let mut columns = BTreeMap::new();
     let mut changed = Vec::new();
     for field in fields.iter().filter(|field| !before.contains(field)) {
-        if let PullRequest(pr) = field {
-            if pr.merged_at.is_none()
-                && field!(before, PullRequest)
-                    .is_some_and(|old| old.same_publication(pr) && old.merged_at.is_some())
-            {
-                continue;
-            }
+        if matches!(field, PullRequest(pr) if pr.loses_merge_time_from(field!(before, PullRequest)))
+        {
+            continue;
         }
         changed.push(field.field());
         let column = match field {
@@ -1040,18 +1038,13 @@ fn queue_work_changes(
                     planning_completed_at: completed_at,
                 })
             }
-            PlanField::PullRequest(pr)
-                if field!(before, PullRequest).is_some_and(|old| old.same_publication(pr)) =>
-            {
-                continue
-            }
-            PlanField::PullRequest(pr)
+            PlanField::PullRequest(pr) => {
+                let previous = field!(before, PullRequest);
                 if pr.phase == loopflow_model::plan::PublishedPrPhase::Open
-                    || before.iter().any(
-                        |field| matches!(field, PlanField::PullRequest(old) if old.url == pr.url),
-                    ) =>
-            {
-                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+                    || previous.is_some_and(|old| old.url == pr.url)
+                {
+                    super::tracker_actions::queue_pr_link(conn, id, pr, previous, tracker)?;
+                }
                 continue;
             }
             _ => continue,

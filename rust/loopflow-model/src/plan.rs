@@ -464,6 +464,11 @@ pub struct PublishedPullRequest {
 }
 
 impl PublishedPullRequest {
+    pub fn loses_merge_time_from(&self, previous: Option<&Self>) -> bool {
+        self.merged_at.is_none()
+            && previous.is_some_and(|old| old.merged_at.is_some() && self.same_publication(old))
+    }
+
     pub fn same_publication(&self, other: &Self) -> bool {
         self.number == other.number && self.url == other.url && self.phase == other.phase
     }

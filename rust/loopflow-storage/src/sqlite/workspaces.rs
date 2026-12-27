@@ -1017,8 +1017,7 @@ pub(super) fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> 
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
-    publish_task_pr(conn, pr)?;
-    Ok(())
+    publish_task_pr(conn, pr)
 }
 
 fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {

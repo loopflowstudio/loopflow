@@ -1,19 +1,20 @@
-### Sync Work follow-ups and PR merge times
+### Update clients together for Review
 
-Upgrade the Hub, spokes, Loopflow Desktop, Loopflow Mobile, the CLI, and
-connected Machine servers together to plan protocol v6 and server protocol
-revision 41 (`x-revision: 41`, `x-min-revision: 41`). Older clients and peers
-receive `incompatible` until upgraded.
+Upgrade the Hub, spokes, Loopflow Desktop, Loopflow Mobile, the CLI and
+connected Machine servers together to plan protocol v6 and server revision 41.
+Older clients and peers receive `incompatible` until upgraded.
 
-- Follow-up and revert links (`follows`) now sync on Work records through the
-  Hub so `lf work review` and Desktop **Companion → Review** show them on every
-  synced Machine.
-- `PublishedPullRequest` now carries a required-nullable `merged_at` timestamp
-  (Unix seconds for a known merge time, otherwise `null`). Clients decoding
-  `work.review` or planning rows must decode `merged_at`. Open and completed
-  landings sort newest merge first across every Machine (falling back to
-  completion time for completed Work without a synced merge time).
-- Upgrading the store backfills `merged_at` onto merged PR summaries, queues
-  existing local `work_follow_ups` links for sync, and converts any
-  unacknowledged v5 `pull_request` upload in place (`"merged_at": null`,
-  keeping its upload sequence) so offline spokes upgrade without blocking.
+- Decode the required `pages` array on each landed row in `work.review`.
+  Use `work.review.page` on the same Machine to read a retained page and
+  `work.review.pr` to request a missing summary on demand.
+- Decode `merged_at` on every published PR in Review and planning rows.
+  It holds Unix seconds or `null` when unknown. Review lists open Work first,
+  then completed Work, newest merge first in each group. Completion time
+  stands in for missing merge times on completed Work.
+- Send `"follows": null` in `work.create` for ordinary Work. To link a follow-up
+  to a landing, send `"follows": {"work_id": "<landed Work ID>", "kind": "follow_up"}`.
+  Use `"kind": "revert"` for a revert. Both links sync through the Hub.
+
+The store upgrade backfills known merge times and queues existing links for
+sync, keeping the latest link per Work. Pending v5 uploads keep their sequence
+and gain `"merged_at": null` on PRs so offline spokes can upgrade.

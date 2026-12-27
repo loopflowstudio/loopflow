@@ -31,10 +31,8 @@ struct WorkSidebarView: View {
                 .padding(.bottom, Spacing.xs)
 
             if window.scope != nil {
-                SidebarRow(title: WorkAction.portfolio.title, selected: window.canvas == .portfolio) {
-                    WorkAction.portfolio.perform(window)
-                } trailing: {
-                    Keycap(WorkAction.portfolio.key.display)
+                RowChrome(selected: window.canvas == .portfolio, select: { WorkAction.portfolio.perform(window) }) {
+                    RowLabel(WorkAction.portfolio.title, trailing: { Keycap(WorkAction.portfolio.key.display) })
                 }
                 .padding(.horizontal, Spacing.xs)
                 .padding(.bottom, Spacing.xs)

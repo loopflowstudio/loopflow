@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// The primary button and the independent controls on either side share one hover and focus target.
+/// Put accessibility labels, values, hints and help for the primary button on its label.
+/// Modifiers on the whole row also reach the leading and trailing controls.
 public struct RowChrome<Leading: View, Label: View, Actions: View>: View {
     let raised: Bool
     let selected: Bool

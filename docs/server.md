@@ -657,9 +657,9 @@ Waiting applies even while you attend the Work. `WorkExecution.sentence` gives
 the reason (`"Waiting for your reply at <question>."`, `"Landing blocked: <landing.sentence>"`,
 or both joined with `"; "`). Unreachable or absent reports never imply `idle`.
 
-Desktop, Mobile, and terminal tabs display `status_word` verbatim. The key is
-required even when `null`, which displays no word. Filters use `status`, so
-both kinds of stop match `stopped`.
+Desktop, Mobile, terminal tabs, and `lf work ls` use `status_word` for Run
+status. The key is required even when `null`, which suppresses the Run label.
+Both `Stopped` and `Failed` match the `stopped` filter.
 
 ```bash
 lf machine state --json | jq '.machines[].reading.value.works[]? | {work_id, status, failed, status_word}'

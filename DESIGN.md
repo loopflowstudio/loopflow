@@ -148,7 +148,18 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Data (`swift/LoopflowDesign/Data/`)
 
 - **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
-- **`RowChrome`** shares hover, selection fill, corner clipping and keyboard focus across a row’s primary button and independent controls. Selection never adds a stripe or changes weight.
+- **`RowChrome`** gives the primary button and its siblings one rounded hover, selection and focus area. Selection changes only the fill. Put disclosures in `leading` and independent buttons or toggles in `actions`. Attach the primary button’s accessibility label, value, hint and help to its label view. Modifiers on the whole row also reach sibling controls.
+- **`RowLabel`** puts the title, optional subtitle and both accessory slots inside the primary button. A single line is `24 pt` Compact or `32 pt` Comfortable. A nonempty subtitle adds a second line (`40 pt` total in Comfortable). VoiceOver then uses the title as the label and the subtitle as the value. Include meaningful marks such as **Waiting** alongside the subtitle in `.accessibilityValue`.
+
+  ```swift
+  RowChrome(selected: isSelected, select: open) {
+      RowLabel(title, subtitle: summary)
+          .accessibilityHint("Opens the review")
+  } actions: { _ in
+      RexIconButton("checkmark", "Complete", action: complete)
+  }
+  ```
+
 - **`PlaceTitle`** keeps Repository names in the same typeface across `RepositoryRow`, `RepositoryCard` and the featured seat.
 - **`RepositoryRow`** pairs a `MonogramTile` and `PlaceTitle` with a status line. Layer selection and hover over borderless `stageUnfocused` with `CornerRadius.container`. Show the `64×16 pt` sparkline only for current, nonzero usage.
 - **`RepositoryCard`** aligns the 30-day total with the title baseline. Keep tabular digits on the total and `MetaLine` so digits in Repository names retain their natural widths.
@@ -165,7 +176,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
 
 - **`MonogramTile`:** `18×18 pt` neutral one-letter tile (`surfaceElement`, `CornerRadius.control`, `Typography.meta.bold()`) shared by `ScopeHeader` and `RepositoryRow`.
-- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a `MonogramTile` for repositories. The whole row opens the picker. At the root, the header itself takes `selectionFill` when the **All repositories** table is open. Inside a scope, show the scope Work’s `StatusDot` and select the header when that Work is open. The **All Work** table has its own `SidebarRow` below Search.
+- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `density.rowHeight`, a trailing chevron and a `MonogramTile` for repositories. The whole row opens the picker. At the root, the header itself takes `selectionFill` when the **All repositories** table is open. Inside a scope, show the scope Work’s `StatusDot` and select the header when that Work is open. The **All Work** table has its own row below Search.
 - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Overview · Review` on repositories, `Brief · Files` on unbound Desktop Workspaces/Sessions, and `Brief · Changes · Files · Workflow · Review` on bound Work — plus `Shell` on Mobile bound Work): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
 - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
 
@@ -173,7 +184,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
 - **Switches, menus, inputs & settings (`SegmentedSwitch`, `DropdownMenu`, `InputField`, `InputField.trigger`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); borderless input wells and matching button-backed search triggers with `1 pt` border and focus ring (never `.roundedBorder`); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
-- **Rows & headings (`SidebarRow`, `SectionHeading`):** `24 pt` Compact / `32 pt` Comfortable rows with whisper selection fill and no edge bar; quiet section headings.
+- **`SectionHeading`** pairs a quiet section title with an optional trailing detail.
 
 The chroma check samples rendered Work header and sidebar pixels at both **All
 repositories** (`RepositoryRow` + `WorkSummaryRow`) and a scoped **Work** outline (`WorkRow`)

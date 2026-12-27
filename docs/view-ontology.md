@@ -85,9 +85,10 @@ Machine-local checkout selection uses the `repositories` configuration key and
 Settings.
 
 Rust reports the Run state and display word together on `WorkExecution`.
-Desktop, Mobile, and terminal titles display `status_word` verbatim and omit
-the word when it is `null`. [Machine routing](server.md#machine-routing)
-covers holds, non-person waits, failures, and unreachable Machines.
+Desktop, Mobile, terminal titles, and `lf work ls` use `status_word` for
+Run labels and omit the label when it is `null`.
+[Machine routing](server.md#machine-routing) covers holds, non-person waits,
+failures, and unreachable Machines.
 
 ---
 
@@ -366,7 +367,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkSessionComposerView.swift` | Scoped Session/Area steer composer on `LoopflowDesign.Composer` | `framed` |
 | `Work/WorkSessionDeckView.swift` | Single-primary Session Chat/TUI deck with `Pane`, `PaneHeader`, and `CheckpointCard` | `framed` |
 | `Work/WorkShellDock.swift` | Workspace shell tabs and their mounted Ghostty views | `framed` |
-| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `SidebarRow`, and `InputField.trigger` | `framed` |
+| `Work/WorkSidebarView.swift` | `ScopeHeader` (anchored via `.frameAnchor(.sidebarFirstControl)`), quiet parent back link, root index on `RepositoryRow` and `WorkSummaryRow`, and recursive scoped outline on `WorkRow`, `RowChrome`/`RowLabel`, and `InputField.trigger` | `framed` |
 | `Work/WorkStore.swift` | App-wide Work tree, Machine reports, shared `repositoryUsage`, `CheckpointReply`, shared shell tabs & open-window routing store | `non-view` |
 | `Work/WorkTopBarView.swift` | Fixed frame (`WindowHeader` adapter with scope-aware crumb folding, `WaitingPopover`, `MachineHealthPopover`, `.alert`) | `framed` |
 | `Work/WorkTreeProjection.swift` | Desktop sidebar rows, set-aside records, attendance, and Waiting and Working counts. Desktop and Mobile share tree order, scope navigation, branch rollups, and live Agent lists through `Loopflow/Models/WorkScopes.swift`. | `non-view` |

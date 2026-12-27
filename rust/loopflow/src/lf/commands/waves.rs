@@ -2703,10 +2703,8 @@ mod tests {
             .unwrap(),
         );
         let db = rusqlite::Connection::open(&database).unwrap();
-        db.execute_batch(include_str!(
-            "../../../../loopflow-execution/tests/fixtures/task_activity.sql"
-        ))
-        .unwrap();
+        db.execute_batch(include_str!("../../../tests/fixtures/task_concepts.sql"))
+            .unwrap();
         let active = "task_22222222222222222222222222222222";
         let other = "task_11111111111111111111111111111111";
         let graph =
@@ -2718,8 +2716,6 @@ mod tests {
             rusqlite::params![active, serde_json::to_string(&graph).unwrap()],
         )
         .unwrap();
-        db.execute_batch(include_str!("../../../tests/fixtures/task_concepts.sql"))
-            .unwrap();
         for (id, bound, cwd, scope) in [
             ("bound", Some(active), "/elsewhere", None),
             ("checkout", Some(active), "/repo/fix-2/nested", None),
@@ -2742,32 +2738,32 @@ mod tests {
             )
             .unwrap();
         }
-        fn read<'a>(
-            store: &'a loopflow_execution::store::SharedStore,
-            name: &'a str,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = serde_json::Value> + 'a>> {
-            Box::pin(async move {
-                let shared = super::SharedTaskReads::read(store).await.unwrap();
-                let tasks = super::snapshot_tasks(
-                    store,
-                    store.list_tasks(None).await.unwrap(),
-                    false,
-                    &shared,
-                )
-                .unwrap();
-                let sessions = loopflow_execution::ops::session::list(
-                    store,
-                    &loopflow_execution::session::SessionFilter {
-                        repo: Some("/repo".into()),
-                        limit: 0,
-                        after: Some(String::new()),
-                        ..Default::default()
-                    },
-                )
-                .await
-                .unwrap();
-                serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
-            })
+        async fn read(store: &super::SharedStore, name: &str) -> serde_json::Value {
+            let shared = super::SharedTaskReads::read(store).await.unwrap();
+            let tasks =
+                super::snapshot_tasks(store, store.list_tasks(None).await.unwrap(), false, &shared)
+                    .unwrap();
+            let sessions = loopflow_execution::ops::session::list(
+                store,
+                &loopflow_execution::session::SessionFilter {
+                    repo: Some("/repo".into()),
+                    limit: 0,
+                    after: Some(String::new()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
+        }
+
+        fn session<'a>(frame: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+            frame["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|session| session["id"] == id)
+                .unwrap()
         }
         let initial = read(&store, "owned_unknown").await;
         let initial_task = initial["tasks"]
@@ -2778,17 +2774,15 @@ mod tests {
             .unwrap();
         assert_eq!(initial_task["lifecycle"], "active");
         assert_eq!(initial_task["section"], "working");
-        let sessions = initial["sessions"].as_array().unwrap();
         for id in ["bound", "checkout"] {
-            let session = sessions.iter().find(|s| s["id"] == id).unwrap();
-            assert_eq!(session["task_ids"], serde_json::json!([active]));
+            assert_eq!(
+                session(&initial, id)["task_ids"],
+                serde_json::json!([active])
+            );
         }
         // Membership is the recorded Task; a directory inside a checkout adds none.
         for id in ["unknown", "repository", "wave"] {
-            assert_eq!(
-                sessions.iter().find(|s| s["id"] == id).unwrap()["task_ids"],
-                serde_json::json!([])
-            );
+            assert_eq!(session(&initial, id)["task_ids"], serde_json::json!([]));
         }
         db.execute(
             "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo/fix-1',(SELECT repository_id FROM tasks WHERE id=?1))",
@@ -2861,12 +2855,7 @@ mod tests {
         report_states(3, &[State::Blocked, State::Working]);
         let blocked = read(&store, "owned_blocked_and_working").await;
         check_order(&blocked);
-        let bound = blocked["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|session| session["id"] == "bound")
-            .unwrap();
+        let bound = session(&blocked, "bound");
         assert_eq!(bound["availability"], "available");
         let records = bound["program_status"]["records"].as_array().unwrap();
         for state in ["blocked", "working"] {

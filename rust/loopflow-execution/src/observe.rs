@@ -2048,14 +2048,7 @@ mod tests {
     ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch(include_str!("../tests/fixtures/task_activity.sql"))
-            .unwrap();
         store.test_session("session", &crate::session_record::new_artifact_key());
-        store.conn.lock().unwrap().execute("UPDATE agent_sessions SET repo='/repo',task_id='task_22222222222222222222222222222222',wave_id='11111111-1111-1111-1111-111111111111' WHERE id='session'", []).unwrap();
         let attachment = crate::process::attachment::claim_session_attachment(
             &store,
             "session",

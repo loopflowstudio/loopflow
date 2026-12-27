@@ -37,9 +37,10 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     }
 
     public var body: some View {
+        let indent = CGFloat(min(depth, 5)) * Spacing.md
         RowChrome(selected: selected, highlighted: emphasized || containsSelection,
                   keyboardCursor: keyboardCursor, select: select) {
-            disclosure.padding(.leading, CGFloat(min(depth, 5)) * Spacing.md)
+            disclosure.padding(.leading, indent)
             mark.frame(width: Spacing.sm)
         } label: {
             HStack(spacing: Spacing.xs) {

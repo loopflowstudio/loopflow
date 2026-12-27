@@ -642,9 +642,9 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    func title(for selection: ViewAddress.Place) -> String {
+    func title(for selection: ViewAddress.Place, in scope: WorkId? = nil) -> String {
         switch selection {
-        case .portfolio: "Portfolio"
+        case .portfolio: scope == nil ? "All repositories" : "All Work"
         case .work(let id): work(id)?.displayName ?? id.rawValue
         case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
         case .session(_, let id): session(selection)?.value.title ?? id

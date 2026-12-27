@@ -9,7 +9,7 @@ struct WorkTopBarView: View {
         let health = WorkHealthSummary(machines: window.store.machines)
         WindowHeader(location: location, navigation: .init(sidebarCollapsed: window.state.sidebarCollapsed,
             canGoBack: window.canStep(.back), canGoForward: window.canStep(.forward)),
-            perform: perform, openCrumb: { window.navigate(to: .init(place: $0)) }) {
+            perform: perform, openCrumb: openCrumb) {
                 HStack(spacing: Spacing.xs) {
                     if !window.store.projection.waiting.isEmpty {
                         WaitingPopover(window: window)
@@ -22,6 +22,11 @@ struct WorkTopBarView: View {
             .accessibilityIdentifier("work-top-bar")
     }
 
+    private func openCrumb(_ place: ViewAddress.Place) {
+        if place == .portfolio { window.visit(.init(place: place), in: nil) }
+        else { window.navigate(to: .init(place: place)) }
+    }
+
     var location: WindowHeaderLocation<ViewAddress.Place> {
         if let message = Self.alert(workList: window.store.workListError, fleet: window.store.fleetError) {
             return .alert(message)
@@ -31,7 +36,7 @@ struct WorkTopBarView: View {
         let visibleScope = window.state.sidebarCollapsed ? nil : window.scope
         var crumbs: [WindowHeaderLocation<ViewAddress.Place>.Crumb] = []
         if selection != .portfolio, visibleScope == nil {
-            crumbs.append(.init(.portfolio, "Portfolio"))
+            crumbs.append(.init(.portfolio, tree.title(for: .portfolio)))
         }
         if let id = tree.workID(for: selection) ?? window.scope {
             var path = Array(tree.branchPath(to: id, inside: visibleScope).reversed())
@@ -40,7 +45,7 @@ struct WorkTopBarView: View {
         }
         let title: String
         if case .work(let id) = selection, let work = window.store.projection.work(id) { title = work.title }
-        else { title = window.store.projection.title(for: selection) }
+        else { title = tree.title(for: selection, in: window.scope) }
         return .runningHead(crumbs, title: title)
     }
 

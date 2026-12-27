@@ -58,7 +58,7 @@ struct WorkDesktopTests {
                 return
             }
             #expect(title == "Record one Run")
-            #expect(crumbs.map(\.title) == ["Portfolio", "studio", "delivery"])
+            #expect(crumbs.map(\.title) == ["All repositories", "studio", "delivery"])
             let parent = try #require(crumbs.last)
             workWindow.navigate(to: .init(place: parent.destination))
             #expect(workWindow.canvas == .work(area.id))
@@ -89,7 +89,7 @@ struct WorkDesktopTests {
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: "record-run")
             workWindow.setScope(nil)
-            try sidebar.inspect().find(button: "Portfolio").tap()
+            try sidebar.inspect().find(button: "Open “All repositories”").tap()
             #expect(workWindow.canvas == .portfolio)
             try await outlinerHost.waitForAX(task.work.displayName)
             try await outlinerHost.waitForAX("Waiting")

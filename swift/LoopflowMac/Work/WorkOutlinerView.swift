@@ -128,7 +128,7 @@ struct WorkOutlinerView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            InputField("Filter by title, ID, or Area", text: $window.portfolioSearch, leadingIcon: "magnifyingglass")
+            InputField("Filter by title, ID, or parent", text: $window.portfolioSearch, leadingIcon: "magnifyingglass")
                 .accessibilityIdentifier("work-tree-filter")
                 .frame(minWidth: 124, maxWidth: 320)
         }

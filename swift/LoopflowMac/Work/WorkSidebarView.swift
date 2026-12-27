@@ -9,7 +9,6 @@ struct WorkSidebarView: View {
     @Environment(\.interfaceDensity) private var density
     @Environment(\.openSettings) private var openSettings
     @FocusState private var treeFocused: Bool
-    @State private var cursor: WorkId?
     @State private var typeAhead = ""
     @State private var lastType: ContinuousClock.Instant?
 
@@ -31,13 +30,15 @@ struct WorkSidebarView: View {
                 .padding(.horizontal, Spacing.sm)
                 .padding(.bottom, Spacing.xs)
 
-            SidebarRow(title: WorkAction.portfolio.title, selected: window.canvas == .portfolio) {
-                WorkAction.portfolio.perform(window)
-            } trailing: {
-                Keycap(WorkAction.portfolio.key.display)
+            if window.scope != nil {
+                SidebarRow(title: WorkAction.portfolio.title, selected: window.canvas == .portfolio) {
+                    WorkAction.portfolio.perform(window)
+                } trailing: {
+                    Keycap(WorkAction.portfolio.key.display)
+                }
+                .padding(.horizontal, Spacing.xs)
+                .padding(.bottom, Spacing.xs)
             }
-            .padding(.horizontal, Spacing.xs)
-            .padding(.bottom, Spacing.xs)
 
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 let filter = window.state.sidebarFilter
@@ -114,7 +115,7 @@ struct WorkSidebarView: View {
                             window.store.showAllRecords(from: window)
                         }
                         .buttonStyle(LoopflowButtonStyle(.quiet))
-                        .help("Show all records in Portfolio")
+                        .help("Show all records")
                     }
                 }
             }
@@ -131,17 +132,18 @@ struct WorkSidebarView: View {
         let tree = window.store.projection
         let scope = window.scope
         let work = scope.flatMap(tree.work)
-        let title = work?.displayName ?? "All repositories"
-        let selected = scope.map { window.canvas == .work($0) } ?? false
+        let place = scope.map(ViewAddress.Place.work) ?? .portfolio
+        let title = tree.title(for: place)
+        let selected = window.canvas == place
         return ScopeHeader(title, isRepository: work?.isRepository == true, selected: selected) {
             if let scope { sidebarStatus(tree.execution(for: scope)) }
         } menu: {
-            if let scope, !selected {
-                Button("Open “\(title)”") { window.navigate(to: .init(place: .work(scope))) }
+            if !selected {
+                Button("Open “\(title)”") { window.navigate(to: .init(place: place)) }
                 Divider()
             }
             Picker("Scope", selection: Binding(get: { window.scope }, set: { window.setScope($0) })) {
-                Text("All repositories").tag(nil as WorkId?)
+                Text(tree.title(for: .portfolio)).tag(nil as WorkId?)
                 ForEach(tree.scopeChoices(attended: window.store.attendedWork, including: scope), id: \.id) { choice in
                     Text(verbatim: String(repeating: " ", count: choice.depth) + choice.label)
                         .tag(Optional(choice.id))
@@ -181,7 +183,7 @@ struct WorkSidebarView: View {
                                 }
                                 WorkSidebarRow(window: window, entry: entry, atRoot: atRoot,
                                                containsSelection: entry.id == ancestor,
-                                               keyboardCursor: treeFocused && cursor == entry.id) {
+                                               keyboardCursor: treeFocused && window.sidebarCursor == entry.id) {
                                     select(entry, ordered: ids)
                                 }
                             }
@@ -198,26 +200,26 @@ struct WorkSidebarView: View {
             .onChange(of: window.canvas, initial: true) { _, place in
                 let active = window.store.projection.workID(for: place)
                 if let id = ancestor ?? active, ids.contains(id) {
-                    if cursor == id { scroll.scrollTo(id) }
-                    else { cursor = id }
+                    if window.sidebarCursor == id { scroll.scrollTo(id) }
+                    else { window.sidebarCursor = id }
                 }
             }
             .onChange(of: ids) { _, visible in
-                if let cursor, !visible.contains(cursor) {
-                    self.cursor = visible.first { window.canvas == .work($0) } ?? visible.first
+                if let current = window.sidebarCursor, !visible.contains(current) {
+                    window.sidebarCursor = visible.first { window.canvas == .work($0) } ?? visible.first
                 }
             }
             .onChange(of: treeFocused) { _, focused in
-                if focused, cursor.map(ids.contains) != true {
-                    cursor = ids.first { window.canvas == .work($0) } ?? ids.first
+                if focused, window.sidebarCursor.map(ids.contains) != true {
+                    window.sidebarCursor = ids.first { window.canvas == .work($0) } ?? ids.first
                 }
             }
-            .onChange(of: cursor) { _, id in
+            .onChange(of: window.sidebarCursor) { _, id in
                 if let id { scroll.scrollTo(id) }
             }
             .onKeyPress(phases: [.down, .repeat]) { press in
                 guard treeFocused else { return .ignored }
-                return navigate(press, entries: entries, ids: ids)
+                return navigate(press.key, modifiers: press.modifiers, characters: press.characters)
             }
         }
     }
@@ -225,7 +227,7 @@ struct WorkSidebarView: View {
     private func select(_ entry: WorkTreeProjection.PortfolioRow, ordered ids: [WorkId]) {
         let event = NSApplication.shared.currentEvent
         let modifiers = event?.modifierFlags ?? []
-        cursor = entry.id
+        window.sidebarCursor = entry.id
         treeFocused = true
         if event?.type == .leftMouseUp, event?.clickCount == 2, modifiers.intersection([.shift, .command]).isEmpty,
            window.store.projection.canScope(entry.id) {
@@ -236,43 +238,47 @@ struct WorkSidebarView: View {
         }
     }
 
-    private func navigate(_ press: KeyPress, entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> KeyPress.Result {
-        guard !entries.isEmpty,
-              press.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
-        let index = cursor.flatMap(ids.firstIndex) ?? 0
+    func navigate(_ key: KeyEquivalent, modifiers: EventModifiers, characters: String) -> KeyPress.Result {
+        let entries = window.sidebarEntries
+        guard !entries.isEmpty else { return .ignored }
+        let index = window.sidebarCursor.flatMap { cursor in entries.firstIndex { $0.id == cursor } } ?? 0
         let entry = entries[index]
-        switch press.key {
-        case .upArrow: cursor = ids[max(0, index - 1)]
-        case .downArrow: cursor = ids[min(ids.count - 1, index + 1)]
+        let chord = modifiers.intersection([.command, .control, .option, .shift])
+        if chord == .command, key == .downArrow, window.store.projection.canScope(entry.id) {
+            window.setScope(entry.id)
+            return .handled
+        }
+        guard chord.subtracting(.shift).isEmpty else { return .ignored }
+        switch key {
+        case .upArrow: window.sidebarCursor = entries[max(0, index - 1)].id
+        case .downArrow: window.sidebarCursor = entries[min(entries.count - 1, index + 1)].id
         case .leftArrow, .rightArrow:
-            let tree = window.store.projection
-            if press.key == .rightArrow, window.scope == nil {
+            if key == .rightArrow, window.scope == nil {
                 window.setScope(entry.id)
-            } else if press.key == .leftArrow, entry.depth == 0, entry.expanded != true, let scope = window.scope {
-                window.setScope(tree.scopeParent(of: scope))
-                cursor = scope
-            } else if let next = window.moveHorizontally(in: entries, from: index, right: press.key == .rightArrow) {
-                cursor = ids[next]
+            } else if key == .leftArrow, entry.depth == 0, entry.expanded != true, window.scope != nil {
+                WorkAction.scopeUp.perform(window)
+            } else if let next = window.moveHorizontally(in: entries, from: index, right: key == .rightArrow) {
+                window.sidebarCursor = entries[next].id
             }
         case .return, .space:
-            window.selectSidebarWork(entry.id, ordered: ids, extending: press.modifiers.contains(.shift),
-                                    toggling: press.key == .space)
+            window.selectSidebarWork(entry.id, ordered: entries.map(\.id), extending: modifiers.contains(.shift),
+                                     toggling: key == .space)
         default:
-            guard press.characters.count == 1, press.characters.allSatisfy({ $0.isLetter || $0.isNumber }) else {
+            guard characters.count == 1, characters.allSatisfy({ $0.isLetter || $0.isNumber }) else {
                 return .ignored
             }
             let now = ContinuousClock.now
             if let lastType, lastType.duration(to: now) > .milliseconds(800) { typeAhead = "" }
             let start = typeAhead.isEmpty ? index + 1 : index
             lastType = now
-            typeAhead += press.characters
+            typeAhead += characters
             let prefix = typeAhead.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
             let matches = (entries.dropFirst(start) + entries.prefix(start)).first { row in
                 [row.work.shortName, row.work.title].compactMap { $0 }.contains {
                     $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).hasPrefix(prefix)
                 }
             }
-            if let matches { cursor = matches.id }
+            if let matches { window.sidebarCursor = matches.id }
         }
         return .handled
     }
@@ -292,14 +298,14 @@ struct WorkSidebarHeader: View {
             if let scope = window.scope {
                 let parent = window.store.projection.scopeParent(of: scope)
                 let name = parent.flatMap(window.store.projection.work)?.displayName ?? "All repositories"
-                Button { window.setScope(parent) } label: {
+                Button { WorkAction.scopeUp.perform(window) } label: {
                     HStack(spacing: Spacing.xxs) {
                         Image(systemName: "chevron.left")
                         Text(verbatim: name).truncationMode(.tail)
                     }
                 }
                 .buttonStyle(LoopflowButtonStyle(.quiet))
-                .help(name)
+                .help("\(name) (\(WorkAction.scopeUp.key.display))")
             }
             Spacer(minLength: 0)
         }
@@ -325,7 +331,7 @@ private struct WorkSidebarRow: View {
         return window.store.machineName(machine)
     }
 
-    private var initiativeFacts: [MetaLine.Fact] {
+    private var summaryFacts: [MetaLine.Fact] {
         let activity = entry.activity
         var facts = activity.statusFacts
         if activity.open > 0 { facts.append(.init("\(activity.open) open")) }
@@ -343,14 +349,11 @@ private struct WorkSidebarRow: View {
                              bars: usage?.series.hours24.bars ?? [])
                         .help(entry.title)
                 } else {
-                    InitiativeRow(entry.title, facts: initiativeFacts) { sidebarStatus(entry.execution) }
+                    InitiativeRow(entry.title, facts: summaryFacts) { sidebarStatus(entry.execution) }
                         .help(entry.work.displayHelp)
                 }
             } actions: { hover in
                 actions(hover)
-                if hover.isHovered || keyboardCursor {
-                    RexIconButton("chevron.right", "Scope to \(entry.title) (→)") { window.setScope(entry.id) }
-                }
             }
         } else {
             TreeRow(entry.title, titleHelp: entry.work.displayHelp, depth: entry.depth, expanded: entry.expanded,
@@ -418,6 +421,10 @@ private struct WorkSidebarRow: View {
                 .accessibilityLabel("Attended")
         } else {
             Color.clear.frame(width: HitTarget.minimum, height: 0)
+        }
+        if hover.isHovered || keyboardCursor, window.store.projection.canScope(entry.id) {
+            let shortcut = atRoot ? "→" : "⌘↓"
+            RexIconButton("chevron.right", "Scope to \(entry.title) (\(shortcut))") { window.setScope(entry.id) }
         }
     }
 }

@@ -239,7 +239,7 @@ private struct WorkRoutingScopeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Routing scope").font(Typography.lede)
-            InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
+            InputField("Filter by title, ID, or parent", text: $query, leadingIcon: "magnifyingglass")
             List(window.store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
                 Button {
                     scope = entry.id

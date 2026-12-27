@@ -164,7 +164,7 @@ final class DesktopLatencyMeasurement {
 
         let filter = try #require(content.firstView(NSTextField.self) {
             $0.isEditable && !$0.isHiddenOrHasHiddenAncestor &&
-                ($0.accessibilityIdentifier() == "work-tree-filter" || $0.placeholderString == "Filter by title, ID, or Area")
+                ($0.accessibilityIdentifier() == "work-tree-filter" || $0.placeholderString == "Filter by title, ID, or parent")
         })
         try #require(window.makeFirstResponder(filter))
         let editor = try #require(filter.currentEditor() as? NSTextView)

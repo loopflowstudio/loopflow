@@ -76,7 +76,7 @@ struct WindowFrameInvariantTests {
                 switch WorkTopBarView(window: workWindow).location {
                 case .runningHead(let crumbs, _):
                     #expect(failure == nil)
-                    #expect(crumbs.first?.title == "Portfolio")
+                    #expect(crumbs.first?.title == "All repositories")
                 case .alert(let message):
                     #expect(message == failure.map { "Work list unavailable · \($0)" })
                 }

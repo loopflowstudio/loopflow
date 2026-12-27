@@ -297,6 +297,77 @@ struct WorkScopeTests {
         #expect(tree.agents(under: works[1].id).map(\.value.workId) == [wave])
     }
 
+    @Test func sidebarArrowsExpandNestedWorkAndReturnToTheScopeJustLeft() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let repo = fixture.list.works[1].id
+        let delivery = fixture.list.works[2].id
+        let sprint = WorkId("intermediate")
+        try await withPalette(fixture.snapshot) { window, _ in
+            let sidebar = WorkSidebarView(window: window)
+            window.state.expandedWork = []
+            window.sidebarCursor = repo
+            _ = sidebar.navigate(.rightArrow, modifiers: [], characters: "")
+            #expect(window.scope == repo)
+            _ = sidebar.navigate(.rightArrow, modifiers: [], characters: "")
+            #expect(window.sidebarCursor == delivery && window.scope == repo)
+            _ = sidebar.navigate(.rightArrow, modifiers: [], characters: "")
+            #expect(window.sidebarCursor == sprint)
+            _ = sidebar.navigate(.rightArrow, modifiers: [], characters: "")
+            #expect(window.sidebarEntries.map(\.depth) == [0, 1, 2, 1, 1])
+            _ = sidebar.navigate(.rightArrow, modifiers: [], characters: "")
+            #expect(window.sidebarCursor == fixture.list.works[3].id)
+            _ = sidebar.navigate(.downArrow, modifiers: .command, characters: "")
+            #expect(window.scope == repo)
+            _ = sidebar.navigate(.leftArrow, modifiers: [], characters: "")
+            #expect(window.sidebarCursor == sprint)
+            _ = sidebar.navigate(.downArrow, modifiers: [.command, .numericPad], characters: "")
+            #expect(window.scope == sprint)
+            #expect(WorkAction.scopeUp.perform(window))
+            #expect(window.scope == delivery && window.sidebarCursor == sprint)
+            _ = sidebar.navigate(.leftArrow, modifiers: [], characters: "")
+            #expect(window.scope == delivery && window.sidebarEntries.first?.expanded == false)
+            _ = sidebar.navigate(.leftArrow, modifiers: [], characters: "")
+            #expect(window.scope == repo && window.sidebarCursor == delivery)
+            #expect(WorkAction.scopeUp.perform(window))
+            #expect(window.scope == nil && window.sidebarCursor == repo)
+            #expect(!WorkAction.scopeUp.perform(window))
+        }
+    }
+
+    @Test func tableAndCommandNamesFollowScopeEvenWithTheSidebarHidden() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let repo = fixture.list.works[1].id
+        try await withPalette(fixture.snapshot) { window, palette in
+            let sidebar = WorkSidebarView(window: window)
+            let header = WorkTopBarView(window: window)
+            @MainActor func checkTitle(_ expected: String) {
+                guard case .runningHead(_, let title) = header.location else {
+                    Issue.record("Expected the table title")
+                    return
+                }
+                #expect(title == expected)
+                palette.open(.search, in: window)
+                palette.text = expected
+                #expect(palette.rows.contains { $0.title == expected })
+                palette.cancel()
+            }
+
+            checkTitle("All repositories")
+            #expect(throws: (any Error).self) { try sidebar.inspect().find(button: "All Work") }
+            #expect(throws: (any Error).self) { try sidebar.inspect().find(button: "Open “All repositories”") }
+            window.setScope(repo)
+            window.navigate(to: .init(place: .work(repo)))
+            try sidebar.inspect().find(button: "All Work").tap()
+            checkTitle("All Work")
+            window.state.sidebarCollapsed = true
+            checkTitle("All Work")
+            window.navigate(to: .init(place: .work(repo)))
+            try header.inspect().find(button: "All repositories").tap()
+            #expect(window.scope == nil && window.canvas == .portfolio)
+            checkTitle("All repositories")
+        }
+    }
+
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let wave = fixture.list.works[2].id

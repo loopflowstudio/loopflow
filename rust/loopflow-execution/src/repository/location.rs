@@ -170,28 +170,31 @@ pub(crate) fn removed_sentence(path: &str) -> String {
     format!("Removed from Repositories ({path}).")
 }
 
-pub(crate) fn live_checkout(path: &Path) -> io::Result<Option<CanonicalRepo>> {
-    let Some(canonical) = observe::try_canonicalize(path)? else {
+pub(crate) fn live_checkout(canonical: Option<&Path>) -> io::Result<Option<CanonicalRepo>> {
+    let Some(canonical) = canonical else {
         return Ok(None);
     };
     // An inaccessible marker is not evidence that the checkout is gone.
-    if observe::try_file_type(&canonical.join(".git"))?.is_none() {
+    if !observe::try_exists(&canonical.join(".git"))? {
         return Ok(None);
     }
     // Git also discovers enclosing repositories and linked worktrees.
-    Ok(crate::git::worktrees::main_repo_root(&canonical)
+    Ok(crate::git::worktrees::main_repo_root(canonical)
         .ok()
         .filter(|root| *root == canonical)
         .map(CanonicalRepo::from_canonical_path))
+}
+
+fn saved_checkout(path: &str) -> Option<CanonicalRepo> {
+    let canonical = observe::try_canonicalize(Path::new(path)).ok()?;
+    live_checkout(canonical.as_deref()).ok().flatten()
 }
 
 pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<CanonicalRepo> {
     if record.removed {
         return None;
     }
-    live_checkout(Path::new(record.path.as_deref()?))
-        .ok()
-        .flatten()
+    saved_checkout(record.path.as_deref()?)
 }
 
 /// Resolve a launch directory without registering, restoring or cloning anything.
@@ -222,11 +225,7 @@ pub fn checkout_of(
     let origin = origin
         .filter(|_| record.removed || record.path.is_none())
         .ok_or_else(|| crate::engine::Error::checkout_missing(repository, &record))?;
-    if let Some(repo) = record
-        .path
-        .as_deref()
-        .and_then(|path| live_checkout(Path::new(path)).ok().flatten())
-    {
+    if let Some(repo) = record.path.as_deref().and_then(saved_checkout) {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
     }
@@ -310,7 +309,7 @@ fn prepare_arrival(
         );
     }
     if removed {
-        let checkout = live_checkout(&path)
+        let checkout = live_checkout(Some(&path))
             .ok()
             .flatten()
             .ok_or_else(|| anyhow!("{} is not a main checkout", path.display()))?;
@@ -610,7 +609,7 @@ mod tests {
 
     #[test]
     fn live_checkout_requires_a_main_checkout_at_the_resolved_path() {
-        use super::live_checkout;
+        use super::{live_checkout, saved_checkout};
         use std::{fs, os::unix::fs::symlink};
 
         let repo = TestRepo::new();
@@ -623,7 +622,7 @@ mod tests {
         fs::create_dir(root.join("child")).unwrap();
         symlink(&root, base.join("alias")).unwrap();
         symlink("empty", base.join("other")).unwrap();
-        symlink("loop", base.join("loop")).unwrap();
+
         let linked = repo.create_named_worktree("linked");
         let before = crate::observe::thread_spawns();
         for path in [
@@ -635,20 +634,18 @@ mod tests {
             root.join("child"),
             linked,
         ] {
+            let canonical = crate::observe::try_canonicalize(&path).unwrap();
             assert!(
-                live_checkout(&path).unwrap().is_none(),
+                live_checkout(canonical.as_deref()).unwrap().is_none(),
                 "{}",
                 path.display()
             );
         }
+        let alias = base.join("alias");
         assert_eq!(
-            live_checkout(&base.join("alias"))
-                .unwrap()
-                .unwrap()
-                .as_path(),
+            saved_checkout(alias.to_str().unwrap()).unwrap().as_path(),
             root
         );
-        assert!(live_checkout(&base.join("loop")).is_err());
         assert_eq!(crate::observe::thread_spawns(), before);
     }
 

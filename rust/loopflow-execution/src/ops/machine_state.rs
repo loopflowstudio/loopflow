@@ -209,20 +209,19 @@ fn checkout_standing(
             return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
-    match resolved {
+    match &resolved {
         Ok(None) if temp_roots.contains(raw) => {
-            (Temporary, format!("Temporary checkout at {path} is gone."))
+            return (Temporary, format!("Temporary checkout at {path} is gone."));
         }
+        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
+            return (Temporary, format!("Temporary checkout at {path}."));
+        }
+        _ => {}
+    }
+    match resolved.and_then(|path| location::live_checkout(path.as_deref())) {
+        Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
         Ok(None) => (CheckoutMissing, location::missing_sentence(path)),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
-        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
-            (Temporary, format!("Temporary checkout at {path}."))
-        }
-        Ok(Some(_)) => match location::live_checkout(raw) {
-            Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
-            Ok(None) => (CheckoutMissing, location::missing_sentence(path)),
-            Err(_) => (Current, format!("Checkout unreadable at {path}.")),
-        },
     }
 }
 

@@ -348,8 +348,9 @@ fn change_at(
             // A linked worktree may have replaced the saved checkout. Never
             // redirect removal to the worktree's main repository.
             let sent = directory.join(crate::repo::expand_home(path)?);
-            let live = location::live_checkout(&sent)?;
-            let path = absolute(path, directory)?;
+            let canonical = crate::observe::try_canonicalize(&sent)?;
+            let live = location::live_checkout(canonical.as_deref())?;
+            let path = canonical.as_deref().unwrap_or(&sent);
             return edit_selection(home, directory, |list, _| {
                 let explicit = list.as_mut().is_some_and(|list| {
                     list.remove(directory, |saved| saved == sent || saved == path)

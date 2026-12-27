@@ -19,3 +19,5 @@
 7. **Desktop layout.** Use ViewThatFits around the entire row label so SwiftUI measures the title and sentence before deciding whether the harness fits. The 400 pt catalog specimen retained the full Machine and dropped the long harness in both densities and all three themes. The installed server still lacks the new key, so the mounted navigation check and captures use WorkFixtureTransport.
 
 8. **Compression.** Read provider and model by Session ID on the existing current-step query. One indexed join replaces collecting and formatting every live agent. Keep the same Work-scoped Session liveness check and verify the Machine query plan.
+
+9. **CI repair.** The merge queue reported the remote export's exit status without its stderr, and the original test passed on macOS. Treat overlapping provider startup as fixture noise: this scratch round trip needs a placed checkout, so park a provider-free Flow before exporting and require the deliberate destination conflict as the first give-back error.

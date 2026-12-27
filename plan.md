@@ -30,7 +30,7 @@ uv run python scripts/test_ios.py
 | `WorkExecutionReading` (`swift/Loopflow/Models/WorkScopes.swift`) | **survives** (new protocol) | Minimal `Sendable` protocol (`var execution: WorkExecution { get }`) conformed to by `WorkExecution` and `WorkTreeProjection.Report<WorkExecution>` so `Rollup` and `Summary` work uniformly on both platforms without closure boilerplate. |
 | `WorkTreeProjection.Rollup` | **collapsed** | `typealias Rollup = WorkScopes.Rollup<Report<WorkExecution>>`; `strongestExecution` renamed to `strongest`. |
 | `MobileWorkTree.Rollup` | **collapsed** | `public typealias Rollup = WorkScopes.Rollup<WorkExecution>`; its `index`, `count`, and `descendants` fields are **deleted** in favor of `WorkScopes.Node.descendants`. |
-| `WorkTreeProjection.summarize(_:)` | **collapsed** | Replaced by `scopes.summarize` plus a tiny `collectWaiting(from: summary.activeAgents)` loop over only live `.waiting` agents. |
+| `WorkTreeProjection.summarize(_:)` | **collapsed** | Replaced by `scopes.summarize` plus `collectWaiting()`, a loop over `summary.activeAgents(under: nil)` where status is `.waiting`. |
 | `WorkTreeProjection.activeReports`, `agentRanges`, `activityCounts` | **deleted** | `activeReports`/`agentRanges` live in `WorkScopes.Summary`; `activity(in:)` derives both counts from `summary.activeAgents(under:)`. |
 | `WorkTreeProjection.activity(in:)` | **survives** (derived) | Chip counts for a scope, excluding the scope's own Run. `working` = agents under the scope with `status == .working`. `waiting` = agents under the scope that have a `waitingRanges` entry — Work with a **visible stop or blocked landing**, never a plain `status == .waiting` count (`chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops` holds `rollups[wave].waiting == 1` beside `activity(in: wave).waiting == 0`). |
 | `MobileTaskRow.Placement` vs `WorkTreeProjection.Report<WorkExecution>` | **both survive here** | Same concept (one Machine's answer about one Work, with `cachedAt`) in two types; it is why `Rollup` is generic and `WorkExecutionReading` exists. Merging them is a separate outcome — see `## Deferred findings`. |
@@ -49,12 +49,12 @@ uv run python scripts/test_ios.py
   - Built once from `[Work]` (deduplicating duplicate `Work.id`s by first occurrence, matching `byID`).
   - Precomputes `preorder: [Node]` (one DFS over `roots`, no visited set: after deduplication every Work has one parent, so everything reachable from a root is a tree, and a parent cycle has no root and stays out of `preorder` exactly as it stays out of today's catalog) and `indices: [WorkId: Int]`, giving every node its `depth`, contiguous `descendants: Range<Int>`, `openDescendants: Int`, and `isOpen: Bool`.
   - `summarize(under subtrees: [WorkId]? = nil, reading: (WorkId) -> Reading<Report>?) -> Summary<Report>` walks each named subtree's contiguous `preorder` slice (`nil` = every root; the label is `under:` because Mobile passes visible repositories, which are not `scopes.roots`) in one linear pass:
-    - Leaves (`!node.hasChildren`): record directly into enclosing branch, **no** `Rollup` entry created in `summary.rollups`.
-    - Branches (`node.hasChildren`): seed `Rollup(open: node.openDescendants)`, record own execution (into `branch` and `activeAgents` **before** capturing `agentStart`), visit `node.descendants`, store `agentRanges[node.id] = agentStart..<activeAgents.count` when non-empty and `node.isOpen`, store `rollups[node.id] = branch`, and fold `branch` into `parent` (without double-adding `open`).
-    - `Summary.activeAgents(under scope: WorkId?) -> ArraySlice<Report>` returns `activeAgents[...]` for `nil`, or `agentRanges[scope].map { activeAgents[$0] } ?? []` for a named scope. `Summary.agents(under:)` returns that slice sorted descending by `execution.statusPriority` (Timsort preserves tree preorder for ties).
+    - Leaves (`node.descendants.isEmpty`): record directly into enclosing branch, **no** `Rollup` entry created in `summary.rollups`.
+    - Branches (everything else): seed `Rollup(open: node.openDescendants)`, record own execution (into `branch` and `activeAgents` **before** capturing `agentStart`), visit `node.descendants`, store `agentRanges[node.id] = agentStart..<activeAgents.count` when non-empty and `node.isOpen`, store `rollups[node.id] = branch`, and fold `branch` into `parent` (without double-adding `open`).
+    - `Summary.activeAgents(under scope: WorkId?) -> ArraySlice<Report>` returns `activeAgents[...]` for `nil`, or `agentRanges[scope].map { activeAgents[$0] } ?? []` for a named scope. Sorting stays at the two consumers; `Summary` has no sorted accessor.
 - **Consumers:**
   - **Desktop (`swift/LoopflowMac/`):**
-    - `WorkTreeProjection`: reuses `scopes` (including `preorder` and `indices`), `catalog`, and `memo` across Machine frames when `sourceWorks == works`. Calls `scopes.summarize` over `scopes.roots` (returning `.live(best)`, `.lastKnown(staleMachines)`, or `nil`). Builds `waiting`/`waitingRanges` by iterating only `summary.activeAgents` where `status == .waiting`. Exposes `rollups` (`summary.rollups`), `agents(under:)` (`summary.agents(under:)`), and `activity(in:)` (counting from `summary.activeAgents(under:)`). `PortfolioRow.activity` uses `rollup ?? Rollup(including: execution)`.
+    - `WorkTreeProjection`: reuses `scopes` (including `preorder` and `indices`), `catalog`, and `memo` across Machine frames when `sourceWorks == works`. Calls `scopes.summarize` over `scopes.roots` (returning `.live(best)`, `.lastKnown(staleMachines)`, or `nil`). Builds `waiting`/`waitingRanges` by iterating only `summary.activeAgents` where `status == .waiting`. Exposes `rollups` (`summary.rollups`), `agents(under:)` (`summary.activeAgents(under:)` sorted by `statusPriority`), and `activity(in:)` (counting from `summary.activeAgents(under:)`). `PortfolioRow.activity` uses `rollup ?? Rollup(including: execution)`.
     - Existing callers (`WorkAgentsDrawer`, `WorkOutlinerTable`, `WorkSidebarView`, `WorkDetailView`, `RepositoriesStore`, `RepositoryGraph`) keep using `WorkTreeProjection.Rollup` with no view changes; `WorkTreeProjection.swift` and `WorkPortfolioTests.swift` update `strongestExecution` → `strongest`.
   - **Mobile (`swift/LoopflowMobile/`, `swift/LoopflowiOS/`):**
     - `MobileWorkTree`: builds `rows` via `scopes.subtree(of: repository)` for each visible open repository, calls `scopes.summarize(under: repositories)` returning `row.execution.map(Reading.live)`. `descendants(of:)` uses `scopes.descendants(of:)` / `scopes.subtree(of:)`; `agents(under:applying:)` slices `summary.activeAgents(under:)` before applying `PendingChanges`; `parentRollup(_:)` returns `summary.rollups[id] ?? Rollup(including: row.ended ? nil : row.execution)` when `scopes.canScope(id)` and `rows[id] != nil`.
@@ -112,20 +112,21 @@ Pass 1 landed locally in cd8051d30. Boundary check and eight isolated Swift 6.1 
 
 ## Review targets
 
-Review against cd8051d30.
+Built review of cd8051d30 (2026-12-27): targets 1–4 and 6 hold. 1, 4 and 6 were checked directly; 2 and 3 by reading, since this host cannot compile the package. One target remains, owed at publish and not by another `implement` pass:
 
-1. `WorkTreeProjection.swift` and `MobileTaskList.swift` contain no tree traversal for rollups or agents: no `summarize(_:)`, `activeReports`, `agentRanges`, `activityCounts`, `subtree(_:)`, `order`, `activeIndices`, `descendantRange`, or post-order loop. One `Rollup` type; `strongestExecution` is gone.
-2. `chipsCountMatchingWorkOnceWithoutContextRowsOrSessionStops` passes unchanged: a delegated waiting Work with no visible stop counts in `rollups[wave].waiting` and not in `activity(in: wave).waiting`.
-3. `mobileAndDesktopAgreeOnParentsAndLiveDescendants` passes, and a direct `WorkScopes.summarize` test covers: childless open repository with and without its own Run, ended parent over a live open child, last-known-only Machines, duplicate record, parent cycle, `personalRoot`.
-4. `WorkScopes.preorder` is built without a visited set or `indices[id] == nil` guard.
-5. The PR shows base-vs-HEAD `proj_init` and `refresh` at 1,000 / 2,000 / 3,000 Works from one macOS 26 host, HEAD at or below base — or states that it was not measured.
-6. `scripts/check_swift_multiplatform_boundaries.py` passes; `WorkScopes.swift` imports nothing new.
+1. The PR shows base-vs-HEAD `proj_init` and `refresh` at 1,000 / 2,000 / 3,000 Works from one macOS 26 host, HEAD at or below base — or states that it was not measured. If `refresh` regresses, the first suspect is `summarize` / `Rollup.include` running unspecialized across the `Loopflow` → `LoopflowMac` module boundary (`@inlinable`).
+
+CI owns the full Desktop and iOS suites; none ran on this host.
 
 ## Deferred findings
 
 For `ship-review`:
 
 - **`Placement` and `Report<WorkExecution>` are one concept in two types** (separate outcome, roughly a day: move `Report<Value>` into `Loopflow/Models`, build `MobileTaskRow.placements` from it, delete `Placement`, `WorkExecutionReading`, and the `Report` type parameter on `Rollup`/`Summary`). Until then the generic and the one-requirement protocol are the cost of sharing the pass.
+  - Alternative to weigh in that outcome: `Summary` holds Work IDs for `strongest` and the Agent list and the closure returns a plain `WorkExecution`; each platform looks up its own row. Smaller, but Desktop recomputes the strongest live report per lookup, so benchmark first.
+- **"Reading" names two unrelated things in `WorkScopes.swift`:** the protocol `WorkExecutionReading` (carries a `WorkExecution`) and the enum `Reading` (live or last known). Not renamed here because the protocol should be deleted by the outcome above, not relabelled.
 - **`staleMachines` is filled on Desktop only.** A Mobile parent whose children are all last-known shows no rollup hint; Desktop shows "Last known activity". Mobile could return `.lastKnown` from the same placements at no cost; whether the phone should show it is a product choice (separate outcome, small).
 - **Mobile tile after a pending reopen** (questions.md #2): reopening an ended Work that still has a live Run shows its Agent tile on the next reading instead of immediately. Accepted for parity.
-- **Note:** `Summary.activeAgents(under:)` (preorder) and `Summary.agents(under:)` (sorted) differ only by a sort; "agent" already means not idle. If only Desktop calls the sorted one, sort there and keep one accessor named `agents(under:)`.
+- **Note:** `Summary.activeAgents(under:)` is the only accessor; "agent" already means not idle, so `agents(under:)` would match both consumers. Rename only.
+- **Note:** `[MobileTaskRow].agentStatusFacts` repeats the `!ended && unread == nil` test that `MobileTaskRow.status` owns.
+- **Note:** `MobileWorkTree` equality compares the derived `summary` after `rows`; redundant, not wrong. Mobile rollups carry `waiting`/`working`/`stopped`/`failed` that no iPhone view reads yet.

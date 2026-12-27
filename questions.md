@@ -24,3 +24,12 @@
 
 9. Kept sorting at the consumers. Mobile reorders after pending changes, and Desktop alone sorts reports directly. Mobile review checkpoints use the full subtree so they include the selected Work.
 10. SwiftPM rejected the 6.2 manifest on Swift 6.1.2. Used a temporary 6.1 package with the projection, tree, shared models, selected supporting declarations and fixture tests. This checks behavior only. No paired timings or iOS results.
+
+# Built review (headless, 2026-12-27, cd8051d30)
+
+11. Advanced without the benchmark. No pass on this host can produce base-vs-HEAD timings, so looping would not help; the one remaining review target is owed in the PR text. Missing input is still a macOS 26 / Xcode 26 Machine.
+12. Left `WorkExecutionReading` beside `Reading` un-renamed: the protocol should go with the `Placement`/`Report` merge, not be relabelled.
+
+# Compress
+
+13. Kept the generic summary and existing Machine report types. Renamed the scoped lookup to `agents(under:)` to match both consumers. Verified with a Swift 6.1 fixture executable using the contract models and extracted Revisions and HubCarrier declarations. No Desktop timings or iOS suite.

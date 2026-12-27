@@ -2,105 +2,105 @@
 
 <p>Area: how one planning tree from <code>work.ls</code> plus each Machine's <code>machines.state</code> becomes
 branch rollups and the live-Agent list, for one Desktop with 1,000–3,000 Works and one iPhone reading the same
-Machines. This is a <strong>plan review</strong>: HEAD is the base commit, no code exists yet. The plan has been
-edited in place; nothing here blocks the first <code>implement</code> pass.</p>
+Machines. This is a <strong>built review</strong> of <code>cd8051d30</code> against its parent. Verdict:
+<strong>advance</strong>. The shared pass is the single owner the plan asked for; nothing found blocks the outcome.
+Nothing was compiled or run in this review: this host has Swift 6.1.2 and the package needs 6.2. The verdict rests on
+reading the code and tests.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Verdict in the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
-    <tr><td>Planning tree</td><td><code>WorkScopes</code>, plus a Desktop DFS (<code>entries</code>, <code>subtree</code>) and a Mobile stack DFS</td><td>Matches after the change: one <code>preorder</code> in <code>WorkScopes</code>.</td></tr>
-    <tr><td>Branch rollup (open, waiting, working, stopped, failed, strongest)</td><td>Two structs both called <code>Rollup</code>, two passes</td><td>Matches after the change: one <code>WorkScopes.Rollup</code>, one pass.</td></tr>
-    <tr><td>Live Agents under a scope</td><td>Desktop <code>agentRanges</code> over <code>activeReports</code>; Mobile <code>activeIndices</code> filtered by range</td><td>Matches after the change: one slice in <code>Summary</code>.</td></tr>
-    <tr><td>One Machine's answer about one Work</td><td>Desktop <code>Report&lt;WorkExecution&gt;</code>; Mobile <code>MobileTaskRow.Placement</code></td><td><strong>Still split.</strong> The plan bridges it with a generic and a protocol. Deferred, see below.</td></tr>
-    <tr><td>Waiting chip count</td><td>Works with a visible stop or blocked landing, not Works whose status is waiting</td><td><strong>The plan had this wrong</strong>; fixed. Biggest mismatch below.</td></tr>
-    <tr><td>What the Machines say about a Work (live, last known, nothing)</td><td>Inline branches in Desktop's pass; Mobile drops last-known</td><td>Drafted as <code>Activity</code>, a name Desktop already uses twice. Renamed <code>Reading</code>.</td></tr>
+    <tr><td>Planning tree</td><td><code>WorkScopes.preorder</code>, built once; Desktop's <code>catalog</code> maps it, Mobile's <code>rows</code> slice it</td><td>Matches. Desktop's remaining walks (<code>entries</code>, <code>repositoryIndex</code>, <code>reporting</code>) prune by filter, expansion or attendance, which a flat slice cannot do.</td></tr>
+    <tr><td>Branch rollup</td><td><code>WorkScopes.Rollup</code>, two typealiases</td><td>Matches. One struct, one pass.</td></tr>
+    <tr><td>Live Agents under a scope</td><td><code>Summary.activeAgents(under:)</code>, a slice</td><td>Matches. Each platform sorts and overlays its own way.</td></tr>
+    <tr><td>Waiting chip count</td><td>Desktop <code>activity(in:)</code>: Agents under the scope that have a <code>waitingRanges</code> entry</td><td>Matches the old count. The scope's own Run stays out, the personal root falls through to "all".</td></tr>
+    <tr><td>What the Machines say about a Work</td><td><code>Reading</code>: <code>.live</code>, <code>.lastKnown</code>, or <code>nil</code></td><td>Matches. Mobile never returns <code>.lastKnown</code> (deferred).</td></tr>
+    <tr><td>One Machine's answer about one Work</td><td>Desktop <code>Report&lt;WorkExecution&gt;</code>, Mobile <code>Placement</code></td><td><strong>Still split</strong>, as the plan accepted. It costs a type parameter and a protocol; see below.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: "waiting" means two things, and the plan merged them</h2>
+<h2>Review targets</h2>
 
-<p>The plan said <code>activity(in:)</code> "counts directly from <code>summary.activeAgents(under:)</code>". Read
-literally, the Waiting chip would count every Agent whose status is waiting. Desktop deliberately does not: the chip
-counts Work that has something to answer on screen. A test holds the two apart.</p>
+<table>
+  <thead><tr><th>#</th><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>No rollup or Agent traversal left in the two consumers; one <code>Rollup</code></td><td>Met</td><td>None of the ten retired names remain in <code>swift/</code> (<code>agentRanges</code> lives only in <code>WorkScopes.swift</code>).</td></tr>
+    <tr><td>2</td><td>Chip test unchanged</td><td>Met by reading, not run here</td><td><code>WorkScopeTests.swift</code> is not in the commit. <code>activity(in:)</code> counts the same set as before. The implement pass ran this test in an isolated Swift 6.1 package.</td></tr>
+    <tr><td>3</td><td>Parity test plus direct <code>summarize</code> coverage</td><td>Met by reading, not run here</td><td><code>summaryKeepsOpenDescendantsAcrossEndedBranchesAndSeparatesCachedReadings</code> covers the duplicate record, ended parent, last-known Machine and personal root. The cycle is covered in <code>missingAncestorsAndCyclesDoNotInventBackDestinations</code>, and the childless repository with and without a Run in the parameterized Mobile test.</td></tr>
+    <tr><td>4</td><td><code>preorder</code> has no visited set</td><td>Met</td><td>See the excerpt below; duplicates are dropped before <code>children</code> is filled.</td></tr>
+    <tr><td>5</td><td>Base-vs-HEAD timings in the PR, or a statement that it was not measured</td><td>Open, owed at publish</td><td>No PR exists yet and no macOS 26 host was reached. CI never sets <code>LOOPFLOW_OUTLINER_BENCH</code>.</td></tr>
+    <tr><td>6</td><td>Multiplatform boundary check</td><td>Met</td><td><code>scripts/check_swift_multiplatform_boundaries.py</code> passed in this review; <code>WorkScopes.swift</code> has no imports.</td></tr>
+  </tbody>
+</table>
+
+<lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="44-64"></lf-file>
+<lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="78-99"></lf-file>
+
+<h2>What the change did</h2>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>Today: the chip counts Works that gained a <code>waitingRanges</code> entry inside the branch.</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="777-787"></lf-file>
+    <p>Before: Mobile kept its own rollup, with tree positions stored inside it. Desktop had a second struct of the same name and its own pass.</p>
+    <lf-file path="swift/LoopflowMobile/MobileTaskList.swift" lines="141-168" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p>The behavior the plan must keep: rollup says 1 waiting, chip says 0.</p>
-    <lf-file path="swift/LoopflowTests/WorkScopeTests.swift" lines="492-502"></lf-file>
+    <p>After: one pass over the shared preorder. Leaves fold into their parent; only branches get a rollup.</p>
+    <lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="216-261"></lf-file>
   </div>
 </lf-component>
 
-<p><strong>Recommendation, applied to the plan:</strong> <code>activity(in:)</code> stays a Desktop derivation over the
-shared slice. <code>working</code> is Agents under the scope with status working; <code>waiting</code> is Agents under
-the scope that have a <code>waitingRanges</code> entry. This is exactly today's count, because a Work only gets a
-waiting range when its strongest live report is waiting, which also puts it in the Agent slice. The
-<code>activityCounts</code> dictionary still goes.</p>
+<h2>Biggest remaining mismatch: "Reading" names two unrelated things</h2>
+
+<p>The file that became the single owner now has a protocol <code>WorkExecutionReading</code> ("a value that carries a
+<code>WorkExecution</code>") and an enum <code>Reading</code> ("live, or last known"). The enum is the domain concept. The
+protocol is plumbing: it exists only because Desktop's <code>Report</code> and Mobile's <code>Placement</code> are two types
+for one Machine's answer.</p>
+
+<lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="16-22"></lf-file>
+<lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="157-161"></lf-file>
+
+<p><strong>Recommendation:</strong> leave it for this change. Renaming the protocol now is churn on something that
+should be deleted. Two ways to delete it, both separate outcomes:</p>
+<ul>
+  <li><strong>Merge <code>Placement</code> into <code>Report</code></strong> (about a day; already deferred). The generic and the protocol both go.</li>
+  <li><strong>Have <code>Summary</code> hold Work IDs</strong> for <code>strongest</code> and the Agent list, with the closure returning a plain <code>WorkExecution</code>. Each platform already looks its own row up by ID (<code>rows[$0.workId]</code> on Mobile). Smaller, but Desktop would recompute the strongest live report per lookup, so it needs the benchmark first.</li>
+</ul>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Chip count must use visible stops, not status" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code> (noun inventory row for <code>activity(in:)</code>, review target 2). No cost beyond a
-  dictionary lookup per Agent under the scope.</p>
+<lf-component name="decision" id="f1" title="Performance bar is still unproven" recommendation="Fix here">
+  <p><em>This work, at publish.</em> The one constraint on this Task is Desktop refresh at 1,000–3,000 Works. <code>summarize</code>
+  and <code>Rollup.include</code> are generic in <code>Loopflow</code> and called from <code>LoopflowMac</code>, so they run
+  unspecialized, and each <code>report.execution</code> goes through a protocol witness. That cost applies only to Works a Machine
+  reports, so it is likely small, but it is unmeasured. The PR must show base-vs-HEAD <code>proj_init</code> and
+  <code>refresh</code> from one macOS 26 host or say plainly that it was not measured (target 5). Not a reason to loop:
+  no pass on this host can produce the numbers.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="The performance bar has no way to be checked" recommendation="Fix here">
-  <p><em>This work.</em> The Task's one constraint is Desktop list performance. This host has Xcode 16.4 / Swift 6.1.2 and the
-  package needs Swift 6.2, so nothing compiles here. <code>syntheticPairedBenchmark</code> is opt-in, asserts no threshold, and
-  CI never sets <code>LOOPFLOW_OUTLINER_BENCH</code>. The plan now requires base-vs-HEAD numbers from one macOS 26 host in the
-  PR, or a plain statement that it was not measured. Missing input if it must be proven before merge: a macOS 26 Machine.</p>
-  <p>One specific risk to measure: <code>summarize</code> is generic in <code>Loopflow</code> and called from <code>LoopflowMac</code>, so it
-  runs unspecialized unless <code>@inlinable</code>. Measure before adding it.</p>
+<lf-component name="decision" id="f2" title="Placement and Report are one concept in two types" recommendation="File Task">
+  <p><em>Separate outcome, about a day.</em> Unchanged from the plan review; it is what makes the mismatch above exist.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Drop the cycle guard instead of adding it" recommendation="Fix here">
-  <p><em>This work.</em> The plan guarded the preorder DFS with <code>indices[id] == nil</code>. The real defect is upstream: a
-  duplicated record is appended to <code>children</code> twice. Once <code>init</code> skips duplicates, every Work has one
-  parent, anything reachable from a root is a tree, and a parent cycle has no root, so it never enters the walk (as today).
-  Applied: dedupe at the source, no guard, one test for termination.</p>
-  <lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="22-34"></lf-file>
+<lf-component name="decision" id="f3" title="activeAgents says 'active' twice" recommendation="Drop">
+  <p><em>Note.</em> "Agent" already means not idle. The sorted accessor the plan drafted was not built, so there is one
+  accessor and it could be <code>agents(under:)</code> to match both consumers. A rename only; ship-review can take it or leave it.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Rename Activity to Reading; one openness predicate" recommendation="Fix here">
-  <p><em>This work.</em> "Activity" already names the chip counts and <code>PortfolioRow.activity</code>. The new enum is
-  <code>Reading</code>: <code>.live(Report)</code> or <code>.lastKnown(machines)</code>, with <code>nil</code> for no report. <code>summarize(roots:)</code>
-  becomes <code>summarize(under:)</code> since Mobile passes repositories, not <code>scopes.roots</code>. <code>Node.isOpen</code> carries
-  the <code>isOpenWork</code> meaning so the pass has one predicate for ended Work and the personal root.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Placement and Report are the same concept" recommendation="File Task">
-  <p><em>Separate outcome, about a day.</em> Both mean "one Machine's answer about one Work, with a cached-at time". Their split
-  is the only reason <code>Rollup</code> needs a type parameter and <code>WorkExecutionReading</code> exists. Moving
-  <code>Report</code> into shared models and deleting <code>Placement</code> removes both. Too wide for this Task: it touches
-  <code>RemoteMobileClient</code> and every Mobile row reader.</p>
-  <lf-file path="swift/LoopflowMobile/MobileTaskList.swift" lines="7-18"></lf-file>
-  <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="315-326"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="iPhone parents never say 'last known'" recommendation="File Task">
-  <p><em>Separate outcome, small, a product choice.</em> Desktop rolls stale Machines into "Last known activity". A Mobile
-  parent whose children are all last-known shows nothing. After this change Mobile can return <code>.lastKnown</code> for free;
-  whether the phone shows it is the open part.</p>
+<lf-component name="decision" id="f4" title="iPhone parents never say 'last known'" recommendation="File Task">
+  <p><em>Separate outcome, small, a product choice.</em> Mobile can now return <code>.lastKnown</code> from the placements it
+  already has; whether the phone shows it is the open part.</p>
 </lf-component>
 
 <h2>Notes</h2>
 <ul>
-  <li>Edge behavior that changes, with no caller found: chip counts and Mobile Agents for an <em>ended</em> scope become empty; a Run reported on the personal root is no longer rolled up. Recorded in the plan's edge states.</li>
-  <li><code>Rollup</code> and <code>Summary</code> need <code>Equatable where Report: Equatable</code> because <code>MobileWorkTree</code> is <code>Equatable</code>. Added to the plan.</li>
-  <li><code>activeAgents(under:)</code> and <code>agents(under:)</code> differ by one sort. Possibly one accessor; left for ship-review.</li>
-  <li>Tests now land with the code in Pass 1; Pass 2 is verification on a macOS 26 host.</li>
-  <li>Kickoff assumption 2 (ended Work never an Agent on either platform) stands: a pending reopen shows its tile one reading later.</li>
+  <li><code>agentStatusFacts</code> repeats the <code>!ended &amp;&amp; unread == nil</code> test that <code>MobileTaskRow.status</code> already owns. Same answer today; two places to change later.</li>
+  <li><code>MobileWorkTree</code> equality now also compares the derived summary after comparing <code>rows</code>. Redundant work on equal trees, not wrong.</li>
+  <li>Mobile rollups now carry <code>waiting</code>, <code>working</code>, <code>stopped</code> and <code>failed</code> that no iPhone view reads yet.</li>
+  <li>Behavior changes with no caller found, as recorded in the plan: an ended scope answers empty for chips and Agents; a Run on the personal root is not rolled up; a pending reopen shows its tile one reading later.</li>
+  <li>The plan text had drifted from the code in three small places (<code>Summary.agents(under:)</code>, <code>hasChildren</code>, <code>collectWaiting(from:)</code>). Corrected in <code>plan.md</code>.</li>
 </ul>
 
-<h2>Review targets</h2>
-<p>None existed before this pass. Six are now recorded in <code>plan.md</code> for the built review: no traversal left in the
-two consumers, the chip test unchanged, parity plus direct <code>summarize</code> tests, no visited set in <code>preorder</code>,
-base-vs-HEAD benchmark numbers, and the multiplatform boundary check.</p>
-
 <h2>Open questions</h2>
-<p>None irreversible. The one missing input is a macOS 26 Machine for the benchmark (finding 2).</p>
+<p>None irreversible. The missing input is unchanged: a macOS 26 Machine for the benchmark.</p>

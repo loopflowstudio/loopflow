@@ -1,0 +1,100 @@
+<h1>Concept review: Rex tab names and the scope overview</h1>
+<p><strong>Area:</strong> how a Loopflow conversation names its terminal tab, and how <code>lf open</code> lays out many conversations at once, for one laptop running Rex plus one always-on Machine that owns most running Tasks. Reviewed before any code exists (branch is at its base), so the fixes below are already written into <code>.lf/scratch/plan.md</code>.</p>
+<p><strong>Verdict:</strong> <code>HostNames::Rex</code> fits the existing model cleanly. The launch half did not: the plan added a second overview beside <code>--workspace</code>, and the title half added a second vocabulary for Run state. Both are now collapsed in the plan. Two of those collapses reverse choices the plan had recorded, so they are questions 1 and 2 below.</p>
+
+<h2>Domain concepts against code</h2>
+<table>
+<tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr>
+<tr><td>A host's own name for one terminal</td><td><code>HostNames::{Cmux, Tmux}</code>, driven by <code>renames_due</code></td><td>Adds <code>HostNames::Rex</code>; never renames the Rex session</td><td>Matches. A Rex window is the Session's, like a tmux window.</td></tr>
+<tr><td>Where a Task stands</td><td><code>WorkExecutionStatus</code> (Waiting, Working, Stopped, Idle) from <code>machine_state::execution</code>; shown by the Work list and Desktop</td><td>A new mapping in <code>terminal_title.rs</code>: Running, Blocked, Paused, Stopped, Waiting, Ended, with its own pause lookup</td><td><strong>Mismatch.</strong> Fixed in plan: the tab reads the shared status.</td></tr>
+<tr><td>An overview of a Repository or Wave</td><td><code>lf open [TARGET] --workspace</code>: one container, every started leaf Task</td><td><code>--workspace</code> unchanged, plus <code>--scope</code> with a second expansion</td><td><strong>Biggest mismatch.</strong> Fixed in plan: one <code>OpenScope</code>, one expansion.</td></tr>
+<tr><td>Which Machine shows a view</td><td>Single open: here, attached through the server. <code>--workspace</code>: SSH asks the peer to build its own host session</td><td><code>--scope</code>: a third rule, remote Tasks become text lines</td><td><strong>Mismatch.</strong> Fixed in plan: tabs open here.</td></tr>
+<tr><td>Where a block sits in Rex</td><td>Read from Rex on demand (<code>focus_view</code> scans windows for the block)</td><td>Cached <code>(session, window)</code> with invalidation and one retry</td><td>Lifecycle that can be derived. Fixed in plan: resolve per rename.</td></tr>
+<tr><td>Address of a Wave</td><td><code>loopflow://repo/wave/name</code> and the Work selector <code>platform/sync</code></td><td>Adds <code>--scope repo/wave</code></td><td>Third grammar; kept because it is the only one that works from any directory. Deferred.</td></tr>
+</table>
+
+<h2>Biggest mismatch: two overviews of the same thing</h2>
+<p>The module that owns the overview already says what it is. The plan kept this path untouched and added <code>open_scope()</code> next to it.</p>
+<lf-file path="rust/loopflow/src/lf/commands/open/workspace.rs" lines="1-4"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/open.rs" lines="1165-1176"></lf-file>
+<lf-component name="before-after">
+<div slot="before">
+<h4>Plan as written</h4>
+<p><code>lf open --workspace</code> in <code>loopflow</code>: Rex session <code>loopflow</code> with every started leaf Task from every Wave. Tasks on the always-on Machine: that Machine is asked over SSH to build its own Rex session.</p>
+<p><code>lf open --scope loopflow</code>: Rex session <code>loopflow</code> with the repository conversation, one tab per Wave, and wave-less Tasks.</p>
+<p><code>lf open --scope loopflow/flow</code>: the Wave tab, local Tasks, and a text line for each Task on the always-on Machine. In the setup this serves, that is most of them.</p>
+<p>Two flags, two contents, two container names (<code>flow</code> against <code>loopflow/flow</code>), three Machine rules.</p>
+</div>
+<div slot="after">
+<h4>Plan now</h4>
+<p><code>lf open --workspace</code> and <code>lf open --scope loopflow</code> open the same Rex session: repository conversation, one tab per Wave, wave-less Tasks.</p>
+<p><code>lf open flow --workspace</code> and <code>lf open --scope loopflow/flow</code> open the same session: the Wave tab plus every started Task, wherever it runs. A Task on the always-on Machine is a normal tab attached through the local server, as <code>lf open LOO-12 --tab</code> already does.</p>
+<p><code>--scope all</code> is the one thing only <code>--scope</code> can say.</p>
+<p>One <code>OpenScope</code>, one expansion. <code>remote_open</code>, the hidden <code>--local-workspace</code> flag, and <code>Routed.peers</code> are deleted.</p>
+</div>
+</lf-component>
+<p>The fan-out being removed, and the promise it contradicts in <code>docs/workspaces.md</code>:</p>
+<lf-file path="rust/loopflow/src/lf/commands/open/workspace.rs" lines="323-343"></lf-file>
+<lf-file path="docs/workspaces.md" lines="59-62"></lf-file>
+
+<h2>Second mismatch: a title-only vocabulary for Run state</h2>
+<p>The status every other surface shows is decided once. Held, person checkpoints, blocked landing, failed Runs, and CI incidents are already folded in.</p>
+<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="427-443"></lf-file>
+<lf-component name="before-after">
+<div slot="before">
+<h4>Plan as written</h4>
+<p>Tab: <code>dce167 add hostnames · Paused · Implement</code></p>
+<p>Work row for the same Task: <strong>Stopped</strong>.</p>
+<p>Six words (Running, Blocked, Paused, Stopped, Waiting, Ended) mapped from <code>TaskGraphPosition</code> inside <code>terminal_title.rs</code>, plus a separate read of <code>work_local.paused_at</code>.</p>
+</div>
+<div slot="after">
+<h4>Plan now</h4>
+<p>Tab: <code>dce167 add hostnames · Stopped · Implement</code></p>
+<p>Work row: <strong>Stopped</strong>.</p>
+<p>Three words from <code>WorkExecutionStatus</code>; Idle is silent. Today's <code>Available · After-explore</code> title is unchanged. A table test pins the tab's word to <code>execution().status</code>.</p>
+</div>
+</lf-component>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="One overview behind --scope and --workspace" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. Changes what <code>lf open --workspace</code> shows in a repository with Waves (Wave tabs instead of every leaf Task), which is the behavior the Task brief calls the problem. Reverses the plan's "<code>--workspace</code> survives (unchanged)".</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Tasks on another Machine open as local tabs; delete the SSH fan-out" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan, with one assumption to confirm in <code>implement</code>: that the local store can tell which remote-owned Tasks are started. If it cannot, those Tasks are listed with their <code>lf open --work &lt;id&gt; --tab</code> command instead. A peer still on the previous release that fans out to an upgraded Machine gets a failed receipt; a release note covers it.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Tab state word comes from WorkExecutionStatus" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. Costs one <code>execution()</code> read per title change, gated by store revisions; <code>TitleRevisions</code> must cover every domain that read touches.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="No (session, window) cache in HostNames::Rex" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. Three local IPCs per rename instead of one, only when the title text changes. Removes the cache, the transfer retry, and <code>&amp;mut self</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="One rex api call helper" recommendation="Fix here">
+<p><em>This work.</em> <code>Rex::call</code> in <code>open/rex.rs</code> and the new host naming would each wrap <code>rex api call</code>; the plan now puts one helper beside <code>rex_command</code> in <code>terminal_host.rs</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Retire --workspace in favor of --scope" recommendation="File Task">
+<p><em>Separate outcome.</em> After f1 the two flags are spellings of one thing, and <code>--workspace</code> borrows the name of a different noun (a checkout on one Machine). Cost: docs, Desktop's caller, error text, one release of deprecation.</p>
+</lf-component>
+<lf-component name="decision" id="f7" title="Create each tab with the name its Session will publish" recommendation="Drop">
+<p><em>Note.</em> A scope tab is born <code>Title · id</code> and relabeled <code>id purpose · state</code> within half a second. Visible flicker only; revisit if it bothers anyone in the live Rex pass.</p>
+</lf-component>
+<p>Further notes, all recorded under <code>## Deferred findings</code> in the plan: the <code>&lt;repo&gt;/</code> prefix repeats on every Wave tab inside a session already named for the repository; a tab attached to a Task on another Machine is named only by the remote Session's OSC title; two Sessions split inside one Rex window rename the same tab in turn; <code>Stopped</code> does not tell a failure from a hold.</p>
+
+<h2>Open questions</h2>
+<div data-choice="q1" data-label="Overview flags">
+<p>1. In a repository with Waves, what should <code>lf open --workspace</code> open?</p>
+<button data-value="a">a. The same as --scope: repository tab, Wave tabs, wave-less Tasks (in the plan now)</button>
+<button data-value="b">b. Unchanged: every started leaf Task; --scope is a separate command</button>
+<button data-value="c">c. Nothing: remove --workspace now and keep only --scope</button>
+</div>
+<div data-choice="q2" data-label="Tasks on another Machine">
+<p>2. You run <code>lf open --scope loopflow/flow</code> on the laptop and four of the Wave's Tasks run on the always-on Machine. What appears?</p>
+<button data-value="a">a. Four more tabs here, attached through the server (in the plan now)</button>
+<button data-value="b">b. Four text lines naming the Machine and the command to open each</button>
+<button data-value="c">c. A second Rex session on the always-on Machine, as --workspace does today</button>
+</div>
+<div data-choice="q3" data-label="Tab state words">
+<p>3. A held Task's tab reads:</p>
+<button data-value="a">a. Stopped · Implement, matching its Work row (in the plan now)</button>
+<button data-value="b">b. Paused · Implement, a finer word than the Work row shows</button>
+</div>
+<p>None of these blocks the next pass: each is reversible until release, and <code>.lf/scratch/questions.md</code> items 4, 6, 7 and 8 say how to undo them.</p>

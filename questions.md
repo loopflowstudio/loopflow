@@ -23,8 +23,10 @@ Assumptions taken headless; each is reversible.
 3. **Raw seam + `ServerWatch.frames(_:)`.** `RegistryQuery.subscribeRead` and
    `ServerClient.subscribe` return `ServerWatch<ServerSubscriptionUpdate>` with
    each `.reading` carrying `ifUnreadable: link.unreadable`. `ServerWatch.frames(_:)` does
-   pull-based `@concurrent` decoding through a `RawUpdateIterator` wrapper (verified
-   zero-warning in Swift 6.2). Decoding inside the transport for `RegistryQuery`
+   pull-based `@concurrent` decoding using the stream's shared queue. Swift 6.2
+   can call an unfolding closure again after a throw. Dropping its source on
+   failure stops queued frames and avoids an unchecked iterator wrapper.
+   Decoding inside the transport for `RegistryQuery`
    would require a factory protocol (ruled out by `AGENTS.md`) and move
    transcript-page decoding onto the link actor.
 
@@ -45,3 +47,13 @@ Assumptions taken headless; each is reversible.
 7. **Raw reading label is `ifUnreadable:`**, not `unreadable:`, so
    `.reading(raw, ifUnreadable: sentence)` does not read as an unreadable
    reading. Reversible until the test fakes multiply.
+
+8. **Keep Mobile Hold during connection retries.** The 15-second baseline
+   deadline recycles the link without resetting the 30-second waking clock.
+   A server-reported outage or refusal returns held text to the composer.
+   Desktop's existing handling of a failed read stays unchanged.
+
+9. **One migration commit.** The shared watch and checkpoint types reach both
+   clients and their fakes. Migrating them together avoids an interim line API.
+   No caller selected a buffer size or filtered updates after migration, so
+   the internal map always delivers to the existing eight-frame buffer.

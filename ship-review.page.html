@@ -1,0 +1,137 @@
+<h1>Ship review: Paint sent line notes in Changes</h1>
+
+<p>Task <code>aa151f</code> · PR <code>#2301</code> · Branch at <code>154130e51b</code>. Desktop-only follow-up to <code>2b4895</code> (PR <code>#2296</code>) on the shared <code>DiffLineAnchor</code> + <code>DiffSurface</code> model. Concept review passed with no blockers; CI checks are in flight on PR <code>#2301</code>.</p>
+
+<h2>What changes</h2>
+
+<ul>
+  <li><strong>Sent line notes stay tinted in Changes (⌥⌘2).</strong> Pinning a line note in Changes and sending it from Chat previously cleared the tint as soon as the steer saved. Now every saved line note from any open Session of the Work stays tinted in the same 24% <code>keyboardFocus</code> highlight used for draft and pinned notes (tint only; note text and timestamp stay in Chat).</li>
+  <li><strong>Tints follow edits across refreshes.</strong> After <strong>Refresh changes</strong>, both pinned and sent tints follow lines that moved (for example, an import added above) and clear when the lines were rewritten or their new location is ambiguous—matching the line range and <code>· lines since changed</code> marker sent in Chat.</li>
+  <li><strong>Receipt lifetime matches Chat.</strong> Failed or unconfirmed sends leave no tint. Clicking <strong>Dismiss</strong> on the Chat receipt or relaunching Desktop clears the sent tint in both Chat and Changes.</li>
+</ul>
+
+<p>Try the headless end-to-end suite (pin, save, unconfirmed exclusion, shift, rewrite, repeated-line stability, multi-session gathering):</p>
+<pre><code>swift test --package-path swift --filter 'WorkCompanionTests|ChatTurnDiffTests'</code></pre>
+
+<h3>Rendered UI verification</h3>
+
+<p>Inspected the rendered <code>.changes</code> scene (<code>Sources/Transport.swift</code> lines 4–5 seeded as a saved sent line note beside Chat's Saved receipt) across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>. All six affected PNGs in <code>.lf/scratch/screenshots/</code> match the post-compress renders in <code>.lf/scratch/compress-scenes/</code> byte-for-byte at <code>154130e51b</code>.</p>
+
+<ul>
+  <li><strong>Tint &amp; diff hierarchy:</strong> Added lines 4 and 5 carry the full-width <code>keyboardFocus</code> tint with crisp gutter ink; untinted context lines stay distinct, removed line 4 keeps its red fill, and changed-word highlights (<code>let connection = </code>) remain legible on top.</li>
+  <li><strong>Chrome &amp; controls:</strong> Zero chrome added or moved; pane headers, borders, and <code>LoopflowDesign</code> controls align cleanly across all three themes, with no leaked internal IDs or raw checkout paths (<code>steer_reconnect</code> belongs to the existing Chat receipt view).</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png" alt="Loopflow Dark: Changes beside Chat showing sent note tint on Sources/Transport.swift lines 4–5 alongside the Saved receipt">
+</section>
+<section data-panel="theme:light">
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png" alt="Loopflow Light: Changes beside Chat showing sent note tint on Sources/Transport.swift lines 4–5 alongside the Saved receipt">
+</section>
+<section data-panel="theme:terracotta">
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png" alt="Terracotta: Changes beside Chat showing sent note tint on Sources/Transport.swift lines 4–5 alongside the Saved receipt">
+</section>
+
+<h2>How it works</h2>
+
+<p>Sent line notes stay owned by <code>SessionChatModel.submissions</code> (never copied into <code>ReviewComments</code>). <code>SessionTranscriptRegistry</code> gathers saved notes across every open transcript for a <code>WorkId</code>, and <code>CompanionPatch.selected(by:sent:)</code> runs the single anchoring rule <code>ReviewComment.anchored(in:)</code> against the viewed diff for both pinned and sent notes.</p>
+
+<table>
+  <thead>
+    <tr><th>In-memory type / member</th><th>Change</th><th>Role</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>SessionChatModel.sentLineNotes</code></td><td><code>internal</code> → <code>public</code></td><td>Sole source of saved sent line notes (<code>savedAt != nil</code>).</td></tr>
+    <tr><td><code>SessionTranscriptRegistry.sentLineNotes(for:)</code></td><td>Added</td><td>Collects saved sent notes across all open Sessions of a <code>WorkId</code> (local and peer).</td></tr>
+    <tr><td><code>ReviewComment.anchored(in:)</code></td><td>Returns <code>ReviewSelection?</code>; original position checked first</td><td>One drift rule for message text and Changes tint. Replaces stored <code>start</code> and <code>detached</code>; <code>nil</code> means detached.</td></tr>
+    <tr><td><code>ReviewComments.pin(in:)</code></td><td>Replaces <code>add(anchor:)</code></td><td>Captures the line excerpt from the <code>ReviewFile</code> directly so anchor and selection cannot disagree.</td></tr>
+    <tr><td><code>CompanionPatch.side(of:)</code> &amp; <code>selected(by:sent:)</code></td><td>Replaces 1-arg <code>selected(by:)</code></td><td>Filters notes to the viewed file/side/revision, caches numbered lines per side, and tints anchored ranges + live draft.</td></tr>
+  </tbody>
+</table>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><code>CompanionPatch.selected(by:)</code> painted <code>original</code> ranges from pinned notes only and dropped tint as soon as Chat sent them.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="55-59" rev="base"></lf-file>
+  </div>
+  <div slot="after">
+    <p><code>CompanionPatch.selected(by:sent:)</code> re-anchors pinned and sent notes through <code>anchored(in:)</code> and drops detached ones.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="55-74"></lf-file>
+  </div>
+</lf-component>
+
+<p>One anchoring rule drives both the Chat message and the Changes tint, with original-position preference ahead of the unique-match scan:</p>
+
+<lf-diff path="swift/Loopflow/Models/ReviewComments.swift" lines="100-141">
+  <lf-note line="109">Original position wins before scanning for a unique match: a note on a repeated line such as <code>}</code> stays anchored until it actually moves.</lf-note>
+  <lf-note line="133"><code>selection == nil</code> replaces the stored <code>detached</code> boolean; message formatting falls back to <code>original</code> plus <code>· lines since changed</code>.</lf-note>
+</lf-diff>
+
+<p>Work-level gathering across open transcripts and Changes wiring:</p>
+
+<lf-diff path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="55-63">
+  <lf-note line="57">Both <code>stores</code> and <code>model.submissions</code> are <code>@Observable</code>, so Changes repaints automatically on save confirmation, receipt dismissal, or another Session opening.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="180-205">
+  <lf-note line="184">Reads saved sent notes directly from the transcript registry on render without duplicating them into <code>ReviewComments</code>.</lf-note>
+  <lf-note line="200">Both Changes and Chat turn cards now call <code>comments.pin(in: file)</code>.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Re-anchoring vs. literal union:</strong> Work changes compare against the mutable string <code>"working tree"</code>, so blindly painting <code>original</code> ranges would highlight unrelated lines after an agent edits the file. Painting <code>anchored(in:)</code> keeps tints accurate as lines shift and clears them on rewrites. Reverting to a literal union is one line (<code>note.original</code>).</li>
+  <li><strong>Original position wins in <code>anchored(in:)</code> (intentional behavior change):</strong> Previously, a one-line note on a repeated line (like <code>}</code> or a blank line) detached as soon as a second identical line existed in the diff. Checking <code>matches(at: original.first)</code> first keeps unmoved notes attached and only detaches once the line actually moves into an ambiguous location.</li>
+  <li><strong>Read in place vs. copying into <code>ReviewComments</code>:</strong> Keeping <code>SessionChatModel.submissions</code> as the single owner means receipt dismissal and unconfirmed sends automatically match Chat with zero sync code.</li>
+  <li><strong>Security &amp; architecture review:</strong> Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed. All nine changed files are in-memory Swift UI/model code and <code>docs/surfaces.md</code>—no migrations, wire DTOs, auth, secrets, or outbound data.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Remove unused file-source notes from ReviewComments" recommendation="File Task">
+  <p>Nothing constructs <code>ReviewSelection.Source.file</code>, and <code>ReviewComments.reconcile(path:text:)</code> has no caller. Removing the enum case, <code>isFile</code>, its <code>label</code> arm, and that overload leaves a single note source (diff side at a revision) and trims ~25 lines of dead public API.</p>
+  <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="215-226"></lf-file>
+  <p><button data-lf='{"kind":"work.create","title":"Remove unused file-source notes from ReviewComments"}'>File cleanup Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Give working-tree diffs a content ID on the wire" recommendation="Drop">
+  <p>Because <code>CompanionPatch.after</code> is the literal string <code>"working tree"</code>, working-tree diffs carry no content identity across edits or across Machines (on multi-Machine Work, a note sent from one checkout tints another Machine's Changes when the same lines sit there). Adding a content ID touches the Rust <code>diff_snapshot</code> DTO, fixtures, and Swift mirror, and <code>anchored(in:)</code> would still be needed for shifted lines.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Persist sent line notes across relaunch and receipt dismissal" recommendation="Drop">
+  <p><code>sentLineNotes</code> lives in memory on <code>SessionChatModel.submissions</code>, so <strong>Dismiss</strong> or relaunching Desktop clears sent tint in Changes and Chat alike. Persisting it requires storing line notes with steers on disk/wire and was not requested.</p>
+</lf-component>
+
+<h3>Dropped notes</h3>
+<ul>
+  <li><strong>Window vs. Machine scope:</strong> Pinned notes live per window (<code>WorkSessionDeckStore.comments</code>) while sent notes span windows via <code>SessionTranscriptRegistry.shared</code>; a sent note tints Changes in every window of that Work while a pinned note stays in its window. Acceptable as-is.</li>
+  <li><strong>Chat turn cards still paint <code>original</code>:</strong> Safe via <code>noteRanges</code> while every Chat turn card compares two immutable commit OIDs; only needs <code>anchored(in:)</code> if turn cards ever show the working tree.</li>
+  <li><strong>Pinned position computed in both <code>load</code> and paint:</strong> <code>WorkChangesView.load</code> stores <code>anchored(in:)</code> for <code>ReviewComment.message</code>, and <code>selected(by:sent:)</code> recomputes it from the viewed patch; same rule and input while on screen, and removing the stored copy would require passing the diff to <code>insert(into:)</code>.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Drift rule for sent tints in Changes">
+  <p>1. Keep <code>anchored(in:)</code> re-anchoring for sent tints in Changes (follows shifted lines, clears on rewrite), or paint the literal <code>original</code> range union from the brief?</p>
+  <button data-value="anchored">Keep anchored(in:) (built)</button>
+  <button data-value="literal">Paint literal original union</button>
+</div>
+
+<div data-choice="q2" data-label="2. Which Sessions contribute sent tints">
+  <p>2. Gather sent line notes from every open Session of the Work across windows and Machines, or only the focused Session?</p>
+  <button data-value="all-work-sessions">Every open Session of the Work (built)</button>
+  <button data-value="focused-session">Focused Session only</button>
+</div>
+
+<div data-choice="q3" data-label="3. Changes display for sent notes">
+  <p>3. Keep Changes tint-only for sent notes (matching pinned notes; note text and time stay in Chat), or add inline note text in Changes?</p>
+  <button data-value="tint-only">Tint only in Changes (built)</button>
+  <button data-value="inline-text">Show inline note text in Changes</button>
+</div>

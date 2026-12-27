@@ -127,6 +127,4 @@ For `ship-review`:
 - **"Reading" names two unrelated things in `WorkScopes.swift`:** the protocol `WorkExecutionReading` (carries a `WorkExecution`) and the enum `Reading` (live or last known). Not renamed here because the protocol should be deleted by the outcome above, not relabelled.
 - **`staleMachines` is filled on Desktop only.** A Mobile parent whose children are all last-known shows no rollup hint; Desktop shows "Last known activity". Mobile could return `.lastKnown` from the same placements at no cost; whether the phone should show it is a product choice (separate outcome, small).
 - **Mobile tile after a pending reopen** (questions.md #2): reopening an ended Work that still has a live Run shows its Agent tile on the next reading instead of immediately. Accepted for parity.
-- **Note:** `Summary.activeAgents(under:)` is the only accessor; "agent" already means not idle, so `agents(under:)` would match both consumers. Rename only.
-- **Note:** `[MobileTaskRow].agentStatusFacts` repeats the `!ended && unread == nil` test that `MobileTaskRow.status` owns.
 - **Note:** `MobileWorkTree` equality compares the derived `summary` after `rows`; redundant, not wrong. Mobile rollups carry `waiting`/`working`/`stopped`/`failed` that no iPhone view reads yet.

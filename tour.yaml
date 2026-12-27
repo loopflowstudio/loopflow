@@ -1,14 +1,17 @@
 at: 939da73f0d6b15d6fe23dfcab979b025a67cd7d5
 first:
   - path: swift/Loopflow/Models/WorkScopes.swift
-    why: Shared preorder, Reading, Rollup, summarize
+    why: Shared preorder, Reading, Rollup, and summarize pass
   - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
-    why: Desktop now consumes shared rollups
+    why: Desktop consumes shared rollups and Agent slices
   - path: swift/LoopflowMobile/MobileTaskList.swift
-    why: Mobile consumes the same rollups
+    why: Mobile consumes the same rollups and slices
   - path: swift/LoopflowMobile/MobileAgents.swift
+    why: Status line counts through shared Rollup
   - path: swift/LoopflowTests/WorkScopesTests.swift
-    why: Shared parity tests
+    why: Shared rollup, ended-branch, and parity tests
 hide:
+  - path: swift/LoopflowTests/WorkPortfolioTests.swift
+    why: one-line strongestExecution rename
   - path: docs/view-ontology.md
-    why: one-line doc rename
+    why: one-line file summary update

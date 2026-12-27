@@ -351,28 +351,32 @@ contacting GitHub.
   by completed Work (newest completion first), then other undated Work.
   Work ID breaks ties in descending order. Local PR data can refine `landed_at`
   without changing the order. Without it, `body` and `merge_commit` are null.
-- Each landed row carries `pages`: compiled `.lf/scratch/**/*.html` pages
-  copied into `~/.lf/review/<work_id>/` when the PR merges and again before
-  worktree retirement or pruning removes the checkout. Because `lf page build`
-  emits self-contained HTML (with screenshots embedded as `data:` URIs), the
-  retained copy carries its images intact. While a landed Work still has a live
-  Workspace on the answering Machine, its pages appear only in top-level `pages`
-  (`landed[].pages` stays empty) so each page is listed once; once the checkout
-  is pruned, they appear under `landed[].pages`. Pages over 8 MiB are skipped
-  (up to 64 MiB per Work), and retained files age out under
-  [`history.retention_days`](config.md#loopflow-history-retention).
-- Pass `--page <PATH>` to read one retained compiled page unchanged (plain text
-  prints the HTML; `--json` returns `{ work_id, path, html, modified_at }`;
-  honors `--machine`).
-- Pass `--pr` to read a landed Work's PR title, merge commit, merge time, and
-  body on demand (honors `--machine`). It reads local `pull_requests` first and
-  falls back to cached GitHub reads (`gh api`) for `github.com` PR URLs when no
-  local body exists, returning `body` as `available { text }`, `empty`, or
-  `unavailable { reason }`.
+- While the answering Machine has a live Workspace for a landed Work, its
+  pages appear only in top-level `pages`. After the last Workspace closes,
+  `landed[].pages` lists the copies retained on that Machine.
 - `landed_next` gives the Work ID to pass to `--after`, or null at the end.
   `--limit` applies to landings only and defaults to 50, clamped to 1–200.
 - `follow_ups` lists follow-ups and reverts filed on this Machine for the
   returned landings.
+
+To open a result, use the landed row’s `work_id` on the same Machine. Choose
+one of these options and omit the list flags `--limit` and `--after`.
+
+- `--page <PATH>` prints the original HTML. Use the full path from
+  `landed[].pages[].path`, including `.lf/scratch/`. With `--json` you get
+  [the page and its metadata](../tests/fixtures/dto/contract_work_review_page.json).
+- `--pr` prints the PR title, merge commit and time when known, and the body
+  or its status. If the local body is missing or blank, Loopflow consults
+  GitHub through cached `gh api` reads for `github.com` PRs. With `--json`,
+  [`body.state`](../tests/fixtures/dto/contract_work_review_pr.json) is
+  `available` with `text`, `empty`, or `unavailable` with a `reason`.
+
+Loopflow copies compiled HTML into `$LF_HOME/review/<work_id>/` at merge and
+refreshes it before retirement or pruning removes the checkout. Embed screenshots
+as `data:` URIs to keep them readable after pruning. Loopflow skips separate
+image files and pages over 8 MiB, and retains up to 64 MiB per Work.
+[History retention](config.md#loopflow-history-retention) counts from each
+page’s original modification time.
 
 [Loopflow Desktop](surfaces.md#loopflow-desktop) combines these responses
 across live Machines in **Companion → Review** (**⌥⌘5**).

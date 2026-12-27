@@ -132,11 +132,11 @@ on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
 `.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
 dock. Passing a raw `*.page.html` source to `lf page show` exits with the
 `lf page build` command instead of serving uncompiled tags. When a Task's PR
-merges—and again before worktree retirement or pruning removes its checkout—
-Loopflow copies compiled `.lf/scratch/**/*.html` pages into
+merges, Loopflow copies compiled `.lf/scratch/**/*.html` pages into
 `~/.lf/review/<work_id>/` so they stay readable on the landed PR in
-**Companion → Review** and `lf work review` under
-[`history.retention_days`](config.md#loopflow-history-retention).
+**Companion → Review** and `lf work review`. Loopflow refreshes the copies
+before retirement or pruning removes the checkout. See [retention limits and
+embedded images](work.md#review-pages-and-landed-work).
 
 To author or customize review pages and components, see
 [Build and customize review pages](orchestration.md#build-and-customize-review-pages)
@@ -502,10 +502,9 @@ workflow alongside it.
     - **Landed** lists merged PRs for open Work first, then completed Work
       by most recent completion, then undated Work. **Show earlier** loads
       more. Select a PR to read its summary, retained review pages, and
-      verification receipts from the Machine that supplied it. Clicking a
-      retained review page opens the compiled HTML inline in the detail pane
-      with its embedded screenshots intact (in a narrow pane, use the back
-      button to return to the landed Work). When no local PR summary exists
+      verification receipts. Select a retained page to open a read-only copy
+      from its source Machine with embedded screenshots intact. Choose
+      **Back to landed Work** to return. When no local PR summary exists
       (for example, on a PR merged from a rental or an offline Machine),
       Review fetches the PR body and merge commit from GitHub on demand and
       supplies that merge commit to **Revert…**. If GitHub has no body, Review

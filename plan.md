@@ -142,12 +142,7 @@ Migration-only pieces: **none** (no SQLite schema change, no wire protocol revis
 
 Land as one coherent PR across four end-to-end passes, riskiest first:
 
-### Pass 1 — Images compile, stamp, and render untainted in all four hosts
-- Add `rust/loopflow/src/lf/commands/page/images.rs` (`resolve_images`: path containment under `.lf/scratch/`, ≤ 16 MiB, PNG/JPEG header dimension parsing, SHA-256 digest, `width`/`height`/`data-lf-src` injection) and wire into `build.rs` and `PageActions.images` in `page_grant.rs`.
-- Extend `loopback.rs` (`PageGrant.images`, `handle_file` serving stamped images with SHA-256 verification).
-- Add `ReviewPage.StampedImage` + `stampedImages(in:)` in `ReviewPage.swift`, shared `ReviewPageBridge.handleImage` (stamp + `.lf/scratch/` + `CryptoKit.SHA256` verification), and wire `readImage` into Desktop (`TaskHTMLView.swift`, `WorkReviewView.swift`) and Mobile (`MobileReviewPage.swift`, `TaskWorkspaceView.swift`).
-- In `runtime.js` + `base.css`: responsive `img` sizing and `desktopHandler` image fetch → `blob:` URL swap.
-- **Proof:** `page_tests` verifies build failures (missing, outside `.lf/scratch/`, remote URL, corrupt/oversize), stamp fields, loopback 200 on stamped image + 404 on unstamped sibling or post-build modification; Swift test verifies `ReviewPageBridge.handleImage` rejects unstamped paths and mismatched digests and returns base64 for valid stamped PNGs.
+- Pass 1 complete in `3ed0d2b0a9`. The runtime sets `img.src` asynchronously from `data-lf-src` (one load per source on WebKit), so wait for image decode before exporting. Verified 10 Rust page tests, 5 ChatPageCardTests, Chrome loopback and narrow WebKit with a simulated bridge in `.lf/scratch/check-images.py`. Native screenshots remain for pass 4.
 
 ### Pass 2 — Image region/pin markup, composite PNGs, and loopback save + steer
 - Extract `pub fn save_bytes_in` in `rust/loopflow-execution/src/ops/session/image.rs` (sharing decode/magic-byte check and `git::scratch::save_new`).

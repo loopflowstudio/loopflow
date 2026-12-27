@@ -1,0 +1,28 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/8] Compiling Loopflow ReviewPageBridge.swift
+[5/8] Emitting module Loopflow
+[6/10] Compiling LoopflowMac TaskHTMLView.swift
+[7/10] Emitting module LoopflowMac
+[7/12] Write Objects.LinkFileList
+[8/12] Linking LoopflowMac
+[9/12] Applying LoopflowMac
+[10/12] Write Objects.LinkFileList
+[11/12] Linking LoopflowSwiftPackageTests
+Build complete! (6.68s)
+Test Suite 'Selected tests' started at 2026-12-27 00:07:17.798.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 00:07:17.799.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 00:07:17.799.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 00:07:17.799.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatPageCardTests started.
+◇ Test webViewReadsOnlyUnchangedStampedScratchImages() started.
+✔ Test webViewReadsOnlyUnchangedStampedScratchImages() passed after 0.009 seconds.
+✔ Suite ChatPageCardTests passed after 0.009 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.009 seconds.

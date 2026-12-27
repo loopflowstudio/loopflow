@@ -32,3 +32,9 @@ Assumptions and choices settled headless during kickoff; each is reversible befo
 11. **A mark needs a tag or text to save; cancelling takes no number.**
    - *Why:* images are markable without a mode, so a stray click must not ship a bare box or burn `#N`.
    - *Passed over:* creating the mark on pointer-up and letting the editor decorate it.
+
+## Pass 1 implementation choices
+
+12. Hash ordered capture digests into the page build ID. A screenshot can change without changing the HTML or pixel dimensions, and marks belong to the original pixels.
+13. Resolve images after component expansion, before maps consume the authored line map. Keep one source per capture (reject srcset including picture sources). Defer setting src to the runtime so local WebKit cannot paint unverified bytes before the Workspace read finishes. Create a fresh WebKit handler on each rewrite to bind the current document's manifest.
+14. Inspect PNG/JPEG structure and dimensions in the compiler, leaving pixel decoding to the browser. A decode error uses the same inline rebuild notice as a missing capture.

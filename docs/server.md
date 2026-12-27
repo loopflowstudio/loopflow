@@ -560,6 +560,19 @@ An unknown ticket and a ticket issued to another admission both return
 it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
+`WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
+live agent running the primary Run's current step on that Machine (surfaced in
+`lf machine state --json` and `lf work show <ID> --json` at `.execution.agent`):
+
+```json
+{"session_id": "session_…", "harness": "codex", "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"}
+```
+
+`model` is `null` when the harness runs its default without an explicit model
+choice, and `label` falls back to the harness display name alone (such as
+`"Claude"`). Waiting, stopped, between-steps, and idle rows report
+`agent: null`, even when the Work's primary conversation is open.
+
 Rust derives `WorkExecution.status` and `WorkExecution.failed` in order of
 precedence (first match wins):
 

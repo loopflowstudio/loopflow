@@ -448,6 +448,25 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
 }
 
 #[test]
+fn held_start_defaults_pi_clipboard_without_faking_ssh() {
+    for (setting, expected) in [(None, "1"), (Some("0"), "0"), (Some(""), "")] {
+        let mut launch = shell(None, "clipboard", "true").launch;
+        if let Some(value) = setting {
+            launch
+                .command
+                .env
+                .insert("PI_CLIPBOARD_OSC52".into(), value.into());
+        }
+        let start = super::held_start(&TerminalId::new(), "clipboard", launch, 24, 80);
+        let env = &start.launch.command.env;
+        assert_eq!(env["PI_CLIPBOARD_OSC52"], expected);
+        for name in ["SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"] {
+            assert!(!env.contains_key(name), "unexpected {name}");
+        }
+    }
+}
+
+#[test]
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
     let place = holder();
@@ -1057,10 +1076,11 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     assert!(view.out.is_empty());
 
     let mut live = Vec::new();
-    held::encode(held::Tag::Out, b"live-query\x1b[6n", &mut live);
+    let payload = b"\x1b[6n\x1b]52;c;aGlzdG9yeQ==\x07live-query";
+    held::encode(held::Tag::Out, payload, &mut live);
     output.write_all(&live).unwrap();
     view.wait_for("live-query");
-    assert_eq!(view.out, b"live-query\x1b[6n");
+    assert_eq!(view.out, payload);
     registry.close();
 }
 

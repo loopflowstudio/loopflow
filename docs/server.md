@@ -561,8 +561,10 @@ it is completed. `sessions` omits a conversation whose terminal stopped, so a
 client opens this one even when no row lists it.
 
 `WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
-live agent running the primary Run's current step on that Machine (surfaced in
-`lf machine state --json` and `lf work show <ID> --json` at `.execution.agent`):
+live agent running the primary Run's current step on that Machine. Read it at
+`.execution.agent` in `lf work show <ID> --json` or at
+`.machines[].reading.value.works[].agent` in `lf machine state --json` for
+Machines with a reading.
 
 ```json
 {"session_id": "session_…", "harness": "codex", "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"}

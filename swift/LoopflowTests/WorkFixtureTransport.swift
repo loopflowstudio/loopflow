@@ -401,11 +401,13 @@ actor WorkFixtureTransport: WorkTransport {
         reviewRead = read
     }
 
-    static let openMerge: [String: any Sendable] = [
-        "work_id": "00000000-0000-4000-8000-000000000006", "title": "Pair a second Mac",
-        "number": 44, "url": "https://example.com/studio/pull/44", "open": true,
-        "body": "Both Macs can now share a Work list.", "landed_at": 1796507200, "pages": [String](),
-    ]
+    static func openMerge(from row: [String: Any]) -> [String: Any] {
+        row.merging([
+            "work_id": "00000000-0000-4000-8000-000000000006", "title": "Pair a second Mac",
+            "number": 44, "url": "https://example.com/studio/pull/44", "open": true,
+            "body": "Both Macs can now share a Work list.", "landed_at": 1796507200, "pages": [],
+        ]) { _, value in value }
+    }
 
     static func reviewWindow(_ edit: (inout [String: Any]) throws -> Void = { _ in }) throws -> WorkReview {
         var fields = try loadFixture("contract_work_review.json")

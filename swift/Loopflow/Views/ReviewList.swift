@@ -51,6 +51,8 @@ public struct ReviewLanding: Identifiable, Sendable {
     public var target: ViewAddress.Target { .landed(work: id) }
     var metadata: [String] { ["#\(row.number)", time, parent].compactMap { $0 } }
 
+    fileprivate var mergeOrder: (Int64, String) { (row.landedAt.rawValue, id.rawValue) }
+
     private var time: String? {
         guard row.landedAt.rawValue > 0 else { return nil }
         let date = row.landedAt.date
@@ -71,34 +73,34 @@ public struct ReviewLanding: Identifiable, Sendable {
 }
 
 public struct ReviewGroups {
-    public var openMerged: [ReviewLanding] = []
-    public var landed: [ReviewLanding] = []
-}
+    public private(set) var openMerged: [ReviewLanding] = []
+    public private(set) var landed: [ReviewLanding] = []
+    public let resumeAfter: WorkId?
 
-extension Array where Element == ReviewLanding {
-    public func grouped(completed: Set<WorkId>, next: WorkId?) -> ReviewGroups {
-        // The server sends two sorted runs. Merge confirmed completions from
-        // the open prefix into the loaded landings without sorting either run.
-        var groups = ReviewGroups()
+    public init(_ rows: [ReviewLanding], completed: Set<WorkId>, next: LandedRow?) {
+        // Merge confirmed completions from the open prefix into the server's landing order.
         var moved: ArraySlice<ReviewLanding> = []
-        for item in self {
+        for item in rows {
             if item.row.open {
-                if completed.contains(item.id) {
-                    moved.append(item)
-                } else {
-                    groups.openMerged.append(item)
-                }
+                if completed.contains(item.id) { moved.append(item) }
+                else { openMerged.append(item) }
                 continue
             }
-            while let first = moved.first,
-                  (first.row.landedAt.rawValue, first.id.rawValue) > (item.row.landedAt.rawValue, item.id.rawValue) {
-                groups.landed.append(moved.removeFirst())
+            while let first = moved.first, first.mergeOrder > item.mergeOrder {
+                landed.append(moved.removeFirst())
             }
-            groups.landed.append(item)
+            landed.append(item)
         }
-        // Older completions stay in the detail lookup until their page loads.
-        if next == nil { groups.landed.append(contentsOf: moved) }
-        return groups
+        // Completing an open cursor changes its server rank. Resume at the last
+        // still-open row until the server returns a closed cursor.
+        resumeAfter = next?.open == true ? openMerged.last?.id : next?.workId
+
+        if next == nil {
+            landed.append(contentsOf: moved)
+        } else if let next, !next.open, let end = moved.firstIndex(where: { $0.id == next.workId }) {
+            // A previously open row can itself be the end of the newly loaded page.
+            landed.append(contentsOf: moved[...end])
+        }
     }
 }
 

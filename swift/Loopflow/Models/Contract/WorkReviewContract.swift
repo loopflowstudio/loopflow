@@ -71,26 +71,20 @@ public struct LandedRow: Codable, Equatable, Sendable {
     public let parentId: WorkId?
     public let number: UInt32
     public let url: String
-    public let title: String
+    public private(set) var title: String
     public let brief: String?
-    public let body: String?
-    public let mergeCommit: String?
+    public private(set) var body: String?
+    public private(set) var mergeCommit: String?
     public let open: Bool
     public let landedAt: UnixSeconds
-    public let pages: [RetainedPageRow]
+    public private(set) var pages: [RetainedPageRow]
 
-    public init(synced: LandedRow, detail: LandedRow) {
-        workId = synced.workId
-        repositoryId = synced.repositoryId
-        parentId = synced.parentId
-        number = synced.number
-        url = synced.url
+    public init(synced: Self, detail: Self?) {
+        self = synced
+        guard let detail else { return }
         title = detail.title
-        brief = synced.brief
         body = detail.body
         mergeCommit = detail.mergeCommit
-        open = synced.open
-        landedAt = synced.landedAt
         pages = detail.pages
     }
 

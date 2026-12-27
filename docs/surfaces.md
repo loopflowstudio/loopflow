@@ -540,20 +540,15 @@ workflow alongside it.
       offline. Comments, choices and confirmed actions go to the page’s Work.
       Once a landed Task’s checkout is pruned, its retained pages move to its
       entry under **Open merged** or **Landed**.
-    - **Open merged** (shown with its count whenever open Work has merged PRs,
-      and omitted when empty) lists merged PRs whose Work is still open, newest
-      merge first. Each row carries a checkmark **Complete** button (disabled
-      while a triage write is in flight or when the Work cannot be completed).
-      Clicking **Complete** marks the Work completed and moves the row to its
-      merge-time place under **Landed** without reloading Review or moving
-      selection; if the merge is older than the oldest loaded landing while
-      **Show earlier** is still offered, the row leaves **Open merged** and
-      appears in **Landed** once that page loads, keeping its detail open.
-      Press **⌘Z** to reopen the Work and return the row to **Open merged**. If
-      the Work has open children, Desktop explains why completion failed and
-      the Work stays open. Use [`lf work complete`](work.md#finish) to choose
-      what happens to the children. Completions made outside this window
-      appear on the next Review reload.
+    - **Open merged** counts and lists open Work with merged PRs, newest
+      first. The section disappears when empty. Click the **Complete**
+      checkmark to move a row into **Landed** by merge time. Selection and
+      detail stay put. For older merges, use **Show earlier** to reach the
+      row. Press **⌘Z** to reopen the Work and return it to **Open merged**.
+      The checkmark is disabled during triage or when Work is unavailable.
+      If children are still open, Desktop explains why the Work stayed open.
+      Use [`lf work complete`](work.md#finish) to choose what happens to the
+      children. Reload Review to see completions made outside this window.
     - **Landed** lists the remaining merged PRs, newest merge first
       (falling back to completion time for completed Work without a synced merge
       time, then undated Work). **Show earlier** loads more. Select a row in

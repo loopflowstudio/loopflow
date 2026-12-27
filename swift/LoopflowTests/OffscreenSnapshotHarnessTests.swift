@@ -1088,8 +1088,7 @@ final class WorkWindowSnapshotFixture {
             var link = try #require((fields["follow_ups"] as? [Fields])?.first)
             link["title"] = page["work_title"]
             fields["pages"] = [page]
-            let open = row.merging(WorkFixtureTransport.openMerge) { _, value in value }
-            fields["landed"] = [open, row]
+            fields["landed"] = [WorkFixtureTransport.openMerge(from: row), row]
             fields["follow_ups"] = [link]
         }
         let summary = """

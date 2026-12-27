@@ -343,23 +343,21 @@ Landed (1)
 ```
 
 `lf work review <WORK>` covers the selected Task, Wave or repository and its
-descendants. When open Work has merged PRs, text output prints `Open merged (n)`
-ahead of `Landed (n)` with each row’s `work_id` ready for `lf work complete <ID>`,
-and omits the heading when empty. The
+descendants. `Open merged (n)` appears above `Landed (n)` only when the page
+includes open Work. Use the ID at the end of each open row with
+`lf work complete <ID>`. The
 [JSON response](../tests/fixtures/dto/contract_work_review.json) combines synced
 landings with details from the answering Machine without contacting GitHub.
 
 - `pages` lists compiled HTML in live Workspaces’ `.lf/scratch/` directories,
   newest first. Source files ending in `.page.html` stay out of the list.
-- `landed` lists Work whose synced PR merged. Rows with `open: true` appear
-  first. Completed, canceled and abandoned Work and rows with no planning
-  state have `open: false`. Each group sorts by newest merge first
-  (`merged_at` travels on the synced PR). When the synced merge time is
-  missing, completion time stands in, and undated Work comes last.
-  Work ID breaks ties in descending order. `landed_at` reports the synced merge
-  time when known (falling back to completion time, then last update) without
-  needing local PR data. Without local PR data, `body` and `merge_commit` are
-  null.
+- `landed` lists Work with merged PRs, open rows first. Completed, canceled
+  and abandoned Work and rows without a planning state have `open: false`.
+  Each group sorts by synced `merged_at` or, if missing, completion time,
+  newest first. Undated rows come last. Work ID breaks ties in descending
+  order. For display, `landed_at` uses the first available time among synced
+  merge, local merge, completion and last update. Without local PR data,
+  `body` and `merge_commit` are null.
 - While the answering Machine has a live Workspace for a landed Work, its
   pages appear only in top-level `pages`. After the last Workspace closes,
   `landed[].pages` lists the copies retained on that Machine.

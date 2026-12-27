@@ -13,11 +13,12 @@ struct WorkReviewView: View {
     @State private var pageAttempt = 0
 
     private struct Request: Equatable {
-        var after: WorkId?
+        var earlier = false
         var attempt = 0
     }
 
     var body: some View {
+        let groups = ReviewGroups(review.landed, completed: window.completed, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {
@@ -42,7 +43,6 @@ struct WorkReviewView: View {
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
                 }
             } else {
-                let groups = review.landed.grouped(completed: window.completed, next: review.next)
                 GeometryReader { geometry in
                     columns(groups, width: geometry.size.width)
                 }
@@ -53,16 +53,10 @@ struct WorkReviewView: View {
         .onChange(of: Set(checkpoints.map(\.id))) { reload() }
         .task(id: request) { [request] in
             loading = true
-            // The server looks up the cursor's current rank. Completing the
-            // last open row can move it past landings we haven't loaded yet.
-            var after = request.after
-            if let cursor = after, window.completed.contains(cursor),
-               let last = review.landed.last, last.id == cursor, last.row.open {
-                after = review.landed.last { !window.completed.contains($0.id) }?.id
-            }
+            let after = request.earlier ? groups.resumeAfter : nil
             let page = await store.review(work, after: after, checkpoints: checkpoints)
             guard !Task.isCancelled else { return }
-            review.apply(page, after: request.after)
+            review.apply(page, appending: request.earlier)
             loading = false
         }
     }
@@ -108,7 +102,8 @@ struct WorkReviewView: View {
     }
 
     private var showEarlier: (() -> Void)? {
-        review.next.map { cursor in { request = Request(after: cursor, attempt: request.attempt + 1) } }
+        guard review.next != nil else { return nil }
+        return { request = Request(earlier: true, attempt: request.attempt + 1) }
     }
 
     private func reload() {

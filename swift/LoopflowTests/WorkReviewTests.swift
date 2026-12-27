@@ -85,8 +85,8 @@ struct WorkReviewTests {
             })
             #expect(await transport.reviewReads.isEmpty)
             #expect(item.followUps == first.followUps)
-            #expect(review.next == cursor)
-            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), after: cursor)
+            #expect(review.next?.workId == cursor)
+            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), appending: true)
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
@@ -118,7 +118,7 @@ struct WorkReviewTests {
             try await awaitWorkChange { !store.isLive(local) }
             let failure = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(!failure.hasAnswer)
-            partial.apply(failure, after: nil)
+            partial.apply(failure, appending: false)
             #expect(Set(partial.unavailableMachines) == [peer, local])
             #expect(partial.landed.map(\.row) == first.landed)
         }
@@ -177,41 +177,65 @@ struct WorkReviewTests {
     }
 
     @Test func confirmedMergesRespectTimeIdTiesAndTheLoadedTail() throws {
-        func landing(_ id: String, _ date: Int, open: Bool) throws -> ReviewLanding {
-            let sample = try WorkFixtureTransport.reviewWindow { fields in
-                var row = try #require((fields["landed"] as? [Fields])?.first)
-                row["work_id"] = id
-                row["landed_at"] = date
-                row["open"] = open
-                fields["landed"] = [row]
+        let sample = try WorkFixtureTransport.reviewWindow { fields in
+            let row = try #require((fields["landed"] as? [Fields])?.first)
+            fields["landed"] = [
+                ("c", 20, true), ("a", 20, true), ("z", 10, true),
+                ("d", 30, false), ("b", 20, false),
+            ].map { id, date, open in
+                row.merging(["work_id": id, "landed_at": date, "open": open]) { _, value in value }
             }
-            return ReviewLanding(row: try #require(sample.landed.first), parent: nil, proofMachine: nil,
-                                 mergeCommit: nil, retainedPages: [], followUps: [])
         }
-        let first = try landing("c", 20, open: true)
-        let older = try landing("a", 20, open: true)
-        let tail = try landing("z", 10, open: true)
-        let recent = try landing("d", 30, open: false)
-        let cursor = try landing("b", 20, open: false)
-        let items = [first, older, tail, recent, cursor]
-        let partial = items.grouped(completed: [first.id, tail.id], next: cursor.id)
-        #expect(partial.openMerged.map(\.id) == [older.id])
-        #expect(partial.landed.map(\.id) == [recent.id, first.id, cursor.id])
-        let full = items.grouped(completed: [first.id, older.id, tail.id], next: nil)
+        let items = sample.landed.map {
+            ReviewLanding(row: $0, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: [])
+        }
+        let open = Array(items.prefix(3))
+        let openPage = ReviewGroups(open, completed: [WorkId("z")], next: open.last?.row)
+        #expect(openPage.resumeAfter == WorkId("a"))
+        let partial = ReviewGroups(items, completed: [WorkId("c"), WorkId("z")], next: items.last?.row)
+        #expect(partial.resumeAfter == WorkId("b"))
+        #expect(partial.openMerged.map(\.id.rawValue) == ["a"])
+        #expect(partial.landed.map(\.id.rawValue) == ["d", "c", "b"])
+        let full = ReviewGroups(items, completed: [WorkId("c"), WorkId("a"), WorkId("z")], next: nil)
         #expect(full.openMerged.isEmpty)
-        #expect(full.landed.map(\.id) == [recent.id, first.id, cursor.id, older.id, tail.id])
+        #expect(full.landed.map(\.id.rawValue) == ["d", "c", "b", "a", "z"])
+    }
+
+    @Test func aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() throws {
+        let closed = try WorkFixtureTransport.reviewWindow()
+        let cursor = try #require(closed.landed.first)
+        let snapshot = try WorkFixtureTransport.reviewWindow { fields in
+            var row = try #require((fields["landed"] as? [Fields])?.first)
+            row["open"] = true
+            fields["landed"] = [row]
+        }
+        let item = ReviewLanding(row: try #require(snapshot.landed.first), parent: nil, proofMachine: nil,
+                                 mergeCommit: nil, retainedPages: [], followUps: [])
+        let page = ReviewGroups([item], completed: [item.id], next: cursor)
+        #expect(page.resumeAfter == item.id)
+        #expect(page.landed.map(\.id) == [item.id])
+    }
+
+    private func openMergePage(onlyOpen: Bool) throws -> WorkReview {
+        try WorkFixtureTransport.reviewWindow { fields in
+            let row = try #require((fields["landed"] as? [Fields])?.first)
+            var open = WorkFixtureTransport.openMerge(from: row)
+            if onlyOpen {
+                open["landed_at"] = 1700000000
+                fields["landed"] = [open]
+                fields["landed_next"] = open["work_id"]
+            } else {
+                fields["landed"] = [open, row]
+                fields["landed_next"] = NSNull()
+            }
+        }
     }
 
     @Test func inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() async throws {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
-            let sample = try WorkFixtureTransport.reviewWindow { fields in
-                let row = try #require((fields["landed"] as? [Fields])?.first)
-                let open = row.merging(WorkFixtureTransport.openMerge) { _, value in value }
-                fields["landed"] = [open, row]
-                fields["landed_next"] = NSNull()
-            }
+            let sample = try openMergePage(onlyOpen: false)
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             let target = Target.landed(work: item.workId)
@@ -270,13 +294,7 @@ struct WorkReviewTests {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
-            let sample = try WorkFixtureTransport.reviewWindow { fields in
-                let row = try #require((fields["landed"] as? [Fields])?.first)
-                var open = row.merging(WorkFixtureTransport.openMerge) { _, value in value }
-                open["landed_at"] = 1700000000
-                fields["landed"] = [open]
-                fields["landed_next"] = open["work_id"]
-            }
+            let sample = try openMergePage(onlyOpen: true)
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             await transport.onReview { _, _, _ in sample }
@@ -307,11 +325,7 @@ struct WorkReviewTests {
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
-            let sample = try WorkFixtureTransport.reviewWindow { fields in
-                var row = try #require((fields["landed"] as? [Fields])?.first)
-                row["open"] = true
-                fields["landed"] = [row]
-            }
+            let sample = try openMergePage(onlyOpen: true)
             let wave = try #require(sample.landed.first?.parentId)
             await transport.onReview { _, _, _ in sample }
             workWindow.navigate(to: .init(place: .work(wave), target: .review))
@@ -319,6 +333,8 @@ struct WorkReviewTests {
             defer { window.contentView = nil }
             try await host.waitForAX("Show earlier")
             try await host.waitForAX("Open merged")
+            let button = try await host.waitForAX("Complete")
+            #expect(button.value(forKey: "accessibilityEnabled") as? Bool == true)
             #expect(host.axElement("Landed") == nil)
             for machine in store.machines.keys { await transport.disconnect(machine) }
             try await eventually("Offline Work cannot be completed") {

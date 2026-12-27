@@ -1145,264 +1145,269 @@ button.lf-mark-number {
 <h1>Concept review: what a <code>theme:</code> declaration draws</h1>
 
 <p>Area: theme resolution for one Machine read by two surfaces, a Mac running Loopflow Desktop and an
-iPhone paired to it. Plan review of Task 638dab; no code exists on the branch yet, so every excerpt
-below is <code>main</code> as it stands and every "after" is proposed.</p>
+iPhone paired to it. Built review of Task 638dab at <code>0d6108ba20</code>, four commits on
+<code>96b6abc7b2</code>.</p>
 
-<p><strong>Verdict: the plan's center holds, with three fixes applied to
-<code>.lf/scratch/plan.md</code>.</strong> One pure <code>ThemeChoice.resolve(_:in:)</code> in
-LoopflowDesign is the right owner. The plan as written still left one definition split in two
-(what "Loopflow's default" means), one lifecycle kept by hand (the notice), and a Machine that
-withholds a file Desktop can see.</p>
+<p><strong>Verdict: advance.</strong> The code now has one owner for each domain concept in this area.
+Nothing found blocks the outcome or contradicts recorded direction. Five items wait for
+<code>ship-review</code>.</p>
 
 <section data-region="concepts">
 <h2>Domain vs code concepts</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Code on main</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
 <tr><td>A Machine's declaration (<code>theme:</code> text)</td>
-<td><code>ThemeChoice.parse</code>, mirrored by Rust <code>names()</code> and pinned in <code>theme_choices.json</code></td>
+<td><code>ThemeChoice.parse</code>, mirrored by Rust <code>names()</code>, pinned in <code>theme_choices.json</code></td>
 <td>Matches. Untouched.</td></tr>
 <tr><td>Names to themes (personal, built-in, Ghostty)</td>
-<td><code>ThemeLibrary.resolve</code></td>
-<td>Matches. Desktop fills it from disk, Mobile from the files the Machine sends.</td></tr>
+<td><code>ThemeLibrary.resolve</code>; Desktop fills it from disk, Mobile from the files the Machine sends</td>
+<td>Matches. Both skip a file that does not parse, so a malformed personal file leaves the built-in or Ghostty file of that name on both.</td></tr>
 <tr><td>What the declaration draws</td>
-<td>Two implementations: <code>AppearanceStore.selection(from:)</code> + <code>resolved</code> + <code>theme</code>, and the switch in <code>MachineThemeAnswer.resolved()</code></td>
-<td><strong>Mismatch.</strong> Two rules, one of them depending on what was on screen before. The plan collapses both into <code>ThemeChoice.Resolved</code>.</td></tr>
+<td><code>ThemeChoice.resolve(_:in:)</code> returning <code>Resolved</code>; the only <code>switch</code> over <code>ThemeChoice</code> in the app</td>
+<td><strong>Matches now.</strong> <code>AppearanceStore.selection(from:)</code>, <code>resolved(_:in:)</code>, <code>theme(_:dark:in:)</code> and Mobile's local switch are gone.</td></tr>
 <tr><td>Loopflow's default for a side</td>
-<td>Three spellings: the <em>names</em> in <code>AppearanceSelection()</code> (a personal override wins), the <em>bundled constants</em> <code>?? .light</code> / <code>?? .dark</code> in Mobile, and <code>theme(_:dark:in:)</code>'s fallback</td>
-<td><strong>Mismatch, and the plan kept it</strong> by choosing the bundled constant inside the resolver while Desktop's Settings keeps selecting by name. Finding 1.</td></tr>
+<td><code>draw(_:default:)</code> inside the resolver; Rust <code>DEFAULT_NAMES</code> so the Machine sends those two files</td>
+<td><strong>Matches now.</strong> One definition for unstated, unknown and unreadable sides. The names are spelled once in each language, pinned by a Rust test against the catalogue filenames.</td></tr>
 <tr><td>Problems with the declaration</td>
-<td>A stored <code>notice</code> string, reassigned at reload and apply, cleared by <code>update</code> unless a <code>keepingNotice</code> flag is passed</td>
-<td><strong>Mismatch.</strong> Derived fact held as mutable state. Finding 2.</td></tr>
+<td><code>Resolved.problems</code>; Desktop's <code>notice</code> is computed from it</td>
+<td><strong>Matches now.</strong> No stored string, no <code>keepingNotice</code>. A separate <code>failure</code> holds the transient error.</td></tr>
+<tr><td>Which file Settings opens for repair</td>
+<td><code>ThemeChoice.Selection</code> (<code>.system</code> / <code>.pinned</code>) on the shared result</td>
+<td>Matches, with one caveat: only Desktop reads it. Deferred finding d1.</td></tr>
 <tr><td>Desktop's Settings state (mode, both remembered names)</td>
 <td><code>AppearanceSelection</code></td>
-<td>Matches. Desktop-only, survives.</td></tr>
+<td>Matches. Desktop-only; survives for its in-session memory of the other side.</td></tr>
 </tbody>
 </table>
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: before
-code exists the fixes go straight into the plan. The headless acceptance check and the parity
-test stay the bar for the build.</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code>. The plan's own bar was checked instead:</p>
+<table>
+<thead><tr><th>Bar</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Same colors on Desktop and Mobile for every row of the divergence table</td><td>Met</td>
+<td><code>desktopAndMobileDrawTheSameMachineThemesInBothAppearances</code> runs both against one local Machine for <code>Fig</code>, <code>Onxy</code>, <code>light:Folio,dark:Onxy</code>, <code>Broken</code>, <code>Pale</code>, <code>light:Broken,dark:Fig</code>, an unreadable Ghostty file, an absent <code>theme:</code> beside personal defaults, and a typo beside a personal Loopflow Dark.</td></tr>
+<tr><td>With no problems, each side draws the theme Settings selects</td><td>Met</td>
+<td><code>ThemeChoiceTests.check</code> defaults the expected selection to the drawn names.</td></tr>
+<tr><td>Notice shows exactly while its problem holds</td><td>Met</td>
+<td>Same test: notice survives appearance switches, Customize → Cancel, and <code>applyMode(.system)</code>.</td></tr>
+<tr><td>Everything under "What goes" is gone</td><td>Met</td>
+<td>No match for <code>keepingNotice</code>, <code>selection(from</code> or the last-good doc comment under <code>swift/</code> and <code>docs/</code>.</td></tr>
+<tr><td>Focused suites</td><td>Passed at compress</td>
+<td>4 Rust theme tests and 15 Swift tests in <code>.lf/scratch/compress-*.log</code>. Not rerun here; affected suites belong to gate and CI.</td></tr>
+</tbody>
+</table>
 </section>
 
 <section data-region="biggest">
-<h2>Biggest mismatch: two meanings of "Loopflow's default"</h2>
+<h2>Biggest mismatch, now closed: two rules for one declaration</h2>
 
-<p>Follow one example. <code>~/.lf/themes/Loopflow Light</code> exists (a customized default) and
-<code>~/.lf/config.yaml</code> has no <code>theme:</code> line.</p>
+<p>Follow <code>theme: light:Folio,dark:Onxy</code> on a Mac in dark appearance with a paired iPhone.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written.</strong> The resolver draws the bundled Loopflow Light because Mobile
-never receives the file. Desktop's selection is still the name "Loopflow Light", which Settings
-looks up in the library.</p>
-<ul>
-<li>The window draws stock Loopflow Light.</li>
-<li>Settings → Appearance highlights "Loopflow Light" under your themes, previews the customized
-colors, and offers "Revert Loopflow Light to built-in".</li>
-<li>No notice. Toggling the mode writes the names explicitly and the window jumps to the customized colors.</li>
-<li>Desktop on main draws the override here, so this is also a regression.</li>
-</ul>
+<p><strong>main.</strong> Desktop rejected the whole line and kept whatever was on screen until
+relaunch. Mobile drew Folio in light and Loopflow Dark in dark.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:170-191 at base</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-single">170</td><td>    private func selection(from raw: String?) -&gt; Result&lt;AppearanceSelection, ThemeError&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-single">171</td><td>        guard let raw, let value = ThemeChoice.parse(raw) else { return .success(AppearanceSelection()) }</td></tr>
+<tr class="lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-single">172</td><td>        let config = configPath ?? &quot;~/.lf/config.yaml&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-single">173</td><td>        func unknown(_ name: String) -&gt; ThemeError {</td></tr>
+<tr class="lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-single">174</td><td>            ThemeError(&quot;No theme named “\(name)”: keeping \(effectiveTheme.name). Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-single">175</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-single">176</td><td>        var choice = selection</td></tr>
+<tr class="lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-single">177</td><td>        switch value {</td></tr>
+<tr class="lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-single">178</td><td>        case let .single(name):</td></tr>
+<tr class="lf-code-row" data-old-line="179"><td class="lf-ln lf-ln-single">179</td><td>            guard let theme = library.resolve(name) else { return .failure(unknown(name)) }</td></tr>
+<tr class="lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-single">180</td><td>            choice.mode = theme.isDark ? .dark : .light</td></tr>
+<tr class="lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-single">181</td><td>            choice.setName(name, dark: theme.isDark)</td></tr>
+<tr class="lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-single">182</td><td>        case let .pair(light, dark):</td></tr>
+<tr class="lf-code-row" data-old-line="183"><td class="lf-ln lf-ln-single">183</td><td>            for name in [light, dark].compactMap({ $0 }) where library.resolve(name) == nil {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">One unknown side rejects both, and the answer depends on what was drawn before.</td></tr>
+<tr class="lf-code-row" data-old-line="184"><td class="lf-ln lf-ln-single">184</td><td>                return .failure(unknown(name))</td></tr>
+<tr class="lf-code-row" data-old-line="185"><td class="lf-ln lf-ln-single">185</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-single">186</td><td>            choice.mode = .system</td></tr>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>            choice.light = light ?? ThemeDefinition.light.name</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>            choice.dark = dark ?? ThemeDefinition.dark.name</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>        return .success(choice)</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>    }</td></tr>
+</tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now.</strong> The default for a side is the <em>name</em> <code>Loopflow Light</code> /
-<code>Loopflow Dark</code>, looked up like any declared name. The Machine always sends files with
-those two names.</p>
-<ul>
-<li>Desktop and Mobile both draw the customized Loopflow Light.</li>
-<li>Settings highlights the theme the window draws.</li>
-<li>An unknown or unreadable side falls to the same default, so a typo next to a customized
-Loopflow Dark draws the customized one on both surfaces.</li>
-<li>The bundled constant draws only when the override itself is unreadable, with a notice naming it.</li>
-</ul>
+<p><strong>HEAD.</strong> Both call one function. Folio in light, Loopflow's dark default in dark,
+and Desktop names “Onxy” in its notice for as long as the typo stands.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Tokens/ThemeChoice.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Tokens/ThemeChoice.swift</span><span class="lf-codeblock-range">:46-94</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    static func resolve(_ declaration: String?, in library: ThemeLibrary) -&gt; Resolved {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        var problems: [Problem] = []</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        func report(_ problem: Problem) {</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            if !problems.contains(problem) { problems.append(problem) }</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td></td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        func lookup(_ name: String) -&gt; ThemeDefinition? {</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            let theme = library.resolve(name)</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            if theme == nil { report(.unknown(name)) }</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            return theme</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td></td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        func readable(_ theme: ThemeDefinition) -&gt; ThemeDefinition? {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            let errors = theme.readabilityErrors</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            if errors.isEmpty { return theme }</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            report(.unreadable(theme.name, errors))</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>            return nil</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td></td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        func draw(_ theme: ThemeDefinition?, default preset: ThemeDefinition) -&gt; ThemeDefinition {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            if let valid = theme.flatMap(readable) { return valid }</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            // A personal default can itself fail. The bundled preset always reads.</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            if theme?.name == preset.name { return preset }</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            return library.yours[preset.name].flatMap(readable) ?? preset</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The one definition of "default for a side": a readable personal file with the default name, else the bundled theme.</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td></td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        func followingSystem(light: String? = nil, dark: String? = nil) -&gt; Resolved {</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>            let light = light.flatMap(lookup)</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            let drawnLight = draw(light, default: .light)</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            let dark = dark.flatMap(lookup)</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>            let drawnDark = draw(dark, default: .dark)</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            let selection = Selection.system(light: light?.name ?? drawnLight.name, dark: dark?.name ?? drawnDark.name)</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            return Resolved(light: drawnLight, dark: drawnDark, selection: selection, problems: problems)</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td></td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        switch declaration.flatMap(parse) {</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        case .single(let name):</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            guard let theme = lookup(name) else { return followingSystem() }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">An unknown single name has no side, so it resolves as if unset.</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            let pinned = draw(theme, default: theme.isDark ? .dark : .light)</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            return Resolved(light: pinned, dark: pinned, selection: .pinned(name: name, dark: theme.isDark),</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                            problems: problems)</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        case .pair(let light, let dark):</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>            return followingSystem(light: light, dark: dark)</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        case nil:</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            return followingSystem()</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>The invariant this buys, now a test in the plan: <strong>with no problems, each side draws
-exactly the theme Settings selects for that side.</strong> Under the earlier rule Desktop could
-draw a theme no row in Settings names, silently.</p>
-
-<p>Where the three spellings live today:</p>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:131-137</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    private func theme(_ name: String, dark: Bool, in library: ThemeLibrary) -&gt; ThemeDefinition {</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        library.resolve(name) ?? (dark ? .dark : .light)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Desktop: default is a bundled constant only when the name is missing; otherwise the name wins, override included.</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    private func resolved(_ choice: AppearanceSelection, in library: ThemeLibrary) -&gt; ThemeDefinition {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        let dark = choice.isDark(systemDark: systemDark)</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        return theme(choice.name(dark: dark), dark: dark, in: library)</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    }</td></tr>
+<p>Desktop's half is now a translation of the shared selection into Settings state, with no rule of its own:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:150-182</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -128,21 +146,11 @@ final class AppearanceStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="150"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        let generation = UUID()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="151"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        reading = generation</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="152"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>        let observedFiles = currentFingerprint()</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        let library = ThemeLibrary.load(paths)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="154"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>        let answer: ThemeDeclaration</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="155"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="156"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>            answer = try await ServerClient.configuration(.configTheme(value: nil), location: location).decode(ThemeDeclaration.self)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -156,38 +164,20 @@ final class AppearanceStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="164"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        let previous = selection</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="165"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>        declaration = answer.entries</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="166"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>        fingerprint = observedFiles</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        switch selection(from: answer.file.text) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case let .success(choice): selection = choice</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case let .failure(error): problems.insert(error.message, at: 0)</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        self.library = library</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>        resolved = ThemeChoice.resolve(answer.file.text, in: library)</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>        switch resolved.selection {</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>        case .system(let light, let dark):</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>            selection = AppearanceSelection(light: light, dark: dark)</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        case .pinned(let name, let dark):</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>            // A single name leaves the other side in session memory.</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>            selection.mode = dark ? .dark : .light</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>            selection.setName(name, dark: dark)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="176"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="163"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        notice = problems.isEmpty ? nil : problems.joined(separator: &quot;\n&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="177"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>        if draft == nil {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="178"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>            if selection != previous { previewSide = selection.isDark(systemDark: systemDark) ? .dark : .light }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="166"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            update(resolved(selection, in: library), keepingNotice: true)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="168"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="170"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func selection(from raw: String?) -&gt; Result&lt;AppearanceSelection, ThemeError&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard let raw, let value = ThemeChoice.parse(raw) else { return .success(AppearanceSelection()) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="172"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let config = configPath ?? &quot;~/.lf/config.yaml&quot;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="173"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        func unknown(_ name: String) -&gt; ThemeError {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="174"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            ThemeError(&quot;No theme named “\(name)”: keeping \(effectiveTheme.name). Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>            update()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="180"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var choice = selection</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        switch value {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case let .single(name):</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="179"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let theme = library.resolve(name) else { return .failure(unknown(name)) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            choice.mode = theme.isDark ? .dark : .light</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            choice.setName(name, dark: theme.isDark)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case let .pair(light, dark):</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="181"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="182"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/MachineThemeAnswer.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MachineThemeAnswer.swift</span><span class="lf-codeblock-range">:35-47</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        func readable(_ name: String) -&gt; ThemeDefinition? {</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            guard let theme = library.resolve(name), theme.readabilityErrors.isEmpty else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            return theme</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        switch file.text.flatMap(ThemeChoice.parse) {</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        case .single(let name):</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            let theme = readable(name)</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>            return (theme ?? .light, theme ?? .dark)</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        case .pair(let light, let dark):</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            return (light.flatMap(readable) ?? .light, dark.flatMap(readable) ?? .dark)</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        case nil:</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            return (.light, .dark)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Mobile: absent means the bundled constants, never a lookup.</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        }</td></tr>
+<p>The Machine's half, so Mobile's library can hold the same override Desktop reads from disk:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/config/theme.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/config/theme.rs</span><span class="lf-codeblock-range">:20-75</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -20,16 +21,13 @@ pub struct ChosenThemeFile {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="21"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="22"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="23"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>pub(super) fn chosen_files(value: Option&lt;&amp;str&gt;) -&gt; Vec&lt;ChosenThemeFile&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let Some(value) = value else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="24"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>    let config = std::env::var_os(&quot;XDG_CONFIG_HOME&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="25"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>        .filter(|dir| !dir.is_empty())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="26"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>        .map(PathBuf::from)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="27"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>        .or_else(|| dirs::home_dir().map(|home| home.join(&quot;.config&quot;)));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="28"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>    let ghostty = config.map(|dir| dir.join(&quot;ghostty/themes&quot;));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="29"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>    files(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        value,</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>        value.unwrap_or_default(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="31"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>        &amp;crate::store::lf_home_dir().join(&quot;themes&quot;),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="32"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>        ghostty.as_deref(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="33"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -65,8 +63,11 @@ fn names(text: &amp;str) -&gt; Vec&lt;&amp;str&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="63"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>fn files(value: &amp;str, personal: &amp;Path, ghostty: Option&lt;&amp;Path&gt;) -&gt; Vec&lt;ChosenThemeFile&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="64"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>    let mut names = names(value);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="65"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>    names.retain(|name| !name.is_empty() &amp;&amp; !name.starts_with(&#39;.&#39;));</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if names.is_empty() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>    // Unset and failed sides can both draw a personal override of a default.</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>    for name in DEFAULT_NAMES {</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>        if !names.contains(&amp;name) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            names.push(name);</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="71"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="72"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="73"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign"> </td><td>    // Only open exact directory entries. Send both sources so a malformed</td></tr>
 </tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/config/theme.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/config/theme.rs</span><span class="lf-codeblock-range">:22-36</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>pub(super) fn chosen_files(value: Option&lt;&amp;str&gt;) -&gt; Vec&lt;ChosenThemeFile&gt; {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    let Some(value) = value else {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Why Mobile cannot agree today: with no <code>theme:</code> the Machine sends no files. Proposed: also look for the two default names, always; response shape unchanged.</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        return Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    let config = std::env::var_os(&quot;XDG_CONFIG_HOME&quot;)</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        .filter(|dir| !dir.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>        .map(PathBuf::from)</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        .or_else(|| dirs::home_dir().map(|home| home.join(&quot;.config&quot;)));</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    let ghostty = config.map(|dir| dir.join(&quot;ghostty/themes&quot;));</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    files(</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        value,</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>        &amp;crate::store::lf_home_dir().join(&quot;themes&quot;),</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        ghostty.as_deref(),</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p>Cost: roughly ten lines in <code>theme.rs</code> plus one test, against a plan that said "no Rust
-changes". A real case was looked for on this Machine and not found (<code>theme:</code> is explicit and
-<code>~/.lf/themes</code> is empty), so the argument rests on the model, not on a broken setup.
-A Machine on an older server keeps sending nothing and Mobile draws the bundled default until it
-updates.</p>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another pass. All five are in <code>plan.md</code> under
+<code>## Deferred findings</code>.</p>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="d1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One definition of Loopflow&#39;s default; the Machine sends default-named overrides</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan: rules 2–5 rewritten around "default for a side", the
-<code>chosen_files(None)</code> early return deleted, parity rows added for an override next to an
-absent and an unknown declaration. Reversible. It challenges the plan's "no Rust" constraint;
-choosing <em>Drop</em> restores the bundled constant for unstated sides and accepts the Settings
-mismatch above.</p>
-</div>
-  <div data-choice="f1" data-label="One definition of Loopflow&#39;s default; the Machine sends default-named overrides">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Derive the notice from current problems; delete keepingNotice</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> The plan threaded <code>keepingNotice: true</code> through
-<code>setSystemDark</code> and reassigned <code>notice = loadedNotice</code> at reload, apply and
-cancel. <code>choose()</code> was missed: toggling the mode with <code>light:Folio,dark:Broken</code>
-would clear a notice whose problem still holds until the next file-watch tick. Now
-<code>notice</code> is computed as the transient failure if any, else the formatted
-<code>resolved.problems + library.problems</code>. Nothing outside the store assigns
-<code>notice</code>; tests and two views only read it.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:367-377</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>    private func update(_ theme: ThemeDefinition, keepingNotice: Bool = false) {</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>            guard theme.readabilityErrors.isEmpty else { throw ThemeError(theme.readabilityErrors.joined(separator: &quot;\n&quot;)) }</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>            let theme = AppTestMode.forcesLightAppearance ? ThemeDefinition.light : theme</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>            if effectiveTheme.id != theme.id || effectiveTheme.terminal != theme.terminal || effectiveTheme.palette.definition != theme.palette.definition {</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                try publish(theme, resolved(selection, in: library).id)</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>            effectiveTheme = theme</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>            if !keepingNotice { notice = nil }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The flag every caller has to remember. With a derived notice this line clears only the transient failure.</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>        } catch { notice = error.localizedDescription }</td></tr>
-<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>    }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f2" data-label="Derive the notice from current problems; delete keepingNotice">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Dropping &#39;keep the last good theme&#39; is right</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work, already in the plan; confirmed.</em> A rule that depends on what was drawn before
-cannot be shared with a surface that has no before, and on main it already evaporates at relaunch.
-The whole-declaration rejection goes with it, which is what lets <code>light:Folio,dark:Onxy</code>
-keep Folio.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Design/AppearanceStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Design/AppearanceStore.swift</span><span class="lf-codeblock-range">:170-191</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>    private func selection(from raw: String?) -&gt; Result&lt;AppearanceSelection, ThemeError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        guard let raw, let value = ThemeChoice.parse(raw) else { return .success(AppearanceSelection()) }</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>        let config = configPath ?? &quot;~/.lf/config.yaml&quot;</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        func unknown(_ name: String) -&gt; ThemeError {</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            ThemeError(&quot;No theme named “\(name)”: keeping \(effectiveTheme.name). Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).&quot;)</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>        var choice = selection</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        switch value {</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>        case let .single(name):</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>            guard let theme = library.resolve(name) else { return .failure(unknown(name)) }</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>            choice.mode = theme.isDark ? .dark : .light</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>            choice.setName(name, dark: theme.isDark)</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        case let .pair(light, dark):</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            for name in [light, dark].compactMap({ $0 }) where library.resolve(name) == nil {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">One unknown side rejects both. Deleted.</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                return .failure(unknown(name))</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            choice.mode = .system</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            choice.light = light ?? ThemeDefinition.light.name</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            choice.dark = dark ?? ThemeDefinition.dark.name</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        return .success(choice)</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    }</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="Dropping &#39;keep the last good theme&#39; is right">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Resolved carries Desktop&#39;s selection fields</span>
+    <span class="lf-decision-title">The shared result carries a field only Desktop reads</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> <code>followsSystem</code>, <code>declaredLight</code> and <code>declaredDark</code>
-are <code>AppearanceSelection</code> without its in-session memory; Mobile reads only
-<code>theme(dark:)</code>. The alternative is Desktop parsing the declaration a second time, which is
-the duplicate this work deletes. Kept; listed under Deferred findings.</p>
+<p><em>Note.</em> <code>Resolved.selection</code> is Settings state without its in-session memory;
+Mobile reads only <code>theme(dark:)</code>. The alternative is Desktop parsing the declaration a
+second time to learn mode and names, which is the duplicate this work deleted. Keeping it is the
+smaller model.</p>
 </div>
-  <div data-choice="f4" data-label="Resolved carries Desktop&#39;s selection fields">
+  <div data-choice="d1" data-label="The shared result carries a field only Desktop reads">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1410,17 +1415,69 @@ the duplicate this work deletes. Kept; listed under Deferred findings.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="d2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Unreadable single name keeps its side; unknown single name follows the system</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Deliberate constraint, challenged and kept.</em> A known file states a side and Desktop needs a
+mode to open it in the editor. An unknown name states nothing. The README says both rules in plain words.</p>
+</div>
+  <div data-choice="d2" data-label="Unreadable single name keeps its side; unknown single name follows the system">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Mobile says nothing about a broken declaration</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> <code>Resolved.problems</code> arrives on Mobile for free after
-this work. A one-line notice pointing at Desktop's Appearance pane needs a design pass on the
-<code>mobile</code> flow, not this PR.</p>
+<p><em>Separate outcome, small.</em> <code>Resolved.problems</code> already reaches
+<code>MachineConnection</code>. A one-line notice needs a design pass on the <code>mobile</code> flow.</p>
 </div>
-  <div data-choice="f5" data-label="Mobile says nothing about a broken declaration">
+  <div data-choice="d3" data-label="Mobile says nothing about a broken declaration">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A hand typo now redraws the default at once</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Recorded direction (questions.md 1), confirmed in the build.</em> Saving
+<code>theme: Onxy</code> mid-edit flips Desktop to the default within a second instead of holding
+the previous colors. The notice names the typo and the next valid save recovers. A history-dependent
+rule could not be shared with a surface that has no history.</p>
+</div>
+  <div data-choice="d4" data-label="A hand typo now redraws the default at once">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="d5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A Machine on an older server sends no default-named files</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note.</em> Mobile draws the bundled default there until <code>lf</code> updates on the Machine.
+No compatibility code, no upgrade step, so no <code>release/unreleased/</code> entry.</p>
+</div>
+  <div data-choice="d5" data-label="A Machine on an older server sends no default-named files">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1431,21 +1488,22 @@ this work. A one-line notice pointing at Desktop's Appearance pane needs a desig
 
 <section data-region="questions">
 <h2>Open questions</h2>
-<p>Nothing here is irreversible: no schema, no wire shape, no stored data. Both were answered
-headless with the recommendation and recorded in <code>.lf/scratch/questions.md</code>.</p>
-<div data-choice="q1" data-label="Default-named overrides">
-<p>1. With no <code>theme:</code> line and a customized <code>Loopflow Light</code> file, what should both surfaces draw?</p>
-<button data-value="a">a. The customized file (plan now; Machine sends it)</button>
-<button data-value="b">b. Stock Loopflow Light (no Rust change; Settings may highlight a theme the window isn't drawing)</button>
+<p>Nothing irreversible ships here: no schema, no wire shape, no stored data. The eight assumptions
+in <code>.lf/scratch/questions.md</code> were taken headless and each is reversible inside
+<code>ThemeChoice.resolve</code> or <code>AppearanceStore</code>. Two are worth a look at review:</p>
+<div data-choice="q1" data-label="Unknown-name notice wording">
+<p>1. The notice reads: No theme named “Onxy”. Using Loopflow’s default. Fix theme: in &lt;config&gt; with a built-in name or a file in &lt;themes&gt;.</p>
+<button data-value="a">a. Keep "Using Loopflow’s default"</button>
+<button data-value="b">b. Name the side that fell back: "Using Loopflow Dark"</button>
 </div>
-<div data-choice="q2" data-label="Unknown-name notice wording">
-<p>2. The notice changes from "keeping &lt;theme&gt;" to "using Loopflow’s default" because nothing is kept any more.</p>
-<button data-value="a">a. "using Loopflow’s default"</button>
-<button data-value="b">b. Name the side: "using Loopflow Dark"</button>
+<div data-choice="q2" data-label="Unreadable single theme">
+<p>2. With <code>theme: Broken</code> where Broken is an unreadable dark file, what draws in light appearance?</p>
+<button data-value="a">a. Loopflow Dark, and Settings stays in Dark mode with Broken selected (built)</button>
+<button data-value="b">b. Loopflow Light, following the system like an unknown name</button>
 </div>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable","work":{"kind":"task","issue":"638dab"},"steer":{"kind":"work","work_id":"638dab63-82ca-8515-808d-cb456c667700"},"operations":[],"images":[],"base":"96b6abc7b2ecfad9b56bab11a2c642da8a5ffe56","head":"96b6abc7b2","path":".lf/scratch/concept-review.html","build_id":"3bd64f97ad51a2a8","controls":[{"kind":"choice","id":"f1","label":"One definition of Loopflow's default; the Machine sends default-named overrides","reference":"`.lf/scratch/concept-review.html` § One definition of Loopflow's default; the Machine sends default-named overrides: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Derive the notice from current problems; delete keepingNotice","reference":"`.lf/scratch/concept-review.html` § Derive the notice from current problems; delete keepingNotice: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Dropping 'keep the last good theme' is right","reference":"`.lf/scratch/concept-review.html` § Dropping 'keep the last good theme' is right: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Resolved carries Desktop's selection fields","reference":"`.lf/scratch/concept-review.html` § Resolved carries Desktop's selection fields: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Mobile says nothing about a broken declaration","reference":"`.lf/scratch/concept-review.html` § Mobile says nothing about a broken declaration: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Default-named overrides","reference":"`.lf/scratch/concept-review.html` § Default-named overrides: ","options":[{"value":"a","label":"a. The customized file (plan now; Machine sends it)","reply":"a"},{"value":"b","label":"b. Stock Loopflow Light (no Rust change; Settings may highlight a theme the window isn't drawing)","reply":"b"}]},{"kind":"choice","id":"q2","label":"Unknown-name notice wording","reference":"`.lf/scratch/concept-review.html` § Unknown-name notice wording: ","options":[{"value":"a","label":"a. \"using Loopflow’s default\"","reply":"a"},{"value":"b","label":"b. Name the side: \"using Loopflow Dark\"","reply":"b"}]}],"protocol":{"revision":42,"min_revision":42}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/638dab-unify-themechoice-unreadable","work":{"kind":"task","issue":"638dab"},"steer":{"kind":"work","work_id":"638dab63-82ca-8515-808d-cb456c667700"},"operations":[],"images":[],"base":"96b6abc7b2","head":"0d6108ba20","path":".lf/scratch/concept-review.html","build_id":"a48b488c3576e0ee","controls":[{"kind":"choice","id":"d1","label":"The shared result carries a field only Desktop reads","reference":"`.lf/scratch/concept-review.html` § The shared result carries a field only Desktop reads: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"Unreadable single name keeps its side; unknown single name follows the system","reference":"`.lf/scratch/concept-review.html` § Unreadable single name keeps its side; unknown single name follows the system: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"Mobile says nothing about a broken declaration","reference":"`.lf/scratch/concept-review.html` § Mobile says nothing about a broken declaration: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"A hand typo now redraws the default at once","reference":"`.lf/scratch/concept-review.html` § A hand typo now redraws the default at once: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d5","label":"A Machine on an older server sends no default-named files","reference":"`.lf/scratch/concept-review.html` § A Machine on an older server sends no default-named files: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Unknown-name notice wording","reference":"`.lf/scratch/concept-review.html` § Unknown-name notice wording: ","options":[{"value":"a","label":"a. Keep \"Using Loopflow’s default\"","reply":"a"},{"value":"b","label":"b. Name the side that fell back: \"Using Loopflow Dark\"","reply":"b"}]},{"kind":"choice","id":"q2","label":"Unreadable single theme","reference":"`.lf/scratch/concept-review.html` § Unreadable single theme: ","options":[{"value":"a","label":"a. Loopflow Dark, and Settings stays in Dark mode with Broken selected (built)","reply":"a"},{"value":"b","label":"b. Loopflow Light, following the system like an unknown name","reply":"b"}]}],"protocol":{"revision":43,"min_revision":43}}</script>
 <script>
 (function () {
   "use strict";

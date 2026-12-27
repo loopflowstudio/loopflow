@@ -1,0 +1,9 @@
+<h1>QA: unified theme resolution</h1>
+<h2>Walked</h2>
+<ul>
+<li>Swift suites ThemeChoiceTests, MachineThemeAnswerTests, ThemeTests: 40 tests passed, including Desktop/Mobile parity through a local Machine across unknown, pair, unreadable and absent declarations.</li>
+<li>Rendered Settings → Appearance for <code>light:Folio,dark:Onxy</code> (screenshots/typo-light.png, typo-dark.png), plus Loopflow Light/Dark and Terracotta: Folio selected and drawn in light, notice names “Onxy”, layout unchanged.</li>
+</ul>
+<h2>Fixed</h2><p>Nothing broke.</p>
+<h2>Not reached</h2><p>Live Desktop with hand-edited <code>~/.lf/config.yaml</code> and a paired phone (protects real ~/.lf); covered by the parity test instead. Mobile Simulator was verified in an earlier pass (5 MachineThemeTests).</p>
+<h2>Still broken</h2><p>Nothing known. Notice paths wrap long in fixtures only.</p>

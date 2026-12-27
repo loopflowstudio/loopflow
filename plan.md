@@ -79,7 +79,7 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
   - `reload()`: sets `resolved = ThemeChoice.resolve(answer.file.text, in: library)`. Updates `selection` directly from `resolved` with zero `switch` over `ThemeChoice`:
     - System replaces both names. Pinned updates only its own side and preserves the other in session memory.
   - `notice` is computed, never assigned from declaration state: `failure ?? declarationNotice`, where `private var failure: String?` holds transient errors (import, publish, save, unreadable draft preview) and `declarationNotice` formats `resolved.problems` then `library.problems`:
-    - `.unknown(name)` → `No theme named “\(name)”: using Loopflow’s default. Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).`
+    - `.unknown(name)` → `No theme named “\(name)”. Using Loopflow’s default. Fix theme: in \(config) with a built-in name or a file in \(paths.themes.path).`
     - `.unreadable(name, errors)` → `errors.map { "\(name): \($0)" }` (matches `draftErrors`).
   - `choose(_:...)` and `apply()`: set `resolved = ThemeChoice.resolve(selection.configValue, in: library)` after saving `selection.configValue`.
   - `setSystemDark(_:)`: calls `update()`.
@@ -126,6 +126,10 @@ Invariant the rules buy (assert it in `ThemeChoiceTests`): with `problems == []`
 - **Surfaces and themes.** Reuses existing `LoopflowDesign` themes and `ThemeChooser` / `AppAppearance` primitives. The only visible change is which bundled theme draws when a declared name is unknown or unreadable, and that the notice remains visible when toggling system Light/Dark.
 - **Visual verification.** Render real screenshots (`uv run python scripts/loopflow-dev.py screenshots`) and inspect Settings → Appearance with `theme: light:Folio,dark:Onxy` in both system appearances (Loopflow Dark + notice; Folio + notice) alongside `Loopflow Dark`, `Loopflow Light`, and `Terracotta` before publishing.
 
+## Review targets
+
+None open. Built concept review at `0d6108ba20` found one rule, one default and a derived notice, with parity covered by `desktopAndMobileDrawTheSameMachineThemesInBothAppearances`. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`; none blocks this work.
@@ -134,3 +138,6 @@ For `ship-review`; none blocks this work.
 - **Mobile is silent about problems.** `Resolved.problems` makes a notice cheap; none designed. Separate outcome, small.
 - **Dark theme in the light slot** (`light:Fig,dark:Fig`) draws correctly but Settings' light list has no highlighted row. Unchanged from main; note only.
 - **Rust and Swift each spell the two default names.** Pinned by the catalogue-filename test rather than a shared fixture.
+- **`Resolved.selection` is read only by Desktop.** Kept on the shared result because the alternative is Desktop parsing the declaration a second time.
+- **A hand typo redraws the default at once** instead of holding the previous colors (questions.md 1). The notice names it and the next valid save recovers.
+- **Older server sends no default-named files.** Mobile draws the bundled default until `lf` updates on the Machine; no compatibility code or release note.

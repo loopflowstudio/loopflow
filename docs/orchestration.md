@@ -639,13 +639,39 @@ stay at 860 px:
 
 Customize review pages for your repository without forking builtins:
 
-- **Theme:** add `.lf/theme.css` setting CSS custom properties for light and
-  dark modes; `lf page build` uses it in place of the built-in theme.
+- **Theme:** add `.lf/theme.css` setting only the CSS custom properties you
+  want to override. `lf page build` always embeds the built-in theme (Loopflow
+  Light and Loopflow Dark, switching on `prefers-color-scheme`) and appends
+  `.lf/theme.css` after it. Move `--lf-accent` (filled buttons and badges) and
+  `--lf-accent-ink` (accent text, borders, and focus rings) together—changing
+  `--lf-accent` alone updates fills while leaving ink on the built-in color.
+  Set `--lf-highlight`, `--lf-highlight-active`, and `--lf-highlight-line` as
+  well if you want note highlights to match.
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
 - **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
   repository-specific checks to a built-in review skill.
+
+For example, this `.lf/theme.css` changes the accent to blue in both modes
+while keeping every other built-in surface, text, status, and font token intact:
+
+```css
+/* .lf/theme.css */
+:root {
+  --lf-accent: #1d4ed8;
+  --lf-accent-hover: #1e40af;
+  --lf-accent-ink: #1d4ed8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-accent: #2563eb;
+    --lf-accent-hover: #1d4ed8;
+    --lf-accent-ink: #93c5fd;
+  }
+}
+```
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,

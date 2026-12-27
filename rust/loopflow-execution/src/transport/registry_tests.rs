@@ -467,30 +467,6 @@ fn held_start_defaults_pi_clipboard_without_faking_ssh() {
 }
 
 #[test]
-fn live_viewer_receives_osc52_unchanged() {
-    let _ledger = TestLedgerGuard::new();
-    let place = holder();
-    let registry = Registry::open(BUILD, Default::default()).unwrap();
-    let script = r#"stty -echo
-printf ready
-read line
-printf '\033]52;c;Y3Jvc3MtbWFjaGluZQ==\007done'
-read line"#;
-    let terminal = registry.start(shell(None, "clipboard", script)).unwrap();
-    let mut view = View::attach(&terminal);
-    view.wait_for("ready");
-    view.out.clear();
-    view.type_in(b"\n");
-    view.wait_for("done");
-    assert_eq!(view.out, b"\x1b]52;c;Y3Jvc3MtbWFjaGluZQ==\x07done");
-    view.type_in(b"\n");
-    wait_until("clipboard probe settled", || {
-        !place.terminal(terminal.as_str()).exists()
-    });
-    registry.close();
-}
-
-#[test]
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
     let place = holder();
@@ -1100,10 +1076,11 @@ fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
     assert!(view.out.is_empty());
 
     let mut live = Vec::new();
-    held::encode(held::Tag::Out, b"live-query\x1b[6n", &mut live);
+    let payload = b"\x1b[6n\x1b]52;c;aGlzdG9yeQ==\x07live-query";
+    held::encode(held::Tag::Out, payload, &mut live);
     output.write_all(&live).unwrap();
     view.wait_for("live-query");
-    assert_eq!(view.out, b"live-query\x1b[6n");
+    assert_eq!(view.out, payload);
     registry.close();
 }
 

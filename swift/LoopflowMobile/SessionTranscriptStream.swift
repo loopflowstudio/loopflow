@@ -470,16 +470,16 @@ public final class SessionChats {
     }
 
     /// Agent tiles read already shown streams without starting any.
-    public func liveSnippet(for sessionID: String) -> AgentCard.Snippet {
+    public func liveSnippet(for sessionID: String) -> AgentSnippet {
         guard let stream = shown.first(where: { $0.sessionID == sessionID }), stream.isLive,
               let text = stream.model.reading.current?.agentSnippet else { return .none }
         return .live(text)
     }
 
-    public func cachedSnippet(for sessionID: String) async -> AgentCard.Snippet {
+    public func cachedSnippet(for sessionID: String) async -> AgentSnippet {
         guard !invalidated else { return .none }
         let cache = self.cache
-        let snippet = await Task.detached(priority: .utility) { () -> AgentCard.Snippet in
+        let snippet = await Task.detached(priority: .utility) { () -> AgentSnippet in
             guard let saved = cache.tails.load(sessionID) else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)

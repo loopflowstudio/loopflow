@@ -246,9 +246,11 @@ and a parent shows its children.
   open the parent.
 - **Filter or search.** `TaskFeed` lists matching descendants. All results open
   directly, without counts or chevrons.
-- **Agents.** `AgentsGrid` shows live descendants above the list, most pressing
-  first. The root includes live repositories. Hide the grid and heading during
-  search or when no tiles qualify. Status filters leave the grid visible.
+- **Agents.** `AgentsGrid` starts folded to one `AgentsHeading` at every level.
+  Expand it to see live descendants, most pressing first, including live
+  repositories at the root. Changing scope or opening Work folds the grid.
+  The switcher expands it at the root with the active tile selected. Hide
+  **Agents** during search or when empty. Status filters keep it visible.
 
 Inside Work, `DeckTabBar` switches full-bleed panels (`Work · Chat · Companion`)
 with a neutral selection underline. The scrollable Companion `ModeStrip` sits
@@ -370,7 +372,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
-| `AgentsGrid.swift` | Embedded live **Agents** tile grid in the Work list (`AgentsGrid`, `AgentTile`) | `not yet` |
+| `AgentsGrid.swift` | Collapsible live **Agents** summary row and tile grid in the Work list (`AgentsHeading`, `BorderedSurface`) | `framed` |
 | `GhosttySurface.swift` | Native iOS Ghostty renderer bridge | `non-view` |
 | `InputApplication.swift` | Hardware keyboard `UIApplication` subclass | `non-view` |
 | `InteractionFrame.swift` | Interaction frame-timing instrumentation | `non-view` |

@@ -141,43 +141,32 @@ loopback browser pages receive a per-page scoped capability instead.
   token in memory (capped at 256 active grants per server lifetime, never
   written to disk or printed by `lf server status`, and cleared on server
   restart). Every request checks `Host: 127.0.0.1:<port>` (preventing DNS
-  rebinding) and looks up the token in constant time; WebSocket upgrades also
-  require a same-origin `Origin: http://127.0.0.1:<port>` header. Everything
-  else returns `404` with no body and no CORS headers.
-- **Page isolation and scoping.** Browser review pages connect only to their
-  own origin. The server blocks framing and form submissions and sends
-  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
-  content using `lf page show`. Each per-page grant restricts HTTP file reads
-  (`GET /<token>/f/<path>`) strictly to the canonical minted HTML file and the
-  `.lf/scratch/` PNG/JPEG images listed in its `#lf-page` `images` stamp
-  (`O_NOFOLLOW`, with every image re-checked against its compiled SHA-256
-  digest on read; `404` for any unstamped sibling, symlink escape, or
-  post-build modification). Marked-image composite uploads
-  (`POST /<token>/attachments`) require `Host: 127.0.0.1:<port>`, same-origin
-  `Origin: http://127.0.0.1:<port>`, a valid token whose `#lf-page` stamp
-  includes a steer target, and valid `image/png` or `image/jpeg` bytes (checked
-  by magic bytes, capped at 20 MiB per upload and 64 saves per grant), writing
-  only new files (`O_CREAT | O_EXCL`, symlink-checked) under
-  `<grant directory>/.lf/scratch/attachments/`. WebSocket requests
-  (`/<token>/machine`) remain restricted to the page's stamped dock steer target
-  and the exact `data-lf` operations compiled into its `#lf-page` stamp by
-  `lf page build`, limited to filing and steering Work and editing memory
-  (`work.create`, `work.update`, `steer.send`, `memory.*`); reads,
-  configuration, Run launches, and everything else are refused.
-  Subscriptions, local-socket operations, terminal or shell operations,
-  WebSocket upload tickets, and undeclared requests return `invalid`; HTML
-  files without `#lf-page` receive zero WebSocket operations and `404` on
-  `POST /<token>/attachments`. Inline `lf page` cards in Chat
-  render only the `#lf-page` stamp's `controls` JSON as plain text without
-  executing or interpreting HTML, while full pages in Desktop and iPhone stay
-  offline for network requests, load only `#lf-page`-stamped `.lf/scratch/`
-  images through the native bridge after verifying path containment and
-  SHA-256 digest, and ask for approval in a native sheet before a page's
-  `data-lf` operation reaches the Machine server. The bridge keeps annotated
-  PNGs in memory for Chat. Only sending a message saves them through the
-  Session's image attachment path. Treat a printed loopback URL
-  as a capability for that page's declared actions until the server evicts the
-  page or restarts.
+  rebinding) and looks up the token in constant time. WebSocket upgrades and
+  uploads also require `Origin: http://127.0.0.1:<port>`. Failed admission
+  returns an empty `404` without CORS headers.
+- **Page isolation.** Open only trusted pages with `lf page show`. Anyone with
+  the URL can use the grant until eviction or server restart. Pages connect
+  only to their own origin. The server blocks framing and form submissions
+  and sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+  - `GET /<token>/f/<path>` serves the original document and the PNG/JPEG
+    captures listed in its `#lf-page` stamp under `.lf/scratch/`. The server
+    checks canonical paths, opens with `O_NOFOLLOW`, and verifies SHA-256 on
+    each read. Changed files and unstamped siblings return `404`.
+  - `POST /<token>/attachments` requires a steer grant and a document inside
+    the stamped checkout. The server checks PNG/JPEG content types and file
+    signatures, limits uploads to 20 MiB each and 64 saves per grant, and
+    creates new files exclusively under `<checkout>/.lf/scratch/attachments/`
+    with symlink checks. Page scripts can exercise this grant directly.
+  - The WebSocket at `/<token>/machine` permits only the stamped dock steer
+    target and declared `data-lf` operations (`work.create` without `run`,
+    `work.update`, `steer.send`, `memory.*`). Other requests, including reads,
+    subscriptions, and WebSocket upload tickets, return `invalid`. Unstamped
+    HTML receives no operations or upload access.
+- **Native review.** Inline Chat cards render only the stamp's `controls` as
+  plain text. Full pages in Desktop and Mobile block network requests and
+  require native confirmation for `data-lf` operations. The bridge verifies
+  stamped scratch paths and SHA-256 before returning capture bytes. Marked
+  PNGs stay in memory until Chat saves them as Session attachments on send.
 - **Local-socket and peer-only operations:** minting a page URL (`page.url`),
   reading runtime counters (`server.diagnostics`), managing phone access
   (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,

@@ -46,7 +46,7 @@ title display in Herdr's own settings.
 
 ## Review pages
 
-Review skills compile self-contained HTML pages under `.lf/scratch/`. For
+Review skills compile HTML pages under `.lf/scratch/`. For
 example, `tech-review` opens a map of internal seams and public interfaces and
 links ranked decisions back to the map nodes they cover. You can
 annotate and answer from any host.
@@ -57,12 +57,12 @@ lf page show .lf/scratch/ship-review.html --print          # print the local URL
 lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 ```
 
-| Where you work | `lf page show` does | `⌘↩` sends |
+| Where you work | How the page opens | How to reply |
 |---|---|---|
-| Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | Uploads composite PNGs for marked images to `.lf/scratch/attachments/`, then sends `steer.send` (for Task, Wave, standalone Session, or repo pages) through `lf server` with the saved image paths ahead of the one-line reply; the dock prints the server's delivery line |
-| Loopflow Desktop | Opens the page in your browser when run from a terminal, renders pages referenced by `lf page build` / `lf page show` (and historical `lf page open`) as inline selectable cards in **Chat**, and opens full pages inline in **Companion → Review** (with embedded `.lf/scratch/` screenshots rendered on both local and remote checkouts) | Card answers and full-page notes go with your next Chat message, including one PNG per marked screenshot |
+| Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
+| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Send your next Chat message to include card answers, full-page notes, and marked screenshots. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
-| Offline (`file://` or stopped server) | Double-click the file | Copies the one-line text reply to the clipboard and notes that marked-up images were not attached |
+| Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
 On the page:
 
@@ -76,41 +76,29 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
-- **Visual and element marks.** Mark embedded `.lf/scratch/` PNG or JPEG
-  screenshots directly without switching modes: drag a marquee box or click to
-  drop a pin (on iPhone and iPad, tap drops a pin while dragging scrolls
-  normally). To mark HTML elements instead, press `M` outside text inputs or
-  click the top-right **Mark** toggle beside **Comments** (`Esc` exits), hover
-  to outline any element in the page body, and click an element or drag across
-  a region. Every mark opens a floating editor with four optional tags
-  (**Incorporate**, **Like**, **Iterate**, **Cut**) and optional note text—a
-  tag alone is a complete note, and cancelling or pressing `Esc` discards the
-  shape without consuming a number. Saved marks take page-stable numbers
-  (`#1`, `#2`, …) that never shift if an earlier mark is deleted, appear in the
-  **Comments** sidebar (click to jump, revealing hidden `data-panel` views) and
-  hover cards (**Edit** / **Delete**), and queue into the reply. On send, each
-  marked image exports one annotated composite PNG (capped at 2048 px on the
-  long edge, with `#N` outlines and badges drawn onto the capture) saved under
-  `.lf/scratch/attachments/<stem>-marked-<suffix>.png` and placed on its own
-  paragraph ahead of the one-line items:
+- **Mark a screenshot.** Click to drop a pin or drag to draw a box. On touch
+  screens, tap to pin and drag to scroll.
+- **Mark HTML.** Click **Mark** beside **Comments** or press `M` outside an
+  input. Hover to outline an element, then click it or drag across a region.
+  Press `Esc` to exit Mark mode.
+- **Save a mark.** Choose **Incorporate**, **Like**, **Iterate**, or **Cut**,
+  write a note, or do both. `Esc` cancels the editor. Each saved mark keeps
+  its number across edits, deletions, and sends within the same page build.
+  Use **Comments** to jump to a mark, edit it, or delete it.
+
+  On send, each marked screenshot adds one numbered PNG to the reply
+  (up to 2048 px on the long edge). Its path precedes the notes.
+  HTML marks identify the element by selector and, when available, `data-region`.
 
   ```text
   .lf/scratch/attachments/chat-dark-marked-a1b2c3d4.png
 
-  (1) `.lf/scratch/ship-review.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.30–0.55 — gutter too tight (2) `.lf/scratch/ship-review.html` #2 [Cut] `data-region="sidebar"` (`aside.lf-sidebar`)
+  (1) `.lf/scratch/ship-review.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.3–0.55 — gutter too tight (2) `.lf/scratch/ship-review.html` #2 [Cut] `data-region="sidebar"` (`#sidebar`)
   ```
 
-  In Desktop and Mobile (**Companion → Review**), marked images appear
-  as chips above the Chat composer. Delete the last mark on an image to remove
-  its chip. Send saves the PNGs in the Session checkout. If saving fails, Chat
-  keeps your message and marks for another try. Mark numbers continue after
-  Send. Opening a new build clears the old page's marks and chips.
-
-  If an embedded image is edited or deleted on disk after
-  `lf page build`, the page shows an inline notice to rebuild rather than
-  drawing marks on stale pixels. Offline (`file://` or a disconnected server),
-  `⌘↩` copies only the text items and reports
-  `Copied reply (marked-up images not attached — run lf page show <path>)`.
+  Desktop and Mobile show pending PNGs above the Chat composer. Delete the
+  last mark on a screenshot to remove its chip. Send saves the images in the
+  Session checkout. If saving fails, Chat keeps your draft and marks.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the

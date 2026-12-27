@@ -20,7 +20,7 @@ struct ChatPageCard: View {
                     button("Open full page")
                 }
                 ForEach(Array(page.controls.enumerated()), id: \.offset) { _, control in
-                    let state = comments.pageState(path: path, buildID: page.buildId) ?? .null
+                    let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                     let selected = control.selected(in: state)
                     if control.kind == .question {
                         TextField(control.label, text: Binding(

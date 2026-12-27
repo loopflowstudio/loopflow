@@ -9,9 +9,7 @@ struct ChatPageCardTests {
     @Test func cardAndWebViewShareStateAndSendOneNote() async throws {
         let page = try #require(ReviewPage.read(snapshot(stamp)))
         let comments = ReviewComments()
-        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(stamp).content)) { _ in
-            throw URLError(.fileDoesNotExist)
-        }
+        let bridge = try makeBridge(comments)
         let choice = try #require(page.controls.first)
 
         comments.select(["draft  B"], for: choice, on: page)
@@ -51,12 +49,16 @@ struct ChatPageCardTests {
 
     private let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
-    @Test func nativeMarksShareOneAttachmentWithTheCardAndKeepNumberingAfterSend() async throws {
-        let comments = ReviewComments()
-        let manifest = #"{"images":[{"src":"x.png","path":".lf/scratch/x.png","sha256":"digest","mime":"image/png"}]}"#
-        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(manifest).content)) { _ in
+    private func makeBridge(_ comments: ReviewComments) throws -> ReviewPageBridge {
+        let html = try #require(snapshot(stamp).content)
+        return ReviewPageBridge(comments: comments, path: path, html: html) { _ in
             throw URLError(.fileDoesNotExist)
         }
+    }
+
+    @Test func nativeMarksShareOneAttachmentWithTheCardAndKeepNumberingAfterSend() async throws {
+        let comments = ReviewComments()
+        let bridge = try makeBridge(comments)
         var edit: [String: Any] = [
             "type": "sync", "build_id": "build-1", "state": ["nextMark": 3],
             "items": ["#1 [Like] x.png", "#2 [Cut] x.png"],
@@ -99,10 +101,7 @@ struct ChatPageCardTests {
 
     @Test func deletingOrRebuildingDropsCompositesButInvalidEditsCannotReplaceThem() async throws {
         let comments = ReviewComments()
-        let manifest = #"{"images":[{"src":"x.png","path":".lf/scratch/x.png","sha256":"digest","mime":"image/png"}]}"#
-        let bridge = ReviewPageBridge(comments: comments, path: path, html: try #require(snapshot(manifest).content)) { _ in
-            throw URLError(.fileDoesNotExist)
-        }
+        let bridge = try makeBridge(comments)
         func sync(_ images: [[String: String]], _ reference: String) async {
             _ = await bridge.reply(to: ["type": "sync", "build_id": "a", "state": ["nextMark": 2],
                                         "items": [reference], "composites": images])
@@ -247,7 +246,9 @@ struct ChatPageCardTests {
 
     private var stamp: String {
         """
-        {"path":"\(path)","build_id":"build-1","controls":[
+        {"path":"\(path)","build_id":"build-1",
+         "images":[{"src":"x.png","path":".lf/scratch/x.png","sha256":"digest","mime":"image/png"}],
+         "controls":[
           {"kind":"choice","id":"design","label":"Design","reference":"`\(path)` § Design: ","options":[
             {"value":"draft-A","label":"Draft A","reply":"draft-A"},
             {"value":"draft  B","label":"Draft B","reply":"draft B"}

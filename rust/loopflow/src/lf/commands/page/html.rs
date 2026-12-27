@@ -106,15 +106,20 @@ impl<'a> Tag<'a> {
         attrs
     }
 
+    pub(super) fn attributes(self) -> impl Iterator<Item = (&'a str, &'a str, Range<usize>)> {
+        attributes(self.attrs).map(move |(name, value, range)| {
+            (
+                name,
+                value,
+                range.start + self.attrs_start..range.end + self.attrs_start,
+            )
+        })
+    }
+
     pub(super) fn attribute(self, name: &str) -> Option<(Range<usize>, &'a str)> {
-        attributes(self.attrs)
+        self.attributes()
             .find(|(attr, _, _)| attr.eq_ignore_ascii_case(name))
-            .map(|(_, value, range)| {
-                (
-                    range.start + self.attrs_start..range.end + self.attrs_start,
-                    value,
-                )
-            })
+            .map(|(_, value, range)| (range, value))
     }
 
     pub(super) fn may_bind_panels(self) -> bool {

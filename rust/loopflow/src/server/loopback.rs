@@ -27,10 +27,10 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::journal::request::spawn_blocking;
 use loopflow_execution::ops::session::image;
 use loopflow_execution::{git::scratch, ops::task::MAX_BINARY_DATA_BYTES};
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -42,6 +42,7 @@ use super::page_grant::PageActions;
 use super::service::{self, Greeting, Messages, Server};
 use super::ticket::Admission;
 use super::wire::MAX_BULK;
+use crate::lf::commands::page::read_page_file;
 
 const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 const MAX_ATTACHMENTS: usize = 64;
@@ -81,20 +82,15 @@ impl Handle {
                 format!("page path contains invalid UTF-8: {}", path.display()),
             )
         })?;
-        let bytes = read_file(&path, MAX_BULK)
+        let grant = spawn_blocking(move || PageGrant::read(&path))
             .await
-            .map_err(page_error(&path))?;
-        let grant = loopflow_execution::journal::request::spawn_blocking(move || {
-            Arc::new(PageGrant::new(path, &bytes))
-        })
-        .await
-        .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))?;
+            .map_err(|error| Error::new(ErrorCode::Unavailable, error.to_string()))??;
         let token = random_token();
         let mut grants = self.grants.lock().expect("page grants lock");
         if grants.len() == MAX_GRANTS {
             grants.pop_front();
         }
-        grants.push_back((token.clone(), grant));
+        grants.push_back((token.clone(), Arc::new(grant)));
         Ok(format!(
             "http://127.0.0.1:{}/{token}/f/{encoded}",
             self.port
@@ -134,56 +130,54 @@ pub(super) struct PageGrant {
 }
 
 impl PageGrant {
-    fn new(path: PathBuf, bytes: &[u8]) -> Self {
-        let content_type = content_type_for(&path);
-        let mut actions = content_type
-            .starts_with("text/html")
-            .then(|| PageActions::from_html(bytes))
-            .flatten();
-        let mut files = HashMap::new();
-        let mut uploads = None;
-        // A stamp is authored data. Bind only real scratch captures in the
-        // document's checkout, with a MIME type derived from the bytes.
-        if let Some(page) = &mut actions {
-            let images = std::mem::take(&mut page.images);
-            if path.starts_with(&page.directory)
-                && page.directory.canonicalize().ok().as_ref() == Some(&page.directory)
-            {
-                if page.steer.is_some() {
-                    uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
-                }
-                for image in images {
-                    let absolute = page.directory.join(&image.path);
-                    if !image.path.starts_with(scratch::DIRECTORY) || files.contains_key(&absolute)
-                    {
-                        continue;
-                    }
-                    if let Some(content_type) = image.verified_mime(&page.directory) {
-                        files.insert(
-                            absolute,
-                            GrantedFile {
-                                sha256: image.sha256,
-                                content_type,
-                                limit: MAX_BINARY_DATA_BYTES,
-                            },
-                        );
-                    }
-                }
+    fn read(path: &Path) -> Result<Self, Error> {
+        let bytes = read_page_file(path, MAX_BULK).map_err(page_error(path))?;
+        let content_type = content_type_for(path);
+        let document = GrantedFile {
+            sha256: hex::encode(Sha256::digest(&bytes)),
+            content_type: content_type.into(),
+            limit: MAX_BULK,
+        };
+        let mut grant = Self {
+            files: HashMap::from([(path.to_owned(), document)]),
+            actions: None,
+            uploads: None,
+        };
+        if !content_type.starts_with("text/html") {
+            return Ok(grant);
+        }
+        grant.actions = PageActions::from_html(&bytes);
+        let Some(page) = &mut grant.actions else {
+            return Ok(grant);
+        };
+
+        // An authored stamp can only grant file access in the document's checkout.
+        let images = std::mem::take(&mut page.images);
+        let root = &page.directory;
+        if !path.starts_with(root) || root.canonicalize().ok().as_ref() != Some(root) {
+            return Ok(grant);
+        }
+        if page.steer.is_some() {
+            grant.uploads = Some(Arc::new(Semaphore::new(MAX_ATTACHMENTS)));
+        }
+        for image in images {
+            let absolute = root.join(&image.path);
+            if !image.path.starts_with(scratch::DIRECTORY) || grant.files.contains_key(&absolute) {
+                continue;
             }
+            let Some(content_type) = image.verified_mime(root) else {
+                continue;
+            };
+            grant.files.insert(
+                absolute,
+                GrantedFile {
+                    sha256: image.sha256,
+                    content_type,
+                    limit: MAX_BINARY_DATA_BYTES,
+                },
+            );
         }
-        files.insert(
-            path,
-            GrantedFile {
-                sha256: hex::encode(Sha256::digest(bytes)),
-                content_type: content_type.into(),
-                limit: MAX_BULK,
-            },
-        );
-        Self {
-            files,
-            actions,
-            uploads,
-        }
+        Ok(grant)
     }
 
     pub(super) fn allows(&self, operation: &super::wire::Operation) -> bool {
@@ -378,7 +372,7 @@ async fn handle_attachment(
         Err(_) => return empty(StatusCode::BAD_REQUEST),
     };
     let directory = page.directory.clone();
-    let saved = loopflow_execution::journal::request::spawn_blocking(move || {
+    let saved = spawn_blocking(move || {
         if directory.canonicalize().ok().as_ref() != Some(&directory) {
             return Err(StatusCode::NOT_FOUND);
         }
@@ -498,30 +492,6 @@ where
     ended
 }
 
-async fn read_file(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    let file = tokio::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(path)
-        .await?;
-    let metadata = file.metadata().await?;
-    if !metadata.is_file() || metadata.len() > limit as u64 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("expected a regular file no larger than {} MiB", limit >> 20),
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut bytes).await?;
-    if bytes.len() > limit {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "file exceeds size limit",
-        ));
-    }
-    Ok(bytes)
-}
-
 async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> {
     let Some(path) = decode_absolute_path(encoded) else {
         return empty(StatusCode::NOT_FOUND);
@@ -532,7 +502,8 @@ async fn handle_file(encoded: &str, grant: &PageGrant) -> Response<Full<Bytes>> 
     let Some(file) = grant.files.get(&path) else {
         return empty(StatusCode::NOT_FOUND);
     };
-    let Ok(bytes) = read_file(&path, file.limit).await else {
+    let limit = file.limit;
+    let Ok(Ok(bytes)) = spawn_blocking(move || read_page_file(&path, limit)).await else {
         return empty(StatusCode::NOT_FOUND);
     };
     // A grant covers only the exact bytes present when it was minted.

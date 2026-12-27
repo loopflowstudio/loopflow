@@ -1,8 +1,5 @@
 //! Resolve capture URLs relative to the document and pin the bytes all hosts may display.
 use std::collections::{btree_map::Entry, BTreeMap};
-use std::fs::OpenOptions;
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
@@ -11,7 +8,8 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::html::{escape_html, tags, Source};
+use super::html::{escape_html, tags, unescape_html_attr, Source};
+use super::read_page_file;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct StampedImage {
@@ -33,19 +31,28 @@ pub(super) fn expand(
     let mut cursor = 0;
     for tag in tags(source).filter(|tag| !tag.closing) {
         let site = tag.site;
-        // A picture source could silently replace the capture under its marks.
-        if site.name.eq_ignore_ascii_case("source") || site.name.eq_ignore_ascii_case("img") {
-            ensure!(
-                tag.attribute("srcset").is_none(),
-                "{site} needs a single image source, without srcset"
-            );
-        }
-        if !site.name.eq_ignore_ascii_case("img") {
+        let is_image = site.name.eq_ignore_ascii_case("img");
+        if !is_image && !site.name.eq_ignore_ascii_case("source") {
             continue;
         }
-        let attrs = tag.attrs();
-        let src = attrs
-            .get("src")
+        let mut src = None;
+        let mut remove = Vec::new();
+        for (name, value, range) in tag.attributes() {
+            match name.to_ascii_lowercase().as_str() {
+                "srcset" => anyhow::bail!("{site} needs a single image source, without srcset"),
+                "src" => {
+                    src.get_or_insert_with(|| unescape_html_attr(value));
+                    remove.push(range);
+                }
+                "width" | "height" | "data-lf-src" => remove.push(range),
+                _ => {}
+            }
+        }
+        if !is_image {
+            continue;
+        }
+        let src = src
+            .as_ref()
             .filter(|s| !s.trim().is_empty())
             .with_context(|| format!("{site} missing src"))?;
         if src
@@ -80,11 +87,6 @@ pub(super) fn expand(
             site.line,
         ));
         cursor = insert;
-        let mut remove = ["src", "width", "height", "data-lf-src"]
-            .into_iter()
-            .filter_map(|name| tag.attribute(name).map(|(range, _)| range))
-            .collect::<Vec<_>>();
-        remove.sort_by_key(|range| range.start);
         for range in remove {
             output.append(source, cursor..range.start);
             cursor = range.end;
@@ -123,19 +125,7 @@ impl StampedImage {
             "image must be inside .lf/scratch/"
         );
         let path = absolute.strip_prefix(root)?.to_owned();
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(absolute)?;
-        let metadata = file.metadata()?;
-        ensure!(
-            metadata.is_file() && metadata.len() <= MAX_BINARY_DATA_BYTES as u64,
-            "expected a regular file up to 16 MiB"
-        );
-        let mut bytes = Vec::new();
-        file.take(MAX_BINARY_DATA_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= MAX_BINARY_DATA_BYTES, "image exceeds 16 MiB");
+        let bytes = read_page_file(&absolute, MAX_BINARY_DATA_BYTES)?;
         let (mime, width, height) = dimensions(&bytes)
             .filter(|(_, w, h)| *w > 0 && *h > 0)
             .context("expected a PNG or JPEG image")?;

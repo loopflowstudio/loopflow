@@ -331,7 +331,7 @@ fn page_build_pins_images_and_rejects_unservable_sources() {
         build(r#"<picture><source srcset="elsewhere"><img src="capture%20one.png"></picture>"#);
     assert!(!alternate.status.success());
     assert!(String::from_utf8_lossy(&alternate.stderr).contains("srcset"));
-    let body = r#"<img src="capture%20one.png" height="99" alt="Screenshot">
+    let body = r#"<img src="capture%20one.png" height="99" alt="Screenshot" SRC="unstamped.png">
 <img src="capture%20one.png"/><template><img src="missing"></template><img src="data:image/png;base64,AA==">"#;
     let compile = || {
         let result = build(body);
@@ -348,6 +348,7 @@ fn page_build_pins_images_and_rejects_unservable_sources() {
         );
         assert!(html.contains(r#"alt="Screenshot""#));
         assert!(!html.contains(r#"height="99""#));
+        assert!(!html.contains("unstamped.png"));
         page_stamp(&html)
     };
     let stamp = compile();

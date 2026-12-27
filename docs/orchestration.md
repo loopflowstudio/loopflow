@@ -475,7 +475,7 @@ attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
 ### Build and customize review pages
 
 Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
-compile it into a self-contained page with `lf page build`.
+compile it with `lf page build`. Keep referenced screenshots alongside the page.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -564,17 +564,13 @@ and expands:
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
   components are `decision` (`id`, `title`, `recommendation`, body slot) and
   `before-after` (`before` and `after` slots).
-- `<img src="screenshots/…">`: embeds PNG or JPEG captures under `.lf/scratch/`
-  (resolved relative to the page file, up to 16 MiB). `lf page build` verifies
-  the image bytes, injects `width` and `height`, and records `{ src, path,
-  sha256, width, height, mime }` in `#lf-page` (`images`) so loopback browsers,
-  local and remote Desktop, and Mobile serve the exact capture and support
-  direct box and pin markup. Responsive image sizing is built into the page
-  stylesheet, so inline `max-width` styles are unnecessary.
-- `data-region="<name>"`: optional label on any HTML element or container in
-  the page body. When a reviewer enters **Mark** mode (`M`) and marks that
-  element or a descendant, the reply cites `data-region="<name>"` alongside its
-  CSS selector.
+- `<img src="screenshots/…">` embeds a PNG or JPEG under `.lf/scratch/`
+  (up to 16 MiB, relative to the page). The compiler sets the dimensions and
+  records the source, path, SHA-256, dimensions, and MIME type in `#lf-page`.
+  The stylesheet scales the image to fit. If you replace a capture, rebuild
+  the page. Loopback and the apps refuse changed or missing images.
+- `data-region="<name>"` labels an element and its descendants. Marking one
+  includes the nearest region name alongside the CSS selector in the reply.
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine

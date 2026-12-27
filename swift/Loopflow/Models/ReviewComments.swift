@@ -161,27 +161,25 @@ struct PageComposite {
 
 @MainActor @Observable
 public final class ReviewComments {
-    private struct PageKey: Hashable, Sendable {
-        let path: String
-        let buildID: String
-    }
-
     public init() {}
 
     public var items: [ReviewComment] = []
     public var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
     public var draft = ""
-    /// Saved opaque runtime state per rendered review page build. Swift owns this
-    /// so Desktop pages never touch `localStorage` and cannot resurrect sent notes.
+
+    // Only one build of a path can contribute to the pending reply.
     private struct PageState {
+        let buildID: String
         let state: JSONValue
         let composites: [PageComposite]
     }
-    private var pageStates: [PageKey: PageState] = [:]
+    private var pageStates: [String: PageState] = [:]
 
-    var composites: [PageComposite] {
-        pageStates.sorted { $0.key.path < $1.key.path }.flatMap { $0.value.composites }
+    private var orderedPages: [PageState] {
+        pageStates.sorted { $0.key < $1.key }.map(\.value)
     }
+
+    var composites: [PageComposite] { orderedPages.flatMap(\.composites) }
 
     public func select(path: String, source: ReviewSelection.Source, line: Int, extend: Bool) {
         if extend, let current = selection, current.path == path, current.source == source {
@@ -197,47 +195,28 @@ public final class ReviewComments {
         self.selection = nil
     }
 
-    public func savedPageState(path: String) -> JSONValue? {
-        pageStates.first { $0.key.path == path }?.value.state
+    public func savedPageState(path: String, buildID: String? = nil) -> JSONValue? {
+        guard let page = pageStates[path], buildID == nil || page.buildID == buildID else { return nil }
+        return page.state
     }
 
-    func pageState(path: String, buildID: String) -> JSONValue? {
-        pageStates[PageKey(path: path, buildID: buildID)]?.state
-    }
-
-    /// Answer a review page's `ready` handshake. Returns saved state for `(path, buildID)`,
-    /// or `nil` when absent, cleared after send, or rebuilt with a new `buildID` (clearing
-    /// any stale state and items left over from an earlier build of `path`).
     public func pageReady(path: String, buildID: String) -> JSONValue? {
-        if let saved = pageState(path: path, buildID: buildID) { return saved }
-        if removeStalePageStates(for: path, keeping: buildID) {
-            items.removeAll { $0.isPage(path) }
-        }
+        guard let page = pageStates[path] else { return nil }
+        if page.buildID == buildID { return page.state }
+        pageStates[path] = nil
+        items.removeAll { $0.isPage(path) }
         return nil
     }
 
-    /// Store `state` for `(path, buildID)` and replace `path`'s `.page` entries in `items`.
+    /// Omitted composites keep the current build's images. An empty list clears them.
     func syncPage(path: String, buildID: String, state: JSONValue, items references: [String],
                   composites: [PageComposite]? = nil) {
-        _ = removeStalePageStates(for: path, keeping: buildID)
-        let key = PageKey(path: path, buildID: buildID)
-        let images = composites ?? pageStates[key]?.composites ?? []
-        pageStates[key] = PageState(state: state, composites: references.isEmpty ? [] : images)
-        let firstIndex = items.firstIndex { $0.isPage(path) }
+        let previous = pageStates[path]
+        let images = composites ?? (previous?.buildID == buildID ? previous?.composites : nil) ?? []
+        pageStates[path] = PageState(buildID: buildID, state: state, composites: references.isEmpty ? [] : images)
+        let index = items.firstIndex { $0.isPage(path) } ?? items.endIndex
         items.removeAll { $0.isPage(path) }
-        let replacements = references.map { ReviewComment(pagePath: path, reference: $0) }
-        if let firstIndex, firstIndex <= items.count {
-            items.insert(contentsOf: replacements, at: firstIndex)
-        } else {
-            items.append(contentsOf: replacements)
-        }
-    }
-
-    @discardableResult
-    private func removeStalePageStates(for path: String, keeping buildID: String) -> Bool {
-        let staleKeys = pageStates.keys.filter { $0.path == path && $0.buildID != buildID }
-        for stale in staleKeys { pageStates.removeValue(forKey: stale) }
-        return !staleKeys.isEmpty
+        items.insert(contentsOf: references.map { ReviewComment(pagePath: path, reference: $0) }, at: index)
     }
 
     public func reconcile(path: String, text: String) {
@@ -281,13 +260,13 @@ public final class ReviewComments {
                 return .object(receipt)
             })
         }
-        return kept.isEmpty ? nil : PageState(state: .object(kept), composites: [])
+        return kept.isEmpty ? nil : PageState(buildID: page.buildID, state: .object(kept), composites: [])
     }
 
     private func pageReceipts() -> [String] {
         var ran: [String] = []
-        for key in pageStates.keys.sorted(by: { $0.path < $1.path }) {
-            guard case .array(let receipts) = pageStates[key]?.state["receipts"] else { continue }
+        for page in orderedPages {
+            guard case .array(let receipts) = page.state["receipts"] else { continue }
             for entry in receipts {
                 guard case .object(let receipt) = entry,
                       case .string(let kind) = receipt["kind"],

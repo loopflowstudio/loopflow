@@ -42,10 +42,10 @@
       img.draggable = false;
     }
     function unavailable(img) {
-      const notice = document.createElement("p");
-      notice.className = "lf-image-error";
-      notice.textContent = (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.";
-      img.parentElement.replaceWith(notice);
+      img.parentElement.replaceWith(el("p", {
+        cls: "lf-image-error",
+        text: (img.alt || img.dataset.lfSrc) + " unavailable. Rebuild with lf page build.",
+      }));
     }
     for (const {src, mime} of stamp.images || []) {
       const images = captures.get(src);
@@ -470,10 +470,19 @@
     refresh(true);
   }
 
-  function editNote(id, text, tag) {
-    const edit = tag === undefined ? { text } : { text, tag };
-    state.notes = state.notes.map((note) => note.id === id ? { ...note, ...edit } : note);
-    sidebarEditingId = null;
+  function saveNote(note) {
+    if (note.id) {
+      // Replace the object so an in-flight send only clears the version it sent.
+      state.notes = state.notes.map((old) => old.id === note.id ? note : old);
+      sidebarEditingId = null;
+    } else {
+      if (note.kind === "mark") note.n = state.nextMark++;
+      if (note.kind === "prose") {
+        pendingSelection = null;
+        clearSelection();
+      }
+      state.notes.push({ ...note, id: randomId() });
+    }
     refresh(true);
   }
 
@@ -609,31 +618,28 @@
     return oneLine(message);
   }
 
-  // Only geometry and numbers affect pixels. Typing answers and editing tags
-  // must not encode or transfer the same captures on every keystroke.
-  function imageShapes(groups) {
-    return JSON.stringify(Array.from(groups, ([src, marks]) =>
-      [src, marks.map(({ n, rect }) => [n, rect.x, rect.y, rect.w, rect.h])]));
+  // A saved mark's number and geometry are immutable. Text edits need no PNG.
+  function imageMarkIds() {
+    return state.notes.filter(isImageMark).map((note) => note.id).join(",");
   }
 
-  let syncedShapes = "[]";
+  let syncedImageIds = "";
   const syncError = el("p", "lf-image-error");
 
   function saveState() {
     if (desktopHandler) {
-      const groups = imageMarks(state.notes);
-      const shapes = imageShapes(groups);
+      const ids = imageMarkIds();
       const edit = { type: "sync", build_id: buildId, state, items: queueItems() };
       function failed(error) {
-        syncedShapes = null;
+        syncedImageIds = null;
         syncError.textContent = "Chat did not receive this edit. " + errorMessage(error);
         document.body.prepend(syncError);
       }
       try {
         // WebKit edits must post in order, before the next input or Send.
         // Mark gestures already require a loaded image.
-        if (shapes !== syncedShapes) {
-          edit.composites = Array.from(groups, ([src, marks]) => {
+        if (ids !== syncedImageIds) {
+          edit.composites = Array.from(imageMarks(state.notes), ([src, marks]) => {
             const { name, canvas } = drawComposite(src, marks);
             const url = canvas.toDataURL("image/png");
             canvas.width = canvas.height = 0;
@@ -642,7 +648,7 @@
           });
         }
         const reply = desktopHandler.postMessage(edit);
-        syncedShapes = shapes;
+        syncedImageIds = ids;
         syncError.remove();
         reply?.then((result) => { if (result?.error) failed(result.error); }, failed);
       } catch (error) { failed(error); }
@@ -690,7 +696,7 @@
         receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
       };
     }
-    if (desktopHandler) syncedShapes = imageShapes(imageMarks(state.notes));
+    if (desktopHandler) syncedImageIds = imageMarkIds();
     refresh(false);
   }
 
@@ -699,7 +705,7 @@
   window.__lfDesktopApplyState = function (loaded) {
     if (loaded) applyState(loaded);
     else {
-      syncedShapes = "[]";
+      syncedImageIds = "";
       clearDrafts({ markReported: true, persist: false });
     }
   };
@@ -1224,8 +1230,9 @@
   let lastHighlightSig = "";
 
   function renderHighlights() {
+    const notes = state.notes.filter((note) => note.kind !== "mark");
     const sig = JSON.stringify(
-      state.notes.filter((n) => n.kind !== "mark").map((n) =>
+      notes.map((n) =>
         n.kind === "line"
           ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
           : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
@@ -1240,8 +1247,7 @@
       tr.removeAttribute("data-lf-line-note-ids");
     });
 
-    for (const note of state.notes) {
-      if (note.kind === "mark") continue;
+    for (const note of notes) {
       if (note.kind === "line") {
         for (const tr of rowsForLineNote(note)) {
           tr.classList.add("lf-row-has-note");
@@ -1283,10 +1289,14 @@
     return location + box + (label ? ' “' + label + '”' : "");
   }
 
+  function isImageMark(note) {
+    return note.kind === "mark" && note.target.src;
+  }
+
   function imageMarks(notes) {
     const groups = new Map();
     for (const note of notes) {
-      if (note.kind !== "mark" || !note.target.src) continue;
+      if (!isImageMark(note)) continue;
       const src = note.target.src;
       if (!groups.has(src)) groups.set(src, []);
       groups.get(src).push(note);
@@ -1405,14 +1415,8 @@
       kind: "mark", n: state.nextMark, target, rect, tag: "",
       panel: panelScope(anchor).getAttribute("data-panel") || undefined,
     };
-    openFloatingComposer(preview.getBoundingClientRect(), {
-      anchorLabel: formatNoteAnchorLabel(note),
-      initialTag: "",
+    openFloatingComposer(preview.getBoundingClientRect(), note, {
       placeholder: "Add a note or choose a tag",
-      onSave: (text, tag) => {
-        state.notes.push({ ...note, id: randomId(), n: state.nextMark++, tag, text });
-        refresh(true);
-      },
     });
     pendingShape = preview;
   }
@@ -1660,12 +1664,12 @@
     box.style.left = left + "px";
   }
 
-  function buildNoteEditor({ initialText, initialTag, placeholder, rows, onSave, onCancel, stopProp }) {
-    const ta = el("textarea", { rows: rows || 2, placeholder, value: initialText || "" });
-    let tag = initialTag;
+  function buildNoteEditor(note, { placeholder, onSave, onCancel, stopProp }) {
+    const draft = { ...note };
+    const ta = el("textarea", { rows: 2, placeholder, value: draft.text || "" });
     const commit = () => {
-      const val = oneLine(ta.value);
-      if (val || tag) onSave(val, tag);
+      draft.text = oneLine(ta.value);
+      if (draft.text || draft.tag) onSave(draft);
     };
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -1691,16 +1695,16 @@
       save
     );
     const fields = [ta];
-    if (initialTag !== undefined) {
+    if (draft.kind === "mark") {
       const tags = el("div", "lf-mark-tags");
       tags.addEventListener("keydown", onKey);
       const update = () => {
-        save.disabled = !tag && !oneLine(ta.value);
-        for (const button of tags.children) setPressed(button, tag === button.textContent);
+        save.disabled = !draft.tag && !oneLine(ta.value);
+        for (const button of tags.children) setPressed(button, draft.tag === button.textContent);
       };
       for (const label of markTags) {
         tags.append(makeButton(label, wrap(() => {
-          tag = label === tag ? "" : label;
+          draft.tag = label === draft.tag ? "" : label;
           update();
         }), "lf-btn-quiet"));
       }
@@ -1735,45 +1739,25 @@
     clampFixedBox(floatPill, rect, true);
   }
 
-  function saveProseNote(selInfo, text) {
-    const needle = selInfo.match;
-    state.notes.push({
-      id: randomId(),
+  function proseNote({ scope, range, section, quote, match }) {
+    return {
       kind: "prose",
-      panel: selInfo.scope.getAttribute("data-panel") || undefined,
-      section: selInfo.section,
-      quote: selInfo.quote.slice(0, 140),
-      match: needle,
-      occurrence: findOccurrenceForRange(selInfo.scope, selInfo.range, needle),
-      text: oneLine(text),
-    });
-    pendingSelection = null;
-    clearSelection();
-    refresh(true);
+      panel: scope.getAttribute("data-panel") || undefined,
+      section, quote, match,
+      occurrence: findOccurrenceForRange(scope, range, match),
+    };
   }
 
-  function openProseComposer(selInfo) {
-    openFloatingComposer(selInfo.rect, {
-      anchorLabel: formatNoteAnchorLabel({ kind: "prose", section: selInfo.section, quote: selInfo.quote }),
-      onSave: (val) => saveProseNote(selInfo, val),
-    });
-  }
-
-  function openFloatingComposer(rect, opts) {
+  function openFloatingComposer(rect, note, { selectedRows = [], placeholder = "Add comment… (⌘↩ to save)" } = {}) {
     dismissFloats();
     hideHoverCard();
+    for (const tr of selectedRows) tr.classList.add("lf-row-selecting");
 
-    if (opts.selectedRows) {
-      for (const tr of opts.selectedRows) tr.classList.add("lf-row-selecting");
-    }
-
-    const { ta, fields } = buildNoteEditor({
-      initialText: opts.initialText,
-      initialTag: opts.initialTag,
-      placeholder: opts.placeholder || "Add comment… (⌘↩ to save)",
-      onSave: (val, tag) => {
+    const { ta, fields } = buildNoteEditor(note, {
+      placeholder,
+      onSave: (draft) => {
         dismissFloatComposer();
-        opts.onSave(val, tag);
+        saveNote(draft);
       },
       onCancel: dismissFloatComposer,
     });
@@ -1781,7 +1765,7 @@
     floatComposer = el(
       "div",
       "lf-float-composer",
-      el("div", { cls: "lf-anchor-quote", text: opts.anchorLabel }),
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
       ...fields
     );
     document.body.append(floatComposer);
@@ -1796,12 +1780,7 @@
     const editBtn = makeButton("Edit", () => {
       const r = targetEl.getBoundingClientRect();
       hideHoverCard();
-      openFloatingComposer(r, {
-        anchorLabel: formatNoteAnchorLabel(note),
-        initialText: note.text,
-        initialTag: note.tag,
-        onSave: (val, tag) => editNote(note.id, val, tag),
-      });
+      openFloatingComposer(r, note);
     }, "lf-btn-quiet");
 
     hoverCardEl = el(
@@ -1861,8 +1840,8 @@
       pendingSelection = selInfo;
 
       showFloatPill(selInfo.rect, [
-        { label: "Comment (c)", onClick: () => openProseComposer(selInfo) },
-        { label: "Flag", onClick: () => saveProseNote(selInfo, "Flagged for follow-up") },
+        { label: "Comment (c)", onClick: () => openFloatingComposer(selInfo.rect, proseNote(selInfo)) },
+        { label: "Flag", onClick: () => saveNote({ ...proseNote(selInfo), text: "Flagged for follow-up" }) },
         {
           label: "Copy",
           onClick: () => {
@@ -1999,21 +1978,9 @@
           width: Math.max(0, rowRect.right - codeLeft - 12),
         };
 
-        openFloatingComposer(composerRect, {
-          anchorLabel: formatLineAnchor(previewNote),
-          placeholder:
-            lineStart === lineEnd
-              ? "Add comment… (Shift+click another line for range, ⌘↩ to save)"
-              : "Add comment… (⌘↩ to save)",
+        openFloatingComposer(composerRect, previewNote, {
+          placeholder: lineStart === lineEnd ? "Add comment… (Shift+click another line for range, ⌘↩ to save)" : undefined,
           selectedRows: selectedRows.length ? selectedRows : [tr],
-          onSave: (val) => {
-            state.notes.push({
-              ...previewNote,
-              id: randomId(),
-              text: val,
-            });
-            refresh(true);
-          },
         });
       });
     });
@@ -2116,12 +2083,10 @@
       );
 
       if (sidebarEditingId === note.id) {
-        const { ta, fields } = buildNoteEditor({
-          initialText: note.text,
+        const { ta, fields } = buildNoteEditor(note, {
           placeholder: "Edit comment… (⌘↩ to save)",
           stopProp: true,
-          initialTag: note.tag,
-          onSave: (val, tag) => editNote(note.id, val, tag),
+          onSave: saveNote,
           onCancel: () => {
             sidebarEditingId = null;
             renderSidebar();
@@ -2278,7 +2243,7 @@
       return;
     }
 
-    const marked = imageMarks(state.notes).size > 0;
+    const marked = state.notes.some(isImageMark);
     copyText(message).then(
       () => {
         setStatus(marked
@@ -2443,7 +2408,7 @@
       event.preventDefault();
       const selInfo = pendingSelection;
       dismissFloatPill();
-      openProseComposer(selInfo);
+      openFloatingComposer(selInfo.rect, proseNote(selInfo));
     }
   });
 

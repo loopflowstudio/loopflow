@@ -1222,7 +1222,7 @@ pub enum HolderCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum PageCommand {
-    /// Compile a body-only page fragment in .lf/scratch/ into a self-contained page
+    /// Compile a body-only page fragment in .lf/scratch/ into an HTML review page
     Build {
         /// Path to the `.page.html` fragment to compile
         source: PathBuf,

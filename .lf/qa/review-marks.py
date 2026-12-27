@@ -54,10 +54,15 @@ def _check_native(browser: Browser) -> None:
     pin(200)
     assert page.evaluate("lastEdit.composites.length === 1 && lastEdit.state.nextMark === 3")
     page.locator(".lf-comments-toggle").tap()
-    for number in [1, 2]:
-        item = page.locator(".lf-sidebar-item").filter(has_text=f"#{number} [Like]")
-        item.get_by_text("Delete").tap()
-        assert page.evaluate("lastEdit.composites.length") == 2 - number
+    items = page.locator(".lf-sidebar-item")
+    items.first.get_by_text("Edit").tap()
+    items.first.get_by_text("Cut", exact=True).tap()
+    items.first.locator("button.lf-btn-accent").tap()
+    assert "#1 [Cut]" in page.evaluate("lastEdit.items[0]")
+    assert page.evaluate("!('composites' in lastEdit)")
+    for remaining in [1, 0]:
+        items.first.get_by_text("Delete").tap()
+        assert page.evaluate("lastEdit.composites.length") == remaining
     page.locator(".lf-sidebar").get_by_text("Close", exact=True).tap()
     page.evaluate("__lfDesktopApplyState({nextMark: 3})")
     pin(100)

@@ -1,5 +1,5 @@
 //! Compiler for `lf page build`: expands body-only `*.page.html` fragments
-//! into self-contained HTML review pages with real diffs, components, strict
+//! into HTML review pages with real diffs, components, strict
 //! validated `data-lf` operations, theme CSS, work stamp, and shared runtime.
 
 use std::collections::{BTreeMap, HashMap};

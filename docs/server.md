@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 45 requires an exact match
-(`x-revision: 45`, `x-min-revision: 45`). Older clients receive `incompatible`.
+servers together. Protocol revision 46 requires an exact match
+(`x-revision: 46`, `x-min-revision: 46`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -460,6 +460,7 @@ returns the following conflict.
       "auto": false,
       "status": "waiting",
       "failed": false,
+      "status_word": "Waiting",
       "primary_run": null,
       "checkpoints": [],
       "workspaces": [],
@@ -621,23 +622,36 @@ choice, and `label` falls back to the harness display name alone (such as
 `"Claude"`). Waiting, stopped, between-steps, and idle rows report
 `agent: null`, even when the Work's primary conversation is open.
 
-Rust derives `WorkExecution.status` and `WorkExecution.failed` in order of
-precedence (first match wins):
+Rust derives `WorkExecution.status`, `WorkExecution.failed`, and
+`WorkExecution.status_word` in order of precedence (first match wins):
 
-1. **`stopped` (`failed: false`):** a local hold (`"Held here."`).
-2. **`waiting` (`failed: false`):** an unanswered checkpoint addressed to you or
-   a blocked PR landing on an active Workspace, including when you are attending
-   that Work; `WorkExecution.sentence` states the cause
-   (`"Waiting for your reply at <question>."`,
+```bash
+lf machine state --json \
+  | jq '.machines[] | select(.reading.kind != "unreachable") | .reading.value.works[] | {work_id, status, failed, status_word}'
+# {"work_id":"task_…","status":"stopped","failed":true,"status_word":"Failed"}
+# {"work_id":"task_…","status":"idle","failed":false,"status_word":null}
+```
+
+1. **`stopped` (`failed: false`, `status_word: "Stopped"`):** a local hold
+   (`"Held here."`).
+2. **`waiting` (`failed: false`, `status_word: "Waiting"`):** an unanswered
+   checkpoint addressed to you or a blocked PR landing on an active Workspace,
+   including when you are attending that Work; `WorkExecution.sentence` states
+   the cause (`"Waiting for your reply at <question>."`,
    `"Landing blocked: <landing.sentence>"`, or both joined with `"; "`).
-3. **`working` (`failed: false`):** a primary Run in `Running` or non-person
-   `Waiting` (waiting on an agent or external step, not you).
+3. **`working` (`failed: false`, `status_word: "Working"`):** a primary Run in
+   `Running` or non-person `Waiting` (waiting on an agent or external step, not
+   you).
 4. **`stopped`:** a primary Run in `Failed` or `Interrupted`, or an active
    Workspace with a CI incident. `failed` is `true` for a `Failed` Run or CI
-   incident and `false` for `Interrupted`.
-5. **`idle` (`failed: false`):** every other live row.
+   incident (`status_word: "Failed"`) and `false` for `Interrupted`
+   (`status_word: "Stopped"`).
+5. **`idle` (`failed: false`, `status_word: null`):** every other live row.
 
-Unreachable or absent Machine reports never synthesize `idle`.
+`WorkExecution.status_word` is required-nullable (`string | null`; omitting the
+key fails decoding). Desktop, Mobile, and live terminal tab titles render
+`status_word` verbatim when present and print no word when `null`. Unreachable
+or absent Machine reports never synthesize `idle`.
 
 Send `work_id` with every `run.answer`, and set `machine` to the reporting
 Machine when pinning the reply to a specific owner (or `null` to follow `work_id`

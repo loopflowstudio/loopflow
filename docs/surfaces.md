@@ -1350,8 +1350,11 @@ question as stale or missing, the card says it’s no longer waiting.
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status. Cached and unreachable Work
-stays under **All** and never appears under **Idle** or in **Agents**.
+**Stopped** and **Idle** use live Run status. Rows and **Agents** tiles show
+the Machine's status word (**Waiting**, **Working**, **Stopped**, or **Failed**
+for a failed Run or CI incident) and print no status word while **Idle**.
+Cached and unreachable Work stays under **All** and never appears under
+**Idle** or in **Agents**.
 
 At **All repositories**, one row summarizes live **Agents** above the list
 (`› Agents  2 waiting · 1 failed · 3 working`).

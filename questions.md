@@ -2,27 +2,46 @@
 
 Assumptions taken headless; each is reversible.
 
-1. **Mobile collapses onto the persistent policy.** The brief says "evaluate". Taken as
-   yes: Mobile's Task list, Sessions, Machines and Work tree already run it over the
-   same connection, and it removes `afterBaseline`, `onReconnect`, and the transcript
-   stream's own checkpoint/deadline bookkeeping. Cost: a phone with a transcript open
-   and no route to the Machine retries every ≤4 s until the screen suspends, where
-   today it stops and waits for Retry. If that is unwanted, keep the terminal error on
-   the *first* connect only.
+1. **Mobile collapses onto the persistent policy.** The brief says "evaluate".
+   Taken as yes: Mobile's Task list, Sessions, Machines, and Work tree already
+   run persistent watches over the same control link, and collapsing deletes
+   `ServerWatchRetry`, `.afterBaseline`, `onReconnect`, and the transcript
+   stream's own checkpoint/deadline/continuity-restart bookkeeping. Cost: a
+   foreground phone with Chat open and no route to the Machine retries every
+   ≤4 s until backgrounded (`suspend()` cancels all watches), whereas today a
+   first-connect failure stops and waits for Retry. Reversible by restoring a
+   first-connect stop if battery telemetry shows an issue.
 
-2. **Mobile outage copy.** A client-side outage shows the existing "Reconnecting for a
-   live transcript." rather than the transport's reason
-   (`ServerLink.disconnected` reads as Desktop advice about commands). Is one fixed
-   sentence right, or should the reason show after N seconds?
+2. **Mobile client-outage copy.** A client-side `.unavailable` maps to the
+   existing `"Reconnecting for a live transcript."` rather than surfacing
+   `ServerLink.disconnected` (which reads as Desktop CLI advice). Server-sent
+   `frame.unavailable` keeps its verbatim sentence (e.g. `"Machine offline"`,
+   `"Store unavailable"`). While the control link itself is down,
+   `SessionChatView` suppresses the transcript banner so `MobileConnectionLine`
+   remains the single deck-wide status line.
 
-3. **Raw seam, typed watchers.** `RegistryQuery.subscribeRead` returns
-   `ServerWatch<ServerSubscriptionUpdate>` and each `.reading` carries its link's
-   unreadable sentence. The alternative, decoding inside the transport for these
-   consumers too, needs a generic seam (a protocol) and puts transcript-page decoding
-   on the link actor.
+3. **Raw seam + `ServerWatch.frames(_:)`.** `RegistryQuery.subscribeRead` and
+   `ServerClient.subscribe` return `ServerWatch<ServerSubscriptionUpdate>` with
+   each `.reading` carrying `ifUnreadable: link.unreadable`. `ServerWatch.frames(_:)` does
+   pull-based `@concurrent` decoding through a `RawUpdateIterator` wrapper (verified
+   zero-warning in Swift 6.2). Decoding inside the transport for `RegistryQuery`
+   would require a factory protocol (ruled out by `AGENTS.md`) and move
+   transcript-page decoding onto the link actor.
 
-4. **Two decode placements remain** (`watchReadings` in the transport, `frames` on
-   pull). Left for a measured follow-up; not filed.
+4. **Two decode placements remain** (`watchReadings` on the link actor vs
+   `frames` on pull). Left for a measured follow-up with
+   `DesktopLatencyMeasurement`; not filed.
 
-5. **Mobile Retry affordance.** With self-recovery, the transcript's Retry is reached
-   only after a refusal. Left in place.
+5. **Mobile Retry affordance stays.** Still reached on server-sent
+   `frame.unavailable` (e.g. `"Machine offline"` while the paired control link
+   is up, tested by `SessionChatTests.testCachedChatKeepsItsRowsAndDisablesSendUntilRetryReadsLive`)
+   and on server refusals (`not_found`, etc.).
+
+6. **`SubscriptionFrame.answers` becomes `UInt64?` in this change** (concept
+   review). Rust sends `Option<u64>`; the Swift mirror alone was `Int?`, so no
+   wire change. Every surviving consumer compares it to a `UInt64` checkpoint.
+   Reversible.
+
+7. **Raw reading label is `ifUnreadable:`**, not `unreadable:`, so
+   `.reading(raw, ifUnreadable: sentence)` does not read as an unreadable
+   reading. Reversible until the test fakes multiply.

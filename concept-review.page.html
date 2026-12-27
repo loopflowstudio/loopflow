@@ -1,0 +1,150 @@
+<h1>Concept review: Swift live reads</h1>
+
+<p>Area: every Swift subscription to a served read, on one Mac running Desktop against its local
+<code>lf server</code> and one phone paired to that Mac over the tailnet. Task 568be6. The branch holds no
+code yet, so this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code>.</p>
+
+<p><strong>Verdict: build the plan.</strong> Its central move is right. Two small corrections are already
+applied to the plan; four findings wait for <code>ship-review</code>. Nothing here is irreversible: no wire,
+schema or Rust change.</p>
+
+<h2>Domain against code</h2>
+
+<p>The domain has one thing: <em>a live read</em>. It yields readings and outages in one ordered stream,
+recovers from a lost link by itself, and ends only when the server refuses it or the two builds cannot
+read each other.</p>
+
+<table>
+<thead><tr><th>Domain</th><th>Code at HEAD</th><th>Plan</th></tr></thead>
+<tbody>
+<tr><td>A live read</td>
+<td>Four shapes: <code>ServerWatch&lt;SubscriptionFrame&lt;V&gt;&gt;</code>, <code>LineSubscription</code>,
+<code>ServerWatch&lt;RawJSON&gt;</code> (Mobile <code>observe</code>),
+<code>ServerWatch&lt;ServerSubscriptionUpdate&gt;</code> (Mobile Task list)</td>
+<td>Two: raw <code>ServerWatch&lt;ServerSubscriptionUpdate&gt;</code> and typed
+<code>ServerWatch&lt;SubscriptionFrame&lt;V&gt;&gt;</code>. Matches, with one leftover (finding 1).</td></tr>
+<tr><td>An outage, in order with readings</td>
+<td>Three side channels: hand-encoded JSON in <code>ServerLink.lines</code>, the <code>onReconnect</code>
+callback, and Mobile's <code>connecting:</code> callback, whose map drops <code>.unavailable</code>
+outright</td>
+<td>In-band everywhere. Matches.</td></tr>
+<tr><td>Recovery from a lost link</td>
+<td>Two policies (<code>.afterBaseline</code>, <code>.persistent</code>) plus per-consumer checkpoint and
+deadline bookkeeping</td>
+<td>One policy in <code>ServerSubscription</code>. Matches for lost links; a server refusal coded
+<code>unavailable</code> still has several owners (finding 2).</td></tr>
+<tr><td>The number a reading answers</td>
+<td><code>UInt64</code> on <code>ServerWatch.checkpoint</code> and in Rust; <code>Int?</code> on
+<code>SubscriptionFrame.answers</code>; <code>Int</code> on <code>LineSubscription.checkpoint</code></td>
+<td>Plan kept <code>Int?</code> and added conversions. <strong>Corrected</strong> to <code>UInt64?</code>.</td></tr>
+<tr><td>What to say when the builds disagree</td>
+<td>A property of the link, read through a mutex holding the newest link's sentence</td>
+<td>Carried on each reading. Right: a queued reading can outlive the link that sent it.
+Label <strong>corrected</strong> to <code>ifUnreadable:</code>.</td></tr>
+</tbody>
+</table>
+
+<h2>Review targets</h2>
+<p><code>plan.md</code> lists none; this is the first pass and no code exists.</p>
+
+<h2>Biggest mismatch: the outage travels beside the stream</h2>
+
+<p>At HEAD a consumer learns of an outage through a channel that is not the stream it reads, so each one
+rebuilds the ordering by hand. Desktop gets a JSON object the transport spells key by key. Mobile gets a
+callback and no outage element at all, then counts checkpoints to tell a fresh reading from a stale one.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>The transport hand-encodes a frame and gates a callback on the retry policy.</p>
+<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="352-382">
+<lf-note line="371">A new required key on <code>SubscriptionFrame</code> compiles here and fails at decode in every Desktop line consumer.</lf-note>
+<lf-note line="380">The callback fires only for the policy Mobile uses.</lf-note>
+</lf-file>
+<p>Mobile drops the outage and reconstructs it from a connect callback.</p>
+<lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="117-125"></lf-file>
+<lf-file path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="179-200"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed, not yet written.</strong> One element type carries both; one constructor turns it into a typed frame.</p>
+<pre><code>public enum ServerSubscriptionUpdate: Sendable {
+    case reading(RawJSON, ifUnreadable: String)
+    case unavailable(String)
+}
+
+extension SubscriptionFrame {
+    init(_ update: ServerSubscriptionUpdate) throws {
+        switch update {
+        case .reading(let raw, let sentence):
+            do { self = try raw.decode(Self.self) }
+            catch is DecodingError { throw RegistryQueryError(sentence) }
+        case .unavailable(let reason):
+            self.init(unavailable: reason)
+        }
+    }
+}
+
+// Mobile: the same raw watch, no callback.
+func observe(_ read: ServedRead) -> ServerWatch&lt;ServerSubscriptionUpdate&gt; {
+    ServerLink.subscribe(read) { [self] in try await connection() }
+}</code></pre>
+<p>What goes with it: <code>LineSubscription</code>, <code>ServerWatchRetry</code>, <code>onReconnect</code>,
+<code>connecting(_:)</code>, <code>requiredCheckpoint</code>, the 60 s Mobile deadline, and the live tail's
+<code>reconnect(id:checkpoint:)</code>.</p>
+</div>
+</lf-component>
+
+<p>Followed through one real case, a phone with Chat open while <code>lf server</code> restarts: the engine
+yields the queued readings, then <code>.unavailable</code>, then (after <code>mark(0)</code>) the new link's
+baseline. Chat shows "Reconnecting for a live transcript." over the rows it had and returns to live with no
+tap. The continuity and live-tail watches ride the same policy through <code>RegistryQuery.served</code>,
+which is why the stop/start in <code>connecting(_:)</code> can go.</p>
+
+<h2>Applied to the plan</h2>
+
+<ol>
+<li><strong><code>SubscriptionFrame.answers</code> becomes <code>UInt64?</code> in this change.</strong> The plan
+excluded it as a wire change. It is not: Rust already sends <code>Option&lt;u64&gt;</code>
+(<code>rust/loopflow-execution/src/read_stream.rs</code>), and only the Swift mirror says <code>Int?</code>.
+After this change every surviving consumer holds a <code>UInt64</code> checkpoint, so keeping <code>Int?</code>
+meant adding <code>UInt64(exactly:)</code> in Settings and keeping <code>frame.answers.map(UInt64.init)</code>
+in the Mobile Task list, which traps on a negative value.</li>
+<li><strong>The raw reading's label is <code>ifUnreadable:</code>.</strong> <code>.reading(raw, unreadable: s)</code>
+reads as an unreadable reading, and about twenty test fakes are about to copy it.</li>
+</ol>
+
+<h2>Findings for ship-review</h2>
+
+<lf-component name="decision" id="f1" title="Two ways to turn a raw watch into a typed one" recommendation="File Task">
+<p><em>Separate outcome, about a day with measurement.</em> <code>watchReadings</code> decodes on the link
+reader inside <code>subscribe(map:)</code>; <code>frames</code> decodes on the consumer's pull. After this
+change <code>map:</code> has one caller. Making <code>watchReadings</code> equal
+<code>subscribe(...).frames(...)</code> would make <code>ServerSubscription</code> non-generic. The plan is
+right to wait: decoding on the reader paces receipt to decode speed, and pull decoding lets a burst of
+<code>work.ls</code> readings reach the 8-frame "fell behind" cutoff sooner. Measure with
+<code>DesktopLatencyMeasurement</code> first.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="A server refusal coded unavailable has five different answers" recommendation="File Task">
+<p><em>Separate outcome; challenges the plan's "server refusals end the watch".</em> The engine retries lost
+links only. When the server refuses a subscription as <code>unavailable</code>
+(<code>service.rs</code>: "depends on something unavailable"), the live tail reopens at 250 ms → 8 s,
+Settings reopens at 1 s → 30 s on any error, and Desktop transcript, Mobile transcript and Memory wait for
+Retry. If the engine retried that code, the two outer loops could go. Needs the list of reads that refuse
+<code>unavailable</code> permanently before anyone retries them forever.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="subscribe, watch and observe name one act" recommendation="Drop">
+<p><em>Note.</em> <code>RegistryQuery.subscribeSessionTranscript</code>, <code>watchMemory</code>,
+<code>ServerClient.watchReadings</code>, <code>RemoteMobileClient.observeSessions</code>. A rename is cheap
+once this lands and not worth widening this diff.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Mobile Retry on a server-sent outage restarts a watch that would recover" recommendation="Drop">
+<p><em>Note.</em> "Machine offline" arrives as a reading on a watch that stays open; the next reading clears
+it. Retry stays because a test and the refusal path still reach it (<code>questions.md</code> 5).</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. The one product call the plan made headless stands as recorded
+(<code>questions.md</code> 1): a foregrounded phone with Chat open and no route to the Machine now retries
+every 4 s or less until backgrounded, where today a failed first connect stops and waits for Retry.</p>

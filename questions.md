@@ -6,5 +6,5 @@
 2. **Closed landing order in `work.review` when both `merged_at` and `planning_completed_at` exist:**
    Chose `COALESCE(synced merged_at, planning_completed_at_if_closed, 0)` under `(is_open DESC, rank DESC, id DESC)` so both open and completed landings sort consistently by merge time (newest merge first), with open landings staying pinned above completed ones and `planning_completed_at` serving as fallback for legacy merged PRs that lack `merged_at`.
 
-3. **v5 → v6 upgrade check for frozen `plan_outgoing.page`:**
-   Chose to block preview/upgrade in `check_pending_plan_sync` only when a non-null `plan_outgoing.page` carries a v5 `pull_request` field lacking `merged_at` (or unreadable JSON), rather than blocking every non-null `plan_outgoing.page`. Unrelated frozen pages (`title`, `description`, etc.) have unchanged wire shapes and continue upgrading intact with their original sequence.
+3. **Frozen v5 `pull_request` page at upgrade (changed in concept review):**
+   Convert instead of block. The migration adds `"merged_at": null` to a frozen v5 `pull_request` value and keeps its sequence, so a laptop that published a PR while the Hub was unreachable can still upgrade. The Hub answers a retried sequence from its saved receipt without re-applying, and the non-null backfill ships on the next sequence. The earlier choice (refuse the upgrade and ask for a v5 sync first) is kept here as the alternative; it needs the old build to still be installed.

@@ -23,3 +23,7 @@ Unverified until built & screenshotted: `ScopeHeader` layout with long repositor
 15. **New Window and restoration.** Moved File → New Window into Pass 3 so WindowGroup’s automatic New Window command cannot reuse the first saved ID. ⌘N starts at Portfolio in the focused or most recently key Work scope. With no Work window open it brings back the retained last window. To restore frontmost order, present the remaining windows back to front, then request the already-open first scene by ID.
 
 16. **Unbound Portfolio rows.** “Open in New Window” applies to unbound Workspaces and Sessions too, opening their Place at All repositories. Only Work rows offer attendance, and only live Repositories and Waves offer “Scope Window to”. Both menus use WorkActions.swift. WorkOutlinerView already passes the Place of every unbound row to the native table.
+
+17. **Compress.** Keep scene identity typed and keep the fast counts for unfiltered windows so ordinary navigation never needs two extra Portfolio walks. Assume the existing window preference format and all scope behavior stay fixed. Fold the temporary scene retain into the window registry and use sidebar rows directly for numbered commands.
+
+18. **Preference writes and Shell tabs.** Keep coalescing saves and the two-second quit budget. Use a serial writer that drains independently of the main actor. A Shell dock uses the same store for attachments, closes, and persisted tab identities.

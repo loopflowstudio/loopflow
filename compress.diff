@@ -1,0 +1,655 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index 2f1091c9c..47f4c2ca7 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -152,7 +152,7 @@ Signals render inside the declared slot of the smallest scope containing their c
+ 
+ ### Controls & Layers (`swift/LoopflowDesign/Controls/`, `swift/LoopflowDesign/Layers/`)
+ 
+-- **`ScopeHeader`:** Borderless sidebar scope trigger (`All repositories`, a Repository with a neutral `surfaceElement` one-letter monogram tile on `CornerRadius.control` in `palette.text`, or a Wave) at `Typography.textStrong` and `SidebarRow` height with a trailing chevron. Owns `.frameAnchor(.sidebarFirstControl)`, carries the scope Work's `StatusDot` (silent when idle) and `selectionFill` while that Work is open, and opens the scope picker (`Open “<scope>”` when viewing another Place, `All repositories`, non-set-aside Repositories with indented open Waves, and `Open in New Window`). Zero hue, zero `Capsule()`, and zero leading stripe so `ChromaBudgetTests` stays neutral across all 24 themes.
++- **`ScopeHeader`** anchors the sidebar's first control. Use `Typography.textStrong`, `SidebarRow` height, a trailing chevron and a neutral one-letter tile on `surfaceElement` for Repositories. The whole row opens the picker. Show the scope Work's `StatusDot` and apply `selectionFill` when that Work is open.
+ - **`ModeStrip`:** Rex-style icon-first mode switcher for Companion (`Brief · Changes · Files · Workflow · Pages` on Mac; plus `Shell` on Mobile): active mode renders icon + label with a `2 pt` bottom `selectionEdge` underline, while inactive modes stay quiet `24×24 pt` icon buttons with shortcut tooltips (iOS uses `44 pt` horizontally scrollable touch targets in the thumb zone above `DeckTabBar`).
+ - **`PaletteShell`:** The `⌘K` Command Palette searches Work, Conversations, Companion modes, files and commands. The held `⌃Tab` switcher and Shell Workspace picker use the same list without a search field. Cancel restores the previous first responder.
+ 
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index 7350a1a5b..d91ee1082 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -168,69 +168,45 @@ Machine is live and healthy.
+ └───────────────────────────┴────────────────────────────────────────────────────────┘
+ ```
+ 
+-Desktop starts on **Portfolio** (`M`) at **All repositories** unless it has saved
+-windows to restore. Open one unified window across every repository, scope a
+-window to a single Repository or Wave, or keep several independent Work windows
+-open side by side. Opening Work shows its existing conversation without
+-changing attendance or starting a Session or Run. Use **Companion** to review
+-changes, read files and follow the workflow beside your conversation.
+-
+-- **Scopes and independent windows.** Every Work window scopes its left pane to
+-  **All repositories**, a single **Repository**, or a single **Wave**. For
+-  example, with `loopflow`, `api`, and `docs` open, click **All repositories ⌄**
+-  at the top of the sidebar and pick `loopflow`: the header switches to
+-  `[L] loopflow ⌄` (a neutral one-letter monogram tile for Repositories), the
+-  tree narrows to `loopflow`'s children, a quiet `‹ All repositories` link
+-  appears beside the sidebar toggle to step back up one level, the canvas header
+-  drops `loopflow` from its breadcrumbs, and the macOS window title becomes
+-  `loopflow`. Right-click a Wave such as `platform` and choose **Open in New
+-  Window**: a second independent window titled `loopflow › platform` opens with
+-  `platform` selected, keeping its own scope, location, Back/Forward history,
+-  sidebar state, split dividers, and terminal viewers.
+-
+-  - **Scope picker.** The tree starts at the scope's children. The header
+-    carries the Repository or Wave's status dot and selection fill. When
+-    you're viewing another Place, choose **Open “\<scope\>”** for the scope's
+-    own Brief and Sessions. The picker lists **All repositories**, each
+-    Repository and its open Waves. It hides set-aside repositories unless
+-    you're inside one, in which case it keeps that one in the list.
+-  - **Opening windows.** Press **⌘N** (**File → New Window**) or choose
+-    **Open in New Window** in the scope picker to open **Portfolio** at
+-    the current scope. With all Work windows closed, **⌘N** brings back
+-    the last one at its saved Place.
+-    - Right-click a sidebar or Portfolio row and choose **Open in New Window**
+-      to open that row directly. A Repository or Wave becomes the new scope.
+-      A Task opens inside its nearest enclosing scope. Unbound Workspaces
+-      and Sessions open at **All repositories**.
+-    - On a Repository or Wave, choose **Scope Window to “\<name\>”** to
+-      narrow the current window. Press **⌘[** to undo the scope change.
+-    - Two windows can view the same Session or Shell simultaneously. Focusing
+-      or typing in a terminal claims terminal size ownership.
+-  - **Cross-scope navigation.** A window's location pairs its scope with its
+-    open Place, and Back/Forward history records both. Picking a new scope
+-    keeps the current Work open when the new scope contains it, or switches to
+-    **Portfolio** otherwise. When you navigate outside the current window's
+-    scope—via **⌘K**, a breadcrumb, the header `● N` waiting popover, **⌘⇧U**,
+-    the **Repositories** window, a `loopflow://` link, or a macOS
+-    notification—Desktop stays in the current window if its scope contains the
+-    target, otherwise focuses and navigates the open window with the narrowest
+-    containing scope (most recently key on a tie), and otherwise widens the
+-    current window up its own scope chain to the smallest scope containing both
+-    places (for example, `loopflow › platform` widens to `loopflow` for
+-    `loopflow › billing`, or to **All repositories** for `api`, without jumping
+-    sideways to another repository). Press **⌘[** (Back) to restore the narrower
+-    scope in the same window.
+-  - **Closing and relaunch.** Quitting saves every open Work window and restores
+-    all of them at their scopes and places on relaunch. Closing a window removes
+-    it from the saved set unless it is the last Work window, whose scope and
+-    place are retained so clicking the Dock icon or relaunching brings it back.
+-    If a saved scope is missing or ended, the window resolves to the nearest
+-    live enclosing scope without rewriting its history.
+-- **Portfolio (`M`).** Lists the current scope's subtree. At **All
+-  repositories**, switch between **Repositories** and **All records**,
+-  filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
+-  or search. (In scoped windows, the **Repositories │ All records** switch,
+-  unbound Workspaces/Sessions, and **N set aside** footer stay hidden.)
++Desktop restores your open windows on launch. The first time, it opens
++**Portfolio** (`M`) at **All repositories**. Opening Work shows its conversation
++without changing attendance or starting a Session or Run. Use **Companion**
++to review changes, read files and follow the workflow alongside it.
++
++- **Scope a window.** Click **All repositories ⌄** above Search and pick a
++  Repository or Wave. Choose `loopflow`, for example, and the sidebar lists its
++  children under `[L] loopflow ⌄`. Use `‹ All repositories` beside the sidebar
++  toggle to go up one level. The current Work stays open if it belongs to the
++  new scope. Otherwise the window shows **Portfolio**.
++  - The header shows the scope's status and selection. Choose **Open “loopflow”**
++    from its menu to see the repository's own Brief and Sessions. The picker
++    hides set-aside repositories unless you're inside one.
++  - Right-click a Repository or Wave and choose **Scope Window to “\<name\>”**
++    to change scope directly. **⌘[** undoes the change.
++- **Open another window.** Press **⌘N** or choose **Open in New Window** in
++  the scope picker for a fresh Portfolio at the same scope. Each window keeps
++  its own history, sidebar, split dividers and terminal viewers. Two windows can
++  show the same Session or Shell. Focusing or typing in a terminal sets its size.
++  - Right-click a sidebar or Portfolio row and choose **Open in New Window**
++    to open that row directly. A Wave like `platform` opens in its own window
++    titled `loopflow › platform`. Repositories open at their own scope. Tasks
++    open in their nearest Wave or Repository. Unbound Workspaces and Sessions
++    open at **All repositories**.
++  - Closing a window removes it from the saved set. Desktop keeps the last
++    window so **⌘N**, the Dock icon or a relaunch can bring it back. If its
++    scope has ended or disappeared, Desktop uses the nearest live enclosing scope.
++- **Navigate across scopes.** **⌘K**, breadcrumbs and Waiting entries stay
++  in the current window when it contains the destination. Otherwise Desktop
++  brings forward the narrowest window that contains it, preferring the most
++  recently active one on ties. Links, notifications and the Repositories window
++  use the same selection rule.
++  - If no window contains the destination, Desktop widens the current or
++    last active window just enough to include it. Going from `loopflow › platform`
++    to `loopflow › billing` widens to `loopflow`. Going to another repository
++    widens to **All repositories**. **⌘[** restores the previous scope and Place.
++- **Portfolio (`M`).** Search the current subtree or filter by status
++  (**All**, **Waiting**, **Working**, **Stopped**, **Idle**). At **All
++  repositories** you can also switch between **Repositories** and **All records**.
+   **Portfolio**, **⌘K**, and Work pickers match any part of a
+   title, short name, or tracker identifier and only the start of a Work ID,
+   just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+diff --git a/docs/view-ontology.md b/docs/view-ontology.md
+index 9aed6c9a6..f115d14cc 100644
+--- a/docs/view-ontology.md
++++ b/docs/view-ontology.md
+@@ -94,8 +94,11 @@ Canvas := single(Pane)                                     // Portfolio, narrow
+ - **Measure-driven split:** Default Session width targets `min(62%, 720 + 2 * columnInset)` while `Companion` absorbs the remaining canvas width. Snap points sit at the measure cap and `50%`. Seam ratios persist per window so navigating between Work never jumps the divider.
+ - **Full-width `Shell` dock (`⌘J`):** Spawns a server shell only on first explicit open (using measured rows/columns), docks beneath the canvas so Ghostty gets usable column width, and keeps shell tabs in the Shell pane header. Hiding or zooming changes presentation; only closing a tab sends `workspace.shell.close` (and closing the last tab removes the dock).
+ - **Responsive narrow canvas (`<840 pt` available canvas width):** Collapses cleanly to `single(focusedPane)` with a `Conversation | Companion` switcher (plus `Shell` when a Shell dock is open) in the visible pane's header, matching Mobile's single-stage flow while preserving the last wide ratio.
+-- **Independent Work windows & per-window scope:** Desktop uses `WindowGroup(id: "workspace", for: WorkWindowID.self)` so arbitrary Work windows can stay open at once—scoped to **All repositories**, a **Repository**, or a **Wave** (`WorkVisit.scope: WorkId?`, eligible when `projection.isScope(work)`). One app-wide `WorkStore` owns Work and Fleet truth, observation, attendance, checkpoint replies, run reads, shared shell tabs, and the open-window registry; each open window owns a `WorkWindow` with its own location (scope + Place), Back/Forward history, sidebar state, split ratios, composers, notices, and `WorkSessionDeckStore` (`GhosttySurfacePool`) attaching independent server terminal viewers. Cross-checks inside one window still support in-place round-trips (`Whole file` ↔ `Back to diff` preserving hunk and line, Session switching, `"Open beside"`, and narrow Shell access).
+-  - **Cross-scope routing (`WorkStore.route(_:from:)`):** (1) Stay in the origin window if its scope contains the target; (2) otherwise focus and navigate the open window with the narrowest containing scope (breaking ties by most recently key); (3) otherwise widen the origin (or most-recently-key) window up its own `scopeParent` chain to the nearest ancestor containing the target (`nil` at the top), never jumping sideways to another Repository. Back/Forward and `⌃Tab` restore each visit's scope with its Place and never leave the window.
++- **Independent Work windows** use `WindowGroup(id: "workspace", for: WorkWindowID.self)`.
++  One `WorkStore` observes Work and Fleet and owns attendance, checkpoint replies,
++  Run reads, Shell tab IDs and window routing. Each `WorkWindow` owns its visits,
++  sidebar, split ratios, composers and notices. Its `WorkSessionDeckStore` and
++  `GhosttySurfacePool` give it independent terminal viewers.
+ 
+ ### Identity-preserving canvas & terminal ownership
+ 
+@@ -138,26 +141,24 @@ A Signal renders in the slot of the smallest scope that contains its cause. Seve
+ `ViewAddress` pairs a Desktop Place (Portfolio, Work, Workspace or Session) with
+ an optional Companion target. A file target identifies its Machine and
+ Workspace. A turn comparison keeps the original before and after revisions.
+-Each `WorkVisit` carries `scope: WorkId?` (`nil` = All repositories) beside its
+-Place; a window's active scope is `visits.current.scope` resolved against the
+-live projection (missing or ended scopes resolve to the nearest live enclosing
+-scope without rewriting history).
+-
+-- Picking a new scope records a visit (keeping the active Place if contained,
+-  else switching to Portfolio). Back, Forward, and **⌃Tab** restore the visit’s
+-  scope together with its Place, focus, scroll position, and (on Portfolio)
+-  keyboard cursor inside the same window. Selecting the current Place again
+-  keeps focus. Changing pane modes or switching Portfolio's **Repositories │
+-  All records** view (at All repositories) updates in place and never appends to
+-  Back/Forward history.
+-- Each window remembers each Place’s last selection per mode. Preferences save
+-  the ordered `windows: [WorkWindowState]` list (most-recently-key first,
+-  holding visits, expanded tree branches, `Repositories | All records` choice,
+-  split ratios, sidebar visibility and filters, and zoom) plus shared Shell tab
+-  IDs on `WorkStore`. Closing a non-last window removes it from `windows`;
+-  closing the last window retains its state for Dock reopen and relaunch.
+-  Quitting freezes `windows` before AppKit closes windows. Restoring a visit
+-  never starts a shell. Legacy `allWork`, `ready`, and `page` entries still
++Each `WorkVisit` pairs that Place with a scope. A missing or ended scope
++resolves to the nearest live scope enclosing the Place, leaving history intact.
++
++- `WorkStore.route` keeps the origin window when it contains the destination.
++  Otherwise it checks `scopePath(for:)` from the nearest eligible Wave or
++  Repository out to All repositories (`nil`), breaking ties in key order.
++  With no match, the origin or last active window widens to the nearest
++  common scope.
++- A scope change records a visit, keeping the Place if it fits or opening
++  Portfolio. Back, Forward and **⌃Tab** restore scope, Place, focus, scroll
++  position and Portfolio cursor within the window. Reselecting a Place keeps
++  focus. Pane modes and Portfolio's **Repositories │ All records** choice
++  update in place.
++- Preferences store `[WorkWindowState]` in key order and shared Shell tab IDs.
++  Each window saves visits, expanded branches, filters, sidebar visibility,
++  Portfolio view, split ratios and zoom. Closing a window removes its state
++  unless it was the last window. Quit freezes the list before AppKit closes
++  windows. Restoration never starts a shell. Legacy `allWork`, `ready`, and `page` entries still
+   decode, and flat single-window preferences upgrade into a one-window list.
+ - `lf open`, `loopflow://<repo>/task/<ID>?path=<path>&line=<n>`, `--repo`,
+   macOS notification clicks, and Repositories window actions route through
+@@ -223,7 +224,6 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an
+ | `AppUpdater.swift` | Auxiliary OS panel (Sparkle updater) | `non-view` |
+ | `ChatShellRunner.swift` | Local shell command service for Chat | `non-view` |
+ | `DesktopShortcutStore.swift` | Remappable shortcut store | `non-view` |
+-| `LaunchArguments.swift` | Reads the checkout path supplied with `--repo` | `non-view` |
+ | `LoopflowApp.swift` | App scenes (`WindowGroup` for independent Work windows, Repositories, Settings, About, Licenses, Shortcuts, error) & menus | `not yet` |
+ | `MacLocalWaveAgentLauncher.swift` | Local agent launch service | `non-view` |
+ | `OpenSourceLicenses.swift` | Auxiliary scene (licenses text reader) | `not yet` |
+diff --git a/swift/LoopflowMac/LaunchArguments.swift b/swift/LoopflowMac/LaunchArguments.swift
+deleted file mode 100644
+index 175845d4c..000000000
+--- a/swift/LoopflowMac/LaunchArguments.swift
++++ /dev/null
+@@ -1,11 +0,0 @@
+-import Foundation
+-
+-enum LaunchArguments {
+-    static func repoURL() -> URL? {
+-        let args = ProcessInfo.processInfo.arguments
+-        guard let index = args.firstIndex(of: "--repo"), args.count > index + 1 else {
+-            return nil
+-        }
+-        return URL(fileURLWithPath: args[index + 1])
+-    }
+-}
+diff --git a/swift/LoopflowMac/LoopflowApp.swift b/swift/LoopflowMac/LoopflowApp.swift
+index 09fbf9e7d..557024fa2 100644
+--- a/swift/LoopflowMac/LoopflowApp.swift
++++ b/swift/LoopflowMac/LoopflowApp.swift
+@@ -134,8 +134,15 @@ struct LoopflowApp: App {
+         }
+     }
+ 
++    private var launchRepoURL: URL? {
++        let arguments = ProcessInfo.processInfo.arguments
++        guard let index = arguments.firstIndex(of: "--repo"), let path = arguments.dropFirst(index + 1).first else {
++            return nil
++        }
++        return URL(fileURLWithPath: path)
++    }
++
+     var body: some Scene {
+-        let launchRepoURL = LaunchArguments.repoURL()
+         WindowGroup(id: "workspace", for: WorkWindowID.self) { $id in
+             WorkScene(id: id, store: delegate.workStore)
+                 .persistedInterfaceDensity()
+diff --git a/swift/LoopflowMac/Work/DesktopPreferencesStore.swift b/swift/LoopflowMac/Work/DesktopPreferencesStore.swift
+index 4d4d94424..60e791639 100644
+--- a/swift/LoopflowMac/Work/DesktopPreferencesStore.swift
++++ b/swift/LoopflowMac/Work/DesktopPreferencesStore.swift
+@@ -25,9 +25,9 @@ struct WorkWindowState: Codable, Equatable {
+         expandedWork = expanded
+     }
+ 
+-    init(id: WorkWindowID = WorkWindowID(), selection: ViewAddress.Place? = nil, scope: WorkId? = nil) {
++    init(id: WorkWindowID = WorkWindowID(), canvas: ViewAddress.Place = .portfolio, scope: WorkId? = nil) {
+         self.id = id
+-        visits = WorkVisitLog(canvas: selection ?? .portfolio, scope: scope)
++        visits = WorkVisitLog(canvas: canvas, scope: scope)
+     }
+ 
+     init(from decoder: Decoder) throws {
+diff --git a/swift/LoopflowMac/Work/WorkActions.swift b/swift/LoopflowMac/Work/WorkActions.swift
+index 8008da27c..fd1d470e0 100644
+--- a/swift/LoopflowMac/Work/WorkActions.swift
++++ b/swift/LoopflowMac/Work/WorkActions.swift
+@@ -43,8 +43,9 @@ struct WorkAction: Identifiable {
+     }
+     static let numbered = (1...9).map { number in
+         Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKey: .init(.character(Character(String(number))), .command),
+-             enabled: { $0.navigationTargets.count >= number }) {
+-            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.navigate(to: .init(place: target)) }
++             enabled: { $0.sidebarEntries.count >= number }) { window in
++            let row = window.sidebarEntries[number - 1]
++            window.navigate(to: .init(place: .work(row.id)))
+         }
+     }
+ 
+@@ -88,7 +89,7 @@ extension WorkWindow {
+     func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
+         var actions: [(String, @MainActor () -> Void)] = [
+             ("Open in New Window", { [store] in
+-                let scope = store.projection.workID(for: place).flatMap(store.projection.enclosingScope)
++                let scope = store.projection.scopePath(for: place).first
+                 store.newWindow(scope: scope, selecting: place)
+             })
+         ]
+diff --git a/swift/LoopflowMac/Work/WorkStore.swift b/swift/LoopflowMac/Work/WorkStore.swift
+index c4c8431b0..74c24c94a 100644
+--- a/swift/LoopflowMac/Work/WorkStore.swift
++++ b/swift/LoopflowMac/Work/WorkStore.swift
+@@ -66,11 +66,11 @@ final class WorkStore {
+ 
+     private struct WindowReference {
+         weak var window: WorkWindow?
++        // Keep routed selection and focus alive until the scene takes ownership.
++        var opening: WorkWindow?
+     }
+ 
+     private var windows: [WorkWindowID: WindowReference] = [:]
+-    // Keep routed focus and selection alive until SwiftUI takes ownership.
+-    @ObservationIgnored private var opening: [WorkWindowID: WorkWindow] = [:]
+     @ObservationIgnored private(set) var openScene: ((WorkWindowID) -> Void)?
+     @ObservationIgnored private(set) var quitting = false
+ 
+@@ -80,17 +80,22 @@ final class WorkStore {
+     func window(for id: WorkWindowID? = nil, deck: WorkSessionDeckStore? = nil) -> WorkWindow {
+         let id = id ?? defaultWindowID
+         if let existing = windows[id]?.window { return existing }
+-        var state = preferences.windows.first { $0.id == id } ?? WorkWindowState(id: id)
++        let state = preferences.windows.first { $0.id == id } ?? WorkWindowState(id: id)
++        return register(state, deck: deck)
++    }
++
++    private func register(_ state: WorkWindowState, deck: WorkSessionDeckStore? = nil) -> WorkWindow {
++        var state = state
+         state.seedExpansion(in: projection)
+         let window = WorkWindow(store: self, state: state, deck: deck ?? WorkSessionDeckStore())
+-        windows[id] = WindowReference(window: window)
+-        if !preferences.windows.contains(where: { $0.id == id }) { preferences.windows.append(state) }
+-        else { save(window) }
++        windows[state.id] = WindowReference(window: window)
++        save(window)
+         return window
+     }
+ 
+     func sceneAppeared(_ id: WorkWindowID, open: @escaping (WorkWindowID) -> Void) -> WorkWindow {
+-        let current = opening.removeValue(forKey: id) ?? window(for: id)
++        let current = window(for: id)
++        windows[id]?.opening = nil
+         guard openScene == nil else { return current }
+         openScene = open
+         let saved = preferences.windows.map(\.id)
+@@ -116,7 +121,6 @@ final class WorkStore {
+         guard !quitting, windows[id]?.window === window else { return }
+         window.saveViewport()
+         windows[id] = nil
+-        opening[id] = nil
+         window.nsWindow = nil
+         if preferences.windows.count > 1 { preferences.windows.removeAll { $0.id == id } }
+     }
+@@ -128,16 +132,16 @@ final class WorkStore {
+ 
+     func save(_ window: WorkWindow) {
+         let state = window.state
+-        guard !quitting, windows[state.id]?.window === window,
+-              let index = preferences.windows.firstIndex(where: { $0.id == state.id }),
+-              preferences.windows[index] != state else { return }
+-        preferences.windows[index] = state
++        guard !quitting, windows[state.id]?.window === window else { return }
++        if let index = preferences.windows.firstIndex(where: { $0.id == state.id }) {
++            if preferences.windows[index] != state { preferences.windows[index] = state }
++        } else {
++            preferences.windows.append(state)
++        }
+     }
+ 
+     func newWindow(scope: WorkId?, selecting place: ViewAddress.Place = .portfolio) {
+-        let state = WorkWindowState(selection: place, scope: scope)
+-        preferences.windows.append(state)
+-        let new = window(for: state.id)
++        let new = register(WorkWindowState(canvas: place, scope: scope))
+         if let work = projection.workID(for: place) { new.reveal(work) }
+         present(new)
+     }
+@@ -148,45 +152,45 @@ final class WorkStore {
+             native.makeKeyAndOrderFront(nil)
+             NSApp.activate()
+         } else if let openScene {
+-            opening[window.state.id] = window
++            windows[window.state.id]?.opening = window
+             openScene(window.state.id)
+         }
+     }
+ 
+     @discardableResult
+     func route(_ address: ViewAddress, from origin: WorkWindow? = nil, focus: PaneFocus? = nil) -> WorkWindow {
+-        let place = address.place
+         let target: WorkWindow
+-        if let origin, projection.scope(origin.scope, contains: place) {
+-            target = origin
++        let scope: WorkId?
++        if address.place == .portfolio {
++            target = origin ?? openWindows.first ?? window()
++            scope = target.scope
+         } else {
+-            target = containingWindow(for: place) ?? origin ?? window()
+-        }
+-        var root = target.scope
+-        while let id = root, !projection.scope(id, contains: place) {
+-            root = projection.scopeParent(of: id)
++            (target, scope) = destination(in: projection.scopePath(for: address.place), from: origin)
+         }
+-        target.visit(address, in: root, focus: focus)
++        target.visit(address, in: scope, focus: focus)
+         if target !== origin { present(target) }
+         return target
+     }
+ 
+-    private func containingWindow(for place: ViewAddress.Place) -> WorkWindow? {
++    private func destination(in path: [WorkId], from origin: WorkWindow?) -> (WorkWindow, WorkId?) {
++        if let origin, origin.scope.map(path.contains) ?? true { return (origin, origin.scope) }
++
++        // Search nearest scope first, breaking ties in key order.
+         let candidates = openWindows
+-        if place == .portfolio { return candidates.first }
+-        // Walk outward from the target. Windows within a scope are already in key order.
+-        if let work = projection.workID(for: place) {
+-            for id in [work] + projection.ancestors(of: work).map(\.id) {
+-                if let match = candidates.first(where: { $0.scope == id }) { return match }
+-            }
++        for id in path {
++            if let match = candidates.first(where: { $0.scope == id }) { return (match, id) }
+         }
+-        return candidates.first { $0.scope == nil }
++        if let all = candidates.first(where: { $0.scope == nil }) { return (all, nil) }
++
++        let target = origin ?? window()
++        let common = target.scope.flatMap { scope in
++            projection.scopePath(for: .work(scope)).first(where: path.contains)
++        }
++        return (target, common)
+     }
+ 
+     func showAllRecords(from origin: WorkWindow? = nil, search: String = "", filter: WorkStatusFilter = .all) {
+-        let target: WorkWindow
+-        if let origin, origin.scope == nil { target = origin }
+-        else { target = openWindows.first { $0.scope == nil } ?? origin ?? window() }
++        let (target, _) = destination(in: [], from: origin)
+         target.portfolioFilter = filter
+         target.portfolioSearch = search
+         target.state.portfolioRecords = .allRecords
+diff --git a/swift/LoopflowMac/Work/WorkTreeProjection.swift b/swift/LoopflowMac/Work/WorkTreeProjection.swift
+index dcc00d49a..115477fdd 100644
+--- a/swift/LoopflowMac/Work/WorkTreeProjection.swift
++++ b/swift/LoopflowMac/Work/WorkTreeProjection.swift
+@@ -579,12 +579,12 @@ struct WorkTreeProjection: Sendable {
+     }
+ 
+     func stoppedExecution(for id: WorkId) -> Report<WorkExecution>? {
+-        guard let report = execution(for: id, machine: nil), report.value.status == .stopped else { return nil }
++        guard let report = execution(for: id), report.value.status == .stopped else { return nil }
+         return report
+     }
+ 
+     func status(for id: WorkId) -> WorkExecution? {
+-        execution(for: id, machine: nil)?.value
++        execution(for: id)?.value
+     }
+ 
+     func execution(for id: WorkId, machine: String? = nil) -> Report<WorkExecution>? {
+@@ -648,35 +648,27 @@ struct WorkTreeProjection: Sendable {
+         return ancestors(of: id).prefix { $0.id != root && $0.id != personalRoot }.map(\.id)
+     }
+ 
+-    func isWave(_ work: Work) -> Bool {
+-        guard work.ended == nil, work.id != personalRoot, !work.isRepository else { return false }
+-        // Tracker issues can also have short names.
+-        return work.tracker?.kind == "project" || (work.shortName != nil && work.tracker?.kind != "issue")
+-    }
+-
+     func isScope(_ work: Work) -> Bool {
+-        work.ended == nil && (work.isRepository || isWave(work))
++        guard work.ended == nil, work.id != personalRoot else { return false }
++        if work.isRepository { return true }
++        // A Wave can be a tracker project or a local name. Issues can also have short names.
++        return work.tracker?.kind == "project" || (work.shortName != nil && work.tracker?.kind != "issue")
+     }
+ 
+     func scopeParent(of id: WorkId) -> WorkId? {
+         ancestors(of: id).first(where: isScope)?.id
+     }
+ 
+-    func enclosingScope(of id: WorkId) -> WorkId? {
+-        if let work = works[id], isScope(work) { return id }
+-        return scopeParent(of: id)
++    /// Live scopes containing a Place, nearest first. All repositories is implicit.
++    func scopePath(for place: ViewAddress.Place) -> [WorkId] {
++        guard let id = workID(for: place), let work = works[id] else { return [] }
++        return ([work] + ancestors(of: id)).filter(isScope).map(\.id)
+     }
+ 
+     func resolvedScope(_ recorded: WorkId?, at place: ViewAddress.Place) -> WorkId? {
+         guard let recorded else { return nil }
+         if let work = works[recorded], isScope(work) { return recorded }
+-        return workID(for: place).flatMap(enclosingScope)
+-    }
+-
+-    func scope(_ scope: WorkId?, contains place: ViewAddress.Place) -> Bool {
+-        guard let scope, place != .portfolio else { return true }
+-        guard let id = workID(for: place) else { return false }
+-        return id == scope || ancestors(of: id).contains { $0.id == scope }
++        return scopePath(for: place).first
+     }
+ 
+     func windowTitle(for scope: WorkId?) -> String {
+diff --git a/swift/LoopflowMac/Work/WorkWindow.swift b/swift/LoopflowMac/Work/WorkWindow.swift
+index c5c8b4bb5..894cdab71 100644
+--- a/swift/LoopflowMac/Work/WorkWindow.swift
++++ b/swift/LoopflowMac/Work/WorkWindow.swift
+@@ -69,10 +69,6 @@ final class WorkWindow {
+         store.projection.portfolioRows(sidebarQuery, active: store.projection.workID(for: canvas))
+     }
+ 
+-    var navigationTargets: [ViewAddress.Place] {
+-        sidebarEntries.map { .work($0.id) }
+-    }
+-
+     func selectSidebarWork(_ id: WorkId, ordered: [WorkId], extending: Bool, toggling: Bool) {
+         if triaging {
+             if !extending && !toggling { navigate(to: .init(place: .work(id))) }
+@@ -206,8 +202,11 @@ final class WorkWindow {
+     }
+ 
+     func setScope(_ id: WorkId?) {
+-        let place = store.projection.scope(id, contains: canvas) ? canvas : .portfolio
+-        visit(.init(place: place), in: id)
++        if let id, !store.projection.scopePath(for: canvas).contains(id) {
++            visit(.init(place: .portfolio), in: id)
++        } else {
++            visit(.init(place: canvas), in: id)
++        }
+     }
+ 
+     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
+diff --git a/swift/LoopflowTests/WorkDesktopNavigationTests.swift b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+index b807c6e41..18363ef8f 100644
+--- a/swift/LoopflowTests/WorkDesktopNavigationTests.swift
++++ b/swift/LoopflowTests/WorkDesktopNavigationTests.swift
+@@ -195,10 +195,10 @@ struct WorkDesktopNavigationTests {
+             try await awaitWorkChange { workWindow.store.projection.waiting.count == 1 }
+             let checkpoint = try #require(workWindow.store.projection.waiting.first)
+             #expect(checkpoint.sentence == "Land the checked head?")
+-            #expect(workWindow.navigationTargets == workWindow.store.projection.topLevelIds.map(ViewAddress.Place.work))
++            #expect(workWindow.sidebarEntries.map(\.id) == workWindow.store.projection.topLevelIds)
+             workWindow.state.sidebarFilter.run = .waiting
+-            #expect(workWindow.navigationTargets.last == .work(checkpoint.work))
+-            let index = try #require(workWindow.navigationTargets.firstIndex(of: .work(checkpoint.work)))
++            #expect(workWindow.sidebarEntries.last?.id == checkpoint.work)
++            let index = try #require(workWindow.sidebarEntries.firstIndex { $0.id == checkpoint.work })
+             #expect(WorkAction.sidebar.perform(workWindow))
+             #expect(WorkAction.numbered[index].perform(workWindow))
+             #expect(workWindow.canvas == .work(checkpoint.work))
+@@ -212,18 +212,18 @@ struct WorkDesktopNavigationTests {
+             let other = workWindow.store.window(for: WorkWindowID())
+             other.reveal(ended.id)
+             #expect(other.state.expandedWork?.contains(parent) == true)
+-            #expect(!other.navigationTargets.contains(.work(ended.id)))
++            #expect(!other.sidebarEntries.contains { $0.id == ended.id })
+             #expect(!other.store.projection.portfolioRows(other.portfolioQuery).contains { $0.id == ended.id })
+             #expect(workWindow.state.expandedWork?.contains(parent) == true)
+             workWindow.toggleBranch(parent)
+-            #expect(workWindow.navigationTargets.last == .work(ended.id))
++            #expect(workWindow.sidebarEntries.last?.id == ended.id)
+             await workWindow.store.flushPreferences()
+             let relaunched = WorkStore(transport: fixture, directory: directory).window()
+             #expect(relaunched.state == workWindow.state)
+ 
+             workWindow.state.sidebarFilter.run = .all
+             try await awaitWorkChange { workWindow.store.projection.work(ended.id) == nil }
+-            #expect(workWindow.navigationTargets.last == .work(parent))
++            #expect(workWindow.sidebarEntries.last?.id == parent)
+             #expect(await fixture.workTreeScopes == [false, true, false])
+         }
+     }
+@@ -236,7 +236,7 @@ struct WorkDesktopNavigationTests {
+         let old = #"{"page":{"_0":{"workspace":{"machineId":"studio","id":"ws_review"}}}}"#
+         let place = try decoder.decode(ViewAddress.Place.self, from: Data(old.utf8))
+         #expect(place == .workspace(machineId: "studio", id: WorkspaceId(rawValue: "ws_review")))
+-        var preferences = WorkWindowState(selection: place)
++        var preferences = WorkWindowState(canvas: place)
+         preferences.primarySplitRatio = 0.55
+         preferences.shellHeightRatio = 0.32
+         preferences.zoomed = true
+diff --git a/swift/LoopflowTests/WorkScopeTests.swift b/swift/LoopflowTests/WorkScopeTests.swift
+index ea453e51c..64d9660d7 100644
+--- a/swift/LoopflowTests/WorkScopeTests.swift
++++ b/swift/LoopflowTests/WorkScopeTests.swift
+@@ -120,7 +120,7 @@ struct WorkScopeTests {
+         restored.openWaiting(item)
+         #expect(requests.last == selected.state.id && requests.count == 4)
+         let reopened = restored.sceneAppeared(selected.state.id) { _ in }
+-        #expect(reopened.selectedWaitingItem == item.id)
++        #expect(reopened.scope == wave && reopened.selectedWaitingItem == item.id)
+         front.state.sidebarCollapsed = true
+         await restored.flushPreferences()
+         #expect(DesktopPreferencesStore.load(from: directory).windows == [reopened.state])
+@@ -142,7 +142,7 @@ struct WorkScopeTests {
+         #expect(tree.windowTitle(for: works[2].id) == "studio › delivery")
+         #expect(tree.scopeParent(of: works[2].id) == works[1].id)
+         #expect(tree.scopeParent(of: works[1].id) == nil)
+-        #expect(tree.enclosingScope(of: works[3].id) == works[2].id)
++        #expect(tree.scopePath(for: .work(works[3].id)).first == works[2].id)
+     }
+ 
+     @Test func scopeFollowsWorkspaceAndSessionBindings() throws {
+@@ -152,11 +152,11 @@ struct WorkScopeTests {
+         let report = try #require(sample.machines["desk"]?.state?.works.first)
+         let workspace = try #require(report.workspaces.first)
+         let session = try #require(report.sessions.first)
+-        #expect(tree.scope(wave, contains: .workspace(machineId: "desk", id: workspace.id)))
+-        #expect(tree.scope(wave, contains: .session(machineId: "desk", id: session.id)))
+-        #expect(!tree.scope(wave, contains: .session(machineId: "travel", id: session.id)))
+-        #expect(!tree.scope(wave, contains: .workspace(machineId: "travel", id: workspace.id)))
+-        #expect(tree.scope(nil, contains: .session(machineId: "travel", id: session.id)))
++        let path = [wave, sample.list.works[1].id]
++        #expect(tree.scopePath(for: .workspace(machineId: "desk", id: workspace.id)) == path)
++        #expect(tree.scopePath(for: .session(machineId: "desk", id: session.id)) == path)
++        #expect(tree.scopePath(for: .session(machineId: "travel", id: session.id)).isEmpty)
++        #expect(tree.scopePath(for: .workspace(machineId: "travel", id: workspace.id)).isEmpty)
+     }
+ 
+     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
+@@ -171,7 +171,7 @@ struct WorkScopeTests {
+             let rows = workWindow.store.projection.portfolioRows(workWindow.portfolioQuery)
+             #expect(rows.map(\.work.title) == ["Sprint", "Stream build logs", "Verify release notes"])
+             #expect(rows.allSatisfy { $0.depth == 0 })
+-            #expect(workWindow.navigationTargets == rows.map { .work($0.id) })
++            #expect(workWindow.sidebarEntries.map(\.id) == rows.map(\.id))
+             WorkAction.numbered[1].perform(workWindow)
+             #expect(workWindow.canvas == .work(WorkId("working")))
+             workWindow.navigate(to: .init(place: .work(task)))
+@@ -239,7 +239,7 @@ struct WorkScopeTests {
+             let task = try #require(tree.workID(for: workWindow.canvas))
+             let wave = try #require(tree.scopeParent(of: task))
+             let repo = try #require(tree.scopeParent(of: wave))
+-            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isWave($0) })
++            let sibling = try #require(tree.children(of: repo).first { $0.id != wave && tree.isScope($0) })
+             let target = try #require(tree.children(of: sibling.id).first)
+             workWindow.setScope(wave)
+             workWindow.navigate(to: .init(place: .work(target.id)))
+diff --git a/swift/LoopflowTests/WorkStoreTests.swift b/swift/LoopflowTests/WorkStoreTests.swift
+index a6c268bc0..19d5f5a5a 100644
+--- a/swift/LoopflowTests/WorkStoreTests.swift
++++ b/swift/LoopflowTests/WorkStoreTests.swift
+@@ -333,18 +333,18 @@ struct WorkStoreTests {
+         try await withThrowingTaskGroup(of: Void.self) { group in
+             group.addTask { await store.observe() }
+             defer { group.cancelAll() }
+-            try await awaitWorkChange { window.navigationTargets.contains(page) && store.canSetAttended(work) }
++            try await awaitWorkChange { window.sidebarEntries.contains { $0.id == work } && store.canSetAttended(work) }
+             window.navigate(to: .init(place: page))
+             let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
+             #expect(!store.attendedWork.contains(work))
+-            #expect(window.navigationTargets.contains(page))
++            #expect(window.sidebarEntries.contains { $0.id == work })
+             #expect(window.canvas == page)
+ 
+             if navigateToPortfolio { window.navigate(to: .init(place: .portfolio)) }
+             #expect(!(await closing.value))
+ 
+             #expect(store.attendedWork.contains(work))
+-            #expect(window.navigationTargets.contains(page))
++            #expect(window.sidebarEntries.contains { $0.id == work })
+             #expect(window.canvas == (navigateToPortfolio ? .portfolio : page))
+             #expect(store.canSetAttended(work))
+             #expect(window.notices.current?.text == "Unattend · Owner refused the change")
+@@ -601,7 +601,7 @@ struct WorkStoreTests {
+             refuse.yield(())
+             #expect(!(await closing.value))
+             #expect(store.isAttended(work) == !coveredDuringWrite)
+-            #expect(window.navigationTargets.contains(.work(work)))
++            #expect(window.sidebarEntries.contains { $0.id == work })
+             #expect(window.canvas == .work(work))
+         }
+     }

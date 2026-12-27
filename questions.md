@@ -123,3 +123,7 @@ Use the planned server fence as the reader-floor report source. Probe live binar
 ## Sync onto 252b3a047
 
 A settled dev or pinned build can skip the download and still honor an explicit hold. Use the same store path to check the active selection and drain the server before returning success.
+
+## Owned sync onto main
+
+Keep the branch timeout diagnostic and main’s repository-scoped fixture lookup. Run only the terminal-close test that exercises the combined helper, using a disposable Simulator and local Xcode package caches.

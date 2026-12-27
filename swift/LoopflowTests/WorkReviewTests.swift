@@ -160,6 +160,25 @@ struct WorkReviewTests {
         }
     }
 
+    @Test(arguments: [
+        (true, "", "Waiting"),
+        (true, "Studio Mac", "Waiting · Studio Mac"),
+        (false, "Studio Mac", "Studio Mac"),
+    ])
+    func pageAnnouncesStatusAndMetadataOnce(waiting: Bool, machine: String, value: String) async throws {
+        let page = ReviewPageItem(address: .init(workspace: CompanionFixture.workspace, machine: "desk"),
+                                  path: "notes.html", work: CompanionFixture.work, workTitle: "",
+                                  title: nil, branch: "", modified: nil, waiting: waiting)
+        let list = ReviewList(pages: [page], groups: .init([], completed: { _ in false }, next: nil),
+                              selected: nil, machineName: { _ in machine }, select: { _ in },
+                              complete: { _ in nil }, earlier: nil, loading: false)
+        let (window, host) = CompanionFixture.mount(list)
+        defer { window.contentView = nil }
+
+        let button = try await host.waitForAX("notes.html")
+        #expect(button.value(forKey: "accessibilityValue") as? String == value)
+    }
+
     @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {
         let html = """
             <title>Link test</title>

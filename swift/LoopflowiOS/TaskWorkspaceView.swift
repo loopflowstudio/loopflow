@@ -531,7 +531,7 @@ struct TaskWorkspaceView: View {
                 showPanel(.chat)
             })
             .id(detailKey)
-        case .mode(.pages):
+        case .mode(.review):
             let current = row
             if let placement = current?.workspace {
                 let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
@@ -599,7 +599,7 @@ struct TaskWorkspaceView: View {
                 if inSheet { sheet.push(.reviewPage(path: path)) }
                 else {
                     requestedPage = path
-                    deck.mode = .pages
+                    deck.mode = .review
                     showPanel(.companion)
                 }
             }, readPatch: { before, after in

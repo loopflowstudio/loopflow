@@ -390,6 +390,17 @@ actor WorkFixtureTransport: WorkTransport {
         ])
     }
 
+    private var reviewRead: (@Sendable (WorkId, WorkId?, String?) throws -> WorkReview)?
+
+    func onReview(_ read: @escaping @Sendable (WorkId, WorkId?, String?) throws -> WorkReview) {
+        reviewRead = read
+    }
+
+    func workReview(_ work: WorkId, limit: Int?, after: WorkId?, on machine: String?) throws -> WorkReview {
+        if let reviewRead { return try reviewRead(work, after, machine) }
+        return try Self.decode(loadFixture("contract_work_review.json"))
+    }
+
     func workProof(_ work: WorkId) throws -> WorkProof {
         callCount += 1
         guard works[work] != nil else { throw FixtureError.missingWork }

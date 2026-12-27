@@ -78,7 +78,7 @@ struct OffscreenSnapshotHarnessTests {
         case clean = "LoopflowMac.WorkWindowView · Empty Changes"
         case changes = "LoopflowMac.WorkWindowView · Checkpoint and Changes"
         case land = "LoopflowMac.WorkWindowView · Ready to land"
-        case pages = "LoopflowMac.WorkWindowView · Pages"
+        case review = "LoopflowMac.WorkWindowView · Review"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
@@ -115,7 +115,7 @@ struct OffscreenSnapshotHarnessTests {
             case .fresh: .fresh
             case .work, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
-            case .changes, .workflow, .pages, .staleChanges: .review
+            case .changes, .workflow, .review, .staleChanges: .review
             case .land: .land
             default: nil
             }
@@ -160,7 +160,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.land, WorkflowStage.land.rawValue),
             desktop(.files, "work-files"),
             desktop(.workflow, "work-workflow", .narrow),
-            desktop(.pages, "work-pages"),
+            desktop(.review, "work-review"),
             desktop(.palette, "work-palette"),
             desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell"),
@@ -297,7 +297,11 @@ struct OffscreenSnapshotHarnessTests {
                                 store.showCompanion(.brief)
                                 visible = stage.brief
                             case .clean: store.showCompanion(.changes); visible = "No changes"
-                            case .pages: store.showCompanion(.pages); visible = "Refresh pages"
+                            case .review:
+                                let files = try #require(store.projection.checkouts(for: store.canvas).first)
+                                store.navigate(to: .init(place: store.canvas, target: .page(
+                                    machineId: files.machine, workspace: files.workspace, path: ".lf/scratch/review.html")))
+                                visible = "Review"
                             case .palette:
                                 store.showCompanion(.brief)
                                 openPalette = { WorkAction.search.perform(store) }
@@ -315,7 +319,7 @@ struct OffscreenSnapshotHarnessTests {
                             }
                             bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
                                 press: nil, visible: visible, size: size, theme: theme, density: density,
-                                page: surface.scene == .pages, openPalette: openPalette,
+                                page: surface.scene == .review, openPalette: openPalette,
                                 alsoVisible: surface.scene == .changes || surface.scene == .land ? stage.question : nil)
                             if surface.scene == .palette { store.switcher.cancel() }
                             if surface.scene == .shell { store.toggleShell() }

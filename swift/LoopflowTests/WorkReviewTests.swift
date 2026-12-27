@@ -1,0 +1,174 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import Loopflow
+@testable import LoopflowMac
+
+@MainActor
+struct WorkReviewTests {
+    typealias Target = ViewAddress.Target
+
+    @Test func reviewRestoresLegacyPreferencesAndPreciseSelections() throws {
+        let decoder = JSONDecoder()
+        #expect(try decoder.decode(Target.self, from: Data(#"{"pages":{}}"#.utf8)) == .review)
+        let files = WorkspaceId(rawValue: "ws_review")
+        let targets: [Target] = [
+            .review, .landed(work: WorkId("merged")), .page(machineId: "mini", workspace: files, path: "a.html"),
+            .page(machineId: "mini", workspace: nil, path: "b.html"), .brief, .workflow(), .files,
+            .changes(machineId: "mini", turn: .init(before: "a", after: "b")),
+            .file(machineId: "mini", workspace: files, path: "file", line: 3, revision: nil),
+        ]
+        for target in targets {
+            let encoded = try JSONEncoder().encode(target)
+            #expect(try decoder.decode(Target.self, from: encoded) == target)
+        }
+        #expect(CompanionMode.allCases.last == .review)
+        #expect(WorkAction.modes.last?.title == "Review")
+    }
+
+    @Test func waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let first = try Self.window()
+            let wave = try #require(first.landed.first?.parentId)
+            let cursor = try #require(first.landedNext)
+            let remote = try Self.window { fields in
+                var page = try #require((fields["pages"] as? [Fields])?.first)
+                page["modified_at"] = 1800000000
+                fields["pages"] = [page]
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["body"] = "Merged on the other Mac"
+                row["merge_commit"] = "abc"
+                row["landed_at"] = 1700000000
+                var extra = row
+                extra["work_id"] = "another"
+                fields["landed"] = [extra, row]
+                fields["landed_next"] = "another"
+            }
+            let second = try Self.window { fields in
+                var row = try #require((fields["landed"] as? [Fields])?.first)
+                row["work_id"] = "older"
+                row["number"] = 41
+                fields["landed"] = [row]
+                fields["landed_next"] = NSNull()
+                fields["pages"] = []
+            }
+            await transport.onReview { work, after, machine in
+                guard wave == work, let machine else { throw RegistryQueryError("Missing route") }
+                if after == cursor { return second }
+                return machine == local ? first : remote
+            }
+            var review = await store.review(wave, after: nil)
+            #expect(review.pages.map(\.address.machine) == [peer, local])
+            #expect(review.pages.map(\.waiting) == [false, true])
+            #expect(review.selection(.review, wide: false) == nil)
+            #expect(review.selection(.review, wide: true) == review.pages.first?.id)
+            #expect(review.selection(.page(machineId: local, workspace: nil, path: ".lf/scratch/review.html"),
+                                     wide: false) == review.pages.last?.id)
+            #expect(review.landed.map(\.id) == [cursor])
+            let item = try #require(review.landed.first)
+            #expect(item.row.body == "Merged on the other Mac")
+            #expect(item.proofMachine == peer)
+            #expect(item.mergeCommit == "abc")
+            #expect(item.followUps == first.followUps)
+            #expect(review.next == cursor)
+            review.append(await store.review(wave, after: review.next))
+            #expect(review.landed.map(\.row.number) == [42, 41])
+            #expect(review.next == nil)
+            // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
+            #expect(review.pages.map(\.address.machine) == [local])
+            #expect(review.pages.first?.waiting == true)
+        }
+    }
+
+    @Test func failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let peer = try #require(store.machines.keys.first { $0 != local })
+            let first = try Self.window()
+            let repository = try #require(first.landed.first?.repositoryId)
+            await transport.onReview { _, _, machine in
+                if machine == peer { throw RegistryQueryError("Unavailable") }
+                return first
+            }
+            let partial = await store.review(repository, after: nil)
+            #expect(partial.unavailableMachines == [peer])
+            #expect(partial.pages.map(\.address.machine) == [local])
+            #expect(partial.landed.map(\.row) == first.landed)
+            #expect(partial.landed.first?.proofMachine == local)
+            await transport.disconnect(local)
+            try await awaitWorkChange { !store.isLive(local) }
+            let failure = await store.review(repository, after: nil)
+            #expect(!failure.hasAnswer)
+            #expect(Set(failure.unavailableMachines) == [peer, local])
+        }
+    }
+
+    @Test func wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let sample = try Self.window()
+            let wave = try #require(sample.landed.first?.parentId)
+            let page = try #require(sample.pages.first)
+            let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
+            store.navigate(to: .init(place: .work(wave), target: target))
+            let expected = ServedRead.workspaceFileRead(page.workspaceId, machine: peer, path: page.path,
+                                                        at: nil, maxBytes: nil)
+            let query = CompanionFixture.query { read in
+                #expect(read == expected)
+                throw RegistryQueryError("Remote page unavailable")
+            }
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 920, height: 720),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas,
+                                                             deck: WorkSessionDeckStore(query: query)))
+            window.contentView = host
+            defer { window.contentView = nil }
+            try await host.waitForAX("Remote page unavailable")
+            try await host.waitForAX("Review pages")
+            try await host.waitForAX("Landed")
+            store.navigate(to: .init(place: .work(wave), target: .page(machineId: peer, workspace: nil, path: "missing.html")))
+            try await host.waitForAX("This page is no longer available")
+        }
+    }
+
+    @Test func narrowReviewOpensLandedWorkAndReturnsToTheWaveList() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
+            let store = try #require(fixture.page)
+            let sample = try Self.window()
+            let wave = try #require(sample.landed.first?.parentId)
+            store.navigate(to: .init(place: .work(wave)))
+            store.showCompanion(.review)
+            NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 720),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: WorkDetailView(store: store, selection: store.canvas, deck: fixture.deck))
+            window.contentView = host
+            defer { window.contentView = nil }
+            try await host.waitForAX("Review pages")
+            try await host.waitForAX("Landed")
+            try await host.pressAX("Keep run history")
+            try await host.waitForAX("Preserve earlier runs.")
+            try await host.pressAX("All 2")
+            try await host.waitForAX("Review pages")
+            #expect(store.restoringVisit.target == .review)
+        }
+    }
+
+    private typealias Fields = [String: Any]
+
+    private static func window(_ edit: (inout Fields) throws -> Void = { _ in }) throws -> WorkReview {
+        var fields = try loadFixture("contract_work_review.json")
+        try edit(&fields)
+        return try JSONDecoder().decode(WorkReview.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+}
+#endif

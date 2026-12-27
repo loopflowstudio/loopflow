@@ -1,6 +1,7 @@
 import LoopflowDesign
 import SwiftUI
 
+#if os(iOS)
 /// Keep discovery and the selected page on the same Machine and Workspace.
 public struct CompanionPages<Content: View>: View {
     private let query: RegistryQuery
@@ -39,19 +40,12 @@ public struct CompanionPages<Content: View>: View {
                 let choices = ForEach(paths, id: \.self) { item in
                     Button(item) { requested = item }
                 }
-                #if os(iOS)
                 Menu(title) {
                     choices
                     Button("Refresh") { attempt += 1 }
                 }
                 .frame(minHeight: HitTarget.touch)
                 .padding(.horizontal, Spacing.md)
-                #else
-                HStack {
-                    DropdownMenu(title, truncates: true) { choices }
-                    RexIconButton("arrow.clockwise", "Refresh pages") { attempt += 1 }
-                }
-                #endif
                 PageReader(query: query, address: address, path: path, message: message, content: content,
                            attempt: $attempt, listFailure: offline ?? discovery.failure)
                     .id(path)
@@ -71,17 +65,15 @@ public struct CompanionPages<Content: View>: View {
                 discovery = .available([inventory.latestScratchPage].compactMap { $0 } + inventory.scratch)
             } catch {
                 guard !Task.isCancelled else { return }
-                #if os(iOS)
                 discovery = .loading.failed(message(error))
-                #else
-                discovery = discovery.failed(message(error))
-                #endif
             }
         }
     }
 }
 
-private struct PageReader<Content: View>: View {
+#endif
+
+public struct PageReader<Content: View>: View {
     let query: RegistryQuery
     let address: WorkspaceAddress
     let path: String
@@ -91,7 +83,20 @@ private struct PageReader<Content: View>: View {
     @Binding var attempt: Int
     let listFailure: String?
 
-    var body: some View {
+    public init(query: RegistryQuery, address: WorkspaceAddress, path: String,
+                message: @escaping (any Error) -> String = { $0.localizedDescription },
+                @ViewBuilder content: @escaping (String, String) -> Content,
+                attempt: Binding<Int>, listFailure: String?) {
+        self.query = query
+        self.address = address
+        self.path = path
+        self.message = message
+        self.content = content
+        _attempt = attempt
+        self.listFailure = listFailure
+    }
+
+    public var body: some View {
         let reading = listFailure.map { page.failed($0) } ?? page
         ReadingView(reading, loading: "Reading page…",
                     unavailable: listFailure == nil || page.failure != nil ? "Page unavailable" : "Page list unavailable",

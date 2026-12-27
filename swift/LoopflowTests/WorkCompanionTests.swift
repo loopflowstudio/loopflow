@@ -21,18 +21,6 @@ struct WorkCompanionTests {
         #expect(ChangesScope(choices, requested: remote.machine).destination == .checkout(remote))
     }
 
-    @Test func choosingAWorkspaceKeepsTheCheckpointPage() {
-        let sibling = WorkspaceAddress(workspace: WorkspaceId(rawValue: "ws_other"), machine: files.machine)
-        let companion = WorkCompanionStore()
-        let path = ".lf/scratch/checkpoint.html"
-        companion.select(.page(machineId: files.machine, workspace: nil, path: path))
-        #expect(companion.resolve([files, sibling]) == nil)
-        let target = companion.choose(sibling)
-        #expect(target == .page(machineId: files.machine, workspace: sibling.workspace, path: path))
-        companion.select(target)
-        #expect(companion.resolve([files, sibling]) == sibling)
-    }
-
     @Test(.timeLimit(.minutes(1))) func remoteFileLinkBrowsesUntilTheWorkspaceIsBound() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
@@ -264,15 +252,26 @@ struct WorkCompanionTests {
     @Test func pageRefreshKeepsRenderedHTML() async throws {
         let outage = CheckoutOutage()
         let query = Fixture.query(stage: .kickoff) { try await outage.read($0) }
-        let window = mount(CompanionPages(query: query, address: files, checkpoints: [],
-            requested: .constant(nil)) { _, html in
-            Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
-        })
+        struct Reader: View {
+            let query: RegistryQuery
+            let files: WorkspaceAddress
+            @State var attempt = 0
+
+            var body: some View {
+                VStack {
+                    Button("Reload") { attempt += 1 }
+                    PageReader(query: query, address: files, path: ".lf/scratch/review.html", content: { _, html in
+                        Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
+                    }, attempt: $attempt, listFailure: nil)
+                }
+            }
+        }
+        let window = mount(Reader(query: query, files: files))
         defer { window.contentView = nil }
         let host = try #require(window.contentView)
         try await host.waitForAX("Rendered review")
         await outage.fail(.file)
-        try await host.pressAX("Refresh pages")
+        try await host.pressAX("Reload")
         try await host.waitForAX("Page unavailable")
         #expect(host.axElement("Rendered review") != nil)
         await outage.fail(nil)
@@ -366,8 +365,8 @@ struct WorkCompanionTests {
     @Test func compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() {
         let path = ".lf/scratch/review.html"
         #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
-        #expect(WorkPagesView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
-        #expect(WorkPagesView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+        #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
+        #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
     }
 }
 

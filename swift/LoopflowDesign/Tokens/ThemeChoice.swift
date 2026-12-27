@@ -21,3 +21,73 @@ public enum ThemeChoice: Equatable, Sendable {
         return .pair(light: light, dark: dark)
     }
 }
+
+public extension ThemeChoice {
+    enum Problem: Equatable, Sendable {
+        case unknown(String)
+        case unreadable(String, [String])
+    }
+
+    /// Keep an unreadable theme selected so the editor can repair it.
+    enum Selection: Equatable, Sendable {
+        case system(light: String, dark: String)
+        case pinned(name: String, dark: Bool)
+    }
+
+    struct Resolved: Equatable, Sendable {
+        public let light: ThemeDefinition
+        public let dark: ThemeDefinition
+        public let selection: Selection
+        public let problems: [Problem]
+
+        public func theme(dark: Bool) -> ThemeDefinition { dark ? self.dark : light }
+    }
+
+    static func resolve(_ declaration: String?, in library: ThemeLibrary) -> Resolved {
+        var problems: [Problem] = []
+        func report(_ problem: Problem) {
+            if !problems.contains(problem) { problems.append(problem) }
+        }
+
+        func lookup(_ name: String) -> ThemeDefinition? {
+            let theme = library.resolve(name)
+            if theme == nil { report(.unknown(name)) }
+            return theme
+        }
+
+        func readable(_ theme: ThemeDefinition) -> ThemeDefinition? {
+            let errors = theme.readabilityErrors
+            if errors.isEmpty { return theme }
+            report(.unreadable(theme.name, errors))
+            return nil
+        }
+
+        func draw(_ theme: ThemeDefinition?, default preset: ThemeDefinition) -> ThemeDefinition {
+            if let valid = theme.flatMap(readable) { return valid }
+            // A personal default can itself fail. The bundled preset always reads.
+            if theme?.name == preset.name { return preset }
+            return library.yours[preset.name].flatMap(readable) ?? preset
+        }
+
+        func followingSystem(light: String? = nil, dark: String? = nil) -> Resolved {
+            let light = light.flatMap(lookup)
+            let drawnLight = draw(light, default: .light)
+            let dark = dark.flatMap(lookup)
+            let drawnDark = draw(dark, default: .dark)
+            let selection = Selection.system(light: light?.name ?? drawnLight.name, dark: dark?.name ?? drawnDark.name)
+            return Resolved(light: drawnLight, dark: drawnDark, selection: selection, problems: problems)
+        }
+
+        switch declaration.flatMap(parse) {
+        case .single(let name):
+            guard let theme = lookup(name) else { return followingSystem() }
+            let pinned = draw(theme, default: theme.isDark ? .dark : .light)
+            return Resolved(light: pinned, dark: pinned, selection: .pinned(name: name, dark: theme.isDark),
+                            problems: problems)
+        case .pair(let light, let dark):
+            return followingSystem(light: light, dark: dark)
+        case nil:
+            return followingSystem()
+        }
+    }
+}

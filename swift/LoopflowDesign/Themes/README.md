@@ -109,13 +109,31 @@ For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
 the stage while preserving text contrast. Only derived app text can move.
 
+## Theme resolution
+
+Desktop and Mobile read `theme:` in `~/.lf/config.yaml` the same way.
+
+- **Pairs** follow the system appearance. Each side falls back independently.
+  With `theme: light:Folio,dark:Onxy`, both apps use Folio in light mode and
+  Loopflow Dark in dark mode. Desktop flags the typo `Onxy` in the window
+  banner and **Settings → Appearance**. Mobile stays silent.
+- **One known name** such as `theme: Fig` applies in both modes. If the theme
+  fails readability checks, both modes use the default for that theme’s
+  appearance. For example, an unreadable dark theme uses Loopflow Dark even
+  in light mode. Desktop keeps the file selected so you can repair it.
+- **An unknown single name or an unset theme** makes both apps follow the
+  system appearance using the defaults.
+
+The defaults are **Loopflow Light** and **Loopflow Dark**. A readable personal
+file with either name overrides the bundled theme, including when a side is
+omitted, unknown, or unreadable.
+
 ## Loopflow Mobile
 
-For `theme: light:Catppuccin Latte,dark:Loopflow Dark`, the Machine sends
-matching files for both names in `config.theme`. Only regular UTF-8 files up
-to 256 KiB qualify. The Machine skips symlinks and dotfiles.
+The Machine sends files for the declared names and both defaults in
+`config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
+256 KiB qualify. The Machine skips symlinks and dotfiles.
 
-Mobile applies the same contrast repairs as Desktop. If a name is missing
-or a theme still fails readability checks, Mobile uses Loopflow Light or
-Loopflow Dark for that side. Fix the file in Desktop’s **Appearance** pane.
+Mobile applies the same contrast repairs as Desktop. Fix unknown names in
+`~/.lf/config.yaml` or unreadable files in Desktop’s **Appearance** pane.
 Returning to Mobile updates the colors even if the filename stayed the same.

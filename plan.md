@@ -74,16 +74,7 @@ No schema migrations or migration-only pieces.
 
 ## Passes
 
-**Pass 1 (single end-to-end pass):**
-1. Widen `location::live_checkout` as above; adapt its three launch call sites.
-2. Point `checkout_standing` and `change_at(Remove)` at it.
-3. Tests — each breaks if the predicate splits again:
-   - `repository::location`: table over empty dir, regular file, incomplete `.git`, subdir of an enclosing repo, linked worktree, symlink to live checkout (Some), symlink to non-checkout, missing path, symlink loop (`Err`).
-   - `ops::machine_state`: the four fixture updates; `observe::Cache` refresh flips `Current` ↔ `CheckoutMissing` when `.git` is removed and restored; no `git` spawn for an empty directory.
-   - `portfolio`: the extended reconnect test and the `Remove` case from the acceptance check (empty directory and another repository's linked worktree at the saved path; folder and manual; `portfolio:` not created).
-   - `rust/loopflow/tests/machine_commands.rs::checkout_missing_refuses_before_launch_and_recovers_after_relocation`: recreate an empty directory at the moved path before `Remove`.
-4. The two doc sentences.
-5. Run the acceptance check, that one `machine_commands` test, `cargo fmt`, and `uv run python scripts/check_architecture.py`.
+Pass 1 complete in 1b1bf3b21. Shared live_checkout across launch, standing and Remove. All 28 focused library tests, the CLI relocation test and architecture checks passed.
 
 ## Deferred findings
 

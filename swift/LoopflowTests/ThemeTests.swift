@@ -339,7 +339,7 @@ struct ThemeTests {
             try paths.write(light, theme: "Pale")
             try paths.write(dark, theme: "Night", ghostty: true)
 
-            @MainActor func check(_ text: String?, light: String, dark: String, problem: String? = nil) async throws {
+            @MainActor func check(_ text: String?, problem: String? = nil) async throws {
                 try paths.writeConfig(text.map { "theme: \($0)\n" } ?? "")
                 await store.reload()
                 try #require(store.readFailure == nil)
@@ -347,7 +347,6 @@ struct ThemeTests {
                     .decode(MachineThemeAnswer.self).resolved()
                 for systemDark in [false, true] {
                     store.setSystemDark(systemDark)
-                    #expect(store.effectiveTheme.name == (systemDark ? dark : light), "\(text ?? "unset")")
                     #expect(store.effectiveTheme == mobile.theme(dark: systemDark), "\(text ?? "unset")")
                     if let problem {
                         #expect(store.notice?.contains(problem) == true)
@@ -357,14 +356,14 @@ struct ThemeTests {
                 }
             }
 
-            try await check("Fig", light: "Fig", dark: "Fig")
-            try await check("Onxy", light: "Loopflow Light", dark: "Loopflow Dark", problem: "Onxy")
-            try await check("light:Folio,dark:Onxy", light: "Folio", dark: "Loopflow Dark", problem: "Onxy")
+            try await check("Fig")
+            try await check("Onxy", problem: "Onxy")
+            try await check("light:Folio,dark:Onxy", problem: "Onxy")
             #expect(store.selection == AppearanceSelection(light: "Folio"))
             store.customize()
             store.cancel()
             #expect(store.notice?.contains("Onxy") == true)
-            try await check("Broken", light: "Loopflow Dark", dark: "Loopflow Dark", problem: "Broken")
+            try await check("Broken", problem: "Broken")
             #expect(store.selection.mode == .dark)
             #expect(store.selectedTheme.name == "Broken")
             store.customize()
@@ -374,18 +373,20 @@ struct ThemeTests {
             await store.applyMode(.system)
             #expect(store.selection.mode == .system)
             #expect(store.notice == notice)
-            try await check("Pale", light: "Loopflow Light", dark: "Loopflow Light", problem: "Pale")
+            try await check("Pale", problem: "Pale")
             #expect(store.selection.mode == .light)
             #expect(store.selectedTheme.name == "Pale")
-            try await check("light:Broken,dark:Fig", light: "Loopflow Light", dark: "Fig", problem: "Broken")
-            try await check("Night", light: "Loopflow Dark", dark: "Loopflow Dark", problem: "Night")
+            try await check("light:Broken,dark:Fig", problem: "Broken")
+            try await check("Night", problem: "Night")
+            #expect(store.selectedSource == .ghostty)
+            #expect(store.selectedTheme.name == "Night")
 
             try paths.write("background=fff4df\nforeground=34291f", theme: "Loopflow Light")
             try paths.write("background=171924\nforeground=cad2ef", theme: "Loopflow Dark")
-            try await check(nil, light: "Loopflow Light", dark: "Loopflow Dark")
+            try await check(nil)
             store.setSystemDark(false)
             #expect(store.effectiveTheme.terminal.background.hex == 0xFFF4DF)
-            try await check("light:Folio,dark:Onxy", light: "Folio", dark: "Loopflow Dark", problem: "Onxy")
+            try await check("light:Folio,dark:Onxy", problem: "Onxy")
             #expect(store.effectiveTheme.terminal.background.hex == 0x171924)
         }
     }

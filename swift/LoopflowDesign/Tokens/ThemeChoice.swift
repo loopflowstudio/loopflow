@@ -28,13 +28,16 @@ public extension ThemeChoice {
         case unreadable(String, [String])
     }
 
+    /// Keep an unreadable theme selected so the editor can repair it.
+    enum Selection: Equatable, Sendable {
+        case system(light: String, dark: String)
+        case pinned(name: String, dark: Bool)
+    }
+
     struct Resolved: Equatable, Sendable {
         public let light: ThemeDefinition
         public let dark: ThemeDefinition
-        public let followsSystem: Bool
-        /// Keep known names even when their colors fail, so the editor can repair them.
-        public let declaredLight: String?
-        public let declaredDark: String?
+        public let selection: Selection
         public let problems: [Problem]
 
         public func theme(dark: Bool) -> ThemeDefinition { dark ? self.dark : light }
@@ -46,8 +49,7 @@ public extension ThemeChoice {
             if !problems.contains(problem) { problems.append(problem) }
         }
 
-        func lookup(_ name: String?) -> ThemeDefinition? {
-            guard let name else { return nil }
+        func lookup(_ name: String) -> ThemeDefinition? {
             let theme = library.resolve(name)
             if theme == nil { report(.unknown(name)) }
             return theme
@@ -67,21 +69,20 @@ public extension ThemeChoice {
             return library.yours[preset.name].flatMap(readable) ?? preset
         }
 
-        func followingSystem(light lightName: String? = nil, dark darkName: String? = nil) -> Resolved {
-            let light = lookup(lightName)
+        func followingSystem(light: String? = nil, dark: String? = nil) -> Resolved {
+            let light = light.flatMap(lookup)
             let drawnLight = draw(light, default: .light)
-            let dark = lookup(darkName)
+            let dark = dark.flatMap(lookup)
             let drawnDark = draw(dark, default: .dark)
-            return Resolved(light: drawnLight, dark: drawnDark, followsSystem: true,
-                            declaredLight: light?.name, declaredDark: dark?.name, problems: problems)
+            let selection = Selection.system(light: light?.name ?? drawnLight.name, dark: dark?.name ?? drawnDark.name)
+            return Resolved(light: drawnLight, dark: drawnDark, selection: selection, problems: problems)
         }
 
         switch declaration.flatMap(parse) {
         case .single(let name):
             guard let theme = lookup(name) else { return followingSystem() }
             let pinned = draw(theme, default: theme.isDark ? .dark : .light)
-            return Resolved(light: pinned, dark: pinned, followsSystem: false,
-                            declaredLight: theme.isDark ? nil : name, declaredDark: theme.isDark ? name : nil,
+            return Resolved(light: pinned, dark: pinned, selection: .pinned(name: name, dark: theme.isDark),
                             problems: problems)
         case .pair(let light, let dark):
             return followingSystem(light: light, dark: dark)

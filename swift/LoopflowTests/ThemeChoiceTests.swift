@@ -14,39 +14,40 @@ struct ThemeChoiceTests {
         let unknown = ThemeChoice.Problem.unknown("Onxy")
         let darkError = ThemeChoice.Problem.unreadable("Broken", broken.readabilityErrors)
         let lightError = ThemeChoice.Problem.unreadable("Pale", pale.readabilityErrors)
-        let cases: [(String?, ThemeDefinition, ThemeDefinition, Bool, String?, String?, [ThemeChoice.Problem])] = [
-            (nil, .light, .dark, true, nil, nil, []),
-            ("  ", .light, .dark, true, nil, nil, []),
-            (",", .light, .dark, true, nil, nil, []),
-            ("Fig", fig, fig, false, nil, "Fig", []),
-            ("Folio", folio, folio, false, "Folio", nil, []),
-            ("Onxy", .light, .dark, true, nil, nil, [unknown]),
-            ("Broken", .dark, .dark, false, nil, "Broken", [darkError]),
-            ("Pale", .light, .light, false, "Pale", nil, [lightError]),
-            ("light:Folio,dark:Fig", folio, fig, true, "Folio", "Fig", []),
-            ("light:Fig", fig, .dark, true, "Fig", nil, []),
-            ("dark:Fig", .light, fig, true, nil, "Fig", []),
-            ("light:Folio,dark:Onxy", folio, .dark, true, "Folio", nil, [unknown]),
-            ("light:Broken,dark:Fig", .light, fig, true, "Broken", "Fig", [darkError]),
-            ("dark:Broken,light:Pale", .light, .dark, true, "Pale", "Broken", [lightError, darkError]),
-            ("light:Onxy,dark:Onxy", .light, .dark, true, nil, nil, [unknown]),
-            ("light:Broken,dark:Broken", .light, .dark, true, "Broken", "Broken", [darkError]),
-        ]
 
-        for (text, light, dark, followsSystem, lightName, darkName, problems) in cases {
+        func check(_ text: String?, _ light: ThemeDefinition, _ dark: ThemeDefinition,
+                   selection: ThemeChoice.Selection? = nil, problems: [ThemeChoice.Problem] = []) {
             let result = ThemeChoice.resolve(text, in: library)
-            #expect(result.theme(dark: false) == light, "\(text ?? "unset")")
-            #expect(result.theme(dark: true) == dark, "\(text ?? "unset")")
-            #expect(result.followsSystem == followsSystem)
-            #expect(result.declaredLight == lightName)
-            #expect(result.declaredDark == darkName)
-            #expect(result.problems == problems)
-            if result.problems.isEmpty {
-                let pinned = followsSystem ? nil : lightName ?? darkName
-                #expect(light == library.resolve(pinned ?? lightName ?? ThemeDefinition.light.name))
-                #expect(dark == library.resolve(pinned ?? darkName ?? ThemeDefinition.dark.name))
-            }
+            let context = Comment(rawValue: text ?? "unset")
+            #expect(result.theme(dark: false) == light, context)
+            #expect(result.theme(dark: true) == dark, context)
+            #expect(result.selection == (selection ?? .system(light: light.name, dark: dark.name)), context)
+            #expect(result.problems == problems, context)
         }
+
+        for text in [nil, "  ", ","] { check(text, .light, .dark) }
+        check("Fig", fig, fig, selection: .pinned(name: "Fig", dark: true))
+        check("Folio", folio, folio, selection: .pinned(name: "Folio", dark: false))
+        check("Onxy", .light, .dark, problems: [unknown])
+        check("Broken", .dark, .dark, selection: .pinned(name: "Broken", dark: true), problems: [darkError])
+        check("Pale", .light, .light, selection: .pinned(name: "Pale", dark: false), problems: [lightError])
+
+        check("light:Folio,dark:Fig", folio, fig)
+        check("light:Fig", fig, .dark)
+        check("dark:Fig", .light, fig)
+        check("light:Folio,dark:Onxy", folio, .dark, problems: [unknown])
+        check("light:Broken,dark:Fig", .light, fig,
+              selection: .system(light: "Broken", dark: "Fig"), problems: [darkError])
+        check("dark:Broken,light:Pale", .light, .dark,
+              selection: .system(light: "Pale", dark: "Broken"), problems: [lightError, darkError])
+        check("light:Onxy,dark:Onxy", .light, .dark, problems: [unknown])
+        check("light:Broken,dark:Broken", .light, .dark,
+              selection: .system(light: "Broken", dark: "Broken"), problems: [darkError])
+
+        // Even a light override of Loopflow Dark leaves the dark file selected for repair.
+        let override = ThemeDefinition(name: "Loopflow Dark", palette: folio.palette, terminal: folio.terminal)
+        library.yours[override.name] = override
+        check("Broken", override, override, selection: .pinned(name: "Broken", dark: true), problems: [darkError])
     }
 
     @Test func defaultNamesHonorReadableOverridesAndReportUnreadableOnes() throws {

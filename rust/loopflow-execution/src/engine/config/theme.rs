@@ -27,7 +27,7 @@ pub(super) fn chosen_files(value: Option<&str>) -> Vec<ChosenThemeFile> {
         .or_else(|| dirs::home_dir().map(|home| home.join(".config")));
     let ghostty = config.map(|dir| dir.join("ghostty/themes"));
     files(
-        value,
+        value.unwrap_or_default(),
         &crate::store::lf_home_dir().join("themes"),
         ghostty.as_deref(),
     )
@@ -60,8 +60,8 @@ fn names(text: &str) -> Vec<&str> {
     names
 }
 
-fn files(value: Option<&str>, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
-    let mut names = names(value.unwrap_or_default());
+fn files(value: &str, personal: &Path, ghostty: Option<&Path>) -> Vec<ChosenThemeFile> {
+    let mut names = names(value);
     names.retain(|name| !name.is_empty() && !name.starts_with('.'));
     // Unset and failed sides can both draw a personal override of a default.
     for name in DEFAULT_NAMES {
@@ -125,12 +125,7 @@ mod tests {
             assert!(catalogue.join(name).is_file(), "{name}");
             fs::write(personal.path().join(name), "custom").unwrap();
         }
-        for value in [
-            None,
-            Some(""),
-            Some("Loopflow Light"),
-            Some("light:Folio,dark:Onxy"),
-        ] {
+        for value in ["", "Loopflow Light", "light:Folio,dark:Onxy"] {
             let sent = files(value, personal.path(), None);
             assert_eq!(
                 sent.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
@@ -146,7 +141,7 @@ mod tests {
         fs::write(personal.path().join("Latte"), "saved").unwrap();
         fs::write(ghostty.path().join("Latte"), "import").unwrap();
         fs::write(ghostty.path().join("Other"), "unselected").unwrap();
-        let read = |value| files(Some(value), personal.path(), Some(ghostty.path()));
+        let read = |value| files(value, personal.path(), Some(ghostty.path()));
         let both = read("light:Latte,dark:Latte");
         assert_eq!(both.len(), 2);
         assert!(matches!(both[0].source, ThemeFileSource::Personal));
@@ -182,8 +177,8 @@ mod tests {
             "Huge",
             "max",
         ] {
-            assert!(files(Some(name), &dir, None).is_empty(), "{name}");
+            assert!(files(name, &dir, None).is_empty(), "{name}");
         }
-        assert_eq!(files(Some("Max"), &dir, None)[0].text.len(), MAX_BYTES);
+        assert_eq!(files("Max", &dir, None)[0].text.len(), MAX_BYTES);
     }
 }

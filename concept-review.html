@@ -1077,268 +1077,304 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Concept review: Rex tab names and the scope overview</h1>
-<p><strong>Area:</strong> how a Loopflow conversation names its terminal tab, and how <code>lf open</code> lays out many conversations at once, for one laptop running Rex plus one always-on Machine that owns most running Tasks. Reviewed before any code exists (branch is at its base), so the fixes below are already written into <code>.lf/scratch/plan.md</code>.</p>
-<p><strong>Verdict:</strong> <code>HostNames::Rex</code> fits the existing model cleanly. The launch half did not: the plan added a second overview beside <code>--workspace</code>, and the title half added a second vocabulary for Run state. Both are now collapsed in the plan. Two of those collapses reverse choices the plan had recorded, so they are questions 1 and 2 below.</p>
+<p><strong>Area:</strong> how a Loopflow conversation names its terminal tab, and how <code>lf open</code> lays out many conversations at once, for one laptop running Rex plus one always-on Machine that owns most running Tasks. Built review of the branch at <code>e731c089b</code> against its base <code>12a89269b</code>.</p>
+<p><strong>Verdict: advance.</strong> The two collapses the plan review asked for are in the code: one overview behind both spellings, and one status rule behind tab titles and the Work list. Nothing found blocks the outcome or contradicts recorded direction. Five below-bar findings go to <code>ship-review</code>. <code>plan.md</code> had no <code>## Review targets</code> section, and this pass adds none.</p>
+<p>Not run here: the Cargo suites (the last recorded run is in <code>.lf/scratch/test.log</code>; the gate owns the rest) and a live Rex session. The dry runs below used the branch's own <code>target/debug/lf</code> against the real store.</p>
 
 <h2>Domain concepts against code</h2>
 <table>
-<tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr>
-<tr><td>A host's own name for one terminal</td><td><code>HostNames::{Cmux, Tmux}</code>, driven by <code>renames_due</code></td><td>Adds <code>HostNames::Rex</code>; never renames the Rex session</td><td>Matches. A Rex window is the Session's, like a tmux window.</td></tr>
-<tr><td>Where a Task stands</td><td><code>WorkExecutionStatus</code> (Waiting, Working, Stopped, Idle) from <code>machine_state::execution</code>; shown by the Work list and Desktop</td><td>A new mapping in <code>terminal_title.rs</code>: Running, Blocked, Paused, Stopped, Waiting, Ended, with its own pause lookup</td><td><strong>Mismatch.</strong> Fixed in plan: the tab reads the shared status.</td></tr>
-<tr><td>An overview of a Repository or Wave</td><td><code>lf open [TARGET] --workspace</code>: one container, every started leaf Task</td><td><code>--workspace</code> unchanged, plus <code>--scope</code> with a second expansion</td><td><strong>Biggest mismatch.</strong> Fixed in plan: one <code>OpenScope</code>, one expansion.</td></tr>
-<tr><td>Which Machine shows a view</td><td>Single open: here, attached through the server. <code>--workspace</code>: SSH asks the peer to build its own host session</td><td><code>--scope</code>: a third rule, remote Tasks become text lines</td><td><strong>Mismatch.</strong> Fixed in plan: tabs open here.</td></tr>
-<tr><td>Where a block sits in Rex</td><td>Read from Rex on demand (<code>focus_view</code> scans windows for the block)</td><td>Cached <code>(session, window)</code> with invalidation and one retry</td><td>Lifecycle that can be derived. Fixed in plan: resolve per rename.</td></tr>
-<tr><td>Address of a Wave</td><td><code>loopflow://repo/wave/name</code> and the Work selector <code>platform/sync</code></td><td>Adds <code>--scope repo/wave</code></td><td>Third grammar; kept because it is the only one that works from any directory. Deferred.</td></tr>
+<tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>A host's own name for one terminal</td><td><code>HostNames::{Rex, Cmux, Tmux}</code>; Rex ignores <code>HostRename::Workspace</code> and labels only the window</td><td>Matches. A Rex window is the Session's, like a tmux window.</td></tr>
+<tr><td>Where a Task stands</td><td><code>machine_state::title_standing</code> runs the same <code>project_execution</code> as the Work list and Desktop, minus the conversation inventory</td><td>Matches. One rule, <code>work_status</code>; the title has no pause or failure lookup of its own.</td></tr>
+<tr><td>An overview of a portfolio, Repository or Wave</td><td><code>OpenScope::{All, Area}</code> with one <code>tabs()</code> expansion; <code>--scope</code> and <code>--workspace</code> both resolve to it</td><td>Matches. Checked on the real store, below.</td></tr>
+<tr><td>Which Machine shows a view</td><td>Every tab opens here; a Task routed elsewhere gets the same <code>lf --work &lt;id&gt; open --here</code> argv. <code>remote_open</code>, <code>--local-workspace</code> and <code>Routed</code> are gone</td><td>Matches <code>docs/workspaces.md</code>.</td></tr>
+<tr><td>Where a block sits in Rex</td><td>Titles: <code>RexBlock</code> resolves the session on every rename. Placement: <code>RexLocation</code> still trusts <code>REX_SESSION</code> when it is set</td><td><strong>Split, below bar.</strong> Two answers to one question. Deferred finding 3.</td></tr>
+<tr><td>Address of an overview</td><td><code>--scope loopflow/flow</code>, <code>flow --workspace</code>, and <code>--workspace loopflow://loopflow/wave/flow</code></td><td>Three spellings, kept by recorded direction. Deferred finding 1 has new evidence.</td></tr>
 </table>
 
-<h2>Biggest mismatch: two overviews of the same thing</h2>
-<p>The module that owns the overview already says what it is. The plan kept this path untouched and added <code>open_scope()</code> next to it.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/workspace.rs</span><span class="lf-codeblock-range">:1-4</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>//! Fresh native workspaces. Every `lf open --workspace` launches a repository&#39;s</td></tr>
-<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>//! or Wave&#39;s started Task tabs, once, in a new Rex session, Herdr workspace or</td></tr>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>//! cmux group: each tab is the Task&#39;s Session. The host owns them afterwards: LF</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>//! records no host, container, tab, layout or creation state.</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open.rs</span><span class="lf-codeblock-range">:1165-1176</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1165"><td class="lf-ln lf-ln-single">1165</td><td>    /// Open started, unfinished Work in the selected area as tabs</td></tr>
-<tr class="lf-code-row" data-line="1166"><td class="lf-ln lf-ln-single">1166</td><td>    #[arg(long)]</td></tr>
-<tr class="lf-code-row" data-line="1167"><td class="lf-ln lf-ln-single">1167</td><td>    pub workspace: bool,</td></tr>
-<tr class="lf-code-row" data-line="1168"><td class="lf-ln lf-ln-single">1168</td><td>    /// Open every conversation available for you to work with</td></tr>
-<tr class="lf-code-row" data-line="1169"><td class="lf-ln lf-ln-single">1169</td><td>    #[arg(long, conflicts_with_all = [&quot;url&quot;, &quot;session&quot;, &quot;workspace&quot;])]</td></tr>
-<tr class="lf-code-row" data-line="1170"><td class="lf-ln lf-ln-single">1170</td><td>    pub available: bool,</td></tr>
-<tr class="lf-code-row" data-line="1171"><td class="lf-ln lf-ln-single">1171</td><td>    /// Keep the host&#39;s current selection</td></tr>
-<tr class="lf-code-row" data-line="1172"><td class="lf-ln lf-ln-single">1172</td><td>    #[arg(long)]</td></tr>
-<tr class="lf-code-row" data-line="1173"><td class="lf-ln lf-ln-single">1173</td><td>    pub no_focus: bool,</td></tr>
-<tr class="lf-code-row" data-line="1174"><td class="lf-ln lf-ln-single">1174</td><td>    /// Another Machine&#39;s overview request: open only that Machine&#39;s Tasks.</td></tr>
-<tr class="lf-code-row" data-line="1175"><td class="lf-ln lf-ln-single">1175</td><td>    #[arg(long, hide = true, requires = &quot;workspace&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="1176"><td class="lf-ln lf-ln-single">1176</td><td>    pub local_workspace: bool,</td></tr>
+<h2>The biggest mismatch from the plan review, as built</h2>
+<p>The plan review found two overviews with different contents. The code now has one value and one expansion.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/workspace.rs</span><span class="lf-codeblock-range">:162-176</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>/// The root of a native overview. A repository or Wave adds its children</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>/// after its own conversation. The portfolio has no conversation of its own.</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>enum OpenScope {</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    All,</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    Area {</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        target: Box&lt;Resolved&gt;,</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        wave: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>    },</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td></td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>struct Tab {</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    target: Resolved,</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>    work: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td></td></tr>
 </tbody></table></div></div>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<h4>Plan as written</h4>
-<p><code>lf open --workspace</code> in <code>loopflow</code>: Rex session <code>loopflow</code> with every started leaf Task from every Wave. Tasks on the always-on Machine: that Machine is asked over SSH to build its own Rex session.</p>
-<p><code>lf open --scope loopflow</code>: Rex session <code>loopflow</code> with the repository conversation, one tab per Wave, and wave-less Tasks.</p>
-<p><code>lf open --scope loopflow/flow</code>: the Wave tab, local Tasks, and a text line for each Task on the always-on Machine. In the setup this serves, that is most of them.</p>
-<p>Two flags, two contents, two container names (<code>flow</code> against <code>loopflow/flow</code>), three Machine rules.</p>
+<h4>Base</h4>
+<p><code>lf open --workspace</code> in <code>loopflow</code>: one Rex session with every started leaf Task from every Wave. Tasks on the always-on Machine: that Machine was asked over SSH to build its own session.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/workspace.rs</span><span class="lf-codeblock-range">:323-343 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="323"><td class="lf-ln lf-ln-single">323</td><td>/// Ask `machine` for its part of the overview.</td></tr>
+<tr class="lf-code-row" data-old-line="324"><td class="lf-ln lf-ln-single">324</td><td>fn remote_open(</td></tr>
+<tr class="lf-code-row" data-old-line="325"><td class="lf-ln lf-ln-single">325</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-old-line="326"><td class="lf-ln lf-ln-single">326</td><td>    host: OpenHost,</td></tr>
+<tr class="lf-code-row" data-old-line="327"><td class="lf-ln lf-ln-single">327</td><td>    machine: &amp;str,</td></tr>
+<tr class="lf-code-row" data-old-line="328"><td class="lf-ln lf-ln-single">328</td><td>    repository: &amp;str,</td></tr>
+<tr class="lf-code-row" data-old-line="329"><td class="lf-ln lf-ln-single">329</td><td>    wave: Option&lt;&amp;WaveId&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="330"><td class="lf-ln lf-ln-single">330</td><td>    args: &amp;OpenArgs,</td></tr>
+<tr class="lf-code-row" data-old-line="331"><td class="lf-ln lf-ln-single">331</td><td>) -&gt; Result&lt;OpenReport&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="332"><td class="lf-ln lf-ln-single">332</td><td>    let machine = loopflow_execution::store::machines::machines(store)?</td></tr>
+<tr class="lf-code-row" data-old-line="333"><td class="lf-ln lf-ln-single">333</td><td>        .into_iter()</td></tr>
+<tr class="lf-code-row" data-old-line="334"><td class="lf-ln lf-ln-single">334</td><td>        .find(|entry| entry.id.as_str() == machine)</td></tr>
+<tr class="lf-code-row" data-old-line="335"><td class="lf-ln lf-ln-single">335</td><td>        .context(&quot;Task execution Machine has no configured route&quot;)?;</td></tr>
+<tr class="lf-code-row" data-old-line="336"><td class="lf-ln lf-ln-single">336</td><td>    let mut argv = vec![</td></tr>
+<tr class="lf-code-row" data-old-line="337"><td class="lf-ln lf-ln-single">337</td><td>        &quot;open&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="338"><td class="lf-ln lf-ln-single">338</td><td>        &quot;--workspace&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="339"><td class="lf-ln lf-ln-single">339</td><td>        &quot;--host&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="340"><td class="lf-ln lf-ln-single">340</td><td>        host.label().to_lowercase(),</td></tr>
+<tr class="lf-code-row" data-old-line="341"><td class="lf-ln lf-ln-single">341</td><td>        &quot;--local-workspace&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="342"><td class="lf-ln lf-ln-single">342</td><td>        &quot;--json&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-old-line="343"><td class="lf-ln lf-ln-single">343</td><td>    ];</td></tr>
+</tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<h4>Plan now</h4>
-<p><code>lf open --workspace</code> and <code>lf open --scope loopflow</code> open the same Rex session: repository conversation, one tab per Wave, wave-less Tasks.</p>
-<p><code>lf open flow --workspace</code> and <code>lf open --scope loopflow/flow</code> open the same session: the Wave tab plus every started Task, wherever it runs. A Task on the always-on Machine is a normal tab attached through the local server, as <code>lf open LOO-12 --tab</code> already does.</p>
-<p><code>--scope all</code> is the one thing only <code>--scope</code> can say.</p>
-<p>One <code>OpenScope</code>, one expansion. <code>remote_open</code>, the hidden <code>--local-workspace</code> flag, and <code>Routed.peers</code> are deleted.</p>
+<h4>HEAD, real store</h4>
+<p><code>lf open --scope loopflow --host rex --explain --json</code> and <code>lf open --workspace --host rex --explain --json</code> return the same 12 tabs, in the same order, in a container named <code>loopflow</code>: the repository conversation, 7 top-level Waves, and 4 started Tasks outside any Wave.</p>
+<p><code>--scope loopflow/flow</code> and <code>flow --workspace</code> return the same 13 tabs in <code>loopflow/flow</code>: the Wave conversation and 12 started Tasks.</p>
+<p><code>--scope all</code> returns 11 tabs, one per active repository.</p>
 
   </div>
 </div>
 
-<p>The fan-out being removed, and the promise it contradicts in <code>docs/workspaces.md</code>:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/workspace.rs</span><span class="lf-codeblock-range">:323-343</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>/// Ask `machine` for its part of the overview.</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>fn remote_open(</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>    host: OpenHost,</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>    machine: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>    repository: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>    wave: Option&lt;&amp;WaveId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>    args: &amp;OpenArgs,</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>) -&gt; Result&lt;OpenReport&gt; {</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>    let machine = loopflow_execution::store::machines::machines(store)?</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        .into_iter()</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>        .find(|entry| entry.id.as_str() == machine)</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>        .context(&quot;Task execution Machine has no configured route&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>    let mut argv = vec![</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>        &quot;open&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>        &quot;--workspace&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        &quot;--host&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        host.label().to_lowercase(),</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        &quot;--local-workspace&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        &quot;--json&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>    ];</td></tr>
+
+<h2>Tab titles read the shared status</h2>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:342-356</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -342,11 +342,30 @@ fn sessions(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="342" data-line="342"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign"> </td><td>    Ok(sessions)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="343" data-line="343"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>/// Titles need the same status and step, without loading every conversation.</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>pub(crate) fn title_standing(</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>    task: &amp;TaskId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>) -&gt; anyhow::Result&lt;(WorkExecutionStatus, Option&lt;String&gt;)&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>    let facts = store.work_execution_facts(task.clone())?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>    let (execution, step) = project_execution(facts, Vec::new())?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>    Ok((execution.status, step))</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="355"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign"> </td><td>fn work_execution(facts: WorkFacts, sessions: Vec&lt;SessionStatus&gt;) -&gt; anyhow::Result&lt;WorkExecution&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>    project_execution(facts, sessions).map(|(execution, _)| execution)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="346" data-line="364"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign"> </td><td>    let primary_run = facts</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="365"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign"> </td><td>        .primary</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="366"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign"> </td><td>        .map(|primary| -&gt; anyhow::Result&lt;_&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let (state, sentence) = super::run::primary_state(&amp;primary)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="350" data-line="369"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign"> </td><td>            let current_step_id = facts</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="370"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign"> </td><td>                .current_step</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="352" data-line="371"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign"> </td><td>                .filter(|(_, stop)| *stop || state == RunState::Running)</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="docs/workspaces.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/workspaces.md</span><span class="lf-codeblock-range">:59-62</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>`lf open` always presents on the Machine you type it on. With `--tab`, Rex,</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>cmux, Herdr, and tmux open a local tab that attaches to the conversation through</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>this Machine&#39;s Loopflow server. (Use `lf --machine code-1 …` to run a command on</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>`code-1` itself rather than opening a view here.)</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_title.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_title.rs</span><span class="lf-codeblock-range">:958-980</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="958"><td class="lf-ln lf-ln-single">958</td><td>        None</td></tr>
+<tr class="lf-code-row" data-line="959"><td class="lf-ln lf-ln-single">959</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="960"><td class="lf-ln lf-ln-single">960</td><td>    let mut parts = Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="961"><td class="lf-ln lf-ln-single">961</td><td>    let mut next_deadline = None;</td></tr>
+<tr class="lf-code-row" data-line="962"><td class="lf-ln lf-ln-single">962</td><td>    if task.is_some() || identity.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="963"><td class="lf-ln lf-ln-single">963</td><td>        let (summary, deadline) =</td></tr>
+<tr class="lf-code-row" data-line="964"><td class="lf-ln lf-ln-single">964</td><td>            session_projection::session_summary_with_deadline(store, &amp;session.id, now_unix())?;</td></tr>
+<tr class="lf-code-row" data-line="965"><td class="lf-ln lf-ln-single">965</td><td>        next_deadline = deadline;</td></tr>
+<tr class="lf-code-row" data-line="966"><td class="lf-ln lf-ln-single">966</td><td>        if summary.is_some_and(|summary| summary.available) {</td></tr>
+<tr class="lf-code-row" data-line="967"><td class="lf-ln lf-ln-single">967</td><td>            parts.push(&quot;Available&quot;.to_owned());</td></tr>
+<tr class="lf-code-row" data-line="968"><td class="lf-ln lf-ln-single">968</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="969"><td class="lf-ln lf-ln-single">969</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="970"><td class="lf-ln lf-ln-single">970</td><td>    if let Some(task) = &amp;task {</td></tr>
+<tr class="lf-code-row" data-line="971"><td class="lf-ln lf-ln-single">971</td><td>        let (status, step) = crate::ops::machine_state::title_standing(store, &amp;task.id)?;</td></tr>
+<tr class="lf-code-row" data-line="972"><td class="lf-ln lf-ln-single">972</td><td>        if status != WorkExecutionStatus::Idle {</td></tr>
+<tr class="lf-code-row" data-line="973"><td class="lf-ln lf-ln-single">973</td><td>            parts.push(capitalized(status.label()));</td></tr>
+<tr class="lf-code-row" data-line="974"><td class="lf-ln lf-ln-single">974</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="975"><td class="lf-ln lf-ln-single">975</td><td>        if let Some(step) = step {</td></tr>
+<tr class="lf-code-row" data-line="976"><td class="lf-ln lf-ln-single">976</td><td>            parts.push(capitalized(&amp;step));</td></tr>
+<tr class="lf-code-row" data-line="977"><td class="lf-ln lf-ln-single">977</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="978"><td class="lf-ln lf-ln-single">978</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="979"><td class="lf-ln lf-ln-single">979</td><td>    let mut terminal = display_title(</td></tr>
+<tr class="lf-code-row" data-line="980"><td class="lf-ln lf-ln-single">980</td><td>        &amp;session.title,</td></tr>
 </tbody></table></div></div>
+<p>The wake gate lists <code>sessions</code>, <code>planning</code>, <code>graphs</code> and <code>runs</code>. The tables <code>work_execution_facts</code> reads beyond Runs (<code>work_local</code>, <code>workspaces</code>, <code>ci_incidents</code>, <code>pr_landings</code>) all advance <code>planning</code>, so a hold or a CI incident moves the tab. <code>viewer_and_reader_follow_primary_run_removal_and_hold</code> pins the two transitions that only one domain sees.</p>
+<p>One fact has no revision at all: a carrier process that dies without a write. The Work list has the same gap, so the tab and the row still agree. Note only.</p>
 
-<h2>Second mismatch: a title-only vocabulary for Run state</h2>
-<p>The status every other surface shows is decided once. Held, person checkpoints, blocked landing, failed Runs, and CI incidents are already folded in.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:427-443</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="427"><td class="lf-ln lf-ln-single">427</td><td>fn work_status(</td></tr>
-<tr class="lf-code-row" data-line="428"><td class="lf-ln lf-ln-single">428</td><td>    held: bool,</td></tr>
-<tr class="lf-code-row" data-line="429"><td class="lf-ln lf-ln-single">429</td><td>    waiting_for_person: bool,</td></tr>
-<tr class="lf-code-row" data-line="430"><td class="lf-ln lf-ln-single">430</td><td>    run: Option&lt;RunState&gt;,</td></tr>
-<tr class="lf-code-row" data-line="431"><td class="lf-ln lf-ln-single">431</td><td>    ci_failed: bool,</td></tr>
-<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>) -&gt; (WorkExecutionStatus, bool) {</td></tr>
-<tr class="lf-code-row" data-line="433"><td class="lf-ln lf-ln-single">433</td><td>    use WorkExecutionStatus::*;</td></tr>
-<tr class="lf-code-row" data-line="434"><td class="lf-ln lf-ln-single">434</td><td>    match run {</td></tr>
-<tr class="lf-code-row" data-line="435"><td class="lf-ln lf-ln-single">435</td><td>        _ if held =&gt; (Stopped, false),</td></tr>
-<tr class="lf-code-row" data-line="436"><td class="lf-ln lf-ln-single">436</td><td>        _ if waiting_for_person =&gt; (Waiting, false),</td></tr>
-<tr class="lf-code-row" data-line="437"><td class="lf-ln lf-ln-single">437</td><td>        Some(RunState::Running | RunState::Waiting) =&gt; (Working, false),</td></tr>
-<tr class="lf-code-row" data-line="438"><td class="lf-ln lf-ln-single">438</td><td>        Some(RunState::Failed) =&gt; (Stopped, true),</td></tr>
-<tr class="lf-code-row" data-line="439"><td class="lf-ln lf-ln-single">439</td><td>        _ if ci_failed =&gt; (Stopped, true),</td></tr>
-<tr class="lf-code-row" data-line="440"><td class="lf-ln lf-ln-single">440</td><td>        Some(RunState::Interrupted) =&gt; (Stopped, false),</td></tr>
-<tr class="lf-code-row" data-line="441"><td class="lf-ln lf-ln-single">441</td><td>        _ =&gt; (Idle, false),</td></tr>
-<tr class="lf-code-row" data-line="442"><td class="lf-ln lf-ln-single">442</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="443"><td class="lf-ln lf-ln-single">443</td><td>}</td></tr>
+<h2>Rex follows the block</h2>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_title.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_title.rs</span><span class="lf-codeblock-range">:76-106</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>fn rename_rex(block: &amp;RexBlock, name: &amp;str) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    let clean: String = name.chars().filter(|ch| !ch.is_control()).collect();</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    let label: String = clean.trim().chars().take(128).collect();</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    if label.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    // A transferred window keeps its block but changes sessions. Never use</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    // the inherited session ID or fall back to the focused window.</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    let session = block.session()?;</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    let listing = block.call(&quot;session.list_blocks&quot;, json!({&quot;session_id&quot;:session}))?;</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>    let entry = listing[&quot;blocks&quot;]</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        .as_array()</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        .context(&quot;missing Rex blocks&quot;)?</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        .iter()</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        .find(|entry| entry[&quot;block_id&quot;] == block.block)</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        .context(&quot;Rex block disappeared&quot;)?;</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    if let Some(window) = entry[&quot;window_id&quot;]</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        .as_str()</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        .filter(|_| entry[&quot;placement&quot;] == &quot;placed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        block.call(</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            &quot;session.set_window_label&quot;,</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            json!({&quot;session_id&quot;:session,&quot;window_id&quot;:window,&quot;label&quot;:label}),</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        )?;</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td></td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>/// A host whose own names for this terminal Loopflow keeps current.</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>enum HostNames {</td></tr>
 </tbody></table></div></div>
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-<h4>Plan as written</h4>
-<p>Tab: <code>dce167 add hostnames · Paused · Implement</code></p>
-<p>Work row for the same Task: <strong>Stopped</strong>.</p>
-<p>Six words (Running, Blocked, Paused, Stopped, Waiting, Ended) mapped from <code>TaskGraphPosition</code> inside <code>terminal_title.rs</code>, plus a separate read of <code>work_local.paused_at</code>.</p>
-
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<h4>Plan now</h4>
-<p>Tab: <code>dce167 add hostnames · Stopped · Implement</code></p>
-<p>Work row: <strong>Stopped</strong>.</p>
-<p>Three words from <code>WorkExecutionStatus</code>; Idle is silent. Today's <code>Available · After-explore</code> title is unchanged. A table test pins the tab's word to <code>execution().status</code>.</p>
-
-  </div>
-</div>
-
+<p>No cached window, no retry, and a detached block renames nothing. Native Rex windows turned out to omit <code>REX_SESSION</code>, which is what forced the block to become the anchor.</p>
 
 <h2>Findings</h2>
+<p>None meets the bar for another <code>implement</code> pass. All are recorded under <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One overview behind --scope and --workspace</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. --scope repeats an address lf open already had</span>
+    <span class="lf-decision-rec">Recommended: Keep both; decide at ship-review</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Changes what <code>lf open --workspace</code> shows in a repository with Waves (Wave tabs instead of every leaf Task), which is the behavior the Task brief calls the problem. Reverses the plan's "<code>--workspace</code> survives (unchanged)".</p>
+<p><em>Separate outcome. Challenges a recorded choice (question 7).</em> <code>lf open --scope loopflow/flow --link</code> prints <code>lf open --workspace loopflow://loopflow/wave/flow</code>. That URL already opens the same overview from any directory, so the only thing <code>--scope</code> alone can say is <code>all</code>. The Task brief names <code>--scope &lt;all|repo|repo/wave&gt;</code>, so the flag stays. Shipping it makes a CLI spelling people will type; retiring either one later costs a deprecation release.</p>
+<p><strong>a.</strong> Ship both (recorded direction). <strong>b.</strong> Ship <code>--scope</code> and retire <code>--workspace</code> in a later Task. <strong>c.</strong> Keep only <code>--workspace</code> plus an <code>all</code> target.</p>
 </div>
-  <div data-choice="f1" data-label="One overview behind --scope and --workspace">
+  <div data-choice="f1" data-label="1. --scope repeats an address lf open already had">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
+
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Tasks on another Machine open as local tabs; delete the SSH fan-out</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The preview shows tabs the host will refuse</span>
+    <span class="lf-decision-rec">Recommended: Fix before ship, about 5 lines</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan, with one assumption to confirm in <code>implement</code>: that the local store can tell which remote-owned Tasks are started. If it cannot, those Tasks are listed with their <code>lf open --work &lt;id&gt; --tab</code> command instead. A peer still on the previous release that fans out to an upgraded Machine gets a failed receipt; a release note covers it.</p>
+<p><em>This work, below bar.</em> <code>lf open --scope all --host tmux --explain --json</code> lists 11 tabs with the reason <code>tmux was requested in all</code>. The same command without <code>--explain</code> fails with <code>tmux does not support workspaces</code>. The host check sits after the preview returns.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open/workspace.rs</span><span class="lf-codeblock-range">:400-417</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>    let name = label(&amp;scope.name());</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>    let mut unknown = Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    let tabs = scope.tabs(store, &amp;registered, &amp;mut unknown)?;</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>    if explain || args.selection.link {</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>        route.reason = format!(&quot;{} in {name}&quot;, route.reason);</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        return super::print_links(</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>            cli,</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>            (tabs.into_iter().map(|tab| tab.target).collect(), unknown),</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            &amp;args.selection,</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>            route,</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>    anyhow::ensure!(</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>        matches!(host, OpenHost::Rex | OpenHost::Herdr | OpenHost::Cmux),</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>        &quot;{} does not support workspaces&quot;,</td></tr>
+<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>        host.label()</td></tr>
+<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>    let Some(first) = tabs.first() else {</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="Tasks on another Machine open as local tabs; delete the SSH fan-out">
+  <div data-choice="f2" data-label="2. The preview shows tabs the host will refuse">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
+
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Tab state word comes from WorkExecutionStatus</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. The container name travels inside a sentence</span>
+    <span class="lf-decision-rec">Recommended: Leave; revisit if Desktop needs it</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Costs one <code>execution()</code> read per title change, gated by store revisions; <code>TitleRevisions</code> must cover every domain that read touches.</p>
+<p><em>Separate outcome. Adds a wire field.</em> The preview's session target is the tail of <code>route.reason</code>: <code>Rex was requested in loopflow/flow</code>. A person can read it; a JSON reader has to parse prose, and the sentence reads as if Rex were asked for inside the Wave. Receipts already carry <code>container</code>. Adding it to the link shape means a fixture under <code>tests/fixtures/dto/</code> and the Swift mirror.</p>
 </div>
-  <div data-choice="f3" data-label="Tab state word comes from WorkExecutionStatus">
+  <div data-choice="f3" data-label="3. The container name travels inside a sentence">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
+
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">No (session, window) cache in HostNames::Rex</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. Two answers to which Rex session holds this block</span>
+    <span class="lf-decision-rec">Recommended: Separate Task, about 40 lines</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Three local IPCs per rename instead of one, only when the title text changes. Removes the cache, the transfer retry, and <code>&amp;mut self</code>.</p>
+<p><em>Separate outcome. Existed before this branch.</em> Titles resolve the session from the block each time. <code>lf open --tab</code> placement still takes <code>REX_SESSION</code> from the environment when it is set, so after a window moves between sessions, the title follows and a sibling tab lands in the old session. <code>RexLocation</code> is also a saved placement value, which is why collapsing it into <code>RexBlock</code> is not a rename.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_host.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_host.rs</span><span class="lf-codeblock-range">:275-289</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>impl RexLocation {</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>    pub fn current() -&gt; Result&lt;Self&gt; {</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        let block = RexBlock::current()?;</td></tr>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        let session = match std::env::var(&quot;REX_SESSION&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>            Ok(session) =&gt; session,</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>            Err(_) =&gt; block.session()?,</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        Ok(Self {</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            bin_dir: block.bin_dir,</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>            server: block.server,</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>            session,</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>            block: block.block,</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td></td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="No (session, window) cache in HostNames::Rex">
+  <div data-choice="f4" data-label="4. Two answers to which Rex session holds this block">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
+
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One rex api call helper</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">5. A Task tab is born with its ID out of sight</span>
+    <span class="lf-decision-rec">Recommended: Note</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> <code>Rex::call</code> in <code>open/rex.rs</code> and the new host naming would each wrap <code>rex api call</code>; the plan now puts one helper beside <code>rex_command</code> in <code>terminal_host.rs</code>.</p>
+<p><em>Note.</em> On the real store the Wave overview creates tabs such as <code>Generate builtin lf page theme.css from scripts/theme_catalogue.py and retire drifted cream copy · c9676b</code>. The Session relabels it to <code>c9676b &lt;purpose&gt; · &lt;state&gt;</code> once it attaches. A tab whose Session runs on the other Machine is named only by that Session's OSC title, so check on live Rex whether it ever gets the short form.</p>
 </div>
-  <div data-choice="f5" data-label="One rex api call helper">
+  <div data-choice="f5" data-label="5. A Task tab is born with its ID out of sight">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Retire --workspace in favor of --scope</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome.</em> After f1 the two flags are spellings of one thing, and <code>--workspace</code> borrows the name of a different noun (a checkout on one Machine). Cost: docs, Desktop's caller, error text, one release of deprecation.</p>
-</div>
-  <div data-choice="f6" data-label="Retire --workspace in favor of --scope">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
 
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Create each tab with the name its Session will publish</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> A scope tab is born <code>Title · id</code> and relabeled <code>id purpose · state</code> within half a second. Visible flicker only; revisit if it bothers anyone in the live Rex pass.</p>
-</div>
-  <div data-choice="f7" data-label="Create each tab with the name its Session will publish">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<p>Further notes, all recorded under <code>## Deferred findings</code> in the plan: the <code>&lt;repo&gt;/</code> prefix repeats on every Wave tab inside a session already named for the repository; a tab attached to a Task on another Machine is named only by the remote Session's OSC title; two Sessions split inside one Rex window rename the same tab in turn; <code>Stopped</code> does not tell a failure from a hold.</p>
-
-<h2>Open questions</h2>
-<div data-choice="q1" data-label="Overview flags">
-<p>1. In a repository with Waves, what should <code>lf open --workspace</code> open?</p>
-<button data-value="a">a. The same as --scope: repository tab, Wave tabs, wave-less Tasks (in the plan now)</button>
-<button data-value="b">b. Unchanged: every started leaf Task; --scope is a separate command</button>
-<button data-value="c">c. Nothing: remove --workspace now and keep only --scope</button>
-</div>
-<div data-choice="q2" data-label="Tasks on another Machine">
-<p>2. You run <code>lf open --scope loopflow/flow</code> on the laptop and four of the Wave's Tasks run on the always-on Machine. What appears?</p>
-<button data-value="a">a. Four more tabs here, attached through the server (in the plan now)</button>
-<button data-value="b">b. Four text lines naming the Machine and the command to open each</button>
-<button data-value="c">c. A second Rex session on the always-on Machine, as --workspace does today</button>
-</div>
-<div data-choice="q3" data-label="Tab state words">
-<p>3. A held Task's tab reads:</p>
-<button data-value="a">a. Stopped · Implement, matching its Work row (in the plan now)</button>
-<button data-value="b">b. Paused · Implement, a finer word than the Work row shows</button>
-</div>
-<p>None of these blocks the next pass: each is reversible until release, and <code>.lf/scratch/questions.md</code> items 4, 6, 7 and 8 say how to undo them.</p>
+<h2>Noun inventory changes</h2>
+<table>
+<tr><th>Noun</th><th>Planned</th><th>Built</th></tr>
+<tr><td><code>OpenScope</code></td><td><code>All</code>, <code>Repository</code>, <code>Wave</code></td><td><code>All</code>, <code>Area { wave: Option }</code>. A repository and a Wave differ only in the optional Wave, so two variants would have repeated every arm.</td></tr>
+<tr><td><code>WorkspaceTask.has_wave</code></td><td>new boolean field</td><td>Never added. The no-Wave case is a SQL filter, and <code>identifier</code> and <code>started_here</code> were deleted from the struct because storage now filters before routing.</td></tr>
+<tr><td><code>RexBlock</code></td><td>not listed</td><td>New. Survives: it is the address that stays true when a window moves. See finding 4 for its overlap with <code>RexLocation</code>.</td></tr>
+<tr><td><code>title_standing</code></td><td>call <code>execution()</code></td><td>New internal function over the same projection, because <code>RunStatus</code> carries only a step ID and the title needs the name.</td></tr>
+</table>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/dce167-add-hostnames-rex","work":{"kind":"task","issue":"dce167"},"steer":{"kind":"work","work_id":"dce1672c-7d6d-827b-878e-931a6c667700"},"operations":[],"base":"12a89269b300c3fb6c8a88d113ba9881d547343d","head":"12a89269b","path":".lf/scratch/concept-review.html","build_id":"2b039b3f4cb9369c","controls":[{"kind":"choice","id":"f1","label":"One overview behind --scope and --workspace","reference":"`.lf/scratch/concept-review.html` § One overview behind --scope and --workspace: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Tasks on another Machine open as local tabs; delete the SSH fan-out","reference":"`.lf/scratch/concept-review.html` § Tasks on another Machine open as local tabs; delete the SSH fan-out: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Tab state word comes from WorkExecutionStatus","reference":"`.lf/scratch/concept-review.html` § Tab state word comes from WorkExecutionStatus: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"No (session, window) cache in HostNames::Rex","reference":"`.lf/scratch/concept-review.html` § No (session, window) cache in HostNames::Rex: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"One rex api call helper","reference":"`.lf/scratch/concept-review.html` § One rex api call helper: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Retire --workspace in favor of --scope","reference":"`.lf/scratch/concept-review.html` § Retire --workspace in favor of --scope: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Create each tab with the name its Session will publish","reference":"`.lf/scratch/concept-review.html` § Create each tab with the name its Session will publish: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"Overview flags","reference":"`.lf/scratch/concept-review.html` § Overview flags: ","options":[{"value":"a","label":"a. The same as --scope: repository tab, Wave tabs, wave-less Tasks (in the plan now)","reply":"a"},{"value":"b","label":"b. Unchanged: every started leaf Task; --scope is a separate command","reply":"b"},{"value":"c","label":"c. Nothing: remove --workspace now and keep only --scope","reply":"c"}]},{"kind":"choice","id":"q2","label":"Tasks on another Machine","reference":"`.lf/scratch/concept-review.html` § Tasks on another Machine: ","options":[{"value":"a","label":"a. Four more tabs here, attached through the server (in the plan now)","reply":"a"},{"value":"b","label":"b. Four text lines naming the Machine and the command to open each","reply":"b"},{"value":"c","label":"c. A second Rex session on the always-on Machine, as --workspace does today","reply":"c"}]},{"kind":"choice","id":"q3","label":"Tab state words","reference":"`.lf/scratch/concept-review.html` § Tab state words: ","options":[{"value":"a","label":"a. Stopped · Implement, matching its Work row (in the plan now)","reply":"a"},{"value":"b","label":"b. Paused · Implement, a finer word than the Work row shows","reply":"b"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/dce167-add-hostnames-rex","work":{"kind":"task","issue":"dce167"},"steer":{"kind":"work","work_id":"dce1672c-7d6d-827b-878e-931a6c667700"},"operations":[],"base":"12a89269b300c3fb6c8a88d113ba9881d547343d","head":"e731c089b","path":".lf/scratch/concept-review.html","build_id":"cb2a5afbe2b8e72d","controls":[{"kind":"choice","id":"f1","label":"1. --scope repeats an address lf open already had","reference":"`.lf/scratch/concept-review.html` § 1. --scope repeats an address lf open already had: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The preview shows tabs the host will refuse","reference":"`.lf/scratch/concept-review.html` § 2. The preview shows tabs the host will refuse: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The container name travels inside a sentence","reference":"`.lf/scratch/concept-review.html` § 3. The container name travels inside a sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Two answers to which Rex session holds this block","reference":"`.lf/scratch/concept-review.html` § 4. Two answers to which Rex session holds this block: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. A Task tab is born with its ID out of sight","reference":"`.lf/scratch/concept-review.html` § 5. A Task tab is born with its ID out of sight: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":38,"min_revision":38}}</script>
 <script>
 (function () {
   "use strict";

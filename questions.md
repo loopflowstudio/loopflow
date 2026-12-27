@@ -15,3 +15,5 @@
 
 9. Share Machine state’s primary step name internally and omit the conversation inventory when projecting tab status. RunStatus.current_step_id carries an opaque ID. The feature fixture starts at explore and its person checkpoint displays Waiting.
 10. The CLI tests are modules in the integration target. Preserve --link as an overview fallback for one repository or Wave, use one link per repository for all, and show the container in the preview route.
+
+11. Keep host-independent previews for automatic routing from a plain terminal and keep link generation independent of native host availability. Reject explicitly unsupported preview hosts as planned.

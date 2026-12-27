@@ -12,3 +12,5 @@
 4. **`level == scope &&` dropped from `workList`'s binding getter (concept review):**
    Assumed redundant once the deck holds a level: `agentsLevel` is `nil`, the current scope, or a just-ended scope whose page is popping. Not verifiable on this host; CI's iOS captures are the check, and restoring the one condition is the fallback.
 
+
+5. Collapse clears the single expanded level. AgentsGrid only sends false by toggling the expanded heading.

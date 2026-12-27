@@ -94,10 +94,12 @@ Pass 1 built in 7356a3777. Five isolated deck tests passed on Swift 6.1.2 with t
 
 ## Deferred findings
 
-Plan review (concept-review, before code). Nothing here blocks Pass 1.
+Built review (concept-review of 7356a3777): the outcome holds; no `## Review targets` were raised. For `ship-review`:
 
-- **Flow mismatch (process, not code).** The Run is on `code`; `AGENTS.md` puts Swift UI changes on `mobile` with Simulator renders inspected before publishing. The change is state-only and this Machine cannot build Swift 6.2, so the `work-agents-*` and `work-agents-jump-*` captures from CI's `scripts/test_ios.py` are the only renders available. `ship-review` decides whether those captures satisfy the rule or the Task moves to `mobile` on a capable host.
+- **Unverified on this Machine.** Nothing compiled here (Swift 6.1.2 vs the 6.2 package). The package tests and the `scripts/test_ios.py` selection above are CI's, including the new `work-agents-back` capture.
+- **Flow mismatch (process, not code).** The Run is on `code`; `AGENTS.md` puts Swift UI changes on `mobile` with Simulator renders inspected before publishing. The change is state-only, so CI's `work-agents-*` and `work-agents-jump-*` captures are the only renders available. `ship-review` decides whether those satisfy the rule or the Task moves to `mobile` on a capable host.
+- **`setAgentsExpanded(false, at:)` guards an unreachable case.** `AgentsGrid` writes only through `expanded.toggle()`, so `false` only arrives from the level that reads `true`. Collapse could be plain `agentsLevel = nil`, dropping the last assertion of `onlyOneLevelShowsAgentsEvenWhenAnEndedScopeFallsBackToRoot`. `compress` can take it.
+- **Behavior change, consistent with the docs:** a Work-list link to the level already open (`openDeepLink` → `prepareWorkList(scope: id)`) no longer folds Agents there. The docs fold on changing levels.
 - **If dropping `level == scope &&` shows a visible regression in CI captures** (an ended scope's tiles lingering beyond its pop), restore that one condition in `workList`; the deck API does not change.
-- **The scope setter still calls the deck** (`foldAgents(outside:)`). Removing the event entirely would need the deck to own scope, or "Back remembers expansion" to become the documented behavior. Neither is asked for; noted as the remaining coupling.
-- **Note (speculative):** a caller that expands root while a scope is on top (`jumpToAgents()` without `scope = nil`) leaves root unfolded underneath and on Back. Only `showAgents()` calls it in production and it always sets scope; tests call it at root.
-
+- **The scope setter still calls the deck** (`foldAgents(outside:)`). Removing the event entirely would need the deck to own scope, or "Back remembers expansion" to become the documented behavior. Neither is asked for.
+- **Notes (speculative):** `jumpToAgents()` without `scope = nil` opens root under a scoped page (only `showAgents()` calls it, and it sets scope). An ended scope that is later un-ended, with scope untouched in between, returns with the deck's last fold; `savedScope` keeps the ended id today.

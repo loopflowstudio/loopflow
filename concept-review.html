@@ -1144,116 +1144,123 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: where Agents is unfolded on Loopflow Mobile</h1>
 
-<p>Area: the Agents fold on iPhone's Work list — <code>MobilePanelDeck</code>, <code>MobileDeckView.scope</code>, and the <code>AgentsGrid</code> heading — for one phone paired to one Machine, stepping between <strong>All repositories</strong>, a repository, and an open Work. This is a plan review: <code>HEAD</code> is the base commit and no code exists yet. <code>plan.md</code> has no <code>## Review targets</code>, so none are scored.</p>
+<p>Area: the Agents fold on iPhone's Work list — <code>MobilePanelDeck</code>, <code>MobileDeckView.scope</code>, and the <code>AgentsGrid</code> heading — for one phone paired to one Machine, stepping between <strong>All repositories</strong>, a repository, and an open Work. This is the built review of <code>7356a3777</code>. <code>plan.md</code> has no <code>## Review targets</code>, so none are scored.</p>
 
-<p><strong>Verdict:</strong> the plan's central move is right and proceeds. Two leftovers from the Bool were tightened directly in <code>plan.md</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the docs say: Agents is unfolded at one level or nowhere, and the deck is the only thing that knows which. Nothing found meets the bar for another implement pass. Nothing here has compiled on this Machine (Swift 6.1.2 against a 6.2 package); the package tests and the iOS Simulator captures are CI's.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain (docs/surfaces.md, docs/view-ontology.md)</th><th>Code at HEAD</th><th>Plan after this review</th></tr></thead>
+<thead><tr><th>Domain (<code>docs/surfaces.md</code>, <code>docs/view-ontology.md</code>)</th><th>Code at HEAD</th></tr></thead>
 <tbody>
-<tr><td>Agents is unfolded at <em>one place</em>, or nowhere.</td><td><strong>Mismatch.</strong> <code>agentsExpanded: Bool</code> says "unfolded" and leaves "where" to be multiplied in at the read: <code>level == scope &amp;&amp; deck.agentsExpanded</code>.</td><td><strong>Matches.</strong> One private <code>agentsLevel: WorkId??</code>; the read is <code>deck.agentsExpanded(at: level)</code> and nothing else.</td></tr>
-<tr><td>Changing levels folds it.</td><td>Matches, by an unconditional reset in the <code>scope</code> setter — which also fires when the level did not change.</td><td>Matches. <code>foldAgents(outside:)</code> folds only when the level really changed.</td></tr>
-<tr><td>Opening Work folds it.</td><td>Matches by accident: <code>open()</code> assigns <code>scope</code>, and the setter resets.</td><td>Matches on purpose: <code>select(_:)</code> folds.</td></tr>
-<tr><td>The switcher opens it at the root.</td><td>Matches only if <code>prepareWorkList(scope: nil)</code> runs before <code>jumpToAgents</code>.</td><td>Matches in either order.</td></tr>
-<tr><td>Starts folded at every level.</td><td><strong>Mismatch.</strong> Unfold inside a repository, the repository ends on the Machine, <code>scope</code> falls back to root without the setter: <code>nil == nil &amp;&amp; true</code>, so the root arrives unfolded.</td><td>Matches. The level still names the ended scope, so the root reads folded with no event.</td></tr>
+<tr><td>Agents is unfolded at <em>one place</em>, or nowhere.</td><td><strong>Matches.</strong> One private <code>agentsLevel: WorkId??</code>. Every read is <code>deck.agentsExpanded(at:)</code>; no caller multiplies in a second condition.</td></tr>
+<tr><td>"Changing levels … folds it again."</td><td><strong>Matches.</strong> The <code>scope</code> setter calls <code>foldAgents(outside: newValue)</code>. Root → repository → Back leaves root folded (<code>testBackToRootKeepsAgentsFolded</code>). Setting the scope to the level already open is not a change and no longer folds.</td></tr>
+<tr><td>"… or opening Work folds it again."</td><td><strong>Matches.</strong> <code>select(_:)</code> clears the level itself, so it holds when the Work's enclosing scope equals the current one.</td></tr>
+<tr><td>"The switcher opens it at the root."</td><td><strong>Matches, in either order.</strong> <code>jumpToAgents</code> sets root; <code>foldAgents(outside: nil)</code> leaves root alone. <code>showAgents()</code> no longer depends on which runs first.</td></tr>
+<tr><td>A level that disappears takes its fold with it.</td><td><strong>Matches (the one behavior fix).</strong> When a scoped Work ends, <code>scope</code> reads as root without its setter running; the deck still names the ended level, so root reads folded.</td></tr>
+<tr><td>The current level belongs to the Work list.</td><td><strong>Remaining seam.</strong> Scope lives in the view (<code>@AppStorage("scope")</code> checked against the live tree); the fold lives in the deck. The setter is the one place the two meet. Deliberate — see finding 3.</td></tr>
 </tbody>
 </table>
 
-<p>Desktop's <code>WorkWindowState.agentsExpanded</code> is a different concept (a sticky per-window drawer preference) and correctly stays a Bool.</p>
+<h2>Biggest mismatch, and where it went</h2>
 
-<h2>Biggest mismatch and recommendation</h2>
-
-<p>The Bool stores half a fact. The level is the other half, and once the deck holds it, every extra condition beside the query is the old split coming back. The original plan kept two: <code>level == scope &amp;&amp;</code> in the binding and a <code>public private(set)</code> double optional that tests would compare against <code>.some(nil)</code>. Both are now removed in <code>plan.md</code>.</p>
+<p>Before, the deck held "unfolded: yes/no" and the view supplied "where" at each read, so the answer depended on call order and on a setter that fired even when nothing changed. Now the deck holds "where", and the view asks.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>HEAD: the setter resets, the getter re-derives "where".</p>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:48-61</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    private var scope: WorkId? {</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        get {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>            guard !savedScope.isEmpty else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>            let id = WorkId(savedScope)</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>            guard !feed.loaded || feed.tree?.rows[id]?.ended == false else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            return id</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        nonmutating set {</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            feed.search = &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            deck.agentsExpanded = false</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            awaitingScope = false</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            savedScope = newValue?.rawValue ?? &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:218-225</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    private func workList(_ level: WorkId?) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>                     scope: level, active: deck.task?.id,</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>                     agentsExpanded: Binding(get: { level == scope &amp;&amp; deck.agentsExpanded },</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                                             set: { deck.agentsExpanded = $0 }),</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>                     agentsJump: level == nil ? deck.agentsJump : 0,</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>                     stepIn: { scope = $0 })</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobilePanelDeck.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobilePanelDeck.swift</span><span class="lf-codeblock-range">:37-41</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    public func jumpToAgents(replacingWorkNavigation: Bool = false) {</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        agentsExpanded = true</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        agentsJump += 1</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        if replacingWorkNavigation { workNavigationRevision = agentsJump }</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:218-225 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="218"><td class="lf-ln lf-ln-single">218</td><td>    private func workList(_ level: WorkId?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-old-line="219"><td class="lf-ln lf-ln-single">219</td><td>        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,</td></tr>
+<tr class="lf-code-row" data-old-line="220"><td class="lf-ln lf-ln-single">220</td><td>                     scope: level, active: deck.task?.id,</td></tr>
+<tr class="lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-single">221</td><td>                     agentsExpanded: Binding(get: { level == scope &amp;&amp; deck.agentsExpanded },</td></tr>
+<tr class="lf-code-row" data-old-line="222"><td class="lf-ln lf-ln-single">222</td><td>                                             set: { deck.agentsExpanded = $0 }),</td></tr>
+<tr class="lf-code-row" data-old-line="223"><td class="lf-ln lf-ln-single">223</td><td>                     agentsJump: level == nil ? deck.agentsJump : 0,</td></tr>
+<tr class="lf-code-row" data-old-line="224"><td class="lf-ln lf-ln-single">224</td><td>                     stepIn: { scope = $0 })</td></tr>
+<tr class="lf-code-row" data-old-line="225"><td class="lf-ln lf-ln-single">225</td><td>    }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><em>Proposed (not yet written):</em></p>
-<pre><code>// MobilePanelDeck
-private var agentsLevel: WorkId??
-
-public func agentsExpanded(at level: WorkId?) -&gt; Bool {
-    agentsLevel == .some(level)
-}
-public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {
-    if expanded { agentsLevel = .some(level) }
-    else if agentsLevel == .some(level) { agentsLevel = nil }
-}
-public func foldAgents(outside scope: WorkId?) {
-    if agentsLevel != .some(scope) { agentsLevel = nil }
-}
-// jumpToAgents: agentsLevel = .some(nil)
-// select:       agentsLevel = nil
-
-// MobileDeckView.scope setter
-deck.foldAgents(outside: newValue)
-
-// MobileDeckView.workList
-agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
-                        set: { deck.setAgentsExpanded($0, at: level) }),
-
-// ⌘O
-if deck.resting == .list &amp;&amp; deck.homePage == .work &amp;&amp; deck.agentsExpanded(at: nil) {</code></pre>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:218-225</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    private func workList(_ level: WorkId?) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress, open: open,</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>                     scope: level, active: deck.task?.id,</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>                     agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                                             set: { deck.setAgentsExpanded($0, at: level) }),</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>                     agentsJump: level == nil ? deck.agentsJump : 0,</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>                     stepIn: { scope = $0 })</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    }</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>One real walk, root to report: tap <strong>Agents</strong> at All repositories (<code>.some(nil)</code>) → step into <code>loopflow</code> (setter: level changed, <code>nil</code>) → tap <strong>Agents</strong> there (<code>.some(loopflow)</code>) → Back (setter: <code>nil</code>, root folded as documented) → open a Work from Chat's switcher: <code>scope = nil</code> and <code>jumpToAgents</code> in either order both end at <code>.some(nil)</code>, and <code>TaskListView</code> draws tiles because <code>agentsExpanded(at: nil)</code> is true.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobilePanelDeck.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobilePanelDeck.swift</span><span class="lf-codeblock-range"></span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -8,7 +8,8 @@ import Loopflow</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>public final class MobilePanelDeck {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="9"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign"> </td><td>    public enum HomePage { case waiting, work }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td>    public var homePage = HomePage.waiting</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public var agentsExpanded = false</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>    // The outer nil folds every level. The inner nil identifies the root.</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>    private var agentsLevel: WorkId??</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Three states, one field: folded everywhere, open at root, open at one scope.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="12" data-line="13"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>    public private(set) var agentsJump = 0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="14"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>    public private(set) var workNavigationRevision = 0</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="15"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -34,13 +35,30 @@ public final class MobilePanelDeck {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="35"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="36"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>    public init() {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="37"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>    public func agentsExpanded(at level: WorkId?) -&gt; Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        agentsLevel == .some(level)</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>    public func setAgentsExpanded(_ expanded: Bool, at level: WorkId?) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>        if expanded {</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>            agentsLevel = .some(level)</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>        } else if agentsExpanded(at: level) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Finding 1: this branch only matters if a level that reads folded is told to fold. No heading can do that.</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>            agentsLevel = nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>    public func foldAgents(outside scope: WorkId?) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>        if !agentsExpanded(at: scope) { agentsLevel = nil }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The scope setter's only call into the deck. A no-op when the new scope is the level already open, which is what makes the switcher order-free.</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="37" data-line="54"><td class="lf-ln lf-ln-old">37</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>    public func jumpToAgents(replacingWorkNavigation: Bool = false) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        agentsExpanded = true</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>        agentsLevel = .some(nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="39" data-line="56"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>        agentsJump += 1</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="57"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>        if replacingWorkNavigation { workNavigationRevision = agentsJump }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="58"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="59"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="43" data-line="60"><td class="lf-ln lf-ln-old">43</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>    public func select(_ task: MobileTask) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>        agentsLevel = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="62"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>        homePage = .work</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="63"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign"> </td><td>        self.task = task</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="64"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>        rest(on: task.primarySession == nil ? .companion : .chat)</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 
+<p>All below the bar for another pass; each is recorded under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Make agentsLevel private; read only through agentsExpanded(at:)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. setAgentsExpanded(false, at:) guards a case no caller can reach</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to plan.md.</em> <code>public private(set) var agentsLevel: WorkId??</code> exported the double optional so tests could assert <code>== .some(nil)</code>. The query already says the same thing, and a private field keeps Swift's <code>WorkId?</code> → <code>WorkId??</code> promotion inside four lines of the deck. Reversible.</p>
+<p><em>This work, a few lines.</em> <code>AgentsGrid</code> only writes through <code>expanded.toggle()</code>, so <code>false</code> only ever arrives from the level that reads <code>true</code>. The <code>else if agentsExpanded(at: level)</code> is a guarded precondition, pinned by one assertion in <code>onlyOneLevelShowsAgentsEvenWhenAnEndedScopeFallsBackToRoot</code>. Collapsing could be plain <code>agentsLevel = nil</code>. Harmless as written; a <code>compress</code> pass can take it with that assertion.</p>
 </div>
-  <div data-choice="f1" data-label="1. Make agentsLevel private; read only through agentsExpanded(at:)">
+  <div data-choice="f1" data-label="1. setAgentsExpanded(false, at:) guards a case no caller can reach">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1263,13 +1270,13 @@ if deck.resting == .list &amp;&amp; deck.homePage == .work &amp;&amp; deck.agent
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Drop `level == scope &amp;&amp;` from the binding and `scope == nil &amp;&amp;` from ⌘O</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A link to the Work list at the level already open leaves Agents unfolded</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work — applied to plan.md.</em> With the setter hook in place, <code>agentsLevel</code> is only ever <code>nil</code>, the current scope, or a scope that just ended. In the third case the ended scope's page keeps its tiles for the length of its pop instead of folding mid-pop. What someone sees otherwise is identical. Not verifiable on this Machine (Swift 6.1.2); CI's <code>work-agents-*</code> captures are the check, and restoring the one condition is the fallback. Reversible.</p>
+<p><em>Behavior change, consistent with the docs.</em> <code>openDeepLink</code> → <code>prepareWorkList(scope: id)</code> used to fold unconditionally. With Agents open at repository X, opening a link to X's list now shows it still open. The docs fold on <em>changing</em> levels; this isn't one. Someone on the phone sees the list exactly as they left it.</p>
 </div>
-  <div data-choice="f2" data-label="2. Drop `level == scope &amp;&amp;` from the binding and `scope == nil &amp;&amp;` from ⌘O">
+  <div data-choice="f2" data-label="2. A link to the Work list at the level already open leaves Agents unfolded">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1279,13 +1286,13 @@ if deck.resting == .list &amp;&amp; deck.homePage == .work &amp;&amp; deck.agent
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The scope setter still tells the deck about level changes</span>
+    <span class="lf-decision-title">3. The scope setter still tells the deck</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, not recommended.</em> <code>foldAgents(outside:)</code> is the one remaining event. Removing it means either the deck owns scope (moves <code>@AppStorage("scope")</code> and the ended-Work fallback into <code>LoopflowMobile</code>; roughly a day plus Simulator passes) or Back remembers expansion (a docs change in two files). The task asked for order-independence, and the hook is now idempotent, so it already has it.</p>
+<p><em>Separate outcome, if ever.</em> Removing the event entirely means the deck owns scope, or Back is documented to remember expansion. Neither is asked for. Carried from the plan review unchanged.</p>
 </div>
-  <div data-choice="f3" data-label="3. The scope setter still tells the deck about level changes">
+  <div data-choice="f3" data-label="3. The scope setter still tells the deck">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1293,32 +1300,20 @@ if deck.resting == .list &amp;&amp; deck.homePage == .work &amp;&amp; deck.agent
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The Run is on `code`; AGENTS.md puts Swift UI changes on `mobile`</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Process, carried to ship-review.</em> The change is state-only with no visual edits, and this Machine cannot build Swift 6.2, so a <code>mobile</code> Run here could not render anything either. CI's iOS suite produces the relevant captures. Recorded under <code>## Deferred findings</code> for <code>ship-review</code> to rule on.</p>
-</div>
-  <div data-choice="f4" data-label="4. The Run is on `code`; AGENTS.md puts Swift UI changes on `mobile`">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h2>Notes (speculative)</h2>
+<h3>Notes (speculative, no real case found)</h3>
 <ul>
-<li>Calling <code>jumpToAgents()</code> while a scope is on top, without <code>scope = nil</code>, would leave the root unfolded underneath and on Back. Only <code>showAgents()</code> calls it in production and always sets scope; tests call it at the root.</li>
-<li>The collapse guard in <code>setAgentsExpanded(false, at:)</code> is unreachable from the UI (<code>AgentsGrid</code> only toggles the visible heading), but it is the meaning of the binding rather than a defensive check, so it stays with one unit test.</li>
+<li><strong>An ended scope that comes back.</strong> <code>savedScope</code> keeps the ended id. If that Work were un-ended while nothing else touched scope, the list would return to it with whatever fold the deck last held — including root open underneath, where <code>⌘O</code> would then go to Chat instead of jumping. Needs a Work to end and reopen with the list untouched in between.</li>
+<li><strong><code>jumpToAgents()</code> without <code>scope = nil</code></strong> opens root under a scoped page. Only <code>showAgents()</code> calls it in production and always sets scope.</li>
+<li><strong><code>level == scope &amp;&amp;</code> dropped from the binding.</strong> An ended scope's page keeps its tiles for the length of its pop. CI's captures are the check; restoring the one condition is the fallback.</li>
 </ul>
 
-<h2>Open questions</h2>
-<p>None that cannot be undone. All state here is in-memory; no schema, preference key, or wire shape changes.</p>
+<h2>Not checkable here</h2>
+<ul>
+<li><code>scripts/test_desktop.sh --filter MobilePanelDeckTests</code> and the <code>scripts/test_ios.py</code> selection in <code>plan.md</code> need Xcode 26.2.</li>
+<li>The Run is on <code>code</code>; <code>AGENTS.md</code> wants Swift UI changes on <code>mobile</code> with renders inspected. The change is state-only; <code>ship-review</code> decides whether CI's <code>work-agents-*</code> captures satisfy that.</li>
+</ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/4dd6e6-derive-mobile-agents","work":{"kind":"task","issue":"4dd6e6"},"steer":{"kind":"work","work_id":"4dd6e6fa-1555-8734-8dd8-792a6c667700"},"operations":[],"images":[],"base":"5c8c11d0bfe1f4185b1d101857bbcfbe39c4360e","head":"5c8c11d0b","path":".lf/scratch/concept-review.html","build_id":"7a6a2e87f8cf02df","controls":[{"kind":"choice","id":"f1","label":"1. Make agentsLevel private; read only through agentsExpanded(at:)","reference":"`.lf/scratch/concept-review.html` § 1. Make agentsLevel private; read only through agentsExpanded(at:): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Drop `level == scope &&` from the binding and `scope == nil &&` from ⌘O","reference":"`.lf/scratch/concept-review.html` § 2. Drop `level == scope &&` from the binding and `scope == nil &&` from ⌘O: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The scope setter still tells the deck about level changes","reference":"`.lf/scratch/concept-review.html` § 3. The scope setter still tells the deck about level changes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The Run is on `code`; AGENTS.md puts Swift UI changes on `mobile`","reference":"`.lf/scratch/concept-review.html` § 4. The Run is on `code`; AGENTS.md puts Swift UI changes on `mobile`: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":45,"min_revision":45}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/4dd6e6-derive-mobile-agents","work":{"kind":"task","issue":"4dd6e6"},"steer":{"kind":"work","work_id":"4dd6e6fa-1555-8734-8dd8-792a6c667700"},"operations":[],"images":[],"base":"5c8c11d0bfe1f4185b1d101857bbcfbe39c4360e","head":"7356a3777","path":".lf/scratch/concept-review.html","build_id":"5de520102198df15","controls":[{"kind":"choice","id":"f1","label":"1. setAgentsExpanded(false, at:) guards a case no caller can reach","reference":"`.lf/scratch/concept-review.html` § 1. setAgentsExpanded(false, at:) guards a case no caller can reach: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A link to the Work list at the level already open leaves Agents unfolded","reference":"`.lf/scratch/concept-review.html` § 2. A link to the Work list at the level already open leaves Agents unfolded: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. The scope setter still tells the deck","reference":"`.lf/scratch/concept-review.html` § 3. The scope setter still tells the deck: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":45,"min_revision":45}}</script>
 <script>
 (function () {
   "use strict";

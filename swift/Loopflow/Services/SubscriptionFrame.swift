@@ -13,11 +13,7 @@ public struct SubscriptionFrame<Body: Decodable>: Decodable {
     public init(_ update: ServerSubscriptionUpdate) throws {
         switch update {
         case .reading(let output):
-            do { self = try output.json.decode(Self.self) }
-            catch let error as DecodingError {
-                guard let reason = output.unreadable else { throw error }
-                throw RegistryQueryError(reason)
-            }
+            self = try output.decode(Self.self)
         case .unavailable(let reason):
             answers = nil
             unavailable = reason

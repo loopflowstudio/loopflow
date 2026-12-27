@@ -10,8 +10,10 @@ struct RegistryQueryTests {
             {"answers":\(UInt64.max),"unavailable":null,"body":"confirmed","read_at":null}
             """)))
         #expect(frame.answers == UInt64.max)
-        #expect(throws: DecodingError.self) {
+        #expect {
             try SubscriptionFrame<String>(.reading(ReadOutput(#"{"answers":-1,"unavailable":null,"body":"bad","read_at":null}"#)))
+        } throws: { error in
+            error is RegistryQueryError && error.localizedDescription.hasPrefix("lf query JSON did not decode:")
         }
     }
 
@@ -24,7 +26,7 @@ struct RegistryQueryTests {
         output.yield(.unavailable("Lost connection"))
         output.yield(.reading(ReadOutput(invalid, unreadable: "Cannot read build B")))
         var frames = watch.frames(String.self).updates.makeAsyncIterator()
-        await #expect { try await frames.next() } throws: { $0.localizedDescription == "Cannot read build A" }
+        await #expect { try await frames.next() } throws: { $0.localizedDescription == "Cannot read build A (missing answers at root)" }
         #expect(cancelled.withLock { $0 })
         #expect(try await frames.next() == nil)
     }

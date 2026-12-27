@@ -173,7 +173,7 @@ struct ServerClientTests {
         await #expect { try await frames.next() } throws: { error in
             switch reason {
             case "incompatible": (error as? ServerError)?.code == .incompatible
-            case "bad DTO": error.localizedDescription == link.unreadable
+            case "bad DTO": error.localizedDescription == "\(link.unreadable) (unexpected value at body)"
             default: error.localizedDescription == ServerLink.closed
             }
         }

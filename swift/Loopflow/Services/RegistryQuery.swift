@@ -334,8 +334,8 @@ private extension DecodingError {
 
 /// The output of one read and, for a server response, the build that supplied it.
 public struct ReadOutput: Sendable {
-    let json: RawJSON
-    let unreadable: String?
+    private let json: RawJSON
+    private let unreadable: String?
     public var bytes: Data { json.bytes }
     public var text: String { String(decoding: bytes, as: UTF8.self) }
 

@@ -726,6 +726,7 @@ final class ServerSubscription: @unchecked Sendable {
 
     /// From the link's reader: one complete reading.
     func receive(_ frame: RawJSON, resume: String, from link: ServerLink) {
+        let output = ReadOutput(frame, unreadable: link.unreadable)
         do {
             let delivered = try lock.withLock {
                 guard !stopped, self.link === link else { return true }
@@ -736,20 +737,21 @@ final class ServerSubscription: @unchecked Sendable {
                     } else { work.sqlUnavailable() }
                     if initialReceipt { work.requestFinished(); initialReceipt = false }
                 }
-                guard try deliver(.reading(ReadOutput(frame, unreadable: link.unreadable))) else { return false }
+                guard try deliver(.reading(output)) else { return false }
                 resumeToken = resume
                 baselineTimer?.cancel()
                 baselineTimer = nil
                 retryDelay = .milliseconds(100)
                 unavailability = nil
-                if let pending, try frame.fields()["answers"]?.decode(UInt64?.self) == pending {
-                    self.pending = nil
+                if let pending {
+                    struct Answers: Decodable { let answers: UInt64? }
+                    if try output.decode(Answers.self).answers == pending {
+                        self.pending = nil
+                    }
                 }
                 return true
             }
             if !delivered { finish(throwing: RegistryQueryError("Server subscription fell behind; reconnect for current Work"), from: link) }
-        } catch is DecodingError {
-            finish(throwing: RegistryQueryError(link.unreadable), from: link)
         } catch { finish(throwing: error, from: link) }
     }
 

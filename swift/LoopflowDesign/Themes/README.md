@@ -4,9 +4,11 @@
 on alabaster) and **Loopflow Dark** (charcoal with rose headings) directly.
 For the other 11 pairs, edit the specs in `scripts/theme_catalogue.py`.
 
-Regenerate the themes and prototype table after edits. When Loopflow Light
-changes, the first command also updates the website colors. Run the second
-to embed them in the portable architecture guide.
+The first command regenerates the themes, prototype table, and both CSS
+files. Review pages use Loopflow Light and Dark
+(`rust/loopflow-definitions/src/builtins/page/theme.css`). The website uses
+Loopflow Light (`website/static/theme.css`). Run the second command to embed
+the website colors in the portable architecture guide.
 
 ```bash
 uv run python scripts/theme_catalogue.py

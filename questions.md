@@ -15,3 +15,5 @@ Assumptions taken headless; each is reversible.
 11. **`PortfolioScope` renamed `PortfolioRecords`** so a window has one thing called scope; the saved key stays `portfolioScope`.
 
 Unverified until built & screenshotted: `ScopeHeader` layout with long repository names and disambiguators at Compact (244 pt); back link truncation inside the ~131 pt remaining beside the sidebar toggle when traffic-light clearance is 69 pt.
+
+12. **Recent Visits and scope.** Kept the existing one-entry-per-Place list in ⌃Tab. Choosing it restores the most recent visit's scope, target, focus and viewport. ⌘K uses normal navigation even for the same recent result. Machine, Attended and text filters stay active when clicking a status chip, so counts reflect them too.

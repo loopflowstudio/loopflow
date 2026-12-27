@@ -155,13 +155,7 @@ Delete in the same branch (never maintain alongside the new path):
 
 Built in 4 end-to-end passes on one branch (if the store split pushes the diff past ~1,500 lines after Pass 2, publish Pass 1 alone and stack Passes 2–4 as a follow-up Task):
 
-### Pass 1 — Scope in one window (keystone; proves layout, projection, and chroma)
-- Add `ScopeHeader` to `swift/LoopflowDesign/Controls/` + `DesignCatalogView` entry; keep `DesignDisciplineTests` and `DesignRatchetTests` green.
-- Add `PortfolioQuery.root`, `WorkTreeProjection` scope helpers (`isWave`, `scopeParent`, `enclosingScope`, `resolvedScope`, `scope(_:contains:)`, `scopeChoices`, `activity(in:)`, `branchPath(to:inside:)`, `windowTitle(for:)`), and bump memo LRU to `8`. Rename `PortfolioScope` → `PortfolioRecords` (persisted key unchanged) and `observeWorkTreeScope` → `observeWorkTree`.
-- Add `scope: WorkId?` to `WorkVisit` (a changed scope is a new visit in `WorkVisitLog.record`), `setScope(_:)` and common-ancestor widen-on-navigate on today's single `WorkStore`, and `scope` read through `resolvedScope`. Back/Forward restore scope with no extra code beyond `restore(_:)`.
-- Wire `ScopeHeader` (with `.frameAnchor(.sidebarFirstControl)`, the scope Work's `StatusDot` and selected state, `Open “<scope>”` first in its menu), `WorkSidebarHeader` quiet back link, scoped `WorkSidebarView` chips/rows/footer, `WorkTopBarView` crumb trimming, and scoped `WorkOutlinerView`.
-- Add `WorkScopeTests`, extend `WindowFrameInvariantTests` + `ChromaBudgetTests` + `OffscreenSnapshotHarnessTests` for All / Repository / Wave scopes.
-- **Verify:** `scripts/test_desktop.sh --filter 'WorkScopeTests|WindowFrameInvariantTests|ChromaBudgetTests|DesignDisciplineTests|DesignRatchetTests' < /dev/null`
+Pass 1 built in `3ded35373` — scoped sidebar, Portfolio, window title and history. Focused Swift checks passed and six dark sidebar previews inspected at both densities. Preserve `WorkStore.revisit` as window-local and move `showAllRecords` through All-window routing in Pass 3. Swift 6.2.3 crashed on a direct method reference in the picker Binding, so keep the explicit setter closure.
 
 ### Pass 2 — Split `WorkWindow` out of `WorkStore` (pure structural refactor)
 - Keep in `WorkStore` what is app-wide (transport, cache, projection, observation, `includeEnded` aggregation, attendance, checkpoint replies, run reads, preferences file, `shellTabs`, notifications); its failures go to the caller's `NoticeCenter`, and `CheckpointReply` keeps the one it was submitted with.

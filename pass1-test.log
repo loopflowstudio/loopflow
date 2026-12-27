@@ -1,0 +1,745 @@
+   Compiling serde_core v1.0.229
+   Compiling hashbrown v0.17.1
+   Compiling tokio v1.50.0
+   Compiling serde v1.0.229
+   Compiling hashlink v0.12.0
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.151
+   Compiling rusqlite v0.40.2
+   Compiling tokio-util v0.7.19
+   Compiling deranged v0.5.8
+   Compiling time v0.3.55
+   Compiling h2 v0.4.13
+   Compiling schemars v1.2.2
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-storage)
+   Compiling hyper v1.8.1
+   Compiling num-traits v0.2.19
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-model)
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.20
+   Compiling tokio-rustls v0.26.4
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-definitions)
+   Compiling serde_yaml_ng v0.10.0
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-execution)
+   Compiling tracing-subscriber v0.3.23
+   Compiling reqwest v0.13.5
+   Compiling chrono v0.4.45
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-harness)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow-terminal)
+   Compiling serde_urlencoded v0.7.1
+   Compiling secrecy v0.8.0
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 44s
+Fetching https://github.com/sparkle-project/Sparkle from cache
+Fetching https://github.com/nalexn/ViewInspector.git from cache
+warning: 'sparkle': no connectivity, using previously cached repository state
+Fetched https://github.com/nalexn/ViewInspector.git from cache (0.05s)
+Fetched https://github.com/sparkle-project/Sparkle from cache (0.16s)
+Computing version for https://github.com/sparkle-project/Sparkle
+Computed https://github.com/sparkle-project/Sparkle at 2.10.1 (0.81s)
+Computing version for https://github.com/nalexn/ViewInspector.git
+Computed https://github.com/nalexn/ViewInspector.git at 0.10.5 (0.47s)
+Creating working copy for https://github.com/sparkle-project/Sparkle
+Working copy of https://github.com/sparkle-project/Sparkle resolved at 2.10.1
+Creating working copy for https://github.com/nalexn/ViewInspector.git
+Working copy of https://github.com/nalexn/ViewInspector.git resolved at 0.10.5
+Fetching binary artifact https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip from cache
+Fetching binary artifact https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache
+Fetched https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache (1.50s)
+Fetched https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip from cache (2.12s)
+Building for debugging...
+[0/22] /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowSwiftPackageTests.derived/runner.swift
+[1/22] Write sources
+[1/22] Copying libghostty.a
+[1/22] Write LoopflowMac-entitlement.plist
+[1/22] Write sources
+[1/22] Copying design_ratchet_baseline.json
+[1/22] Write sources
+[11/22] Copying ThirdPartyNotices
+[11/22] Copying Fonts
+[13/22] Copying Themes
+[14/22] Copying GhosttyResources
+[15/22] Copying Sparkle.framework
+[16/22] Write swift-version--58304C5D6DBC2206.txt
+[18/192] Compiling ViewInspector Alert.swift
+[19/192] Compiling ViewInspector AngularGradient.swift
+[20/192] Compiling ViewInspector AnyView.swift
+[21/192] Compiling ViewInspector AsyncImage.swift
+[22/192] Compiling ViewInspector Button.swift
+[23/192] Compiling ViewInspector Canvas.swift
+[24/195] Compiling ViewInspector AccessibilityTraitsModifiers.swift
+[25/195] Compiling ViewInspector AnimationModifiers.swift
+[26/195] Compiling ViewInspector ConfigurationModifiers.swift
+[27/195] Emitting module LoopflowDesign
+[28/195] Compiling ViewInspector ContentUnavailableView.swift
+[29/195] Compiling ViewInspector ControlGroup.swift
+[30/195] Compiling ViewInspector CustomView.swift
+[31/195] Compiling ViewInspector CustomStyleModifiers.swift
+[32/195] Compiling ViewInspector EnvironmentModifiers.swift
+[33/195] Compiling ViewInspector EventsModifiers.swift
+[34/195] Compiling ViewInspector Chart.swift
+[35/195] Compiling ViewInspector ClassifiedView.swift
+[36/195] Compiling ViewInspector Color.swift
+[37/195] Compiling ViewInspector ColorPicker.swift
+[38/195] Compiling ViewInspector ConditionalContent.swift
+[39/195] Compiling ViewInspector ConfirmationDialog.swift
+[40/195] Compiling ViewInspector GestureModifiers.swift
+[41/195] Compiling ViewInspector InteractionModifiers.swift
+[42/195] Compiling ViewInspector NavigationBarModifiers.swift
+[43/195] Compiling ViewInspector Inspector.swift
+[44/195] Compiling ViewInspector LazyGroup.swift
+[45/195] Compiling ViewInspector AccessibilityModifiers.swift
+[46/195] Compiling ViewInspector SizingModifiers.swift
+[47/195] Compiling ViewInspector TextInputModifiers.swift
+[48/195] Compiling ViewInspector TransformingModifiers.swift
+[49/195] Compiling ViewInspector BaseTypes.swift
+[50/195] Compiling ViewInspector ContentExtraction.swift
+[51/195] Compiling ViewInspector EnvironmentInjection.swift
+[52/195] Compiling ViewInspector InspectableView+RandomAccessCollection.swift
+[53/195] Compiling ViewInspector InspectableView.swift
+[54/195] Compiling ViewInspector InspectionEmissary.swift
+[55/195] Compiling ViewInspector CustomViewModifier.swift
+[56/195] Compiling ViewInspector PositioningModifiers.swift
+[57/195] Compiling ViewInspector PreviewModifiers.swift
+[58/195] Compiling ViewInspector TransitiveModifiers.swift
+[59/195] Compiling ViewInspector VisualEffectModifiers.swift
+[60/195] Compiling ViewInspector PopupPresenter.swift
+[61/195] Compiling ViewInspector ActionSheet.swift
+[62/195] Compiling ViewInspector DatePicker.swift
+[63/195] Compiling ViewInspector DelayedPreferenceView.swift
+[64/195] Compiling LoopflowDesign ThemeFile.swift
+[65/195] Compiling LoopflowDesign WorkTone.swift
+[66/195] Compiling LoopflowDesign resource_bundle_accessor.swift
+[67/301] Compiling Loopflow AppBootstrap.swift
+[68/301] Compiling Loopflow CompanionMode.swift
+[69/301] Compiling Loopflow TaskRow.swift
+[70/301] Compiling Loopflow TaskWorkflowControls.swift
+[71/301] Compiling Loopflow UsageButterfly+Usage.swift
+[72/301] Compiling Loopflow AppearanceMode.swift
+[73/301] Compiling Loopflow ConfigurationEdit.swift
+[74/308] Compiling Loopflow TokenCount.swift
+[75/308] Compiling Loopflow TurnFork.swift
+[76/308] Compiling Loopflow ViewAddress.swift
+[77/308] Compiling Loopflow WorkLink.swift
+[78/308] Compiling Loopflow WorkMemory.swift
+[79/308] Compiling Loopflow WorkStatus.swift
+[80/308] Compiling Loopflow WorkStatusFilter.swift
+[81/308] Compiling Loopflow CreationLookup.swift
+[82/308] Compiling Loopflow Interaction.swift
+[83/308] Compiling Loopflow JSONValue.swift
+[84/308] Compiling Loopflow LineSubscription.swift
+[85/308] Compiling Loopflow MachineAddress.swift
+[90/316] Compiling Loopflow ChatTimelineRowViews.swift
+[91/316] Compiling Loopflow ChatTimestampFormatter.swift
+[92/316] Compiling Loopflow ChatToolPresentation.swift
+[93/316] Compiling Loopflow ChatTranscript.swift
+[94/316] Compiling Loopflow ChatTranscriptTailCache.swift
+[95/316] Compiling Loopflow ChatTurnDiffCard.swift
+[96/316] Compiling Loopflow ChatTurnHover.swift
+[97/316] Compiling Loopflow SystemContract.swift
+[98/316] Compiling Loopflow SessionLiveTailController.swift
+[99/316] Compiling Loopflow SessionTranscriptWindow.swift
+[100/316] Compiling Loopflow SharedFindPasteboardMac.swift
+[101/316] Compiling Loopflow TranscriptScroll.swift
+[102/316] Compiling Loopflow CompanionPages.swift
+[103/316] Compiling Loopflow CopyText.swift
+[104/316] Compiling Loopflow CopyTextMac.swift
+[105/316] Compiling Loopflow MarkdownReference.swift
+[106/316] Compiling Loopflow ProofOfWorkStrip.swift
+[107/316] Compiling Loopflow ReadingView.swift
+[108/316] Compiling Loopflow ReviewPageRules.swift
+[109/316] Compiling Loopflow WorkflowHistory.swift
+[110/316] Compiling ViewInspector TreeView.swift
+[111/316] Compiling ViewInspector TupleView.swift
+[112/316] Compiling ViewInspector UnaryViewAdaptor.swift
+[113/316] Compiling ViewInspector Stepper.swift
+[114/316] Compiling ViewInspector StyleConfiguration.swift
+[115/316] Compiling ViewInspector SubscriptionView.swift
+[116/316] Compiling ViewInspector Tab.swift
+[117/316] Compiling ViewInspector TabView.swift
+[118/316] Compiling ViewInspector Text.swift
+[119/316] Compiling ViewInspector TextAttributes.swift
+[120/316] Compiling ViewInspector TextEditor.swift
+[121/316] Compiling Loopflow TerminalHyperlink.swift
+[122/316] Compiling Loopflow ContractCoding.swift
+[123/316] Compiling Loopflow ContractIdentities.swift
+[124/316] Compiling Loopflow ContractTime.swift
+[125/316] Compiling Loopflow FileAccess.swift
+[126/316] Compiling Loopflow HarnessModelsContract.swift
+[127/316] Compiling Loopflow MachineState.swift
+[128/316] Compiling Loopflow PortfolioContract.swift
+[129/316] Compiling Loopflow Notice.swift
+[140/316] Compiling Loopflow ReviewComments.swift
+[141/316] Compiling Loopflow ReviewPage.swift
+[142/316] Compiling Loopflow ReviewPageBridge.swift
+[143/316] Compiling Loopflow SessionRecord.swift
+[144/316] Compiling Loopflow TaskWork.swift
+[145/316] Compiling Loopflow TaskWorkspace.swift
+[146/316] Compiling Loopflow SessionTurnDiff.swift
+[147/316] Compiling Loopflow DesktopInspection.swift
+[148/316] Compiling Loopflow DiffPatch.swift
+[149/316] Compiling Loopflow Graph.swift
+[150/316] Compiling Loopflow MachineReport.swift
+[151/316] Compiling Loopflow PathNormalization.swift
+[152/316] Compiling Loopflow ProgramStatus.swift
+[153/316] Compiling Loopflow RepositoryPlan.swift
+[154/316] Compiling Loopflow NoticePresentation.swift
+[155/316] Compiling Loopflow OwnerProtocol.swift
+[156/316] Compiling Loopflow PendingChanges.swift
+[157/316] Compiling Loopflow PerfClock.swift
+[158/316] Compiling Loopflow RawJSON.swift
+[159/316] Compiling Loopflow Reading.swift
+[160/316] Compiling Loopflow RegistryQuery.swift
+[161/316] Compiling Loopflow ScreenFrames.swift
+[162/316] Compiling Loopflow ServerLink.swift
+[163/316] Compiling Loopflow ServerMessageOrder.swift
+[164/316] Compiling Loopflow ServerProtocol.swift
+[165/316] Compiling Loopflow UninheritedPipe.swift
+[166/316] Compiling Loopflow WorkTransport.swift
+[167/316] Compiling Loopflow ChatCatchUpDigest.swift
+[168/316] Compiling Loopflow ChatComposerInputIOS.swift
+[169/316] Compiling Loopflow ChatComposerInputMac.swift
+[171/316] Compiling Loopflow TaskCommentAuthor.swift
+[172/316] Compiling Loopflow TrackerContract.swift
+[173/316] Compiling Loopflow UsageContract.swift
+[174/316] Compiling Loopflow WorkContract.swift
+[175/316] Compiling Loopflow WorkProof.swift
+[176/316] Compiling Loopflow WorkspaceContract.swift
+[184/316] Compiling Loopflow ChatComposerMarkdown.swift
+[185/316] Compiling Loopflow ChatComposerView.swift
+[186/316] Compiling Loopflow ChatDraft.swift
+[187/316] Compiling Loopflow ChatFindState.swift
+[195/316] Compiling Loopflow ChatImagePayload.swift
+[196/316] Compiling Loopflow ChatLiveTailRow.swift
+[197/316] Compiling Loopflow ChatPageCard.swift
+[198/316] Compiling Loopflow ChatReadingControls.swift
+[199/316] Compiling Loopflow ChatReadingInteraction.swift
+[200/316] Compiling Loopflow ChatSelectionCiteMac.swift
+[201/316] Compiling Loopflow ChatTimelineProjection.swift
+[202/316] Compiling Loopflow RunContract.swift
+[203/316] Compiling Loopflow SessionContinuityContract.swift
+[204/316] Compiling Loopflow SessionContract.swift
+[205/316] Compiling Loopflow SessionImageContract.swift
+[206/316] Compiling Loopflow SessionLiveTailContract.swift
+[207/316] Compiling Loopflow SessionTranscriptContract.swift
+[208/316] Emitting module Loopflow
+[215/316] Compiling Loopflow CopyTextiOS.swift
+[216/316] Compiling Loopflow MarkdownBlocks.swift
+[231/316] Compiling Loopflow ChatTurnHoverRegionMac.swift
+[232/316] Compiling Loopflow HardwareKeyboardEnvironment.swift
+[233/316] Compiling Loopflow HarnessCatalogStore.swift
+[234/316] Compiling Loopflow HarnessModelSwitcherView.swift
+[235/316] Compiling Loopflow SessionChatModel.swift
+[236/316] Compiling Loopflow SessionChatView.swift
+[237/316] Compiling Loopflow SessionContinuityController.swift
+[238/316] Compiling Loopflow WorkspaceIdentity.swift
+[239/316] Compiling Loopflow CheckpointReply.swift
+[240/316] Emitting module ViewInspector
+[262/316] Compiling ViewInspector VSplitView.swift
+[263/316] Compiling ViewInspector VStack.swift
+[264/316] Compiling ViewInspector VideoPlayer.swift
+[265/316] Compiling ViewInspector ViewThatFits.swift
+[266/316] Compiling ViewInspector ZStack.swift
+[267/316] Compiling ViewInspector ViewHosting.swift
+[268/316] Compiling ViewInspector ViewSearch.swift
+[269/316] Compiling ViewInspector ViewSearchIndex.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/Loopflow/Services/ServerProtocol.swift:341:14: warning: case is already handled by previous patterns; consider removing it
+339 |             try box.encode(machine, forKey: .machine)
+340 |             try box.encode(shellID, forKey: .shellID)
+341 |         case .workspaceShellClose(let workspace, let machine, let shellID):
+    |              `- warning: case is already handled by previous patterns; consider removing it
+342 |             var box = encoder.container(keyedBy: Keys.self)
+343 |             try box.encode("workspace.shell.close", forKey: .kind)
+[312/423] Compiling LoopflowMobile SessionTranscriptStream.swift
+[313/424] Compiling LoopflowMobile TaskCheckout.swift
+[314/424] Compiling LoopflowMobile TerminalLink.swift
+[315/424] Compiling LoopflowMobile RemoteTaskObservation.swift
+[316/424] Compiling LoopflowMac ChatShellRunner.swift
+[317/424] Compiling LoopflowMac AppearanceStore.swift
+[318/424] Compiling LoopflowMobile TaskFilesTree.swift
+[319/424] Compiling LoopflowMobile MobileTaskCreation.swift
+[320/424] Compiling LoopflowMobile RemoteMobileClient.swift
+[321/424] Compiling LoopflowMobile SessionOverview.swift
+[322/424] Compiling LoopflowMac GhosttyThemeConfiguration.swift
+[323/424] Compiling LoopflowMac NativeTextPalette.swift
+[324/424] Compiling LoopflowMobile SessionTranscriptCache.swift
+[325/424] Compiling LoopflowMobile MobileTaskList.swift
+[326/424] Compiling LoopflowMobile SessionLinks.swift
+[327/424] Compiling LoopflowMac AppTestMode.swift
+[328/424] Compiling LoopflowMac AppUpdater.swift
+[329/424] Emitting module LoopflowMobile
+[330/424] Compiling LoopflowMac ThemeLibrary.swift
+[331/424] Compiling LoopflowMac DesktopShortcutStore.swift
+[332/424] Compiling LoopflowMobile TerminalReplies.swift
+[333/424] Compiling LoopflowMac SettingsUndo.swift
+[334/424] Compiling LoopflowMac SnapshotService.swift
+[335/424] Compiling LoopflowMac WaveOrigin.swift
+[336/424] Compiling LoopflowMac SessionChatCompletions.swift
+[337/424] Compiling LoopflowMac SessionChatStateStore.swift
+[338/424] Compiling LoopflowMac SessionTranscriptStore.swift
+[339/429] Compiling LoopflowMac RepositoryWaiting.swift
+[340/429] Compiling LoopflowMac ConfigurationScope.swift
+[341/429] Compiling LoopflowMac DesktopLog.swift
+[342/429] Compiling LoopflowMac DesktopPaths.swift
+[343/429] Compiling LoopflowMac DesktopVitals.swift
+[344/429] Compiling LoopflowMac ExitSignals.swift
+[345/429] Compiling LoopflowMac TerminalSearchBar.swift
+[346/429] Compiling LoopflowMac InteractionFrame.swift
+[347/429] Compiling LoopflowMac InteractionInput.swift
+[348/429] Compiling LoopflowMac LaunchJournal.swift
+[349/429] Compiling LoopflowMac Perf.swift
+[350/429] Compiling LoopflowMac ProcessEnvironment.swift
+[351/429] Compiling LoopflowMac WorkDrop.swift
+[352/429] Compiling LoopflowMac WorkFilesView.swift
+[353/429] Compiling LoopflowMac WorkOutlinerTable.swift
+[354/429] Compiling LoopflowMac WorkOutlinerView.swift
+[355/429] Compiling LoopflowMac WorkPagesView.swift
+[356/429] Compiling LoopflowMac WorkVisitLog.swift
+[357/429] Compiling LoopflowMac WorkWindowView.swift
+[358/429] Compiling LoopflowMac WorkWorkflowView.swift
+[359/429] Compiling LoopflowMac WorkspaceActionsView.swift
+[360/429] Compiling LoopflowMac resource_bundle_accessor.swift
+[369/429] Compiling LoopflowMac LoopflowApp.swift
+[370/429] Compiling LoopflowMac LoopflowState.swift
+[371/429] Compiling LoopflowMac MacLocalWaveAgentLauncher.swift
+[372/429] Compiling LoopflowMac OpenSourceLicenses.swift
+[373/429] Emitting module LoopflowMac
+[374/429] Compiling LoopflowMac SettingsSearch.swift
+[375/429] Compiling LoopflowMac SettingsTargetPicker.swift
+[376/429] Compiling LoopflowMac SettingsWindow.swift
+[377/429] Compiling LoopflowMac TaskHTMLView.swift
+[378/429] Compiling LoopflowMac ThemeChooser.swift
+[379/429] Compiling LoopflowMac ThemeEditor.swift
+[380/429] Compiling LoopflowMac KeyboardShortcutsView.swift
+[381/429] Compiling LoopflowMac MachineConnections.swift
+[382/429] Compiling LoopflowMac MachineFileAccess.swift
+[383/429] Compiling LoopflowMac MobileSettings.swift
+[384/429] Compiling LoopflowMac ScopedSettingRow.swift
+[385/429] Compiling LoopflowMac ScopedSettings.swift
+[386/429] Compiling LoopflowMac RegistryQueryLocal.swift
+[387/429] Compiling LoopflowMac ResponseVisibility.swift
+[388/429] Compiling LoopflowMac ScopedSettingsModel.swift
+[389/429] Compiling LoopflowMac ServerClient.swift
+[390/429] Compiling LoopflowMac ServerConnection.swift
+[391/429] Compiling LoopflowMac SettingsProjects.swift
+[392/429] Compiling LoopflowMac RepositoriesStore.swift
+[393/429] Compiling LoopflowMac RepositoriesWindowView.swift
+[394/429] Compiling LoopflowMac RepositoryCheckout.swift
+[395/429] Compiling LoopflowMac RepositoryGraph.swift
+[396/429] Compiling LoopflowMac RepositorySettings.swift
+[397/429] Compiling LoopflowMac RepositorySetup.swift
+[398/429] Compiling LoopflowMac GhosttyKeyEvent.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[399/429] Compiling LoopflowMac GhosttyManager.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[400/429] Compiling LoopflowMac GhosttyTerminalView.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[401/429] Compiling LoopflowMac ProgramStatusCallback.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[402/429] Compiling LoopflowMac ProgramStatusObservation.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[403/429] Compiling LoopflowMac TerminalHyperlink.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift:263:37: warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+261 |             // and refuses every surface. Its timer renderer works without that link.
+262 |             var displayLink: CVDisplayLink?
+263 |             let displayLinkStatus = CVDisplayLinkCreateWithActiveCGDisplays(&displayLink)
+    |                                     `- warning: 'CVDisplayLinkCreateWithActiveCGDisplays' was deprecated in macOS 15.0: use NSView.displayLink(target:selector:), NSWindow.displayLink(target:selector:), or NSScreen.displayLink(target:selector:)  [#DeprecatedDeclaration]
+264 |             if displayLinkStatus != kCVReturnSuccess || displayLink == nil {
+265 |                 embeddedConfig += "\nwindow-vsync = false\n"
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+error: compile command failed due to signal 6 (use -v to see invocation)
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSidebarView.swift:362:9: warning: call to main actor-isolated initializer 'init(_:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+357 | }
+358 | 
+359 | @ViewBuilder private func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
+    |                           `- note: add '@MainActor' to make global function 'sidebarStatus' part of global actor 'MainActor'
+360 |     if let report, report.value.status != .idle {
+361 |         let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+362 |         StatusDot(report.value.statusMark)
+    |         `- warning: call to main actor-isolated initializer 'init(_:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+363 |             .help(sentence)
+364 |             .accessibilityLabel(sentence)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Signals/StatusDot.swift:11:12: note: calls to initializer 'init(_:)' from outside of its actor context are implicitly asynchronous
+ 9 |     @Environment(\.palette) private var palette
+10 | 
+11 |     public init(_ mark: Mark) { self.mark = mark }
+   |            `- note: calls to initializer 'init(_:)' from outside of its actor context are implicitly asynchronous
+12 | 
+13 |     public var body: some View {
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSidebarView.swift:366:9: warning: call to main actor-isolated initializer 'init(_:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+357 | }
+358 | 
+359 | @ViewBuilder private func sidebarStatus(_ report: WorkTreeProjection.Report<WorkExecution>?) -> some View {
+    |                           `- note: add '@MainActor' to make global function 'sidebarStatus' part of global actor 'MainActor'
+360 |     if let report, report.value.status != .idle {
+361 |         let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
+    :
+364 |             .accessibilityLabel(sentence)
+365 |     } else {
+366 |         StatusDot(.none).accessibilityHidden(true)
+    |         `- warning: call to main actor-isolated initializer 'init(_:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+367 |     }
+368 | }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowDesign/Signals/StatusDot.swift:11:12: note: calls to initializer 'init(_:)' from outside of its actor context are implicitly asynchronous
+ 9 |     @Environment(\.palette) private var palette
+10 | 
+11 |     public init(_ mark: Mark) { self.mark = mark }
+   |            `- note: calls to initializer 'init(_:)' from outside of its actor context are implicitly asynchronous
+12 | 
+13 |     public var body: some View {
+
+<unknown>:0: error: fatal error encountered during compilation; please submit a bug report (https://swift.org/contributing/#reporting-bugs)
+<unknown>:0: note: SmallVector unable to grow. Requested capacity (4294967298) is larger than maximum value for size type (4294967295)
+Please submit a bug report (https://swift.org/contributing/#reporting-bugs) and include the crash backtrace.
+Stack dump:
+0.	Program arguments: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend -frontend -c /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/AppTestMode.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/AppUpdater.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/ChatShellRunner.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Design/AppearanceStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Design/GhosttyThemeConfiguration.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Design/NativeTextPalette.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Design/ThemeLibrary.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/DesktopShortcutStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/LoopflowApp.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/LoopflowState.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/MacLocalWaveAgentLauncher.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/OpenSourceLicenses.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositoriesStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositoriesWindowView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositoryCheckout.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositoryGraph.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositorySettings.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositorySetup.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Repositories/RepositoryWaiting.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ConfigurationScope.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/DesktopLog.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/DesktopPaths.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/DesktopVitals.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ExitSignals.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyKeyEvent.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyManager.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/ProgramStatusCallback.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/TerminalHyperlink.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Ghostty/TerminalSearchBar.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/InteractionFrame.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/InteractionInput.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/LaunchJournal.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/Perf.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ProcessEnvironment.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/RegistryQueryLocal.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ResponseVisibility.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ScopedSettingsModel.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ServerClient.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/ServerConnection.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/SettingsProjects.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/SettingsUndo.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/SnapshotService.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Services/WaveOrigin.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/SessionChatCompletions.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/SessionChatStateStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/SessionTranscriptStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/KeyboardShortcutsView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/MachineConnections.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/MachineFileAccess.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/MobileSettings.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/ScopedSettingRow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/ScopedSettings.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/SettingsSearch.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/SettingsTargetPicker.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/SettingsWindow.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/TaskHTMLView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/ThemeChooser.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/ThemeEditor.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Views/WorkMemoryView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/AttentionNotificationService.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/DesktopPreferencesStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/DesktopSnapshotCache.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/LiveWorkTransport.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkActions.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkCanvasHost.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkChangesView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkCheckpointDock.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkCompanionStore.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkDetailView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkDrop.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkFilesView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkOutlinerTable.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkOutlinerView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkPagesView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkPalette.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkPanes.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkRoutingMatrixView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSessionComposerView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSessionDeckView.swift -primary-file /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkShellDock.swift -primary-file /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSidebarView.swift -primary-file /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkStore.swift -primary-file /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkTopBarView.swift -primary-file /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkTreeProjection.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkVisitLog.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkWindowView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkWorkflowView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkspaceActionsView.swift /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/DerivedSources/resource_bundle_accessor.swift -supplementary-output-file-map /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/TemporaryDirectory.tC2a3z/supplementaryOutputs-15 -target arm64-apple-macosx26.0 -Xllvm -aarch64-use-tbi -enable-objc-interop -stack-check -sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk -I /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/Modules -I /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/artifacts/swift/GhosttyKit/GhosttyKit.xcframework/macos-arm64_x86_64/Headers -I /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64 -I /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib -F /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -F /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks -no-color-diagnostics -Xcc -fno-color-diagnostics -enable-testing -g -debug-info-format=dwarf -dwarf-version=5 -module-cache-path /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/ModuleCache -swift-version 6 -Onone -D SWIFT_PACKAGE -D DEBUG -D SWIFT_MODULE_RESOURCE_BUNDLE_AVAILABLE -D GHOSTTY_ENABLED -new-driver-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-driver -entry-point-function-name LoopflowMac_main -empty-abi-descriptor -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing -enable-anonymous-context-mangled-names -file-compilation-dir /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift -Xcc -I -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/artifacts/swift/GhosttyKit/GhosttyKit.xcframework/macos-arm64_x86_64/Headers -Xcc -I -Xcc /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64 -Xcc -isysroot -Xcc /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.2.sdk -Xcc -F -Xcc /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks -Xcc -F -Xcc /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks -Xcc -fPIC -Xcc -g -no-auto-bridging-header-chaining -module-name LoopflowMac -package-name swift -disable-clang-spi -target-sdk-version 26.2 -target-sdk-name macosx26.2 -external-plugin-path /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server -external-plugin-path /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/local/lib/swift/host/plugins#/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/bin/swift-plugin-server -in-process-plugin-server-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/libSwiftInProcPluginServer.dylib -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins -plugin-path /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/local/lib/swift/host/plugins -o /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/WorkShellDock.swift.o -o /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/WorkSidebarView.swift.o -o /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/WorkStore.swift.o -o /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/WorkTopBarView.swift.o -o /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/LoopflowMac.build/WorkTreeProjection.swift.o -index-store-path /Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/.build/arm64-apple-macosx/debug/index/store -index-system-modules
+1.	Apple Swift version 6.2.3 (swiftlang-6.2.3.3.21 clang-1700.6.3.2)
+2.	Compiling with the current language version
+3.	While evaluating request IRGenRequest(IR Generation for file "/Users/jack/.lf/workspaces/loopflow-306e2db2/f1349a-add-scoped-left/swift/LoopflowMac/Work/WorkSidebarView.swift")
+4.	While emitting IR SIL function "@$s8Loopflow6WorkIdVSgScA_pSgIeAghgg_ADIeAghn_TR".
+ for <<debugloc at "<compiler-generated>":0:0>>Stack dump without symbol names (ensure you have llvm-symbolizer in your PATH or set the environment var `LLVM_SYMBOLIZER_PATH` to point to it):
+0  swift-frontend           0x0000000108edeb60 llvm::sys::PrintStackTrace(llvm::raw_ostream&, int) + 56
+1  swift-frontend           0x0000000108edc4f0 llvm::sys::RunSignalHandlers() + 112
+2  swift-frontend           0x0000000108edf18c SignalHandler(int, __siginfo*, void*) + 344
+3  libsystem_platform.dylib 0x0000000186f62744 _sigtramp + 56
+4  libsystem_pthread.dylib  0x0000000186f588d8 pthread_kill + 296
+5  libsystem_c.dylib        0x0000000186e5e978 abort + 148
+6  swift-frontend           0x0000000102eef6a0 swift::DiagnosticHelper::~DiagnosticHelper() + 0
+7  swift-frontend           0x0000000108e4ce58 llvm::report_fatal_error(llvm::Twine const&, bool) + 280
+8  swift-frontend           0x0000000108e81594 report_at_maximum_capacity(unsigned long) + 0
+9  swift-frontend           0x0000000108e812a4 llvm::SmallVectorBase<unsigned int>::grow_pod(void*, unsigned long, unsigned long) + 384
+10 swift-frontend           0x0000000102f935ec (anonymous namespace)::SyncCallEmission::setArgs(swift::irgen::Explosion&, bool, swift::irgen::WitnessMetadata*) + 936
+11 swift-frontend           0x0000000103202f4c (anonymous namespace)::IRGenSILFunction::visitFullApplySite(swift::FullApplySite) + 5644
+12 swift-frontend           0x00000001031d338c (anonymous namespace)::IRGenSILFunction::visitSILBasicBlock(swift::SILBasicBlock*) + 2652
+13 swift-frontend           0x00000001031d1260 (anonymous namespace)::IRGenSILFunction::emitSILFunction() + 15996
+14 swift-frontend           0x00000001031ccfb8 swift::irgen::IRGenModule::emitSILFunction(swift::SILFunction*) + 2836
+15 swift-frontend           0x0000000102fe5c08 swift::irgen::IRGenerator::emitLazyDefinitions() + 5204
+16 swift-frontend           0x000000010317d434 swift::IRGenRequest::evaluate(swift::Evaluator&, swift::IRGenDescriptor) const + 4528
+17 swift-frontend           0x00000001031cbd64 swift::SimpleRequest<swift::IRGenRequest, swift::GeneratedModule (swift::IRGenDescriptor), (swift::RequestFlags)17>::evaluateRequest(swift::IRGenRequest const&, swift::Evaluator&) + 180
+18 swift-frontend           0x0000000102ab3204 swift::IRGenRequest::OutputType swift::Evaluator::getResultUncached<swift::IRGenRequest, swift::IRGenRequest::OutputType swift::evaluateOrFatal<swift::IRGenRequest>(swift::Evaluator&, swift::IRGenRequest)::'lambda'()>(swift::IRGenRequest const&, swift::IRGenRequest::OutputType swift::evaluateOrFatal<swift::IRGenRequest>(swift::Evaluator&, swift::IRGenRequest)::'lambda'()) + 368
+19 swift-frontend           0x0000000103180058 swift::performIRGeneration(swift::FileUnit*, swift::IRGenOptions const&, swift::TBDGenOptions const&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>, llvm::StringRef, swift::PrimarySpecificPaths const&, llvm::StringRef, llvm::GlobalVariable**) + 168
+20 swift-frontend           0x0000000102b12a74 generateIR(swift::IRGenOptions const&, swift::TBDGenOptions const&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>, swift::PrimarySpecificPaths const&, llvm::StringRef, llvm::PointerUnion<swift::ModuleDecl*, swift::SourceFile*>, llvm::GlobalVariable*&, llvm::ArrayRef<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>>) + 156
+21 swift-frontend           0x0000000102b0e088 performCompileStepsPostSILGen(swift::CompilerInstance&, std::__1::unique_ptr<swift::SILModule, std::__1::default_delete<swift::SILModule>>, llvm::PointerUnion<swift::ModuleDecl*, swift::SourceFile*>, swift::PrimarySpecificPaths const&, int&, swift::FrontendObserver*) + 2108
+22 swift-frontend           0x0000000102b0d084 swift::performCompileStepsPostSema(swift::CompilerInstance&, int&, swift::FrontendObserver*) + 1036
+23 swift-frontend           0x0000000102b103b8 performCompile(swift::CompilerInstance&, int&, swift::FrontendObserver*) + 1764
+24 swift-frontend           0x0000000102b0efc8 swift::performFrontend(llvm::ArrayRef<char const*>, char const*, void*, swift::FrontendObserver*) + 3580
+25 swift-frontend           0x0000000102a8c408 swift::mainEntry(int, char const**) + 5412
+26 dyld                     0x0000000186b8d4e4 start + 6992

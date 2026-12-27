@@ -3522,6 +3522,37 @@
       ],
       "type": "string"
     },
+    "LandedPr": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/PrBody"
+        },
+        "merge_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merged_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "merge_commit",
+        "merged_at",
+        "body"
+      ],
+      "type": "object"
+    },
     "LandedRow": {
       "additionalProperties": false,
       "properties": {
@@ -3551,6 +3582,12 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "pages": {
+          "items": {
+            "$ref": "#/$defs/RetainedPageRow"
+          },
+          "type": "array"
         },
         "parent_id": {
           "anyOf": [
@@ -3585,7 +3622,8 @@
         "brief",
         "body",
         "merge_commit",
-        "landed_at"
+        "landed_at",
+        "pages"
       ],
       "type": "object"
     },
@@ -5651,6 +5689,57 @@
       ],
       "type": "object"
     },
+    "PrBody": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "available",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "empty",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "state": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PrLandingState": {
       "enum": [
         "watching",
@@ -6571,6 +6660,112 @@
           "x-replay": "body",
           "x-result": {
             "$ref": "#/$defs/WorkReview"
+          },
+          "x-runs": "on_machine",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read a compiled Review page retained on this Machine.",
+          "examples": [
+            {
+              "kind": "work.review.page",
+              "machine": null,
+              "path": ".lf/scratch/qa.html",
+              "work_id": "00000000-0000-4000-8000-000000000005"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.review.page",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "path",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/RetainedReviewPage"
+          },
+          "x-result-example": {
+            "html": "<h1>QA</h1>",
+            "modified_at": 1796506900,
+            "path": ".lf/scratch/qa.html",
+            "work_id": "00000000-0000-4000-8000-000000000005"
+          },
+          "x-runs": "on_machine",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read a landed PR summary, consulting GitHub only for a missing body.",
+          "examples": [
+            {
+              "kind": "work.review.pr",
+              "machine": null,
+              "work_id": "00000000-0000-4000-8000-000000000005"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "work.review.pr",
+              "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "machine"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/LandedPr"
+          },
+          "x-result-example": {
+            "body": {
+              "state": "available",
+              "text": "Summary"
+            },
+            "merge_commit": "abc",
+            "merged_at": 1796507000,
+            "title": "Keep run history"
           },
           "x-runs": "on_machine",
           "x-subscribable": false
@@ -10257,6 +10452,48 @@
         "unattributed",
         "machines",
         "sync_error"
+      ],
+      "type": "object"
+    },
+    "RetainedPageRow": {
+      "additionalProperties": false,
+      "properties": {
+        "modified_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "modified_at"
+      ],
+      "type": "object"
+    },
+    "RetainedReviewPage": {
+      "additionalProperties": false,
+      "properties": {
+        "html": {
+          "type": "string"
+        },
+        "modified_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "path",
+        "html",
+        "modified_at"
       ],
       "type": "object"
     },
@@ -21764,8 +22001,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 39,
-  "x-revision": 39,
+  "x-min-revision": 40,
+  "x-revision": 40,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

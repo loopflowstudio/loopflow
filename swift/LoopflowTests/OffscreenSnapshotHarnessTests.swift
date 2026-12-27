@@ -1076,12 +1076,8 @@ final class WorkWindowSnapshotFixture {
             if scene == .reviewUnavailable { return }
             var row = try #require((fields["landed"] as? [Fields])?.first)
             row["title"] = "Retain queued drafts"
-            row["body"] = """
-                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
-
-                ## Verification
-                Reconnected twice with a draft in flight. Both Macs received a single copy.
-                """
+            row["body"] = NSNull()
+            row["brief"] = "Keep unsent drafts across reconnects."
             var page = try #require((fields["pages"] as? [Fields])?.first)
             page["work_title"] = "Resume after sleep"
             page["workspace_branch"] = "resume-after-sleep"
@@ -1091,6 +1087,18 @@ final class WorkWindowSnapshotFixture {
             fields["landed"] = [row]
             fields["follow_ups"] = [link]
         }
+        let summary = """
+                Saved drafts now survive a dropped connection. The composer clears a draft only after the server confirms delivery.
+
+                ## Verification
+                Reconnected twice with a draft in flight. Both Macs received a single copy.
+                """
+        let pr: [String: Any] = [
+            "title": "Retain queued drafts", "merge_commit": "abcd1234", "merged_at": NSNull(),
+            "body": ["state": "available", "text": summary],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: pr)
+        await transport.setReviewPr(try JSONDecoder().decode(LandedPr.self, from: data))
         let row = try #require(sample.landed.first)
         let wave = try #require(row.parentId)
         let local = try #require(store.localMachineId)

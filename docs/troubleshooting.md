@@ -450,7 +450,8 @@ attempted worktree removal. Run `--disk` again to measure what remains.
 At startup and every hour, the Machine server applies the same cleanup rules
 as `lf doctor --prune`.
 
-- Expire Session history, legacy observations and request captures after the
+- Expire Session history, legacy observations, request captures, and retained
+  review pages (`review/`) after the
   [configured retention window](config.md#loopflow-history-retention). Keep
   turns, daily spend rollups and captures held by live or dormant Sessions.
 - Rotate `logs/lf.log` at 32 MiB, keeping four files. Remove finished

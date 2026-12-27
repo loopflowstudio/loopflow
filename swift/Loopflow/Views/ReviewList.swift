@@ -26,11 +26,25 @@ public struct ReviewPageItem: Identifiable, Sendable {
     }
 }
 
+extension LandedRow {
+    public var summary: String? {
+        guard let body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return body
+    }
+
+    func summary(using fetched: PrBody?) -> String? {
+        if let summary { return summary }
+        if case .available(let text) = fetched { return text }
+        return brief
+    }
+}
+
 public struct ReviewLanding: Identifiable, Sendable {
     public let row: LandedRow
     public let parent: String?
     public let proofMachine: String?
-    public let mergeCommit: String?
+    public let retainedPages: [ViewAddress.Target]
+    public internal(set) var mergeCommit: String?
     public var followUps: [FollowUp]
 
     public var id: WorkId { row.workId }
@@ -45,11 +59,13 @@ public struct ReviewLanding: Identifiable, Sendable {
             : date.formatted(date: .abbreviated, time: .omitted)
     }
 
-    public init(row: LandedRow, parent: String?, proofMachine: String?, mergeCommit: String?, followUps: [FollowUp]) {
+    public init(row: LandedRow, parent: String?, proofMachine: String?, mergeCommit: String?,
+                retainedPages: [ViewAddress.Target], followUps: [FollowUp]) {
         self.row = row
         self.parent = parent
         self.proofMachine = proofMachine
         self.mergeCommit = mergeCommit
+        self.retainedPages = retainedPages
         self.followUps = followUps
     }
 }
@@ -98,7 +114,8 @@ public struct ReviewList: View {
                     ForEach(landed) { item in
                         let facts = MetaLine.plainText(item.metadata)
                         SidebarRow(title: item.row.title, subtitle: facts,
-                                   selected: item.target == selected, action: { select(item.target) })
+                                   selected: item.target == selected || selected.map { item.retainedPages.contains($0) } == true,
+                                   action: { select(item.target) })
                             .accessibilityLabel(item.row.title)
                             .accessibilityValue(facts)
                     }

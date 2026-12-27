@@ -1,0 +1,28 @@
+[
+  {
+    "title": "Keep run history",
+    "merge_commit": "abc",
+    "merged_at": 1796507000,
+    "body": {
+      "state": "available",
+      "text": "Summary"
+    }
+  },
+  {
+    "title": "Keep run history",
+    "merge_commit": null,
+    "merged_at": null,
+    "body": {
+      "state": "empty"
+    }
+  },
+  {
+    "title": "Keep run history",
+    "merge_commit": null,
+    "merged_at": null,
+    "body": {
+      "state": "unavailable",
+      "reason": "Offline"
+    }
+  }
+]

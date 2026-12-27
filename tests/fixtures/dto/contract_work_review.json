@@ -20,7 +20,13 @@
       "brief": "Preserve earlier runs.",
       "body": null,
       "merge_commit": null,
-      "landed_at": 1796507000
+      "landed_at": 1796507000,
+      "pages": [
+        {
+          "path": ".lf/scratch/qa.html",
+          "modified_at": 1796506900
+        }
+      ]
     }
   ],
   "landed_next": "00000000-0000-4000-8000-000000000005",

@@ -1,0 +1,15 @@
+{
+  "type": "response",
+  "id": "review-pr",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "title": "Keep run history",
+    "merge_commit": "abc",
+    "merged_at": 1796507000,
+    "body": {
+      "state": "available",
+      "text": "Summary"
+    }
+  },
+  "revisions": null
+}

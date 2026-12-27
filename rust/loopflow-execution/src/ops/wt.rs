@@ -312,13 +312,13 @@ pub fn delete_worktree(
     progress
         .status("Use lf task abandon to abandon the Task, or gh pr close to close only its PR.");
     let paths = deletion.worktree.as_slice();
-    let ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(
+    let workspaces = loopflow_storage::sqlite::workspaces::read_workspaces_at(
         &crate::store::database_path_from_env()?,
         paths,
     )
     .map_err(super::task::task_error)?;
     apply_delete(deletion, progress)?;
-    super::workspace::end_removed_workspaces(ids.into_values())
+    super::workspace::end_removed_workspaces(workspaces.into_values().map(|workspace| workspace.id))
 }
 
 #[cfg(test)]

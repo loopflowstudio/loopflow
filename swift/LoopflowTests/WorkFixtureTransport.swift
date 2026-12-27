@@ -407,6 +407,24 @@ actor WorkFixtureTransport: WorkTransport {
         return try decode(fields)
     }
 
+    private(set) var reviewReads: [ServedRead] = []
+    private var reviewPr: LandedPr?
+
+    func setReviewPr(_ pr: LandedPr) {
+        reviewPr = pr
+    }
+
+    func workReviewPage(_ work: WorkId, path: String, on machine: String) throws -> RetainedReviewPage {
+        reviewReads.append(.workReviewPage(work: work, path: path, machine: machine))
+        return try Self.decode(loadFixture("contract_work_review_page.json"))
+    }
+
+    func workReviewPr(_ work: WorkId, on machine: String?) throws -> LandedPr {
+        reviewReads.append(.workReviewPr(work: work, machine: machine))
+        guard let reviewPr else { throw RegistryQueryError("Offline") }
+        return reviewPr
+    }
+
     func workReview(_ work: WorkId, after: WorkId?, on machine: String) throws -> WorkReview {
         if let reviewRead { return try reviewRead(work, after, machine) }
         return try Self.reviewWindow()

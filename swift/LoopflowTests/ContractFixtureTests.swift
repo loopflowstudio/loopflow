@@ -51,6 +51,10 @@ struct ContractFixtureTests {
 
     @Test func workReviewKeepsLandingsWithoutLocalDetail() throws {
         let review = try check(WorkReview.self, "work_review")
+        let page = try check(RetainedReviewPage.self, "work_review_page")
+        #expect(page.path == review.landed.first?.pages.first?.path)
+        let prs = try check([LandedPr].self, "work_review_pr")
+        #expect(prs.map(\.body) == [.available(text: "Summary"), .empty, .unavailable(reason: "Offline")])
         #expect(review.landedNext == review.landed.first?.workId)
         #expect(review.landed.first?.body == nil)
         #expect(review.followUps.last?.pullRequest?.phase == .merged)

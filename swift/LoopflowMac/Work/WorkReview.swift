@@ -11,7 +11,11 @@ struct ReviewContents {
     func selection(_ target: ViewAddress.Target, wide: Bool) -> ViewAddress.Target? {
         switch target {
         case .review:
-            return wide ? pages.first?.id ?? landed.first?.target : nil
+            guard wide else { return nil }
+            if let page = pages.first { return page.id }
+            // Opening the list alone must never trigger a GitHub read.
+            guard let first = landed.first, first.row.summary != nil else { return nil }
+            return first.target
         case .page(let machine, nil, let path):
             let matches = pages.filter { $0.address.machine == machine && $0.path == path }
             return matches.count > 1 ? nil : matches.first?.id ?? target
@@ -77,12 +81,16 @@ extension WorkStore {
         let links = Dictionary(grouping: reports.flatMap(\.review.followUps), by: \.follows)
         result.landed = primary.landed.map { synced in
             let matches = details[synced.workId, default: []].filter { $0.row.number == synced.number }
-            let body = matches.first { $0.row.body != nil }
+            let body = matches.first { $0.row.summary != nil }
+            let retained = matches.flatMap { machine, row in
+                row.pages.map { ViewAddress.Target.retainedPage(machineId: machine, work: row.workId, path: $0.path) }
+            }
             var seen = Set<WorkId>()
             return ReviewLanding(row: body?.row ?? synced,
                                  parent: synced.parentId.flatMap(projection.work)?.displayName,
-                                 proofMachine: body?.machine ?? local,
+                                 proofMachine: body?.machine ?? reports.first?.machine,
                                  mergeCommit: matches.lazy.compactMap(\.row.mergeCommit).first,
+                                 retainedPages: retained,
                                  followUps: links[synced.workId, default: []].filter { seen.insert($0.workId).inserted })
         }
         return result

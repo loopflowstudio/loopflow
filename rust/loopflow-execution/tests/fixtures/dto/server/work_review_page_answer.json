@@ -1,0 +1,12 @@
+{
+  "type": "response",
+  "id": "review-page",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "work_id": "00000000-0000-4000-8000-000000000005",
+    "path": ".lf/scratch/qa.html",
+    "modified_at": 1796506900,
+    "html": "<h1>QA</h1>"
+  },
+  "revisions": null
+}

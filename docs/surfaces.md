@@ -87,7 +87,8 @@ On the page:
   Use **Comments** to jump to a mark, edit it, or delete it.
 
   On send, each marked screenshot adds one numbered PNG to the reply
-  (up to 2048 px on the long edge). Its path precedes the notes.
+  (up to 2048 px on the long edge). Its path precedes the notes—checkout-relative
+  from Desktop and Mobile, or absolute from browser loopback.
   HTML marks identify the element by selector and, when available, `data-region`.
 
   ```text

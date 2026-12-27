@@ -11,7 +11,7 @@ struct SessionChatViewTests {
     @Test func interactiveComposerShowsTheAgentAndDisablesThePickerOffline() throws {
         let model = SessionChatModel()
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in },
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in },
                                          modelSwitcher: ("mac", { _ in throw CancellationError() },
                                                           { _, _ in throw CancellationError() }))
         let identifier = "harness-model-switcher"
@@ -781,10 +781,11 @@ struct SessionChatViewTests {
                                  input: ChatText(input), output: ChatText("contents"), duration: .milliseconds(18)))
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([call])])))
         var references: [MarkdownReference] = []
-        var externalURLs: [String] = []
-        let chat = SessionChatView(model: model, actions: actions(openReference: { references.append($0) }))
+        var links: [TerminalHyperlink] = []
+        let chat = SessionChatView(model: model, actions: actions(
+            openReference: { references.append($0) }, openLink: { links.append($0) }))
         let window = host(chat.environment(\.openURL, OpenURLAction {
-            externalURLs.append($0.absoluteString)
+            Issue.record("Tool chip escaped Chat: \($0)")
             return .handled
         }))
         defer { window.contentView = nil }
@@ -794,7 +795,7 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
         try press(target, in: window)
         #expect(references == (web ? [] : [.file(path: target, line: nil)]))
-        #expect(externalURLs == (web ? [target] : []))
+        #expect(links == (web ? [TerminalHyperlink(target: target)] : []))
         #expect(!model.isExpanded(call.key))
         try press(title, in: window)
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: name) }
@@ -1085,6 +1086,8 @@ struct SessionChatViewTests {
         let reply = item(2, .message(body: ChatText("""
             See `README.md:8` for LOO-12.
 
+            [docs](slack://channel) [notes](file:///Applications/Calculator.app) [books](https://bücher.example/a) [invalid](https://user@example.com) [parser](src/parser.rs:12) [work](loopflow://open/task/LOO-1)
+
             ~~~sh
             cat README.md
             ~~~
@@ -1092,21 +1095,29 @@ struct SessionChatViewTests {
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
         var references: [MarkdownReference] = []
         var opened: [URL] = []
+        var links: [TerminalHyperlink] = []
         var copied: [String] = []
-        let view = SessionChatView(
-            model: model, actions: actions(openReference: { references.append($0) }), referencePrefixes: ["LOO"]
-        )
+        let view = SessionChatView(model: model, actions: actions(
+            openReference: { references.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
         let chat = try view.inspect().find(ViewType.VStack.self)
         let action = try chat.environment(\.openURL)
         let prose = try chat.find(text: "See README.md:8 for LOO-12.").attributedString()
         for url in prose.runs.compactMap(\.link) { action(url) }
-        let web = try #require(URL(string: "https://example.com"))
-        action(web)
+        let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
+        for url in markdown.runs.compactMap(\.link) { action(url) }
         action(try #require(URL(string: "loopflow-ref://pr?number=0")))
         #expect(references == [.file(path: "README.md", line: 8), .task("LOO-12")])
-        #expect(opened == [web])
+        #expect(links == [
+            .externalScheme(URL(string: "slack://channel")!),
+            .file(.init(path: "/Applications/Calculator.app", host: nil, line: nil)),
+            .defaultApp(URL(string: "https://xn--bcher-kva.example/a")!),
+            .refused("Invalid web link."),
+            .file(.init(path: "src/parser.rs", host: nil, line: 12)),
+            .work(URL(string: "loopflow://open/task/LOO-1")!),
+        ])
+        #expect(opened.isEmpty)
         try chat.find(button: "Copy code").tap()
         #expect(copied == ["cat README.md"])
     }
@@ -1587,6 +1598,7 @@ struct SessionChatViewTests {
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
         openReference: @escaping (MarkdownReference) -> Void = { _ in },
+        openLink: @escaping @MainActor (TerminalHyperlink) -> Void = { _ in },
         steer: @escaping SessionChatModel.Steer = { _, _, _ in
             Issue.record("Unexpected steer")
             throw CancellationError()
@@ -1597,7 +1609,7 @@ struct SessionChatViewTests {
     ) -> SessionChatActions {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
-                           openTerminal: openTerminal, openReference: openReference,
+                           openTerminal: openTerminal, openReference: openReference, openLink: openLink,
                            readTurnDiffs: readTurnDiffs, readPatch: readPatch,
                            completions: completions, attachImage: attachImage, runShell: runShell)
     }

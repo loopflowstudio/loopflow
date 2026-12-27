@@ -746,12 +746,9 @@ pointer or scrolling dismisses the hint immediately.
   and its recorded start time (`HH:MM`, `Yesterday`, or date) at the
   top-trailing corner without shifting text; scrolling hides it until you move
   the pointer.
-- Click a local or remote checkout file reference in Chat to open it in
-  **Companion → Files** at the cited line. Paths outside the Workspace
-  show a notice. Bare and Markdown `loopflow://`
-  links in prose jump directly to the target Work, Session, or
-  `?path=<file>&line=<n>` location, and matching PR references open the diff or
-  pull request.
+- Click a checkout path in Chat to open **Companion → Files** at the cited
+  line. Markdown links, printed paths, tool chips, and PR references follow
+  the same [link rules as terminal panes](#links-in-chat-and-terminal-panes).
 - Chat collapses the prompt of a continued or retried turn behind
   **Continued automatically** or **Retried after step failed**. Open the
   disclosure to see the prompt and any recorded retry reason.
@@ -1020,29 +1017,33 @@ ends.
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Quitting Desktop before the Machine answers restores the held text and attachments to the composer as a draft. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
 
-### Links in terminal panes
+### Links in Chat and terminal panes
 
-Hold **⌘** over a link in a Session or Shell pane to see the link cursor, and
-**⌘-click** to open it — including in full-screen TUIs that capture the mouse.
-Errors appear in Desktop's bottom Notice bar. Links still work with the pane
-strip hidden or while a disconnected terminal shows its last screen.
+Click a link in **Chat**. In a Session **TUI** or **Shell** pane, hold **⌘**
+to see the link cursor and **⌘-click** to open the link. This works even
+when a full-screen TUI captures the mouse, the pane strip is hidden, or a
+disconnected terminal shows its last screen. Errors appear in Desktop’s
+bottom Notice bar.
 
-| Link | Does |
+| Link | What happens |
 |---|---|
-| `https://…`, `http://…`, `mailto:…` | Opens the default browser or mail app |
-| A `loopflow://` Work address from `lf open --work LOO-12 --link` | Opens the Work Page |
-| A relative path, absolute path or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
-| A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder on this Mac |
+| `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app |
+| A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
+| A relative path, absolute path, or `file://…` URL inside the active Workspace | Opens the file at the cited line in **Companion → Files** on local or remote Machines |
+| A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder. Desktop blocks apps, packages, aliases, scripts, and executables. |
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
-| Another URL scheme, such as `slack://…` | A notice shows the target URL |
+| Another app scheme, such as `slack://channel` | A notice shows the URL without starting the app |
 
-Relative paths start at the checkout root. In plain output, include a slash
-as in `swift/Foo.swift:42` or `./AGENTS.md:12`. OSC 8 hyperlinks also accept
-`AGENTS.md:12`. Loopflow uses the starting line and ignores the column,
-so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
+Relative paths start at the checkout root. Include a slash in plain terminal
+output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept `AGENTS.md:12`.
+In Markdown, wrap paths with spaces in angle brackets, as in
+`[notes](<doc set/my file.md>)`. Loopflow uses the starting line and ignores
+the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
 
-Desktop refuses `..` segments, `~/…`, mixed `:line` and `#L` suffixes, and
-`file://other-host/…` links in a local Session.
+Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
+suffixes, `file://other-host/…` links in a local Session, web URLs with
+embedded credentials (`https://user@example.com`), and links containing
+control or bidirectional formatting characters.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1558,21 +1559,26 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
-- **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
-  tap a printed URL, checkout path, or OSC 8 hyperlink. The tap sends nothing
-  to the running program. Relative paths start at the checkout root. Include
-  a slash in plain output (`./AGENTS.md:12`) or use OSC 8 for `AGENTS.md:12`.
+- **Tap links in Chat, Brief, and terminals.** These rules also apply in
+  **Waiting** session previews. Check the destination before tapping
+  **Open link**. International domains appear in ASCII, so a link to
+  `https://bücher.example/a` shows `xn--bcher-kva.example/a`.
 
   | Link | What happens |
   |---|---|
-  | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
-  | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
-  | Relative path, absolute path or `file://…` URL inside the checkout | Opens the same diff or file sheet as Chat. Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12. |
-  | File outside the checkout, `..` or `~/…`, missing Workspace, malformed link, or other app scheme | A Notice explains why the link can’t open. |
+  | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
+  | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
+  | Relative path, absolute path, or `file://…` URL inside the checkout | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
+  | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`) | A Notice explains why the link can’t open and offers no action. |
 
-  Links work when a program captures clicks. They pause while it tracks
-  every mouse move (DEC mode 1003). A tap that misses a link focuses the
-  terminal only with a hardware keyboard connected.
+  Relative paths start at the checkout root. Include a slash in plain terminal
+  output (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`.
+  Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
+
+  In a raw Session or **Companion → Shell**, tapping a link sends nothing to
+  the running program. Links work when a program captures clicks. They pause
+  while it tracks every mouse move (DEC mode 1003). A tap that misses a link
+  focuses the terminal only with a hardware keyboard connected.
 - **Recover a terminal reply.** If you switch apps just after sending from
   **Reply**, the command may already have run. If delivery is uncertain,
   open that Work’s **Chat** to see the full text and its original Session or

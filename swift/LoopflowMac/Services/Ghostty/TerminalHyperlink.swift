@@ -18,7 +18,7 @@ extension TerminalHyperlink.File {
             switch self {
             case .anotherMachine: "File is on another Machine."
             case .missing: "File is missing or unreadable."
-            case .unsafe: "Terminal links cannot open apps, scripts, or executable files."
+            case .unsafe: "Links cannot open apps, scripts, or executable files."
             }
         }
     }

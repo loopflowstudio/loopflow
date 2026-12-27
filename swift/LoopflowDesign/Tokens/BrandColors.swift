@@ -56,6 +56,11 @@ public struct DiffHighlight: Sendable {
     public var line: Color { word.opacity(0.45) }
 }
 
+public struct DiffLinePaint: Sendable {
+    public let fill: Color
+    public let gutter: Color
+}
+
 /// SwiftUI projection of a complete theme. Aliases deliberately share one role.
 public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
@@ -97,6 +102,13 @@ public struct LoopflowPalette: Sendable {
     public var stoppedTone: ThemeTone { definition.stoppedTone }
     public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
     public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
+    public func diffLine(_ highlight: DiffHighlight?, selected: Bool) -> DiffLinePaint {
+        DiffLinePaint(
+            fill: selected ? keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear,
+            gutter: selected ? text : textSecondary
+        )
+    }
+
     public var working: Color { workingTone.ink }
     public var warning: Color { warningTone.ink }
     /// A conversation available for you to work in; never a warning.
@@ -129,11 +141,17 @@ public extension EnvironmentValues {
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
-    public static let selectedLineOpacity = 0.24
+    static let selectedLineOpacity = 0.24
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 
     static func selectionOpacity(dark: Bool) -> Double { dark ? 0.12 : 0.13 }
+
+    static func selectedDiffLines(stage: ThemeRGB, desk: ThemeRGB, text: ThemeRGB, accentInk: ThemeRGB) -> [ThemeRGB] {
+        let unfocused = stage.mixed(with: desk, amount: 0.5)
+        let well = stage.mixed(with: text, amount: wellOpacity)
+        return [stage, unfocused, well].map { $0.mixed(with: accentInk, amount: selectedLineOpacity) }
+    }
 
     public var readabilityErrors: [String] {
         let surfaces = [desk, stage, stageUnfocused, background, surface, surfaceMuted, surfaceElement]
@@ -170,6 +188,9 @@ extension PaletteDefinition {
         check("pressed button text", accentText, on: accentPressed)
         for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
+        }
+        for line in Self.selectedDiffLines(stage: stage, desk: desk, text: text, accentInk: accentInk) {
+            check("selected diff line text", text, on: line)
         }
         for (name, fill) in [("Added", diffAdded), ("Removed", diffRemoved)] {
             if text.contrast(fill) < 4.5 || textSecondary.contrast(fill) < 4.5 {

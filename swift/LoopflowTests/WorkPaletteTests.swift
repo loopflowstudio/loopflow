@@ -8,7 +8,7 @@ import ViewInspector
 
 @Suite("Desktop semantic colors")
 struct WorkPaletteTests {
-    @Test("Text and indicators retain contrast on actual composited surfaces", arguments: ThemeDefinition.builtins.map(\.id) + ["171924/CAD2EF", "FFF4DF/34291F", "330909/FFEEDD", "747474/FFFFFF", "888888/000000"])
+    @Test("Text and indicators retain contrast on actual composited surfaces", arguments: ThemeDefinition.builtins.map(\.id) + ["171924/CAD2EF", "FFF4DF/34291F", "330909/FFEEDD", "404040/808080", "747474/FFFFFF", "888888/000000"])
     func contrast(theme: String) throws {
         let definition: ThemeDefinition
         let builtin = ThemeDefinition.builtins.first { $0.id == theme }
@@ -54,6 +54,18 @@ struct WorkPaletteTests {
         }
         let stage = rgb(palette.stage, environment)
         let well = composite(rgb(palette.codeWell, environment), over: stage)
+        for highlight: DiffHighlight? in [palette.diffAdded, palette.diffRemoved, nil] {
+            let resting = palette.diffLine(highlight, selected: false)
+            #expect(resting.gutter == palette.textSecondary)
+            #expect(resting.fill == (highlight?.line ?? .clear))
+            let noted = palette.diffLine(highlight, selected: true)
+            #expect(noted.gutter == palette.text)
+            #expect(noted.fill == palette.keyboardFocus.opacity(0.24))
+            for base in [stage, rgb(palette.stageUnfocused, environment), well] {
+                let line = composite(rgb(noted.fill, environment), over: base)
+                #expect(ratio(rgb(noted.gutter, environment), line) >= 4.5, "\(theme): selected diff line")
+            }
+        }
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         for highlight in [palette.diffAdded, palette.diffRemoved] {
             let word = rgb(highlight.word, environment)

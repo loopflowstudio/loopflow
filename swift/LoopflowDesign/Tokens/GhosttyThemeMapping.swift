@@ -42,7 +42,9 @@ enum GhosttyThemeMapping {
             base.mixed(with: groundEnd, amount: Double($0) / 255)
         }.first { ground in
             let stage = dark ? ground : ground.mixed(with: textEnd, amount: 0.025)
-            return [stage, Self.desk(for: stage)].allSatisfy {
+            let desk = Self.desk(for: stage)
+            let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: textEnd)
+            return lines.allSatisfy { textEnd.contrast($0) >= 4.55 } && [stage, desk].allSatisfy {
                 textEnd.contrast($0.mixed(with: textEnd, amount: opacity)) >= 4.55
             }
         } ?? groundEnd
@@ -64,7 +66,7 @@ enum GhosttyThemeMapping {
         let grounds = [background, surface, muted, element, desk, stageUnfocused]
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
-        let selectedLine = stage.mixed(with: accentInk, amount: PaletteDefinition.selectedLineOpacity)
+        let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk)
         // Reserve contrast for highlights before deriving text. ThemeFile fits
         // missing fills to the final inks after applying any explicit colors.
         let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
@@ -72,7 +74,7 @@ enum GhosttyThemeMapping {
         let textGrounds = grounds + [diffAdded, diffRemoved]
         let foreground = quiet(ink, retaining: 0.15)
         let overlays = stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
-        let text = foreground.readable(on: textGrounds + overlays + [selectedLine], dark: lightInk)
+        let text = foreground.readable(on: textGrounds + overlays + lines, dark: lightInk)
         let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
             stage.mixed(with: text, amount: $0)

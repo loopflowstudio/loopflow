@@ -262,7 +262,7 @@ struct ChatTurnDiffFile: View {
         case .removed: ("−", palette.diffRemoved)
         case .context: (" ", nil)
         }
-        let fill = selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear
+        let paint = palette.diffLine(highlight, selected: selected)
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
@@ -273,9 +273,9 @@ struct ChatTurnDiffFile: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typography.mono)
-        .foregroundStyle(palette.textSecondary)
+        .foregroundStyle(paint.gutter)
         .padding(.vertical, Spacing.xxs)
-        .background(fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .background(paint.fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }
 

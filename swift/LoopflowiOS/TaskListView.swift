@@ -117,7 +117,7 @@ final class TaskFeed {
         let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
             self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }
-        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: action))
+        notices.post(Notice("Completed \(task.noticeName)", key: "complete-\(work.rawValue)", action: action))
         change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }
@@ -253,6 +253,7 @@ final class TaskFeed {
 
 extension MobileTaskRow {
     var issue: String { identifier ?? "Work" }
+    var noticeName: String { shortName ?? identifier ?? title }
 }
 
 struct TaskListView: View {
@@ -300,7 +301,7 @@ struct TaskListView: View {
         let shown = feed.shown(in: scope)
         let (visible, quiet) = grouped(shown.rows)
         let current = self.current
-        let title = current?.shortName ?? current?.title ?? "All repositories"
+        let title = current?.displayName ?? "All repositories"
         return List {
             if !shown.agents.isEmpty {
                 AgentsGrid(cards: AgentCard.cards(for: shown.agents, pairedMachine: feed.client.savedMachine.machineID,
@@ -401,7 +402,7 @@ struct TaskListView: View {
             }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.displayName, openChildren: $0.openChildren) }
+            feed.completing.map { TaskChildPolicy.question(issue: $0.noticeName, openChildren: $0.openChildren) }
                 ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
@@ -466,12 +467,12 @@ struct TaskListView: View {
         let status = parent?.strongest.map {
             TaskRowStatus.execution($0.status, failed: $0.failed, sentence: $0.sentence)
         } ?? task.status
-        let title = parent == nil ? task.title : task.shortName ?? task.title
+        let title = parent == nil ? task.title : task.displayName
         return Button {
             if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
             TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
-                    auto: task.auto, context: task.context ?? feed.submissions.note(for: task.id),
+                    auto: task.auto, context: parent == nil ? (task.context ?? feed.submissions.note(for: task.id)) : nil,
                     openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)

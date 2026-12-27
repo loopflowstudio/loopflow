@@ -24,7 +24,7 @@ public struct MobileTaskRow: Equatable, Identifiable, Sendable {
     public let shortName: String?
     public let repository: WorkId?
     public var isRepository: Bool { repository == id }
-    public var displayName: String { shortName ?? identifier ?? title }
+    public var displayName: String { shortName ?? title }
     public let openChildren: Int
     /// Owner first for Session, Workspace and Run selection, then fleet order.
     public internal(set) var placements: [Placement]

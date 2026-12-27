@@ -787,6 +787,22 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
 
+    func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        await server.nestWork()
+        await server.recordAnswer(reopenOn: 1)
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
+        XCTAssertEqual(parent.context, "Waiting for approval.")
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
+                                open: { _ in }, scope: WorkId("project_flow"), active: nil, stepIn: { _ in })
+        XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
+        XCTAssertThrowsError(try list.link(parent).inspect().find(text: "Waiting for approval."))
+    }
+
     func testCompleteHidesTheRowBeforeTheMachineAnswers() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)

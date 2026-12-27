@@ -2,31 +2,16 @@
 
 Assumptions taken headless; each is reversible.
 
-1. **One PR or two.** Planned as one branch with a cut line after "scope in one
-   window". Assumed: ship both unless the store split pushes the diff past
-   ~1,500 lines, then stack windows as a second Task.
-2. **Out-of-scope navigation widens or switches windows.** Assumed the invariant
-   "selected Work is always inside the window's scope", resolved by: this
-   window, else narrowest containing open window, else widen this one. The
-   alternative is a pinned scope that never changes and always spawns or
-   switches windows.
-3. **Header Waiting count stays app-wide** while sidebar chips count the scope.
-   A repo-per-window setup might want the header count scoped too.
-4. **Monogram.** Assumed a neutral one-letter tile on Repository scope only,
-   following the brief's example. Earlier direction rejected a monogram *rail*
-   ("NO Pattern C monogram rail"); judge the tile in screenshots and drop it if
-   it reads as badge clutter.
-5. **What counts as a Wave.** Assumed any non-repository Work with a
-   `short_name`, including nested Areas (`platform/sync`) and Org Areas above
-   repositories.
-6. **`⌘N`.** Assumed free for New Window (no current binding found in
-   `DesktopShortcutStore`).
-7. **Legacy preference keys** (`selection`, `collapsedWork`) are deleted; a
-   Desktop that last ran before `visits`/`expandedWork` existed starts at
-   Portfolio with seeded expansion.
-8. **Composer drafts are per window.** A draft typed for one Work in window A
-   does not appear for the same Work in window B.
+1. **One PR or two.** Planned as one branch with a cut line after Pass 1 ("scope in one window"). Assumed: ship all 4 passes together unless the store split pushes the diff past ~1,500 lines, then land Pass 1 alone and stack Passes 2–4 as a follow-up Task.
+2. **Out-of-scope navigation.** A window's location is scope + Place and each history visit records both, so Back/Forward restore scope and never leave the window. Other out-of-scope navigation: stay in origin window → switch to narrowest containing open window (most recently key) → widen the origin window up its own scope chain to the first scope containing the target (never sideways to the target's Repository). Passed over: scope as a window field beside history (Back could not undo a widen, and stepping Back to an out-of-scope visit had to either widen or jump windows); pinned scopes that always spawn a new window; in-window navigation that always widens and never switches windows (see Deferred findings in `plan.md`).
+3. **Header Waiting count stays app-wide** while sidebar and Portfolio chips count strictly descendants inside the current scope (so clicking Waiting/Working always produces the exact number of rows shown on the chip). Passed over: scoping the header Waiting popover per window.
+4. **Monogram tile.** Assumed a neutral `surfaceElement` + `text` one-letter tile on Repository scope only, matching the brief's example and passing `ChromaBudgetTests`. Earlier direction rejected a monogram *rail*; judge the single tile in screenshots across Dark, Light, and Terracotta and drop it if it reads as badge clutter.
+5. **What counts as a Wave.** `isWave` = open, non-`personalRoot`, non-Repository, and `tracker?.kind == "project" || (shortName != nil && tracker?.kind != "issue")` — the complement of the Task rule in `rust/loopflow-storage/src/sqlite/planning_order.rs` (`short_name IS NULL OR external_issue_id IS NOT NULL`). `lf work ls --json` returns Task rows, not the `work.ls` tree Desktop reads, so it does not check this rule; verify the picker against the live Dev build. Passed over: naive `shortName != nil` (floods the picker with fixture/issue Tasks), `children != empty` (omits empty new Waves), and a wire `kind` on `Work` (right owner, separate outcome).
+6. **Reaching the scope Work.** Tree rows start at `childIds[scope]`, so `ScopeHeader` stands in for the scope Work's row: it shows that Work's status dot and selected state, and `Open “<scope>”` is the first item in its menu. Without the dot a Wave's own checkpoint would be invisible in the Wave's window (chips count only rows below it). Passed over: a split control (title opens the Work, chevron opens the picker).
+7. **`⌘N` as `WorkAction.newWindow`.** Probed `GhosttyTerminalView.performKeyEquivalent`: Ghostty binds `cmd+n` internally unless intercepted by `WorkKeyMonitor`. Making `New Window` (`⌘N`) a `WorkAction` intercepts it cleanly over terminals and automatically lists it in `KeyboardShortcutsView`, `SettingsSearch`, and `⌘K`.
+8. **Legacy preference keys** (`selection`, `collapsedWork`) are deleted; the flat single-window `desktop-preferences.json` decode is the sole upgrade path.
+9. **Two owners, named for what they are.** App-wide Work truth stays `WorkStore` (`checkpointReplies`, `runReads`, `pendingAttendance`, `shellTabs`, window registry); the per-window half becomes `WorkWindow` (scope and history, deck, composers, notices). Passed over: `WorkLibrary` + a per-window `WorkStore`, which kept `let store` in views but flipped what `WorkStore` means and added a noun. Cost of this choice: roughly twice the view-line churn in Pass 2 (`store.canvas` → `window.canvas` as well as `store.projection` → `window.store.projection`); reversible until Pass 2 starts. Store failures report to the caller's `NoticeCenter`; a held checkpoint answer reports where it was submitted. `RepositoriesStore` owns its own `NoticeCenter`.
+10. **`--repo` routes, it does not scope.** Same as today's navigate, through `route(_:from: nil)`.
+11. **`PortfolioScope` renamed `PortfolioRecords`** so a window has one thing called scope; the saved key stays `portfolioScope`.
 
-Unverified until built: `ScopeHeader` width beside long repository names at
-Compact (244 pt sidebar); whether the back link fits the title strip beside the
-toggle when traffic-light clearance is 69 pt (about 135 pt remain).
+Unverified until built & screenshotted: `ScopeHeader` layout with long repository names and disambiguators at Compact (244 pt); back link truncation inside the ~131 pt remaining beside the sidebar toggle when traffic-light clearance is 69 pt.

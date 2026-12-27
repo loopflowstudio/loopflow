@@ -156,7 +156,7 @@ actor HeldServer: ServerCarrier {
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,
-                "primary_run": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
+                "primary_run": NSNull(), "agent": NSNull(), "checkpoints": [Any](), "workspaces": workspaces, "sessions": sessions,
                 "primary_session_id": NSNull(), "sentence": sentence]
     }
 

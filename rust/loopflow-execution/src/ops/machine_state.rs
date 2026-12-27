@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
     CheckpointParty, MachineState, ProviderLimit, RegistrationStanding, RepositoryRegistration,
-    RunState, RunStatus, SessionStatus, UnixSeconds, WorkExecution, WorkExecutionStatus,
+    RunState, RunStatus, SessionStatus, UnixSeconds, WorkAgent, WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{MachineId, TaskId};
@@ -14,6 +15,7 @@ use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::address::TemporaryRoots;
 use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
+use loopflow_storage::sqlite::sessions::MachineSession;
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
 use crate::repository::location;
@@ -238,7 +240,7 @@ pub(super) struct MachineActivity {
 pub(super) fn activity(store: &SqliteStore) -> anyhow::Result<MachineActivity> {
     let observed_at = loopflow_storage::rows::now_unix();
     let mut sessions = sessions(store, None, observed_at)?;
-    let unbound_sessions = sessions.remove(&None).unwrap_or_default();
+    let unbound_sessions = sessions.remove(&None).unwrap_or_default().statuses;
     let also = sessions
         .keys()
         .flatten()
@@ -281,17 +283,14 @@ pub(super) fn observed_execution(
         && !facts.held
         && !facts.primary_unended
         && facts.workspaces.is_empty()
-        && sessions.is_empty()
+        && sessions.statuses.is_empty()
     {
         return Ok(None);
     }
     work_execution(facts, sessions).map(Some)
 }
 
-fn work_reading(
-    store: &SqliteStore,
-    work: &WorkId,
-) -> anyhow::Result<(WorkFacts, Vec<SessionStatus>)> {
+fn work_reading(store: &SqliteStore, work: &WorkId) -> anyhow::Result<(WorkFacts, WorkSessions)> {
     let task = TaskId::from_raw(work.as_str());
     let facts = store.work_execution_facts(task)?;
     let mut sessions = sessions(store, Some(work), loopflow_storage::rows::now_unix())?;
@@ -301,21 +300,56 @@ fn work_reading(
     ))
 }
 
+#[derive(Default)]
+struct WorkSessions {
+    statuses: Vec<SessionStatus>,
+    live_agents: Vec<WorkAgent>,
+}
+
+fn work_agent(session: &MachineSession) -> Option<WorkAgent> {
+    let harness = session.provider.as_deref()?.trim();
+    if harness.is_empty() {
+        return None;
+    }
+    let name = HarnessKind::parse(harness)
+        .map(HarnessKind::display_name)
+        .unwrap_or(harness);
+    let model = session
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty());
+    let label = match model {
+        Some(model) => format!("{name} · {model}"),
+        None => name.to_owned(),
+    };
+    Some(WorkAgent {
+        session_id: session.id.clone(),
+        harness: harness.to_owned(),
+        model: model.map(str::to_owned),
+        label,
+    })
+}
+
 fn sessions(
     store: &SqliteStore,
     work: Option<&WorkId>,
     observed_at: i64,
-) -> anyhow::Result<BTreeMap<Option<String>, Vec<SessionStatus>>> {
-    let mut sessions: BTreeMap<Option<String>, Vec<SessionStatus>> = BTreeMap::new();
+) -> anyhow::Result<BTreeMap<Option<String>, WorkSessions>> {
+    let mut sessions: BTreeMap<Option<String>, WorkSessions> = BTreeMap::new();
     for session in store.machine_sessions(work)? {
         if session.dormant {
             let work = session.work.map(|work| work.to_string());
-            sessions.entry(work).or_default().push(SessionStatus {
-                availability: None,
-                id: session.id,
-                title: session.title,
-                state: SessionState::Closed,
-            });
+            sessions
+                .entry(work)
+                .or_default()
+                .statuses
+                .push(SessionStatus {
+                    availability: None,
+                    id: session.id,
+                    title: session.title,
+                    state: SessionState::Closed,
+                });
             continue;
         }
         let evidence = session.agent.as_ref().map_or(
@@ -330,12 +364,17 @@ fn sessions(
         if state == SessionState::Closed {
             continue;
         }
-        let available = evidence == ProcessIdentityEvidence::Live
+        let live = evidence == ProcessIdentityEvidence::Live;
+        let available = live
             && session.available_at.is_some_and(|at| {
                 at <= observed_at || (crate::observe::active() && crate::observe::deadline(at))
             });
-        let work = session.work.map(|work| work.to_string());
-        sessions.entry(work).or_default().push(SessionStatus {
+        let work = session.work.as_ref().map(ToString::to_string);
+        let group = sessions.entry(work).or_default();
+        if live {
+            group.live_agents.extend(work_agent(&session));
+        }
+        group.statuses.push(SessionStatus {
             availability: available.then_some(SessionAvailability::Available),
             id: session.id,
             title: session.title,
@@ -351,17 +390,17 @@ pub(crate) fn title_standing(
     task: &TaskId,
 ) -> anyhow::Result<(WorkExecutionStatus, Option<String>)> {
     let facts = store.work_execution_facts(task.clone())?;
-    let (execution, step) = project_execution(facts, Vec::new())?;
+    let (execution, step) = project_execution(facts, WorkSessions::default())?;
     Ok((execution.status, step))
 }
 
-fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Result<WorkExecution> {
+fn work_execution(facts: WorkFacts, sessions: WorkSessions) -> anyhow::Result<WorkExecution> {
     project_execution(facts, sessions).map(|(execution, _)| execution)
 }
 
 fn project_execution(
     facts: WorkFacts,
-    sessions: Vec<SessionStatus>,
+    sessions: WorkSessions,
 ) -> anyhow::Result<(WorkExecution, Option<String>)> {
     let mut step = None;
     let primary_run = facts
@@ -371,8 +410,9 @@ fn project_execution(
             step = name;
             let current_step_id = facts
                 .current_step
-                .filter(|(_, stop)| *stop || state == RunState::Running)
-                .map(|(step, _)| step);
+                .as_ref()
+                .filter(|current| current.stop || state == RunState::Running)
+                .map(|current| current.id.clone());
             Ok((
                 RunStatus {
                     id: primary.saved.run_id,
@@ -398,14 +438,29 @@ fn project_execution(
         .filter(|workspace| workspace.ended_at.is_none())
         .filter_map(|workspace| workspace.landing.as_ref())
         .find(|landing| landing.state == PrLandingState::Blocked);
+    let run_state = primary_run.as_ref().map(|(run, _)| run.state);
     let (status, failed) = work_status(
         facts.held,
         person_checkpoint.is_some() || blocked_landing.is_some(),
-        primary_run.as_ref().map(|(run, _)| run.state),
+        run_state,
         workspaces
             .iter()
             .any(|workspace| workspace.ended_at.is_none() && workspace.ci_incident.is_some()),
     );
+    let agent = facts
+        .current_step
+        .filter(|step| {
+            !step.stop
+                && status == WorkExecutionStatus::Working
+                && run_state == Some(RunState::Running)
+        })
+        .and_then(|step| step.session)
+        .and_then(|id| {
+            sessions
+                .live_agents
+                .into_iter()
+                .find(|agent| agent.session_id == id)
+        });
     let sentence = match (facts.held, person_checkpoint, blocked_landing) {
         (true, _, _) => "Held here.".into(),
         (false, Some(checkpoint), Some(landing)) => format!(
@@ -426,7 +481,7 @@ fn project_execution(
             (Some(sentence), _, _) => sentence,
             (_, Some((_, sentence)), _) => sentence.clone(),
             (_, None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (_, None, None) if !sessions.is_empty() => "A Session is here.".into(),
+            (_, None, None) if !sessions.statuses.is_empty() => "A Session is here.".into(),
             (_, None, None) if facts.open => "Attending here with nothing running.".into(),
             (_, None, None) => "Idle here.".into(),
         },
@@ -439,9 +494,10 @@ fn project_execution(
             status,
             failed,
             primary_run: primary_run.map(|(status, _)| status),
+            agent,
             checkpoints: facts.checkpoints,
             workspaces,
-            sessions,
+            sessions: sessions.statuses,
             primary_session_id: facts.primary_session,
             sentence,
         },
@@ -989,6 +1045,104 @@ mod tests {
     }
 
     #[test]
+    fn only_the_live_agent_of_the_running_step_appears_on_work() {
+        let (home, store, task) = loopflow_storage::test_fixture::unowned_task();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let conn = Connection::open(store.path().unwrap()).unwrap();
+        let graph = CapturedGraph::compile_inline("- implement", home.path()).unwrap();
+        let cursor = graph.find("start").unwrap().cursor();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        for id in ["conversation", "step"] {
+            store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+            loopflow_storage::test_fixture::attach_steer_session(&store, id, id, started);
+        }
+        let carrier = LfProcessId::new();
+        let attempt = LfProcessId::new();
+        conn.execute_batch(&format!(
+            "UPDATE agent_sessions SET task_id='{task}',provider='pi';
+             UPDATE agent_sessions SET provider='codex',model='gpt-6.2-sol' WHERE id='step';
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','conversation');
+             INSERT INTO runs(task_id,graph,step,updated_at,run_start,lf_process_id,run_pid,run_os_started_at)
+             VALUES('{task}','{}','implement',1,'{}','{carrier}',{pid},{started});
+             INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at)
+             SELECT '{attempt}',run_id,'fixture','{{}}',1 FROM runs;
+             INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,session_id,started_at)
+             SELECT run_id,'{attempt}','{}',0,'[]','step',1 FROM runs;",
+            serde_json::to_string(&graph).unwrap().replace('\'', "''"),
+            serde_json::to_string(&cursor).unwrap(),
+            LfProcessId::new(),
+        )).unwrap();
+
+        let read = || {
+            let row = execution(&store, &work).unwrap();
+            assert_eq!(
+                machine_state(&store).unwrap().works,
+                std::slice::from_ref(&row)
+            );
+            row
+        };
+        assert_eq!(
+            read().agent,
+            Some(WorkAgent {
+                session_id: "step".into(),
+                harness: "codex".into(),
+                model: Some("gpt-6.2-sol".into()),
+                label: "Codex · gpt-6.2-sol".into(),
+            })
+        );
+        for harness in HarnessKind::ALL {
+            conn.execute(
+                "UPDATE agent_sessions SET provider=?1,model=NULL WHERE id='step'",
+                [harness.as_str()],
+            )
+            .unwrap();
+            let agent = read().agent.unwrap();
+            assert_eq!(agent.model, None);
+            assert_eq!(agent.label, harness.display_name());
+        }
+
+        conn.execute(
+            "UPDATE agent_sessions SET agent_os_started_at=NULL WHERE id='step'",
+            [],
+        )
+        .unwrap();
+        let unknown = read();
+        assert_eq!(unknown.sessions.len(), 2);
+        assert_eq!(unknown.agent, None);
+
+        // The PID has been reused. The primary conversation is still live.
+        conn.execute(
+            "UPDATE agent_sessions SET agent_os_started_at=?1 WHERE id='step'",
+            [started - 60],
+        )
+        .unwrap();
+        let dead = read();
+        assert_eq!(dead.status, WorkExecutionStatus::Working);
+        assert_eq!(dead.sessions.len(), 1);
+        assert_eq!(dead.sessions[0].id.as_str(), "conversation");
+        assert_eq!(dead.agent, None);
+
+        // An unended step and a live agent can outlast the Run.
+        conn.execute(
+            "UPDATE agent_sessions SET agent_os_started_at=?1 WHERE id='step'",
+            [started],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE runs SET run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL",
+            [],
+        )
+        .unwrap();
+        let stopped = read();
+        assert_eq!(stopped.status, WorkExecutionStatus::Stopped);
+        assert_eq!(stopped.sessions.len(), 2);
+        assert_eq!(stopped.agent, None);
+    }
+
+    #[test]
     fn machine_and_work_read_only_sessions_that_may_still_be_here() {
         let (_home, store, task) = loopflow_storage::test_fixture::unowned_task();
         let work = WorkId::parse(task.as_str()).unwrap();
@@ -1031,11 +1185,14 @@ mod tests {
         )).unwrap();
 
         let before_quiet = sessions(&store, Some(&work), 500).unwrap();
-        assert_eq!(before_quiet[&Some(work.to_string())][1].availability, None);
+        assert_eq!(
+            before_quiet[&Some(work.to_string())].statuses[1].availability,
+            None
+        );
         let after_quiet = 500 + crate::session::AVAILABILITY_QUIET_SECONDS;
         let quiet = sessions(&store, Some(&work), after_quiet).unwrap();
         assert_eq!(
-            quiet[&Some(work.to_string())][1].availability,
+            quiet[&Some(work.to_string())].statuses[1].availability,
             Some(SessionAvailability::Available),
         );
 

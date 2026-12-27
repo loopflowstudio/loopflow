@@ -36,6 +36,13 @@ pub struct IncidentFacts {
     pub handoff: Option<(LfSessionId, i64)>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct CurrentStepFacts {
+    pub id: RunStepId,
+    pub stop: bool,
+    pub session: Option<LfSessionId>,
+}
+
 #[derive(Debug)]
 pub struct WorkFacts {
     pub work: TaskId,
@@ -47,8 +54,8 @@ pub struct WorkFacts {
     pub primary_session: Option<LfSessionId>,
     pub primary: Option<PrimaryPosition>,
     pub primary_unended: bool,
-    /// The primary Run's newest unended step, and whether it is a stop.
-    pub current_step: Option<(RunStepId, bool)>,
+    /// The primary Run's newest unended step.
+    pub current_step: Option<CurrentStepFacts>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<WorkspaceFacts>,
 }
@@ -267,7 +274,7 @@ fn work_facts_in(
                 (SELECT ps.id FROM task_primary_sessions tp
                  JOIN agent_sessions ps ON ps.id=tp.session_id
                  WHERE tp.task_id=c.work_id AND ps.completed_at IS NULL) AS primary_session,
-                s.id AS step_id,s.stop_kind IS NOT NULL AS step_is_stop,
+                s.id AS step_id,s.stop_kind IS NOT NULL AS step_is_stop,s.session_id AS step_session,
                 {PRIMARY_EXTERNAL_WAIT}
          FROM carried c
          LEFT JOIN work_local l ON l.work_id=c.work_id
@@ -290,10 +297,14 @@ fn work_facts_in(
         } else {
             None
         };
-        let current_step = row
-            .get::<_, Option<String>>("step_id")?
-            .map(|id| Ok::<_, rusqlite::Error>((RunStepId::from_raw(id), row.get("step_is_stop")?)))
-            .transpose()?;
+        let current_step = match row.get::<_, Option<String>>("step_id")? {
+            Some(id) => Some(CurrentStepFacts {
+                id: RunStepId::from_raw(id),
+                stop: row.get("step_is_stop")?,
+                session: row.get("step_session")?,
+            }),
+            None => None,
+        };
         works.push(WorkFacts {
             work: TaskId::from_raw(row.get::<_, String>("work_id")?),
             open: row.get("open")?,
@@ -488,9 +499,9 @@ mod tests {
         assert_eq!(position.steps.len(), 1);
         assert_eq!(position.steps[0].id, survivor);
         assert_eq!(carried.primary.as_ref().unwrap().steps, position.steps);
-        let (step, stop) = carried.current_step.as_ref().unwrap();
+        let step = carried.current_step.as_ref().unwrap();
         assert_eq!(
-            (step.as_str(), *stop),
+            (step.id.as_str(), step.stop),
             ("step_00000000000000000000000000000001", true)
         );
         assert_eq!(carried.workspaces.len(), 1);

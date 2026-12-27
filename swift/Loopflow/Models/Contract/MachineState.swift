@@ -153,6 +153,34 @@ public enum DiskCondition: String, Codable, Equatable, Sendable {
     case warning, unknown
 }
 
+public struct WorkAgent: Codable, Equatable, Sendable {
+    public let sessionId: String
+    public let harness: String
+    public let model: String?
+    public let label: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sessionId = "session_id"
+        case harness, model, label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sessionId = try fields.decode(String.self, forKey: .sessionId)
+        harness = try fields.decode(String.self, forKey: .harness)
+        model = try fields.decode(String?.self, forKey: .model)
+        label = try fields.decode(String.self, forKey: .label)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encode(harness, forKey: .harness)
+        try fields.encode(model, forKey: .model)
+        try fields.encode(label, forKey: .label)
+    }
+}
+
 public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let attended: Bool
@@ -160,6 +188,8 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public var status: WorkExecutionStatus
     public var failed: Bool
     public let primaryRun: RunStatus?
+    /// The live agent running the primary Run's current step on this Machine.
+    public let agent: WorkAgent?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]
     public let sessions: [SessionStatus]
@@ -168,7 +198,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence, attended, auto, status, failed
+        case workspaces, sessions, sentence, attended, auto, status, failed, agent
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
@@ -183,6 +213,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
         failed = try fields.decode(Bool.self, forKey: .failed)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
+        agent = try fields.decode(WorkAgent?.self, forKey: .agent)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
         workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
         sessions = try fields.decode([SessionStatus].self, forKey: .sessions)
@@ -198,6 +229,7 @@ public struct WorkExecution: Codable, Equatable, Sendable {
         try fields.encode(status, forKey: .status)
         try fields.encode(failed, forKey: .failed)
         try fields.encode(primaryRun, forKey: .primaryRun)
+        try fields.encode(agent, forKey: .agent)
         try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
         try fields.encode(sessions, forKey: .sessions)

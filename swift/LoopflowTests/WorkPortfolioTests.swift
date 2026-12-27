@@ -467,6 +467,7 @@ struct PortfolioFixture {
             report["checkpoints"] = []
             report["workspaces"] = []
             report["primary_run"] = NSNull()
+            report["agent"] = NSNull()
             report["primary_session_id"] = NSNull()
             return report
         }

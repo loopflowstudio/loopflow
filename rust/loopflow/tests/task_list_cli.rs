@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use loopflow_execution::{durable::TaskId, repository::location::ensure_repository};
 use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::{LfProcessId, WorkspaceId};
 use loopflow_model::plan::Disposition;
 use loopflow_storage::{sqlite::SqliteStore, work::task::NewTask};
 use loopflow_test_support::TestRepo;
@@ -38,13 +39,17 @@ impl TaskList {
         }
     }
 
-    fn insert(&self, title: &str, days_since_closed: Option<i64>) -> String {
+    fn id(title: &str) -> TaskId {
         let key = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, title.as_bytes());
+        TaskId::from_raw(format!("task_{}", key.simple()))
+    }
+
+    fn insert(&self, title: &str, days_since_closed: Option<i64>) -> String {
         let task = self
             .store
             .create_task(&NewTask {
                 parent_task_id: None,
-                id: TaskId::from_raw(format!("task_{}", key.simple())),
+                id: Self::id(title),
                 repository_id: self.repository.clone(),
                 project_id: None,
                 title: title.into(),
@@ -70,6 +75,61 @@ impl TaskList {
                 .unwrap();
         }
         task.identifier
+    }
+
+    fn seed_inventory(&self) {
+        self.insert("Held change", None);
+        self.store
+            .place_moved_task_pause(
+                &Self::id("Held change"),
+                Some(&loopflow_storage::sqlite::task_pause::TaskPause {
+                    at: 1,
+                    by: loopflow_storage::process::Starter::Person { name: None },
+                }),
+            )
+            .unwrap();
+        self.insert("New change", None);
+        self.insert("Finished change", Some(1));
+        self.insert("Failed change", None);
+        self.insert("Idle change", None);
+        let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
+        let graph = serde_json::json!({
+            "name": "code",
+            "steps": [{"Skill": {
+                "skill": {"name": "gate"}, "id": null, "interactive": false,
+                "returns": null, "sources": []
+            }}]
+        });
+        db.execute(
+            "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at)
+             VALUES(?1,?2,'gate',?3,?4,1)",
+            rusqlite::params![
+                Self::id("Failed change").as_str(),
+                graph.to_string(),
+                r#"{"index":0}"#,
+                LfProcessId::new().as_str()
+            ],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO run_attempts(lf_process_id,run_id,task_id,task_carrier_id,
+                                      graph,compiled,started_at,ended_at,exit_code)
+             SELECT ?1,run_id,task_id,lf_process_id,'code','{}',1,2,1 FROM runs WHERE task_id=?2",
+            [
+                LfProcessId::new().as_str(),
+                Self::id("Failed change").as_str(),
+            ],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO workspaces(id,work_id,repo_id,path)
+             SELECT ?1,id,repository_id,'/work' FROM tasks WHERE id=?2",
+            [
+                WorkspaceId::new().as_str(),
+                Self::id("Idle change").as_str(),
+            ],
+        )
+        .unwrap();
     }
 
     fn read(&self, args: &[&str]) -> Value {
@@ -380,45 +440,54 @@ fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
 #[test]
 fn inventory_filters_print_and_serialize_the_same_state() {
     let tasks = TaskList::new();
-    let issue = tasks.insert("Held change", None);
-    let id = tasks.read(&["work", "ls", &issue, "--json"])[0]["task"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    tasks
-        .store
-        .place_moved_task_pause(
-            &TaskId::from_raw(id),
-            Some(&loopflow_storage::sqlite::task_pause::TaskPause {
-                at: 1,
-                by: loopflow_storage::process::Starter::Person { name: None },
-            }),
-        )
-        .unwrap();
-    tasks.insert("New change", None);
-    tasks.insert("Finished change", Some(1));
+    tasks.seed_inventory();
     let text = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
-    for (word, title, expected) in [
-        ("stopped", "Held change", " · Stopped · Held · Held change"),
-        ("unstarted", "New change", " · Unstarted · New change"),
-        ("done", "Finished change", " · Done · "),
-    ] {
-        let mut args = vec!["work", "ls", "--state", word];
-        if word == "done" {
+    let all = text(&["work", "ls"]);
+    let check = |state: &str, expected: &[&str]| {
+        let mut args = vec!["work", "ls", "--state", state];
+        if state == "done" {
             args.push("--closed");
         }
         let output = text(&args);
-        assert!(output.contains(expected), "{output}");
+        for line in expected {
+            assert!(output.contains(line), "{output}");
+            if state != "done" {
+                assert!(all.contains(line), "{all}");
+            }
+        }
         args.push("--json");
-        let rows = tasks.read(&args);
-        let rows = if word == "done" {
-            &rows["tasks"]
-        } else {
-            &rows
-        };
-        assert_eq!(names(rows), [title]);
-        assert_eq!(rows[0]["lifecycle"], word);
-    }
+        let mut rows = tasks.read(&args);
+        if state == "done" {
+            rows = rows["tasks"].take();
+        }
+        assert_eq!(rows.as_array().unwrap().len(), expected.len());
+        for row in rows.as_array().unwrap() {
+            assert_eq!(row["lifecycle"], state);
+        }
+        rows
+    };
+
+    let stopped = check(
+        "stopped",
+        &[
+            " · Stopped · Held · Held change",
+            " · Failed · code failed at gate. · Failed change",
+        ],
+    );
+    let failed = stopped
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["title"] == "Failed change")
+        .unwrap();
+    assert_eq!(failed["execution"]["status_word"], "Failed");
+
+    let idle = check("idle", &[" · Checked out at /work. · Idle change"]);
+    assert!(!all.contains(" · Idle · "), "{all}");
+    assert_eq!(idle[0]["execution"].get("status_word"), Some(&Value::Null));
+    check("unstarted", &[" · Unstarted · New change"]);
+    let done = check("done", &[" · Done · "]);
+    assert_eq!(names(&done), ["Finished change"]);
     for retired in ["active", "moving"] {
         let output = isolated_lf(
             tasks.repo.path(),

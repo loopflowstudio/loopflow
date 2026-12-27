@@ -26,13 +26,10 @@ struct MobileReviewView: View {
 
     var body: some View {
         let tree = feed.tree
-        let machines = Set(feed.machineLabels.keys)
+        let machines = feed.machineLabels.keys
         let live: Set<String> = feed.pendingChanges.link == .away ? [] : tree?.liveMachines ?? []
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? []
-        let completed = review.landed.compactMap { item in
-            item.row.open && feed.row(item.id)?.ended == true ? item.id : nil
-        }
-        let groups = ReviewGroups(review.landed, completed: Set(completed), next: review.next)
+        let groups = ReviewGroups(review.landed, completed: { feed.row($0)?.ended == true }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(feed.machineName).formatted()
@@ -82,7 +79,7 @@ struct MobileReviewView: View {
             let after = request.earlier ? groups.resumeAfter : nil
             let root = work
             let window = await ReviewContents.load(
-                machines: Array(machines), live: live, local: feed.client.machineID,
+                machines: machines, isLive: live.contains, local: feed.client.machineID,
                 checkpoints: checkpoints, parentName: { tree?.rows[$0]?.displayName }
             ) { machine in
                 try await query.workReview(root, after: after, on: machine)
@@ -160,7 +157,7 @@ struct MobileReviewView: View {
         // Chat can link beyond the bounded scratch walk in the current Workspace.
         guard case .page(let machine, let id, let path) = selected,
               let current = feed.row(work)?.workspace, current.machine == machine, current.workspace.id == id,
-              !TaskFileInventory.compiledPages([path]).isEmpty else { return nil }
+              ReviewPageItem.isCompiledPath(path) else { return nil }
         return work
     }
 

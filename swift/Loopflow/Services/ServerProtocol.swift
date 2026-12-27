@@ -5,7 +5,6 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     /// Revision 45 requires a nullable title on live and retained Review pages.
-    /// Revision 43 added draft identity across saves, handoffs and claims.
     public static let revision = 45
     public static let minRevision = 45
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {

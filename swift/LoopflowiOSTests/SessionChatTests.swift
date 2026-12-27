@@ -163,7 +163,7 @@ final class SessionChatTests: XCTestCase {
         let root = WorkId(HeldServer.repository)
         let query = fixture.client.query
         var review = await ReviewContents.load(
-            machines: Array(tree.machineLabels.keys), live: tree.liveMachines, local: fixture.client.machineID,
+            machines: tree.machineLabels.keys, isLive: tree.liveMachines.contains, local: fixture.client.machineID,
             checkpoints: tree.reviewCheckpoints(in: root), parentName: { tree.rows[$0]?.displayName }
         ) { machine in
             try await query.workReview(root, after: nil, on: machine)
@@ -176,7 +176,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(page.title, "Draft recovery")
         let file = try await query.workspaceFile(page.address.workspace, machine: page.address.machine, path: page.path)
         XCTAssertTrue(file.content?.contains("<h1>Draft recovery</h1>") == true)
-        let groups = ReviewGroups(review.landed, completed: [], next: review.next)
+        let groups = ReviewGroups(review.landed, completed: { _ in false }, next: review.next)
         XCTAssertEqual(groups.openMerged.map(\.id), [WorkId(HeldServer.task(2))])
         let landing = try XCTUnwrap(groups.landed.first)
         XCTAssertEqual(landing.parent, "fixture")

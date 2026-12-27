@@ -9,22 +9,15 @@ public struct ReviewPageItem: Identifiable, Sendable {
     public let title: String?
     public let branch: String
     public let modified: UnixSeconds?
-    public var waiting: Bool
+    public internal(set) var waiting: Bool
+
+    public static func isCompiledPath(_ path: String) -> Bool {
+        path.hasSuffix(".html") && !path.hasSuffix(".page.html")
+            && !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
+    }
 
     public var id: ViewAddress.Target {
         .page(machineId: address.machine, workspace: address.workspace, path: path)
-    }
-
-    public init(address: WorkspaceAddress, path: String, work: WorkId, workTitle: String, title: String?,
-                branch: String, modified: UnixSeconds?, waiting: Bool) {
-        self.address = address
-        self.path = path
-        self.work = work
-        self.workTitle = workTitle
-        self.title = title
-        self.branch = branch
-        self.modified = modified
-        self.waiting = waiting
     }
 }
 
@@ -54,9 +47,9 @@ public struct ReviewLanding: Identifiable, Sendable {
     public let row: LandedRow
     public let parent: String?
     public let proofMachine: String?
-    public let retainedPages: [RetainedPage]
     public internal(set) var mergeCommit: String?
-    public var followUps: [FollowUp]
+    public let retainedPages: [RetainedPage]
+    public internal(set) var followUps: [FollowUp]
 
     public var id: WorkId { row.workId }
     public var target: ViewAddress.Target { .landed(work: id) }
@@ -71,16 +64,6 @@ public struct ReviewLanding: Identifiable, Sendable {
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(date: .abbreviated, time: .omitted)
     }
-
-    public init(row: LandedRow, parent: String?, proofMachine: String?, mergeCommit: String?,
-                retainedPages: [RetainedPage], followUps: [FollowUp]) {
-        self.row = row
-        self.parent = parent
-        self.proofMachine = proofMachine
-        self.mergeCommit = mergeCommit
-        self.retainedPages = retainedPages
-        self.followUps = followUps
-    }
 }
 
 public struct ReviewGroups {
@@ -88,12 +71,12 @@ public struct ReviewGroups {
     public private(set) var landed: [ReviewLanding] = []
     public let resumeAfter: WorkId?
 
-    public init(_ rows: [ReviewLanding], completed: Set<WorkId>, next: LandedRow?) {
+    public init(_ rows: [ReviewLanding], completed: (WorkId) -> Bool, next: LandedRow?) {
         // Merge confirmed completions from the open prefix into the server's landing order.
         var moved: ArraySlice<ReviewLanding> = []
         for item in rows {
             if item.row.open {
-                if completed.contains(item.id) { moved.append(item) }
+                if completed(item.id) { moved.append(item) }
                 else { openMerged.append(item) }
                 continue
             }

@@ -113,13 +113,12 @@ pub fn page_title_text(text: &str) -> Option<String> {
     (!title.is_empty() && !title.contains(char::is_control)).then_some(title)
 }
 
-fn compiled_title(root: &fs::File, path: &Path) -> Option<String> {
+fn compiled_title(file: fs::File, path: &Path) -> Option<String> {
     static TITLE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         regex::bytes::Regex::new(r"(?is-u)<title(?:\s[^>]*)?>(.*?)</title\s*>")
             .expect("title regex")
     });
     // Only decode the match. The budget may split a UTF-8 character later in the head.
-    let (file, _) = open_page(root, path).ok()?;
     let mut head = Vec::new();
     file.take(4096).read_to_end(&mut head).ok()?;
     let captures = TITLE.captures(&head)?;
@@ -145,18 +144,24 @@ pub(crate) fn compiled_pages(root: &Path) -> io::Result<Vec<CompiledPage>> {
     let directory = files::open_directory(root).ok();
     let mut pages = Vec::with_capacity(paths.len());
     for path in paths {
-        match fs::symlink_metadata(root.join(&path)) {
-            Ok(meta) if meta.is_file() => pages.push(CompiledPage {
-                path: path.to_string_lossy().into_owned(),
-                modified: meta.mtime(),
-                title: directory
-                    .as_ref()
-                    .and_then(|dir| compiled_title(dir, &path)),
-            }),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+        let (modified, title) = match directory
+            .as_ref()
+            .and_then(|dir| open_page(dir, &path).ok())
+        {
+            Some((file, meta)) => (meta.mtime(), compiled_title(file, &path)),
+            // Unreadable pages still appear by filename.
+            None => match fs::symlink_metadata(root.join(&path)) {
+                Ok(meta) if meta.is_file() => (meta.mtime(), None),
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            },
+        };
+        pages.push(CompiledPage {
+            path: path.to_string_lossy().into_owned(),
+            modified,
+            title,
+        });
     }
     Ok(pages)
 }

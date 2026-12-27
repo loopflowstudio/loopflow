@@ -198,13 +198,13 @@ struct WorkReviewTests {
             ReviewLanding(row: $0, parent: nil, proofMachine: nil, mergeCommit: nil, retainedPages: [], followUps: [])
         }
         let open = Array(items.prefix(3))
-        let openPage = ReviewGroups(open, completed: [WorkId("z")], next: open.last?.row)
+        let openPage = ReviewGroups(open, completed: [WorkId("z")].contains, next: open.last?.row)
         #expect(openPage.resumeAfter == WorkId("a"))
-        let partial = ReviewGroups(items, completed: [WorkId("c"), WorkId("z")], next: items.last?.row)
+        let partial = ReviewGroups(items, completed: [WorkId("c"), WorkId("z")].contains, next: items.last?.row)
         #expect(partial.resumeAfter == WorkId("b"))
         #expect(partial.openMerged.map(\.id.rawValue) == ["a"])
         #expect(partial.landed.map(\.id.rawValue) == ["d", "c", "b"])
-        let full = ReviewGroups(items, completed: [WorkId("c"), WorkId("a"), WorkId("z")], next: nil)
+        let full = ReviewGroups(items, completed: [WorkId("c"), WorkId("a"), WorkId("z")].contains, next: nil)
         #expect(full.openMerged.isEmpty)
         #expect(full.landed.map(\.id.rawValue) == ["d", "c", "b", "a", "z"])
     }
@@ -219,7 +219,7 @@ struct WorkReviewTests {
         }
         let item = ReviewLanding(row: try #require(snapshot.landed.first), parent: nil, proofMachine: nil,
                                  mergeCommit: nil, retainedPages: [], followUps: [])
-        let page = ReviewGroups([item], completed: [item.id], next: cursor)
+        let page = ReviewGroups([item], completed: [item.id].contains, next: cursor)
         #expect(page.resumeAfter == item.id)
         #expect(page.landed.map(\.id) == [item.id])
     }
@@ -461,10 +461,10 @@ struct WorkReviewTests {
             let transport = try #require(store.transport as? WorkFixtureTransport)
             let local = try #require(store.localMachineId)
             let peer = try #require(store.machines.keys.first { $0 != local })
-            let sample = try WorkFixtureTransport.reviewWindow()
+            let sample = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+            await transport.onReview { _, _, _ in sample }
             let row = try #require(sample.landed.first)
-            var onlyLandings = await store.review(row.repositoryId, after: nil, checkpoints: [])
-            onlyLandings.pages = []
+            let onlyLandings = await store.review(row.repositoryId, after: nil, checkpoints: [])
             #expect(onlyLandings.landed.first?.id == row.workId)
             #expect(onlyLandings.selection(.review, wide: true) == nil)
             #expect(row.summary(using: .empty) == row.brief)

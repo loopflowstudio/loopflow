@@ -3,7 +3,7 @@ import Foundation
 public struct ReviewContents: Sendable {
     public init() {}
 
-    public internal(set) var pages: [ReviewPageItem] = []
+    public private(set) var pages: [ReviewPageItem] = []
     public private(set) var landed: [ReviewLanding] = []
     public private(set) var next: LandedRow?
     public private(set) var unavailableMachines: [String] = []
@@ -47,12 +47,12 @@ public struct ReviewContents: Sendable {
     }
 
     @MainActor
-    public static func load(machines: [String], live: Set<String>, local: String?,
+    public static func load(machines: some Sequence<String>, isLive: (String) -> Bool, local: String?,
                             checkpoints: [ReviewPageItem], parentName: (WorkId) -> String?,
                             read: @escaping @Sendable (String) async throws -> WorkReview) async -> Self {
         let ids = machines.sorted()
         let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in
-            for id in ids where live.contains(id) {
+            for id in ids where isLive(id) {
                 group.addTask {
                     (id, try? await read(id))
                 }
@@ -68,7 +68,7 @@ public struct ReviewContents: Sendable {
         let reports = order.compactMap { id in
             replies[id].map { (machine: id, review: $0) }
         }
-        guard let primary = reports.first?.review else { return result }
+        guard let (machine, primary) = reports.first else { return result }
         result.hasAnswer = true
         result.pages = reviewPages(replies, checkpoints: checkpoints)
         // Keep the cursor from this page even if its row already appears in the snapshot.
@@ -89,7 +89,7 @@ public struct ReviewContents: Sendable {
             var seen = Set<WorkId>()
             return ReviewLanding(row: LandedRow(synced: synced, detail: body?.row),
                                  parent: synced.parentId.flatMap(parentName),
-                                 proofMachine: body?.machine ?? reports.first?.machine,
+                                 proofMachine: body?.machine ?? machine,
                                  mergeCommit: matches.lazy.compactMap(\.row.mergeCommit).first,
                                  retainedPages: retained,
                                  followUps: links[synced.workId, default: []].filter { seen.insert($0.workId).inserted })
@@ -124,9 +124,10 @@ public struct ReviewContents: Sendable {
 
 extension WorkExecution {
     public func reviewCheckpoints(machine: String, title: String?) -> [ReviewPageItem] {
-        let paths = checkpoints.compactMap { $0.answer == nil ? $0.pagePath : nil }
-        return TaskFileInventory.compiledPages(paths).flatMap { path in
-            workspaces.compactMap { workspace in
+        checkpoints.flatMap { checkpoint -> [ReviewPageItem] in
+            guard checkpoint.answer == nil, let path = checkpoint.pagePath,
+                  ReviewPageItem.isCompiledPath(path) else { return [] }
+            return workspaces.compactMap { workspace in
                 guard workspace.endedAt == nil else { return nil }
                 return ReviewPageItem(
                     address: .init(workspace: workspace.id, machine: machine), path: path, work: workId,

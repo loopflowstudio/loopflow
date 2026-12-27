@@ -1,0 +1,160 @@
+<h1>Ship review: treat non-checkout folders at saved paths as missing</h1>
+<p>Task <code>6952cf</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2286">PR #2286</a> ·
+<code>d188cfb0d</code> against <code>694f41643</code>. One predicate now answers "is there a live main Git checkout at
+this saved path?" across launch, <code>machine.state</code>, and <code>portfolio.set remove</code>.</p>
+
+<h2>What changes</h2>
+<p>When a registered checkout (say <code>~/src/payments</code>) moves to <code>~/src/payments-api</code> and something
+else now occupies the old path—an empty directory, ordinary folder, file, incomplete <code>.git</code>, subdirectory of
+another repository, bare repository, or linked worktree:</p>
+<ul>
+  <li><strong>Go → Repositories / <code>machine.state</code>:</strong> the row now reports
+    <code>"standing": "checkout_missing"</code> instead of <code>"current"</code>, scans <code>repo_root</code> to
+    populate <code>found_at</code>, and surfaces <strong>Reconnect</strong>, <strong>Locate…</strong>, and
+    <strong>Remove</strong>.</li>
+  <li><strong>Remove:</strong> forgets the saved registration in both folder and manual modes (never creating
+    <code>portfolio:</code> if absent) and leaves whatever occupies the saved path—including a linked worktree and its
+    main repository—untouched.</li>
+  <li><strong>Symlinks &amp; unreadable paths:</strong> a symlink pointing to a live main checkout stays
+    <code>"current"</code> and launchable. If the saved path cannot be resolved or its <code>.git</code> entry cannot be
+    stat'ed due to an I/O error, <code>machine.state</code> keeps the row <code>"current"</code> with
+    <code>"Checkout unreadable at &lt;path&gt;."</code>, <code>remove</code> returns the error, and admission
+    (<code>require_checkout</code>) still fails closed with <code>checkout_missing</code>.</li>
+</ul>
+
+<p>Inspect standing and candidate locations on this Machine:</p>
+<pre><code>lf machine state --json | jq '.machines[].reading.value.repositories[]? | {path, standing, found_at, sentence}'</code></pre>
+<p>Example registration entry when <code>~/src/payments</code> moved to <code>~/src/payments-api</code> and an empty
+folder or linked worktree sits at <code>~/src/payments</code>:</p>
+<pre><code>{
+  "path": "/Users/you/src/payments",
+  "standing": "checkout_missing",
+  "found_at": ["/Users/you/src/payments-api"],
+  "sentence": "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api."
+}</code></pre>
+
+<h2>How it works</h2>
+<p>Previously, launch (<code>location::require_checkout</code>) already called <code>main_repo_root</code>, while
+<code>checkout_standing</code> and <code>PortfolioCommand::Remove</code> checked only whether
+<code>observe::try_canonicalize</code> found a path on disk. All three now call
+<code>location::live_checkout</code> on the canonical path:</p>
+
+<table>
+  <tr>
+    <th>At saved path</th>
+    <th><code>live_checkout</code></th>
+    <th><code>machine.state</code></th>
+    <th><code>portfolio.set remove</code></th>
+    <th>Launch (<code>require_checkout</code>)</th>
+  </tr>
+  <tr>
+    <td>Live main checkout (or symlink to one)</td>
+    <td><code>Ok(Some(repo))</code></td>
+    <td><code>current</code></td>
+    <td>Drops explicit list entry; refuses in folder mode</td>
+    <td>Allows</td>
+  </tr>
+  <tr>
+    <td>Missing, empty dir, file, incomplete <code>.git</code>, subdir, bare repo, linked worktree</td>
+    <td><code>Ok(None)</code></td>
+    <td><code>checkout_missing</code> + <code>found_at</code> scan</td>
+    <td>Forgets registration in either mode; leaves occupant intact</td>
+    <td>Refuses (<code>checkout_missing</code>)</td>
+  </tr>
+  <tr>
+    <td>I/O error resolving path or stat'ing <code>.git</code> (e.g. symlink loop, unreadable parent)</td>
+    <td><code>Err(io::Error)</code></td>
+    <td><code>current</code> · <code>Checkout unreadable at …</code></td>
+    <td>Returns the I/O error</td>
+    <td>Refuses (<code>checkout_missing</code>)</td>
+  </tr>
+</table>
+
+<h3>1. Shared predicate in <code>repository/location.rs</code></h3>
+<lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="173-198">
+  <lf-note line="178">Statting <code>.git</code> through <code>observe::try_exists</code> preserves I/O errors (like symlink loops or EACCES) instead of mistaking them for absence, and avoids calling Git for plain folders, files, or bare repos.</lf-note>
+  <lf-note line="182"><code>main_repo_root</code> checks <code>.git</code> layout on disk via <code>observe</code> (zero <code>git</code> spawns for normal main checkouts, linked worktrees, incomplete <code>.git</code>, and submodules); comparing <code>*root == canonical</code> rejects linked worktrees and enclosing-repo subdirectories while accepting symlinks to a live main checkout.</lf-note>
+  <lf-note line="188">Launch callers (<code>registered_checkout</code>, <code>checkout_of</code>, <code>prepare_arrival</code>) keep fail-closed semantics through <code>saved_checkout</code>, turning I/O errors into <code>None</code>.</lf-note>
+</lf-diff>
+
+<h3>2. Machine state standing in <code>ops/machine_state.rs</code></h3>
+<lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="212-226">
+  <lf-note line="221">Precedence stays <code>NotSelected</code> → <code>Temporary</code> → <code>live_checkout</code>. Because <code>live_checkout</code> reads through <code>observe</code>, deleting or recreating <code>.git</code> invalidates <code>observe::Cache</code>, and <code>repository_registrations</code> automatically runs <code>find_moved_checkouts</code> for newly missing rows.</lf-note>
+</lf-diff>
+
+<h3>3. Non-destructive removal in <code>portfolio.rs</code></h3>
+<lf-diff path="rust/loopflow-execution/src/portfolio.rs" lines="347-370">
+  <lf-note line="350">Drops <code>membership_path</code> on the incoming <code>Remove</code> target so a linked worktree occupying a saved path is never resolved to another repository's main checkout.</lf-note>
+  <lf-note line="358">When <code>live.is_none()</code>, forgets the registration under both the sent spelling and canonical path (covering symlink-saved paths), removes any matching <code>portfolio.paths</code> entry, and never touches the directory on disk.</lf-note>
+</lf-diff>
+
+<h3>Contract &amp; docs</h3>
+<p>No schema, SQLite migration, wire DTO, protocol version, or Swift code changed. Desktop already drives
+<strong>Reconnect</strong>, <strong>Locate…</strong>, and <strong>Remove</strong> from
+<code>standing == .checkoutMissing</code>. User and wire contracts are updated in
+<code>docs/troubleshooting.md</code> and <code>docs/server.md</code>.</p>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Unreadable contents inside <code>.git</code> stay missing (vs. changing <code>git::locate</code>):</strong>
+    propagating non-<code>InvalidData</code> I/O errors out of <code>git::locate</code> would change error behavior for
+    ~50 callers of <code>main_repo_root</code> / <code>git_common_dir</code> / <code>is_path_tracked</code> to cover an
+    unobserved case where launch already reports <code>checkout_missing</code>. Keeping <code>git/</code> untouched keeps
+    the diff narrow; see <code>d1</code> below.</li>
+  <li><strong>Symlink to a live main checkout stays <code>current</code>:</strong> comparing
+    <code>main_repo_root(canonical) == canonical</code> instead of the raw saved string aligns launch with
+    <code>machine.state</code> so replacing a moved checkout with a symlink keeps working and doesn't hide
+    <code>found_at</code>.</li>
+  <li><strong>Intentional behavior change on <code>Remove</code> with a linked worktree:</strong> sending a
+    linked-worktree path to <code>portfolio.set remove</code> no longer folds onto that worktree's live main repository
+    to drop its explicit membership; it now returns <code>No checkout registered at …</code>. Desktop always sends
+    <code>report.value.path</code> (the saved main path) and there is no CLI sender.</li>
+  <li><strong>Security &amp; review scope:</strong> no auth, secrets, credential forwarding, outbound data, wire format,
+    or schema changed. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Updated <a href="https://github.com/loopflowstudio/loopflow/pull/2286">PR #2286</a>'s description: removed two
+    inaccurate claims (launch already refused non-checkout paths before this PR, and admission fails closed on an
+    unreadable path rather than proceeding past it).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="d2" title="1. Live checkout at a saved path is not checked for repository identity" recommendation="File Task">
+  <p>Registration is path-keyed. If <code>~/src/payments</code> moves away and a different repository is cloned at
+    <code>~/src/payments</code>, <code>live_checkout</code> sees a valid main checkout, <code>machine.state</code>
+    reports <code>current</code>, and Work for <code>payments</code> routes to the unrelated repository.
+    <code>found_at</code> already matches by Git locator; standing does not check whether the occupying checkout's
+    locator belongs to another repository.</p>
+  <p><strong>Choices:</strong> <strong>1a (recommended)</strong> File a follow-up Task to check repository identity at
+    the saved path · <strong>1b</strong> Drop (leave path-keyed standing as-is).</p>
+  <button data-lf='{"kind":"work.create","title":"Check repository locator identity when reporting checkout standing"}'>File Task for 1a</button>
+</lf-component>
+
+<lf-component name="decision" id="d1" title="2. Unreadable contents inside an existing .git directory read as missing" recommendation="Drop">
+  <p>If <code>path/.git</code> can be stat'ed but files inside <code>.git/</code> fail with an I/O error (for example,
+    a macOS privacy-protected folder the daemon can stat but not read—unverified), <code>main_repo_root(..).ok()</code>
+    turns the error into <code>None</code>. Standing and launch report <code>checkout_missing</code>, and
+    <code>Remove</code> forgets the registration (recoverable via Locate / <code>relocate</code>). Fixing it requires
+    propagating I/O errors through <code>git::locate</code> and ~50 callers.</p>
+  <p><strong>Choices:</strong> <strong>2a</strong> File a follow-up Task to propagate unreadable <code>.git</code>
+    errors in both launch and standing · <strong>2b (recommended)</strong> Drop unless an observed instance appears.</p>
+  <button data-lf='{"kind":"work.create","title":"Propagate unreadable .git contents as unreadable in launch and machine state"}'>File Task for 2a</button>
+</lf-component>
+
+<h3>Dropped without a card</h3>
+<ul>
+  <li><strong><code>d3</code> — <code>location::git_locator</code> keeps its own main-checkout check:</strong>
+    intentionally rejects symlinks, needs <code>git_common_dir</code>, and runs outside <code>observe</code>; unifying
+    it with <code>live_checkout</code> adds complexity without removing logic.</li>
+  <li><strong><code>d4</code> — <code>main_repo_root</code>'s fallback calls <code>git_stdout</code> outside
+    <code>observe</code>:</strong> pre-existing for launch and reachable from <code>machine.state</code> only for
+    reftable, bare-repo worktrees, non-UTF-8 gitfiles, unreadable <code>.git</code>, or <code>GIT_*</code> overrides.</li>
+  <li><strong><code>d5</code> — <code>Remove</code> no longer folds a linked-worktree argument onto its live main
+    checkout:</strong> intentional safer refusal; Desktop sends the saved main path and there is no CLI sender.</li>
+  <li><strong><code>d6</code> — <code>Remove</code> checks <code>live_checkout</code> before taking the config
+    lock:</strong> speculative tiny race window; accidental removal only sets <code>removed_at</code> and is
+    recoverable via Locate / <code>relocate</code>.</li>
+</ul>

@@ -8,9 +8,9 @@ When a registered checkout is moved or deleted and something else occupies its s
 - `machine.state` reports `standing: "checkout_missing"`, scans `repo_root` to fill `found_at` and `" Found at …."`, stays reactive under `observe::Cache`, and spawns no `git`.
 - `portfolio.set` `remove` forgets the registration (folder or manual mode, never creating `portfolio:`) and drops any explicit `portfolio.paths` entry, instead of refusing it as a live checkout or folding a linked worktree at that path onto another repository.
 - Not evidence of absence: a saved path that cannot be resolved (symlink loop) or whose `.git` marker cannot be stat'ed keeps `standing: "current"` with `"Checkout unreadable at <path>."`, and `remove` returns the I/O error.
-- Unreadable contents *inside* an existing `.git` follow launch: Git cannot read it, `require_checkout` already refuses it as `checkout_missing`, so standing and `remove` say missing too (see `Concept review (built, pass 1): advance. Domain and code agree on one `live_checkout`; acceptance command rerun, 28 passed. No review targets raised.
+- Unreadable contents *inside* an existing `.git` follow launch: Git cannot read it, `require_checkout` already refuses it as `checkout_missing`, so standing and `remove` say missing too (see `## Deferred findings` d1).
 
-## Deferred findings` d1).
+Concept review (built, pass 1): advance. Domain and code agree on one `live_checkout`; acceptance command rerun, 28 passed. No review targets raised.
 
 **Headless acceptance check** (cargo filters are substrings; pass several after `--`):
 ```bash

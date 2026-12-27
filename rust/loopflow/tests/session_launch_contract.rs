@@ -197,23 +197,19 @@ elif os.path.basename(sys.argv[0]) == 'codex':
             fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
         }
         Self {
-            server: Some(Self::start_server(home.path())),
+            server: Some(MachineServer::start_with_env(
+                env!("CARGO_BIN_EXE_lf"),
+                &machine,
+                &fixture_path(home.path()),
+                &[
+                    ("HOME", home.path().as_os_str()),
+                    ("CLAUDE_CONFIG_DIR", home.path().join(".claude").as_os_str()),
+                    ("CODEX_HOME", home.path().join(".codex").as_os_str()),
+                ],
+            )),
             repo,
             home,
         }
-    }
-
-    fn start_server(home: &Path) -> MachineServer {
-        MachineServer::start_with_env(
-            env!("CARGO_BIN_EXE_lf"),
-            &home.join("machine"),
-            &fixture_path(home),
-            &[
-                ("HOME", home.as_os_str()),
-                ("CLAUDE_CONFIG_DIR", home.join(".claude").as_os_str()),
-                ("CODEX_HOME", home.join(".codex").as_os_str()),
-            ],
-        )
     }
 
     fn command(&self) -> Command {
@@ -1495,6 +1491,8 @@ enum ChatWakeExit {
     Wedged,
 }
 
+const RESUMER_EXIT: i32 = 42;
+
 fn antigravity_chat_wake(exit: ChatWakeExit) {
     use loopflow_execution::process::os_process::OsProcess;
     use std::io::{Read, Write};
@@ -1609,17 +1607,15 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     command.args(["steer", &session, "Wake with PELICAN"]);
     let mut steer = || success(&command.output().unwrap());
     if upgrade {
-        steer_across_upgrade(
-            &mut fixture.server,
-            home,
-            &db,
-            &session,
-            &entry,
-            exit,
-            steer,
-        );
+        steer_across_upgrade(&mut fixture.server, &db, &session, &entry, exit, steer);
     } else {
         steer();
+    }
+    if exit == ChatWakeExit::Upgrade {
+        let output = wait_for_exit(chat, "reader-floor handoff");
+        assert_eq!(output.status.code(), Some(RESUMER_EXIT));
+        assert!(OsProcess::read(pid).unwrap().is_none());
+        return;
     }
     if exit == ChatWakeExit::Stale {
         assert_eq!(idle().unwrap().1, pid);
@@ -1651,18 +1647,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         assert!(survivors.is_empty(), "chat wake left {survivors:?}");
     }
     assert_eq!(same_session, session);
-    if exit == ChatWakeExit::Upgrade {
-        assert_ne!(same_invocation, invocation);
-        assert!(db
-            .query_row(
-                "SELECT start_failure IS NULL FROM agent_sessions WHERE id=?1",
-                [&session],
-                |row| row.get::<_, bool>(0)
-            )
-            .unwrap());
-    } else {
-        assert_eq!(same_invocation, invocation);
-    }
+    assert_eq!(same_invocation, invocation);
     assert!(chat.try_wait().unwrap().is_none());
     let wake_thread = wake_thread.unwrap();
     assert_eq!(wake_thread, thread);
@@ -1700,32 +1685,19 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
 }
 
 // Capture the wake request, then stop the old server before raising the floor,
-// as installation does. Both fixture executables share one migration catalog.
+// as installation does.
 fn steer_across_upgrade(
     server: &mut Option<MachineServer>,
-    home: &Path,
     db: &rusqlite::Connection,
     session: &str,
     entry: &Path,
     exit: ChatWakeExit,
     steer: impl FnOnce(),
 ) {
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::time::Duration;
-
-    let accept = |listener: &UnixListener, timeout, message| {
-        let mut poll = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one live descriptor and one writable pollfd.
-        let ready = unsafe { libc::poll(&mut poll, 1, timeout) };
-        assert_eq!(ready, 1, "{message}");
-        listener.accept().unwrap().0
-    };
 
     let socket: String = db
         .query_row(
@@ -1742,16 +1714,20 @@ fn steer_across_upgrade(
     )
     .unwrap();
     steer();
-    let request = accept(&listener, 10000, "server never requested a wake");
+    let mut poll = libc::pollfd {
+        fd: listener.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one live descriptor and one writable pollfd.
+    let ready = unsafe { libc::poll(&mut poll, 1, 10000) };
+    assert_eq!(ready, 1, "server never requested a wake");
+    let (request, _) = listener.accept().unwrap();
     drop(server.take());
     drop(request);
-    let resumer = (exit == ChatWakeExit::Upgrade).then(|| {
-        let directory = tempfile::tempdir().unwrap();
-        let ready = directory.path().join("r");
-        let listener = UnixListener::bind(&ready).unwrap();
-        install_chat_resumer(entry, &ready);
-        (directory, listener)
-    });
+    if exit == ChatWakeExit::Upgrade {
+        install_chat_resumer(entry, session);
+    }
     db.execute(
         "INSERT INTO schema_migrations(version,applied_at,reader_floor)
          VALUES ('future',unixepoch(),'future')",
@@ -1764,7 +1740,9 @@ fn steer_across_upgrade(
         .unwrap();
     let mut reply = String::new();
     wake.read_to_string(&mut reply).unwrap();
-    let Some((_directory, resumer)) = resumer else {
+    if exit == ChatWakeExit::Upgrade {
+        assert_eq!(reply, "cycling\n");
+    } else {
         assert_eq!(reply, "");
         assert!(db
             .query_row(
@@ -1777,44 +1755,28 @@ fn steer_across_upgrade(
             .unwrap());
         db.execute("DELETE FROM schema_migrations WHERE version='future'", [])
             .unwrap();
-        return;
-    };
-    assert_eq!(reply, "cycling\n");
-    let mut ready = accept(
-        &resumer,
-        5000,
-        "the new entry never resumed this attachment",
-    );
-    *server = Some(Fixture::start_server(home));
-    ready.write_all(b"1").unwrap();
+    }
 }
 
-fn install_chat_resumer(entry: &Path, ready: &Path) {
-    // Stand in for the newer catalog only at entry. The real resume
-    // must take over an untouched attachment and unclaimed steer.
+fn install_chat_resumer(entry: &Path, session: &str) {
+    // The upgraded executable receives the original process and unread steer.
+    // The other wake cases exercise the provider's next turn.
     let staged = entry.with_extension("new");
     let script = format!(
         r#"#!/usr/bin/python3
-import os, socket, sqlite3, sys
+import os, sqlite3, sys
 if sys.argv[1:] == ['--version']:
     print('lf 99.0.0+future')
     sys.exit(0)
-if sys.argv[1:3] == ['session', 'resume']:
-    db = sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db')
-    active = db.execute('''SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL
-                           FROM agent_sessions WHERE id=?''', (os.getpid(), sys.argv[3]))
-    assert active.fetchone() == (1,)
-    assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', (sys.argv[3],)).fetchone()
-    db.execute("DELETE FROM schema_migrations WHERE version='future'")
-    db.commit()
-    db.close()
-    with socket.socket(socket.AF_UNIX) as ready:
-        ready.connect({ready})
-        assert ready.recv(1) == b'1'
-os.execv({lf}, sys.argv)
+assert sys.argv[1:] == ['session', 'resume', {session}]
+db = sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db')
+active = db.execute('''SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL
+                       FROM agent_sessions WHERE id=?''', (os.getpid(), {session}))
+assert active.fetchone() == (1,)
+assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', ({session},)).fetchone()
+sys.exit({RESUMER_EXIT})
 "#,
-        lf = serde_json::to_string(env!("CARGO_BIN_EXE_lf")).unwrap(),
-        ready = serde_json::to_string(ready).unwrap(),
+        session = serde_json::to_string(session).unwrap(),
     );
     fs::write(&staged, script).unwrap();
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();

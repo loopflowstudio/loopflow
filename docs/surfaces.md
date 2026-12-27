@@ -1119,7 +1119,9 @@ any text colors it adjusted for contrast. **Apply** saves the complete theme to
 `~/.lf/themes/<name>`. **Cancel** restores the previous theme.
 
 Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
-automatically. Selecting a card applies the same repairs silently. See the
+automatically. Selecting a card applies the same repairs silently. Paired
+[Loopflow Mobile](#loopflow-mobile) devices follow the Machine’s `theme:`
+choice, including personal and Ghostty theme files. See the
 [Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
 and color mapping rules.
 
@@ -1356,7 +1358,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   terminal input and keeps no recovery copy of individual keystrokes.
 - **Clear saved replies.** Recovery copies stay on this device across
   relaunches. In the Work list, **Machine → Forget Machine** deletes that
-  pairing’s cached transcripts, drafts, failed and unconfirmed messages,
+  pairing’s cached theme, transcripts, drafts, failed and unconfirmed messages,
   terminal replies and pending checkpoint receipts. If deletion fails, the
   Machine stays listed. Choose **Forget Machine** again to finish cleanup.
   Pending Work requests stay on the phone until you re-pair the original
@@ -1376,6 +1378,23 @@ steering and switching Work preserve the terminal grid on your Machine.
   If the conversation is missing, Chat shows **Session not found** with
   **Retry**. Interactive Sessions also offer **Use terminal here** in the
   Chat `···` menu.
+- **Match your Machine’s theme.** Import `Catppuccin Latte` in Desktop’s
+  **Settings → Appearance** (or set `theme: light:Catppuccin Latte,dark:Loopflow Dark`
+  in `~/.lf/config.yaml` with the file in `~/.lf/themes/`). Open Loopflow Mobile
+  in light appearance: the Work list, Chat, Companion, status inks, and Session
+  terminal all draw Latte’s palette from the Machine’s
+  `~/.lf/themes/Catppuccin Latte` rather than Loopflow Light. The Machine serves
+  matching regular UTF-8 files (up to 256 KiB; symlinks and dot-files are
+  skipped) from `$LF_HOME/themes` (default `~/.lf/themes`) and
+  `$XDG_CONFIG_HOME/ghostty/themes` (default `~/.config/ghostty/themes`), and
+  Mobile resolves them with the same `personal > built-in > Ghostty` precedence
+  and contrast repairs as Desktop—including personal overrides of built-in
+  names. The last received theme stays cached on the phone for offline launches,
+  and refreshes the next time you return to the app after an edit or theme
+  change on the Machine. If a file fails to parse, Mobile skips it and falls
+  through precedence; if a parsed theme fails readability checks or names a
+  missing theme, Mobile draws Loopflow’s default light or dark theme for that
+  side until you fix it in Desktop.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the
   device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a

@@ -39,8 +39,9 @@ RGB values. Desktop reports and ignores non-color settings. Missing ANSI
 colors 0–15 come from the matching Loopflow preset and 16–255 default to xterm’s.
 
 Desktop also reads `~/.lf/themes` and `$XDG_CONFIG_HOME/ghostty/themes`
-(default `~/.config/ghostty/themes`). Personal files take precedence over
-built-ins, which take precedence over Ghostty files with the same name.
+(default `~/.config/ghostty/themes`), and the Machine serves matching files from
+those folders to paired Loopflow Mobile devices. Personal files take precedence
+over built-ins, which take precedence over Ghostty files with the same name.
 
 Desktop preserves supplied fills and repairs terminal text below 4.5:1 contrast.
 The editor lists each repair under the theme name. Catppuccin Latte includes
@@ -100,3 +101,22 @@ fill. The editor names any failing fill and disables **Apply**.
 For missing keys, including in older themes, Desktop tints the stage toward
 muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
 the stage while preserving text contrast. Only derived app text can move.
+
+## Loopflow Mobile
+
+When a Machine answers `config.theme`, it attaches matching regular UTF-8 files
+(up to 256 KiB; symlinks and dot-files are skipped) from `$LF_HOME/themes`
+(default `~/.lf/themes`) and `$XDG_CONFIG_HOME/ghostty/themes` (default
+`~/.config/ghostty/themes`) for the names selected by `theme:`. For example,
+with `theme: light:Catppuccin Latte,dark:Loopflow Dark` and a saved
+`~/.lf/themes/Catppuccin Latte`, Mobile renders Latte across SwiftUI chrome,
+status inks, and the Ghostty Session terminal.
+
+Mobile parses and resolves those files through the same `ThemeFile`,
+`GhosttyThemeMapping`, and `ThemeLibrary` (`personal > built-in > Ghostty`)
+rules as Desktop. It caches the last answer on-device for offline launches and
+refreshes on foreground, repainting open terminals when a theme’s colors change
+under the same name. An unparseable file is skipped and falls through
+precedence; a theme that fails readability checks falls back to Loopflow Light
+or Loopflow Dark for that side. Fix file errors in Desktop’s **Appearance**
+pane.

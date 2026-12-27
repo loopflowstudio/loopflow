@@ -1,13 +1,31 @@
-at: 5c90414e6ecdc4f780cca45445e16f8a1539889a
+at: fd1c86fad91abce3ddd5f34edc1269ae38aab837
 first:
   - path: docs/surfaces.md
     why: reconnect behavior as users see it
+  - path: docs/server.md
+    why: shared persistent watch rules
   - path: swift/Loopflow/Services/SubscriptionFrame.swift
-    why: single typed outage frame construction
+    why: single typed outage frame and pull decoding
   - path: swift/Loopflow/Services/ServerLink.swift
-    why: shared persistent watch policy
+    why: one persistent watch policy in ServerSubscription
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: raw watch seam and ReadOutput decoding
   - path: swift/LoopflowMobile/SessionTranscriptStream.swift
-    why: Mobile transcript on persistent watch
+    why: Mobile Chat on persistent watch
+  - path: swift/Loopflow/Views/Chat/SessionLiveTailController.swift
+    why: live tail drops manual checkpointing
+  - path: swift/LoopflowMac/SessionTranscriptStore.swift
+    why: Desktop transcript reads typed frames
 hide:
   - path: swift/LoopflowTests/DesktopLatencyMeasurement.swift
+    why: callsite fallout
+  - path: swift/LoopflowTests/MobileReadyLiveTests.swift
+    why: callsite fallout
+  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
+    why: callsite fallout
+  - path: swift/LoopflowTests/PendingChangesTests.swift
+    why: callsite fallout
+  - path: swift/LoopflowTests/ServerPerformanceTests.swift
+    why: callsite fallout
+  - path: swift/LoopflowTests/WorkCompanionTests.swift
     why: callsite fallout

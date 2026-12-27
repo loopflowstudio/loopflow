@@ -78,17 +78,7 @@ From the plan-stage and built concept reviews (built review at `5c90414e6`: outc
 4. **Mobile Retry on a server-sent outage restarts a watch that would recover
    by itself** once the server pushes the next reading. Kept (questions.md 5);
    note only.
-5. **The build-mismatch sentence is assembled in three places.**
-   `ReadOutput.decode` already maps a `DecodingError` to the sentence plus
-   where decoding stopped. `SubscriptionFrame.init(_:)` reaches past it to
-   `output.json` and repeats the mapping without the place;
-   `ServerSubscription.receive` has a third copy for its `answers` peek. This
-   work, about ten lines: call `output.decode(Self.self)`, make
-   `ReadOutput.json` and `.unreadable` private again, update the
-   `RegistryQueryTests` expectations. Visible change: a fake reading with no
-   link reports "lf query JSON did not decode" instead of a raw
-   `DecodingError`. Recommended fix-here.
-6. **The typed frame forgets an outage's origin.** Mobile Chat and the Mobile
+5. **The typed frame forgets an outage's origin.** Mobile Chat and the Mobile
    Task list read the raw `ServerSubscriptionUpdate` to tell a lost link from
    a server-reported outage; everything else uses `frames`. Note only; a
    third raw consumer would justify carrying the origin on the frame.

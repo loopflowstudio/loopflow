@@ -83,12 +83,13 @@ struct ThemeTests {
         try ThemeFile.parse(Data(text.utf8), name: "Personal")
     }
 
-    @Test func loopflowUsesNeutralWorkSelection() {
+    @Test func loopflowPresetsKeepTheirAuthoredColors() {
         let light = ThemeDefinition.light.palette.definition
+        let lightTerminal = ThemeDefinition.light.terminal
         #expect(ThemeDefinition.light.name == "Loopflow Light")
-        #expect(light.background.hex == 0xFFFFFF)
         #expect(light.surface.hex == 0xFFFFFF)
-        #expect(ThemeDefinition.light.terminal.background == light.stage)
+        #expect(light.background == light.surface)
+        #expect(lightTerminal.background == light.stage)
         #expect(light.desk.hex == 0xF6F6F4)
         #expect(light.border.hex == 0xE8E8E5)
         #expect(light.surfaceMuted.hex == 0xF3F3F1)
@@ -97,10 +98,11 @@ struct ThemeTests {
         #expect(light.textSecondary.hex == 0x565551)
         #expect(light.accent.hex == 0x8B1E2D)
         #expect(light.accentHover.hex == 0x781A27)
-        #expect(light.emphasisInk.hex == 0x8B1E2D)
+        #expect(light.emphasisInk == light.accent)
         #expect(light.workSelectedFill.hex == 0xE5E5E2)
-        #expect(light.workSelectedText.hex == 0x171615)
+        #expect(light.workSelectedText == light.text)
         let dark = ThemeDefinition.dark.palette.definition
+        let darkTerminal = ThemeDefinition.dark.terminal
         #expect(ThemeDefinition.dark.name == "Loopflow Dark")
         #expect(dark.background.hex == 0x2B2D30)
         #expect(dark.surface.hex == 0x323437)
@@ -108,8 +110,6 @@ struct ThemeTests {
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
         #expect(dark.workSelectedFill.hex == 0x5A5C5F)
         // Loopflow's authored design is independent of the import conversion.
-        let lightTerminal = ThemeDefinition.light.terminal
-        let darkTerminal = ThemeDefinition.dark.terminal
         #expect(light != GhosttyThemeMapping.palette(background: lightTerminal.background, foreground: lightTerminal.foreground,
                                                      indexed: lightTerminal.indexed, dark: false))
         #expect(dark != GhosttyThemeMapping.palette(background: darkTerminal.background, foreground: darkTerminal.foreground,
@@ -158,19 +158,21 @@ struct ThemeTests {
         }
     }
 
-    @Test func oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() throws {
-        let old = ThemeFile.text(.light).split(separator: "\n").filter {
-            !$0.hasPrefix("loopflow-desk") && !$0.hasPrefix("loopflow-link-ink")
-                && !$0.hasPrefix("loopflow-surface =") && !$0.hasPrefix("loopflow-text =")
-        }.joined(separator: "\n")
-        let revised = old + "\nloopflow-surface = #FAFAFA\nloopflow-text = #242424"
-        let theme = try imported(revised).theme
+    @Test func missingDeskAndLinkInkFollowAppOverrides() throws {
+        let terminal = "background = #FFFFFF\nforeground = #000000"
+        let theme = try imported("""
+        \(terminal)
+        loopflow-surface = #FDFDFD
+        loopflow-text = #242424
+        loopflow-selection-fill = #171615
+        loopflow-selection-opacity = 0.11
+        """).theme
         let palette = theme.palette.definition
-        #expect(theme.terminal == ThemeDefinition.light.terminal)
-        #expect(palette.stage.hex == 0xFAFAFA)
-        #expect(palette.desk == GhosttyThemeMapping.desk(for: ThemeRGB(0xFAFAFA)))
+        #expect(try theme.terminal == imported(terminal).theme.terminal)
+        #expect(palette.stage.hex == 0xFDFDFD)
+        #expect(palette.desk == GhosttyThemeMapping.desk(for: palette.stage))
         #expect(palette.linkInk.hex == 0x242424)
-        #expect(palette.selectionFill == ThemeDefinition.light.palette.definition.selectionFill)
+        #expect(palette.selectionFill == ThemePaint(rgb: ThemeRGB(0x171615), opacity: 0.11))
         #expect(theme.readabilityErrors.isEmpty)
     }
 

@@ -1,20 +1,19 @@
 # Bundled themes
 
-`Catalogue/` holds 24 fixed built-ins: 12 families, each a light and a dark
-theme. **Loopflow Light** pairs pure white panes (`#ffffff`) and deep charcoal
-ink (`#171615`) on an alabaster desk (`#f6f6f4`) with burgundy accents
-(`#8b1e2d`); **Loopflow Dark** pairs blue-grey surfaces with burgundy accents
-and rose headings and links. The
-other eleven families (Arcade, Contrast, Fig, Fjord, Folio, Graphite, Moss,
-Signal, Sorbet, Tannin, Terracotta) are Loopflow's own, written by
-`scripts/theme_catalogue.py` from a short spec each:
+`Catalogue/` holds 12 light/dark pairs. Edit **Loopflow Light** (white panes
+on alabaster) and **Loopflow Dark** (charcoal with rose headings) directly.
+For the other 11 pairs, edit the specs in `scripts/theme_catalogue.py`.
+
+Regenerate the themes and prototype table after edits. When Loopflow Light
+changes, the first command also updates the website colors. Run the second
+to embed them in the portable architecture guide.
 
 ```bash
-uv run python scripts/theme_catalogue.py           # rewrite the 22 generated files and the prototype's table
-uv run python scripts/theme_catalogue.py --check   # what a fresh run would change
+uv run python scripts/theme_catalogue.py
+uv run --directory website python ../scripts/render_architecture_html.py
 ```
 
-Change a generated theme by editing its spec and rerunning; never edit its file.
+Add `--check` to either command to check for stale files without writing.
 A family's themes start with its name, which is how Choose Theme orders them.
 
 Every file is Ghostty theme syntax plus `loopflow-` app roles:
@@ -66,14 +65,16 @@ the editor explains why and disables **Apply**.
 status text uses secondary text with no dot. The ready bell uses
 `loopflow-available-ink`.
 
-Missing `loopflow-desk` steps the stage toward black to 1.17:1 contrast
-(flooring at `#000000`); set `loopflow-desk` explicitly to use a lighter desk
-like Loopflow Light's `#f6f6f4` (1.08:1).
+If `loopflow-desk` is missing, Desktop darkens the stage color until it reaches
+1.17:1 contrast or black. Loopflow Light sets `loopflow-desk` to `#f6f6f4`
+for 1.08:1 contrast against white.
 
-Selected Work rows mix the stage toward white or black, targeting 3:1 contrast
-with the focus ring and 1.25:1 with the surrounding surface. Body text also
-accounts for the selected diff line (24% accent ink over the stage). Some
-midtone themes still fall below 4.5:1 on that tint.
+Selected Work rows use `loopflow-selection-fill` at `loopflow-selection-opacity`.
+Native text selection and the theme preview use solid `loopflow-work-selected-fill`,
+which targets 3:1 contrast with the focus ring and 1.25:1 with the surface.
+
+Desktop derives body text against the selected diff line (24% accent ink
+over the stage). Some midtone themes still fall below 4.5:1 on that tint.
 
 Older files with `loopflow-titlebar` still import. Desktop reports the retired
 key and omits it on export.

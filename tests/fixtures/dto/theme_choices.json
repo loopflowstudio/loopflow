@@ -1,0 +1,12 @@
+[
+  { "text": "", "names": [] },
+  { "text": "  \t ", "names": [] },
+  { "text": " Fig ", "names": ["Fig"] },
+  { "text": "light:A,dark:B", "names": ["A", "B"] },
+  { "text": "light:A,dark:A", "names": ["A"] },
+  { "text": "dark:B", "names": ["B"] },
+  { "text": "light:", "names": ["light:"] },
+  { "text": "light:A,oops", "names": ["light:A,oops"] },
+  { "text": "dark: B, light : A,, light: C ", "names": ["C", "B"] },
+  { "text": "light:Catppuccin Latte,dark:Night:Sky", "names": ["Catppuccin Latte", "Night:Sky"] }
+]

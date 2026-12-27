@@ -8,9 +8,11 @@ import LoopflowMobile
 @Observable
 final class MachineConnection {
     private(set) var feed: TaskFeed?
+    let machineTheme = MachineTheme()
 
     func connect(_ client: RemoteMobileClient) {
         feed?.invalidate()
+        machineTheme.show(machineID: client.savedMachine.machineID)
         feed = TaskFeed(client: client)
     }
 
@@ -24,6 +26,7 @@ final class MachineConnection {
         guard current === feed else { return }
         try current.forget()
         try MachineKeychain.forget()
+        machineTheme.forget(machineID: current.client.savedMachine.machineID)
         feed = nil
     }
 }
@@ -33,15 +36,14 @@ struct MachineConnectionView: View {
     @State private(set) var connection = MachineConnection()
     @State private var changingAddress = false
     @State private var error: String?
-    @State private var machineTheme = MachineTheme()
     @State private var keyboard = HardwareKeyboardObserver()
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let theme = machineTheme.theme(dark: colorScheme == .dark)
+        let theme = connection.machineTheme.theme(dark: colorScheme == .dark)
         Group {
             if let feed = connection.feed {
-                MobileDeckView(feed: feed, machineTheme: machineTheme, onForget: {
+                MobileDeckView(feed: feed, machineTheme: connection.machineTheme, onForget: {
                     do { try connection.forget(feed) }
                     catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
                 }, onChangeAddress: { changingAddress = true })
@@ -61,9 +63,6 @@ struct MachineConnectionView: View {
         .task {
             do { try connection.restore() }
             catch { self.error = error.localizedDescription }
-        }
-        .onChange(of: connection.feed?.client.savedMachine.machineID, initial: true) { _, id in
-            machineTheme.show(machineID: id)
         }
         .alert("Machine connection", isPresented: Binding(
             get: { error != nil },

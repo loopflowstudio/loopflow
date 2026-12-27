@@ -28,13 +28,7 @@ struct ThemeEntry: Identifiable {
     var name: String { theme.name }
 }
 
-/// Built-ins, your files in `~/.lf/themes`, then Ghostty's theme folder. Names resolve in that
-/// order, except that your file named like a built-in overrides it, as Ghostty's user folder does.
-struct ThemeLibrary {
-    var yours: [String: ThemeDefinition] = [:]
-    var ghostty: [String: ThemeDefinition] = [:]
-    var problems: [String] = []
-
+extension ThemeLibrary {
     static func load(_ paths: ThemePaths) -> Self {
         var library = Self()
         do { _ = try ThemeFile.migrateRetiredRoles(in: paths.themes) }
@@ -53,12 +47,6 @@ struct ThemeLibrary {
         }
         return themes
     }
-
-    func resolve(_ name: String) -> ThemeDefinition? {
-        yours[name] ?? ThemeDefinition.builtins.first { $0.name == name } ?? ghostty[name]
-    }
-
-    func isBuiltin(_ name: String) -> Bool { ThemeDefinition.builtins.contains { $0.name == name } }
 
     /// One side's themes: built-ins (yours where you override one), then yours and Ghostty's.
     func entries(dark: Bool) -> (builtins: [ThemeEntry], yours: [ThemeEntry]) {

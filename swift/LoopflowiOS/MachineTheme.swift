@@ -1,41 +1,54 @@
-import LoopflowDesign
 import Foundation
 import Loopflow
-import Observation
+import LoopflowDesign
 import LoopflowMobile
+import Observation
 
-/// The paired Machine's `theme:`, as the phone last read it. Each Machine's last answer is kept
-/// so launch draws it before the Machine answers again; before any Machine, Loopflow's own pair.
+/// Resolve both sides once per answer. The cached wire bytes take the same path on offline launch.
 @Observable @MainActor
 final class MachineTheme {
-    private(set) var choice: ThemeChoice?
+    private var light = ThemeDefinition.light
+    private var dark = ThemeDefinition.dark
     private var machineID: String?
 
-    /// Draw `machineID`'s last known choice, or Loopflow's pair when there is none.
     func show(machineID: String?) {
         self.machineID = machineID
-        choice = machineID.flatMap { UserDefaults.standard.string(forKey: Self.key($0)) }.flatMap(ThemeChoice.parse)
+        let bytes = machineID.flatMap { UserDefaults.standard.data(forKey: Self.key($0)) }
+        apply(bytes.flatMap { try? RawJSON($0).decode(MachineThemeAnswer.self) })
     }
 
-    /// Ask the Machine again; a failed read keeps what is drawn.
+    func forget(machineID: String) {
+        UserDefaults.standard.removeObject(forKey: Self.key(machineID))
+        if machineID == self.machineID { show(machineID: nil) }
+    }
+
     func refresh(_ client: RemoteMobileClient) async {
-        guard let raw = try? await client.themeChoice() else { return }
+        guard let raw = try? await client.machineTheme(), !Task.isCancelled else { return }
         remember(raw, machineID: client.savedMachine.machineID)
     }
 
-    /// The Machine answered `raw` (nil: it names no theme).
-    func remember(_ raw: String?, machineID: String) {
-        UserDefaults.standard.set(raw, forKey: Self.key(machineID))
-        if machineID == self.machineID { choice = raw.flatMap(ThemeChoice.parse) }
+    func remember(_ raw: RawJSON, machineID: String) {
+        guard machineID == self.machineID, let answer = try? raw.decode(MachineThemeAnswer.self) else { return }
+        UserDefaults.standard.set(raw.bytes, forKey: Self.key(machineID))
+        apply(answer)
     }
 
-    /// What the app draws in `dark` or light appearance. Names the phone doesn't ship (your own
-    /// files, Ghostty themes) draw Loopflow's theme for the side.
-    func theme(dark: Bool) -> ThemeDefinition {
-        (choice ?? .pair(light: nil, dark: nil)).theme(dark: dark) { name in
-            ThemeDefinition.builtins.first { $0.name == name }
+    private func apply(_ answer: MachineThemeAnswer?) {
+        guard let answer, let choice = answer.choice else {
+            light = .light
+            dark = .dark
+            return
         }
+        let library = answer.library
+        func readable(_ name: String) -> ThemeDefinition? {
+            guard let theme = library.resolve(name), theme.readabilityErrors.isEmpty else { return nil }
+            return theme
+        }
+        light = choice.theme(dark: false, resolve: readable)
+        dark = choice.theme(dark: true, resolve: readable)
     }
+
+    func theme(dark: Bool) -> ThemeDefinition { dark ? self.dark : light }
 
     private static func key(_ machineID: String) -> String { "theme-\(machineID)" }
 }

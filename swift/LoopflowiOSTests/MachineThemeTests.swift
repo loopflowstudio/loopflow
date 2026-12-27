@@ -42,31 +42,67 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertEqual(width("11111111", tabular: true), width("88888888", tabular: true), accuracy: 0.5)
     }
 
-    func testTheMachinesPairDrawsEachSideAndIsRememberedForTheNextLaunch() throws {
-        let answer = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"light:Fig Leaf,dark:Fig","lifecycle":"stable"}"#.utf8))
-        let theme = MachineTheme()
-        theme.show(machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Loopflow Dark")
-        theme.remember(try answer.decode(ConfigurationFileValue.self).text, machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Fig")
-        XCTAssertEqual(theme.theme(dark: false).name, "Fig Leaf")
-
-        let relaunched = MachineTheme()
-        relaunched.show(machineID: machineID)
-        XCTAssertEqual(relaunched.theme(dark: false).name, "Fig Leaf")
-        relaunched.show(machineID: nil)
-        XCTAssertEqual(relaunched.theme(dark: false).name, "Loopflow Light")
+    private func answer(_ value: String?, files: [[String: String]] = []) throws -> RawJSON {
+        let declaration: [String: Any] = [
+            "path": "/m/.lf/config.yaml", "key": "theme", "value": value as Any,
+            "lifecycle": "next_read", "themes": files
+        ]
+        return RawJSON(try JSONSerialization.data(withJSONObject: declaration))
     }
 
-    func testOneNameIsThatThemeInEitherAppearanceAndUnknownNamesDrawLoopflow() {
+    func testPersonalAndGhosttyColorsSurviveOfflineLaunchAndFailedRefresh() throws {
+        let raw = try answer("light:Catppuccin Latte,dark:Night", files: [
+            ["name": "Catppuccin Latte", "source": "personal",
+             "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-working-ink=123456"],
+            ["name": "Night", "source": "ghostty", "text": "background=171924\nforeground=cad2ef"]
+        ])
         let theme = MachineTheme()
         theme.show(machineID: machineID)
-        theme.remember("Fig", machineID: machineID)
+        theme.remember(raw, machineID: machineID)
+        let light = theme.theme(dark: false)
+        XCTAssertEqual(light.palette.definition.background.hex, 0xEFF1F5)
+        XCTAssertEqual(light.palette.definition.workingTone.inkRGB.hex, 0x123456)
+        XCTAssertEqual(light.terminal.indexed[4].hex, 0x1E66F5)
+        XCTAssertEqual(theme.theme(dark: true).terminal.background.hex, 0x171924)
+
+        let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
+        theme.remember(old, machineID: machineID)
+        XCTAssertEqual(theme.theme(dark: false), light)
+        let relaunched = MachineTheme()
+        relaunched.show(machineID: machineID)
+        XCTAssertEqual(relaunched.theme(dark: false), light)
+        XCTAssertEqual(relaunched.theme(dark: true).name, "Night")
+        relaunched.show(machineID: nil)
+        XCTAssertEqual(relaunched.theme(dark: false), .light)
+    }
+
+    func testForgetDropsCacheAndIgnoresOutstandingAnswers() throws {
+        let theme = MachineTheme()
+        let raw = try answer("Fig")
+        theme.show(machineID: machineID)
+        theme.remember(raw, machineID: machineID)
         XCTAssertEqual(theme.theme(dark: false).name, "Fig")
-        theme.remember("light:My Own,dark:Fig", machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: false).name, "Loopflow Light")
+        theme.forget(machineID: machineID)
+        theme.remember(raw, machineID: machineID)
+        XCTAssertNil(UserDefaults.standard.object(forKey: "theme-\(machineID)"))
+        XCTAssertEqual(theme.theme(dark: true), .dark)
+    }
+
+    func testOldStringCacheAndUnreadableOrUnknownSidesDrawLoopflow() throws {
+        UserDefaults.standard.set("Fig", forKey: "theme-\(machineID)")
+        let theme = MachineTheme()
+        theme.show(machineID: machineID)
+        XCTAssertEqual(theme.theme(dark: true), .dark)
+        let broken = try answer("light:Broken,dark:Fig", files: [
+            ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-text=ffffff"]
+        ])
+        theme.remember(broken, machineID: machineID)
+        XCTAssertEqual(theme.theme(dark: false), .light)
         XCTAssertEqual(theme.theme(dark: true).name, "Fig")
-        theme.remember(nil, machineID: machineID)
-        XCTAssertEqual(theme.theme(dark: true).name, "Loopflow Dark")
+        theme.remember(try answer("light:Fig Leaf,dark:Unknown"), machineID: machineID)
+        XCTAssertEqual(theme.theme(dark: false).name, "Fig Leaf")
+        XCTAssertEqual(theme.theme(dark: true), .dark)
+        theme.remember(try answer(nil), machineID: machineID)
+        XCTAssertEqual(theme.theme(dark: false), .light)
     }
 }

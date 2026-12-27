@@ -87,6 +87,19 @@ final class SessionTerminalTests: XCTestCase {
         controller.tapped(tap)
     }
 
+    func testSameNameThemeEditRepaintsOpenTerminal() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        defer { controller.terminal.close(); controller.link.close() }
+        controller.loadViewIfNeeded()
+        for hex in ["eff1f5", "f9eeea"] {
+            let text = "background=\(hex)\nforeground=4c4f69"
+            let theme = try ThemeFile.parse(Data(text.utf8), name: "Catppuccin Latte").theme
+            controller.apply(theme)
+            XCTAssertEqual(controller.view.backgroundColor, UIColor(theme.terminal.background.color))
+        }
+    }
+
     func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
         let (_, client, task) = try await remoteTask()
         let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))

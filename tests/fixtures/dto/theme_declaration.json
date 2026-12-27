@@ -3,5 +3,8 @@
   "key": "theme",
   "value": "dark",
   "lifecycle": "next_read",
-  "entries": [{ "path": ["theme"], "value": "dark" }]
+  "entries": [{ "path": ["theme"], "value": "dark" }],
+  "themes": [
+    { "name": "dark", "source": "personal", "text": "background = #171924\nforeground = #CAD2EF\n" }
+  ]
 }

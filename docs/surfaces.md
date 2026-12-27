@@ -1381,20 +1381,20 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Match your Machine’s theme.** Import `Catppuccin Latte` in Desktop’s
   **Settings → Appearance** (or set `theme: light:Catppuccin Latte,dark:Loopflow Dark`
   in `~/.lf/config.yaml` with the file in `~/.lf/themes/`). Open Loopflow Mobile
-  in light appearance: the Work list, Chat, Companion, status inks, and Session
+  in light appearance. The Work list, Chat, Companion, status inks, and Session
   terminal all draw Latte’s palette from the Machine’s
-  `~/.lf/themes/Catppuccin Latte` rather than Loopflow Light. The Machine serves
-  matching regular UTF-8 files (up to 256 KiB; symlinks and dot-files are
-  skipped) from `$LF_HOME/themes` (default `~/.lf/themes`) and
+  `~/.lf/themes/Catppuccin Latte`. The Machine serves matching regular UTF-8
+  files up to 256 KiB (excluding symlinks and dot-files) from
+  `$LF_HOME/themes` (default `~/.lf/themes`) and
   `$XDG_CONFIG_HOME/ghostty/themes` (default `~/.config/ghostty/themes`), and
   Mobile resolves them with the same `personal > built-in > Ghostty` precedence
   and contrast repairs as Desktop—including personal overrides of built-in
-  names. The last received theme stays cached on the phone for offline launches,
-  and refreshes the next time you return to the app after an edit or theme
-  change on the Machine. If a file fails to parse, Mobile skips it and falls
-  through precedence; if a parsed theme fails readability checks or names a
-  missing theme, Mobile draws Loopflow’s default light or dark theme for that
-  side until you fix it in Desktop.
+  names. Mobile caches the last answer for offline launches and refreshes it
+  when you return to the app. If the Machine runs an older `lf` that sends only
+  theme names, Mobile keeps its cached theme until you update the Machine.
+  Mobile skips files it can’t parse and tries the next source. If a name is
+  missing or its theme fails readability checks, Mobile draws Loopflow’s
+  default light or dark theme for that side until you fix it in Desktop.
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the
   device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a

@@ -4,7 +4,7 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -89,6 +89,7 @@ enum Fact {
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
+    RegularBytes(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
     CanonicalPath(PathBuf),
@@ -241,7 +242,9 @@ impl Fact {
             | Self::Directory(path)
             | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
+            Self::RegularBytes(path, _) | Self::Metadata(path) | Self::CanonicalPath(path) => {
+                Some(stat_stamp(path, true))
+            }
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
             Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
@@ -298,13 +301,25 @@ impl Fact {
                 paths.sort();
                 Ok(paths)
             })())),
-            Self::Bytes(path, limit) => Answer::Bytes(retained((|| {
-                let file = std::fs::File::open(path)?;
-                let size = file.metadata()?.len();
-                let mut bytes = Vec::new();
-                file.take(*limit as u64).read_to_end(&mut bytes)?;
-                Ok((size, bytes))
-            })())),
+            Self::Bytes(path, limit) | Self::RegularBytes(path, limit) => {
+                Answer::Bytes(retained((|| {
+                    let regular = matches!(self, Self::RegularBytes(..));
+                    let mut options = std::fs::File::options();
+                    if regular {
+                        // Refuse symlinks at open time and never wait on a substituted FIFO.
+                        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+                    }
+                    let file = options.read(true).open(path)?;
+                    let metadata = file.metadata()?;
+                    if regular && !metadata.is_file() {
+                        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+                    }
+                    let size = metadata.len();
+                    let mut bytes = Vec::new();
+                    file.take(*limit as u64).read_to_end(&mut bytes)?;
+                    Ok((size, bytes))
+                })()))
+            }
             Self::Metadata(path) => {
                 let link = std::fs::symlink_metadata(path);
                 let symlink = link.as_ref().is_ok_and(|meta| meta.is_symlink());
@@ -1414,6 +1429,13 @@ pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)
         unreachable!("file returns bytes")
     };
     restored(answer)
+}
+
+pub(crate) fn regular_file_bytes(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let Answer::Bytes(answer) = read(Fact::RegularBytes(absolute(path), limit)) else {
+        unreachable!("regular file returns bytes")
+    };
+    restored(answer).map(|(_, bytes)| bytes)
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {

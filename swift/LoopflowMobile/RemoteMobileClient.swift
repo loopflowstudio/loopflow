@@ -126,9 +126,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    /// The Machine's `theme:` text; nil when it names none.
-    public func themeChoice() async throws -> String? {
-        try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
+    public func machineTheme() async throws -> RawJSON {
+        try await request(.config(.configTheme(value: nil)))
     }
 
     private struct Ticket: Decodable {

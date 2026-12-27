@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    /// Revision 42 names repository selection RPCs repositories.get and repositories.set.
-    public static let revision = 42
-    public static let minRevision = 42
+    /// Revision 43 carries draft identity across saves, handoffs and claims.
+    public static let revision = 43
+    public static let minRevision = 43
     static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
         let selected = min(Self.revision, revision)
         guard selected >= minRevision, selected >= minimum else {
@@ -127,6 +127,21 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
 }
 
 extension ServerError {
+    /// An unfamiliar code cannot establish that the write was refused.
+    public var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
+
+    public var draftAlreadySent: Bool {
+        code == .conflict && data["reason"] == .string("draft_sent")
+    }
+
+    public var idempotencyConflict: Bool {
+        code == .invalid && data["reason"] == .string("idempotency_conflict")
+    }
+
+    public var chatSteerRejection: String {
+        idempotencyConflict ? "This draft was already sent. Sending it again adds a second message." : message
+    }
+
     /// A Task with no checkout yet, wherever it runs: `not_found {reason: "not_started"}`.
     public var notStarted: Bool {
         guard code == .notFound, case .object(let fields) = data else { return false }
@@ -226,10 +241,10 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case command(ServedWrite)
     case config(ConfigOperation)
-    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, draftID: String?, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
-                               machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
+                               machine: String? = nil, draft: String?, draftID: String?, expectedDraftRevision: String?)
     /// Continue a Session on `agent`; `creationID` names the request once.
     case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
                         creationID: String)
@@ -275,15 +290,17 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode("request.upload", forKey: .kind)
             try box.encode(bytes, forKey: .bytes)
         case .config(let operation): try operation.encode(to: encoder)
-        case .sessionDraftSet(let session, let task, let seat, let text, let machine):
-            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])
+        case .sessionDraftSet(let session, let task, let seat, let text, let draftID, let machine):
+            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
+                                                   "text": text, "draft_id": draftID])
                 .encode(to: encoder, tag: "kind")
         case .sessionDraftClaim(let session, let task, let seat, let machine):
             try TaggedFields("session.draft.claim", ["session_id": session, "work_id": task, "machine": machine, "seat": seat])
                 .encode(to: encoder, tag: "kind")
-        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let draftID, let expectedRevision):
             try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
-                                                        "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
+                                                        "last_read_key": lastReadKey, "draft": draft, "draft_id": draftID,
+                                                        "expected_draft_revision": expectedRevision])
                 .encode(to: encoder, tag: "kind")
         case .sessionRestart(let session, let work, let machine, let agent, let confirmRestart, let creationID):
             try TaggedFields("session.restart", [

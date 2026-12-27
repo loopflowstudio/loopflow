@@ -370,12 +370,12 @@ final class WorkWindow {
         let composer = composer(for: selection)
         let visibleChat = composer.chatDropSession
         let session = composer.pendingDrop?.session ?? visibleChat ?? store.projection.liveSessions(for: selection).first
-        let write: (@MainActor (String) async -> Void)?
+        let write: (@MainActor (String, String?) async -> Void)?
         if let address = session, address != visibleChat {
-            write = { [transport = store.transport] text in
+            write = { [transport = store.transport] text, draftID in
                 do {
                     try await transport.stageSessionDraft(session: address.id, work: id, machine: address.machine,
-                                                          seat: .installation(device: "Mac"), text: text)
+                                                          seat: .installation(device: "Mac"), text: text, draftID: draftID)
                 } catch {
                     Logger(subsystem: "studio.loopflow", category: "work").error("Could not sync Work draft: \(String(describing: type(of: error)))")
                 }

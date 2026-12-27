@@ -34,7 +34,7 @@ impl Answer {
 /// A write named by its client: the request ID and the operation it names.
 #[derive(Debug)]
 pub(super) struct Remembered {
-    key: String,
+    pub(super) key: String,
     fingerprint: String,
     steer: Option<SteerRequest>,
 }
@@ -71,7 +71,15 @@ impl Remembered {
         store
             .steer_record(&self.key, self.steer.as_ref())
             .map_err(|error| match error {
-                loopflow_storage::StoreError::Stale(_) => conflict(),
+                loopflow_storage::StoreError::Stale(_) => {
+                    match store.is_steer_admitted(&self.key) {
+                        Ok(true) => {
+                            conflict().with(serde_json::json!({"reason": "idempotency_conflict"}))
+                        }
+                        Ok(false) => conflict(),
+                        Err(error) => Error::outcome_unknown(&error.into()),
+                    }
+                }
                 _ => Error::outcome_unknown(&error.into()),
             })
     }
@@ -632,7 +640,12 @@ mod gap {
         let peer = loopflow_model::durable::RepositoryId::new();
         let other = Remembered::new("retry".into(), &operation(), Some(&peer));
         let mismatch = write(Some(&other), false, |_| panic!("cannot change origin"));
-        assert_eq!(mismatch.result.unwrap_err().code, ErrorCode::Invalid);
+        let mismatch = mismatch.result.unwrap_err();
+        assert_eq!(mismatch.code, ErrorCode::Invalid);
+        assert!(
+            mismatch.data.is_none(),
+            "a cached refusal is not a sent draft"
+        );
         let repeat = write(Some(&request), false, |_| panic!("refusal was cached"));
         assert_eq!(repeat.result.unwrap_err().code, ErrorCode::NotFound);
 
@@ -656,6 +669,35 @@ mod gap {
             panic!("corruption cannot admit a new send")
         });
         assert_eq!(broken.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
+    }
+
+    #[test]
+    fn a_live_draft_that_missed_the_send_is_fenced_on_its_next_save() {
+        use crate::server::continuity::SessionContinuityStore;
+        use loopflow_model::contract::{ContinuitySeat, DraftText};
+
+        let (_ledger, _store) = session_store();
+        let continuity = SessionContinuityStore::default();
+        let save = |text: &str| {
+            continuity.set(
+                SESSION.into(),
+                ContinuitySeat {
+                    id: "mac".into(),
+                    device: "Mac".into(),
+                },
+                Some("race".into()),
+                DraftText(text.into()),
+            )
+        };
+        let live = save("one instruction").unwrap();
+        // Commit without notifying this watch, as when a save publishes
+        // between the receipt check and the next continuity reading.
+        let request = Remembered::new("race".into(), &operation(), None);
+        write(Some(&request), false, send).result.unwrap();
+        let error = save("late edit").unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.data.unwrap()["reason"], "draft_sent");
+        assert_eq!(continuity.read(&SESSION.into()).unwrap(), live);
     }
 
     #[test]

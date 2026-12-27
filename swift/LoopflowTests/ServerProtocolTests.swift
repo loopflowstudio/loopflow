@@ -243,15 +243,16 @@ struct ServerProtocolTests {
         let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")
         let phone = ContinuitySeat(id: "seat_iphone_1", device: "iPhone")
         let key = TranscriptItemKey(sourceGen: "gen_1", recordLocator: "line:18", partOrdinal: 0)
+        let draftID = "019a0000-0000-7000-8000-000000000001"
         let read = ServedRead.sessionContinuity(session: session, task: nil)
         let requests: [(String, String, ServerOperation)] = [
             ("session_continuity", "session-continuity-1", .read(read)),
             ("session_draft_set", "session-draft-set-1", .sessionDraftSet(
-                session: session, task: nil, seat: mac, text: "Check the retry budget before landing.")),
+                session: session, task: nil, seat: mac, text: "Check the retry budget before landing.", draftID: draftID)),
             ("session_draft_claim", "session-draft-claim-1", .sessionDraftClaim(session: session, task: nil, seat: phone)),
             ("session_reading_handoff", "session-reading-handoff-1", .sessionReadingHandoff(
                 session: session, task: nil, seat: mac, lastReadKey: key, machine: machine,
-                draft: "Check the retry budget before landing.", expectedDraftRevision: "7f47e8ef-13de-4e13-9abe-82bee15b7d19")),
+                draft: "Check the retry budget before landing.", draftID: draftID, expectedDraftRevision: "7f47e8ef-13de-4e13-9abe-82bee15b7d19")),
         ]
         for (name, id, operation) in requests {
             #expect(try encoded(.request(id: id, operation: operation, idempotencyKey: nil)) == value(name))
@@ -274,6 +275,10 @@ struct ServerProtocolTests {
         let claim = try claimed.decode(SessionDraftClaim.self)
         #expect(claim.text == "Check the retry budget before landing.")
         #expect(claim.continuity.draft?.holder == phone)
+        #expect(state.draft?.id == draftID && claim.continuity.draft?.id == draftID)
+        let clear = ServerOperation.sessionDraftSet(session: session, task: nil, seat: mac, text: "", draftID: nil)
+        let request = try encoded(.request(id: "clear", operation: clear, idempotencyKey: nil))
+        #expect(request["operation"]["draft_id"] == .null)
     }
 
     @Test func checkpointOutcomesRoundTripAllFourStates() throws {

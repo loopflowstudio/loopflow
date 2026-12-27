@@ -607,6 +607,11 @@ private struct WorkSessionPane: View {
         let prefixes = work.flatMap { window.store.projection.work($0)?.tracker?.identifier }
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
         return VStack(spacing: 0) {
+            if let warning = transcript.draftFile.warning {
+                InlineCallout(warning, tone: .warning) {
+                    Button("Retry", action: transcript.draftFile.retryStorage)
+                }.padding(Spacing.sm)
+            }
             if let failure = transcript.pagingFailure {
                 InlineCallout("Could not load more transcript.", machine: failure).padding(Spacing.sm)
             }

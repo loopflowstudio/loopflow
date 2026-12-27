@@ -2327,7 +2327,16 @@ async fn operate(
                         return Answer::read(Err(Error::written(&error)));
                     }
                 }
-                effect(
+                use crate::lf::commands::write::Write;
+                use loopflow_model::contract::SteerTarget;
+                let session = match &change {
+                    Write::SteerSend {
+                        target: SteerTarget::Session { session_id },
+                        ..
+                    } => Some(session_id.clone()),
+                    _ => None,
+                };
+                let answer = effect(
                     target,
                     remembered.as_ref(),
                     &id,
@@ -2352,7 +2361,13 @@ async fn operate(
                             }
                         }
                     },
-                )
+                );
+                if answer.result.is_ok() {
+                    if let (Some(session), Some(request)) = (session, remembered) {
+                        hosted.continuity.clear_sent_draft(&session, &request.key);
+                    }
+                }
+                answer
             })
             .await
             .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
@@ -3039,9 +3054,10 @@ fn continuity_operation(
         ServerOperation::SessionDraftSet {
             session_id: session,
             seat,
+            draft_id,
             text,
             ..
-        } => serde_json::to_value(continuity.set(session, seat, text)?)?,
+        } => serde_json::to_value(continuity.set(session, seat, draft_id, text)?)?,
         ServerOperation::SessionDraftClaim {
             session_id: session,
             seat,
@@ -3051,6 +3067,7 @@ fn continuity_operation(
             session_id: session,
             seat,
             last_read_key,
+            draft_id,
             draft,
             expected_draft_revision,
             ..
@@ -3058,6 +3075,7 @@ fn continuity_operation(
             session,
             seat,
             last_read_key,
+            draft_id,
             draft,
             expected_draft_revision.as_deref(),
         )?)?,
@@ -5906,6 +5924,7 @@ mod tests {
                         record_locator: locator.into(),
                         part_ordinal: 0,
                     },
+                    draft_id: Some("draft".into()),
                     draft: Some(DraftText(text.into())),
                     expected_draft_revision: revision,
                     machine: Some(here.clone()),
@@ -5947,6 +5966,7 @@ mod tests {
                         session_id: session.clone(),
                         work_id: Some(loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap()),
                         seat: seat.clone(),
+                        draft_id: Some("draft".into()),
                         text: DraftText("late".into()),
                         machine: Some(here.clone()),
                     },

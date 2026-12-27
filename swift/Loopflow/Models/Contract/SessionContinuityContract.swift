@@ -29,6 +29,7 @@ public struct ContinuitySeat: Codable, Equatable, Sendable {
 
 /// Broadcast metadata, never the text of the draft.
 public struct SessionDraft: Codable, Equatable, Sendable {
+    public let id: String
     public let holder: ContinuitySeat
     public let charCount: UInt32
     /// Unix milliseconds.
@@ -36,11 +37,12 @@ public struct SessionDraft: Codable, Equatable, Sendable {
     public let revision: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case holder, charCount = "char_count", updatedAt = "updated_at", revision
+        case id, holder, charCount = "char_count", updatedAt = "updated_at", revision
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
         holder = try fields.decode(ContinuitySeat.self, forKey: .holder)
         charCount = try fields.decode(UInt32.self, forKey: .charCount)
         updatedAt = try fields.decode(UnixMillis.self, forKey: .updatedAt)

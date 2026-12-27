@@ -151,7 +151,8 @@ struct SessionContinuityControllerTests {
         try await until { mac.controller.isAvailable }
         #expect(mac.model.draft == local)
         try await mac.controller.flushDraft()
-        #expect(machine.saves == (editedWhileAway ? ["saved before sleep", local] : [local]))
+        // The fresh server checks even an unchanged draft against its durable receipts.
+        #expect(machine.saves == ["saved before sleep", local])
     }
 
     @Test(arguments: [false, true])
@@ -224,6 +225,70 @@ struct SessionContinuityControllerTests {
         try await until { machine.saves == ["local until live"] }
     }
 
+    @Test func aRelaunchNeverClaimsItsOwnStaleDraft() async throws {
+        let machine = ContinuityMachine()
+        let first = machine.chat("Mac")
+        defer { first.controller.stop() }
+        try await until { first.controller.isAvailable }
+        first.model.draft = "already cleared locally"
+        try await first.controller.flushDraft()
+        first.controller.stop()
+        let reopened = machine.chat("Mac")
+        defer { reopened.controller.stop() }
+        try await until { machine.saves.last == "" }
+        #expect(machine.claims.isEmpty && reopened.model.draft.isEmpty)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func lateSaveReplyCannotConfirmANewerEdit(claimed: Bool, lost: Bool) async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish(); mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        mac.model.draft = "v1"
+        let id = try #require(mac.model.draftID)
+        machine.saveGate = gate.stream
+        machine.loseNextSave = lost
+        let save = Task { try await mac.controller.flushDraft() }
+        try await until { phone.controller.remoteDraft?.id == id }
+        mac.model.draft = "v2"
+        if claimed {
+            try await phone.controller.claimDraft()
+            try await until { mac.controller.remoteDraft?.id == id }
+        }
+        gate.continuation.finish()
+        if lost {
+            await #expect(throws: RegistryQueryError.self) { try await save.value }
+        } else {
+            try await save.value
+        }
+        #expect(mac.model.draft == "v2" && mac.model.confirmedDraftRevision == nil)
+        #expect((mac.model.draftID != id) == claimed)
+        if !claimed {
+            try await mac.controller.flushDraft()
+            try await phone.controller.claimDraft()
+            #expect(phone.model.draft == "v2")
+        }
+    }
+
+    @Test func handoffRejectingASpentDraftPreservesUnconfirmedText() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        mac.model.draft = "edited"
+        let id = try #require(mac.model.draftID)
+        machine.admitted.insert(id)
+        let key = ChatItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
+        await #expect(throws: ServerError.self) { try await mac.controller.handoffReading(at: key) }
+        #expect(mac.model.draftID != id && mac.model.draft == "edited")
+        #expect(mac.model.continuityNotice == "An earlier version of this draft was already sent.")
+        try await mac.controller.flushDraft()
+        #expect(machine.saves == ["edited"])
+    }
+
     private func until(_ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while !ready() {
@@ -237,11 +302,12 @@ struct SessionContinuityControllerTests {
 /// RegistryQuery, and watch frames and replies decode through the real contracts.
 @MainActor
 final class ContinuityMachine {
-    private let session = "session_00000000000000000000000000000001"
-    private let route = "LOO-12"
+    let session = "session_00000000000000000000000000000001"
+    let route = "LOO-12"
     private var streams: [AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.Continuation] = []
     private var holder: ContinuitySeat?
     private var draft = ""
+    private var draftID: String?
     private var draftRevision = ""
     private var claimedDraftRevision: String?
     private var handoffSeat: ContinuitySeat?
@@ -255,22 +321,41 @@ final class ContinuityMachine {
     var saveGate: AsyncStream<Void>?
     var claimGate: AsyncStream<Void>?
     var loseNextClaim = false
+    var loseNextSave = false
     private var handedOffAt = 1001
+    var admitted = Set<String>()
 
-    func chat(_ device: String, receivedAt: Date? = nil) -> (model: SessionChatModel, controller: SessionContinuityController) {
+    private func checkDraft(_ id: String?, text: String?) throws {
+        #expect((id != nil) == (text?.isEmpty == false))
+        if let id, admitted.contains(id) {
+            throw ServerError(code: "conflict", message: "Sent", data: .object(["reason": .string("draft_sent")]))
+        }
+    }
+
+    func query(transcript: ServerSubscriptionUpdate? = nil) -> RegistryQuery {
         let read = ServedRead.sessionContinuity(session: session, task: route)
-        let query = RegistryQuery(operate: { operation in
+        return RegistryQuery(operate: { operation in
             try await self.operate(operation)
         }, subscribeRead: { operation in
-            #expect(operation == read)
             let stream = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            let watch = ServerWatch(updates: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() })
+            if case .sessionTranscript = operation, let transcript {
+                stream.continuation.yield(transcript)
+                return watch
+            }
+            if case .sessionLiveTail = operation { return watch }
+            #expect(operation == read)
             Task { @MainActor in
                 self.streams.append(stream.continuation)
                 do { stream.continuation.yield(try self.frame()) } catch { Issue.record(error) }
             }
-            return ServerWatch(updates: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() })
+            return watch
         })
+    }
+
+    func chat(_ device: String, receivedAt: Date? = nil) -> (model: SessionChatModel, controller: SessionContinuityController) {
         let model = SessionChatModel()
+        let query = query()
         model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
         let controller = SessionContinuityController(model: model, query: query, session: session, task: route,
                                                      seat: ContinuitySeat(id: device, device: device))
@@ -291,16 +376,22 @@ final class ContinuityMachine {
 
     private func operate(_ operation: ServerOperation) async throws -> RawJSON {
         switch operation {
-        case .sessionDraftSet(let id, let task, let seat, let text, _):
+        case .sessionDraftSet(let id, let task, let seat, let text, let draftID, _):
             #expect(id == session && task == route)
             try #require(holder == nil || holder == seat)
+            try checkDraft(draftID, text: text)
             saves.append(text)
             holder = text.isEmpty ? nil : seat
+            self.draftID = draftID
             draft = text
             draftRevision = UUID().uuidString
             try publish()
             let response = RawJSON(try JSONSerialization.data(withJSONObject: body()))
             if let saveGate { for await _ in saveGate {} }
+            if loseNextSave {
+                loseNextSave = false
+                throw RegistryQueryError("Save reply lost")
+            }
             return response
         case .sessionDraftClaim(let id, let task, let seat, _):
             #expect(id == session && task == route)
@@ -319,8 +410,9 @@ final class ContinuityMachine {
             let response = RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
             if let claimGate { for await _ in claimGate {} }
             return response
-        case .sessionReadingHandoff(let id, let task, let seat, let key, let machine, let text, let expectedRevision):
+        case .sessionReadingHandoff(let id, let task, let seat, let key, let machine, let text, let draftID, let expectedRevision):
             #expect(id == session && task == route)
+            try checkDraft(draftID, text: text)
             handoffMachine = machine
             guard machine == owner else {
                 throw ServerError(code: "conflict", message: "Work moved", data: .object(["reason": .string("moved")]))
@@ -332,6 +424,7 @@ final class ContinuityMachine {
             handoffDraft = text
             if let text {
                 holder = text.isEmpty ? nil : seat
+                self.draftID = draftID
                 draft = text
                 draftRevision = UUID().uuidString
             }
@@ -348,7 +441,7 @@ final class ContinuityMachine {
 
     private func body() -> [String: Any] {
         let draft: Any = holder.map {
-            ["holder": ["id": $0.id, "device": $0.device], "char_count": self.draft.unicodeScalars.count,
+            ["id": draftID as Any, "holder": ["id": $0.id, "device": $0.device], "char_count": self.draft.unicodeScalars.count,
              "updated_at": 1001, "revision": draftRevision]
         } as Any? ?? NSNull()
         let handoff: Any

@@ -52,23 +52,22 @@ struct CompanionPatch: Sendable {
         DiffLineAnchor(rows[index], path: path, oldPath: file?.oldPath, before: snapshot.baseCommit, after: after)
     }
 
-    func side(of range: ReviewSelection) -> ReviewSelection.Side? {
-        switch (range.side, range.revision) {
-        case (.new, after) where range.path == path: .new
-        case (.old, snapshot.baseCommit) where range.path == (file?.oldPath ?? path): .old
-        default: nil
+    func contains(_ range: ReviewSelection) -> Bool {
+        switch range.side {
+        case .new: range.path == path && range.revision == after
+        case .old: range.path == (file?.oldPath ?? path) && range.revision == snapshot.baseCommit
         }
     }
 
     @MainActor func selected(by comments: ReviewComments, sent: [ReviewComment]) -> Set<Int> {
         var numbered: [ReviewSelection.Side: [Int: String]] = [:]
         var ranges = (comments.items + sent).compactMap { note -> ReviewSelection? in
-            guard let range = note.original, let side = side(of: range), let file else { return nil }
-            let lines = numbered[side] ?? range.numbered(in: file)
-            numbered[side] = lines
+            guard let range = note.original, contains(range), let file else { return nil }
+            let lines = numbered[range.side] ?? range.numbered(in: file)
+            numbered[range.side] = lines
             return note.anchored(in: lines)
         }
-        if let selection = comments.selection, side(of: selection) != nil { ranges.append(selection) }
+        if let selection = comments.selection, contains(selection) { ranges.append(selection) }
         guard !ranges.isEmpty else { return [] }
         return Set(rows.indices.lazy.filter { anchor(at: $0)?.isCovered(by: ranges) == true })
     }
@@ -193,7 +192,7 @@ struct WorkChangesView: View {
                     .focused($navigating)
                     .onChange(of: focused, initial: true) { _, value in navigating = value }
                     .help("Previous or next hunk (p / n). Shift-click to extend a note.")
-                    if let selection = comments.selection, value.side(of: selection) != nil, let file = value.file {
+                    if let selection = comments.selection, value.contains(selection), let file = value.file {
                         @Bindable var comments = comments
                         HStack {
                             InputField("Note on \(selection.range)", text: $comments.draft)

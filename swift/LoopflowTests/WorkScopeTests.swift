@@ -3,6 +3,7 @@ import Testing
 import ViewInspector
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
@@ -21,9 +22,11 @@ struct WorkScopeTests {
         scoped.navigate(to: .init(place: task))
         scoped.state.primarySplitRatio = 0.42
         scoped.state.sidebarCollapsed = true
+        scoped.state.crewExpanded = true
         all.navigate(to: .init(place: .work(wave)))
         all.step(.back)
         #expect(all.scope == nil && all.canvas == .portfolio && all.canStep(.forward))
+        #expect(!all.state.crewExpanded)
         #expect(!all.state.sidebarCollapsed && all.state.primarySplitRatio == nil)
         #expect(scoped.canvas == task && scoped.scope == wave && !scoped.canStep(.forward))
         #expect(all.deck.surfaces !== scoped.deck.surfaces)
@@ -159,12 +162,91 @@ struct WorkScopeTests {
         #expect(tree.scopePath(for: .workspace(machineId: "travel", id: workspace.id)).isEmpty)
     }
 
+    @Test func sidebarListsOnlyTheNearestBranchesAndMarksOneHiddenSelection() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let tree = sample.tree
+        let works = sample.list.works
+        let repo = works[1].id
+        let wave = works[2].id
+        let task = works[3].id
+        let index = tree.sidebarEntries(.init())
+        #expect(index.prefix(4).map(\.title) == ["studio", "delivery", "api (north/api)", "api (south/api)"])
+        #expect(index.allSatisfy { tree.isScope($0.work) })
+        #expect(tree.sidebarAncestor(of: task, in: .init()) == wave)
+        #expect(!index.contains { $0.id == WorkId("repo_old1") })
+        let walks = tree.entryWalks
+        #expect(tree.sidebarAncestor(of: wave, in: .init()) == nil)
+        #expect(tree.entryWalks == walks)
+        #expect(tree.sidebarEntries(.init(root: repo)).map(\.id) == [wave])
+        #expect(tree.sidebarEntries(.init(root: wave, filter: .waiting)).map(\.title) == ["Sprint", "record-run"])
+        #expect(tree.sidebarEntries(.init(root: WorkId("repo_offline"))).map(\.title) == ["Held reading"])
+    }
+
+    @Test func nestedWaveAppearsOnceAheadOfTasksEvenWhenItsParentTaskIsCollapsed() throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            let nested = try #require(records.firstIndex { $0["id"] as? String == "working" })
+            records[nested]["short_name"] = "build"
+            records[nested]["parent_id"] = "intermediate"
+        }
+        let tree = sample.tree
+        let wave = sample.list.works[2].id
+        let sprint = WorkId("intermediate")
+        let index = tree.sidebarEntries(.init(root: wave))
+        #expect(index.map(\.title) == ["build", "Sprint", "Verify release notes"])
+        #expect(index[1].expanded == false)
+        let expanded = tree.sidebarEntries(.init(root: wave, expanded: [sprint]))
+        #expect(expanded.map(\.title) == ["build", "Sprint", "record-run", "Verify release notes"])
+        #expect(expanded.map(\.depth) == [0, 0, 1, 0])
+        #expect(tree.sidebarEntries(.init(root: wave, filter: .working)).map(\.title) == ["build"])
+        #expect(tree.crew(of: wave).map(\.value.workId) == [sample.list.works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(tree.crew(of: sprint).isEmpty)
+    }
+
+    @Test func crewIncludesLooseTasksAndUsesOnlyTheStrongestLiveReportPerWork() throws {
+        let sample = try PortfolioFixture(largeCatalog: false) { records in
+            // Turn the Wave into an ordinary parent Task.
+            records[2]["short_name"] = NSNull()
+            records[2]["tracker"] = NSNull()
+        }
+        let works = sample.list.works
+        let tree = sample.tree
+        let crew = tree.crew(of: works[1].id)
+        #expect(crew.map(\.value.workId) == [works[3].id, WorkId("failed"), WorkId("working")])
+        #expect(crew.map(\.value.status) == [.waiting, .stopped, .working])
+        #expect(crew.first { $0.value.failed }?.machine == "desk")
+        #expect(tree.crew(of: works[2].id).isEmpty)
+        #expect(tree.crew(of: WorkId("repo_offline")).isEmpty)
+    }
+
+    @Test func waveShowsItsOwnCheckpointEvenWhenItsChildrenAreIdle() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let works = sample.list.works
+        let wave = works[2].id
+        var machine = try #require(sample.machines["desk"])
+        var state = try loadFixture("contract_machine_state.json")
+        var report = try #require((state["works"] as? [[String: Any]])?.first)
+        report["work_id"] = wave.rawValue
+        state["works"] = [report]
+        machine.state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let tree = WorkTreeProjection(works: works, machines: ["desk": machine])
+        let row = try #require(tree.sidebarEntries(.init()).first { $0.id == wave })
+        #expect(row.execution?.value.workId == wave)
+        #expect(row.execution?.value.status == .waiting)
+        #expect(row.activity.statusFacts.map(\.text) == ["1 waiting"])
+        #expect(row.activity.statusFacts.first?.tone == .warning)
+        #expect(tree.activity(in: wave).waiting == 0)
+        #expect(tree.crew(of: wave).isEmpty)
+        #expect(tree.crew(of: works[1].id).map(\.value.workId) == [wave])
+    }
+
     @Test func scopedRowsShortcutsAndCrumbsStartBelowTheRoot() async throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let wave = fixture.list.works[2].id
         let task = fixture.list.works[3].id
         try await withPalette(fixture.snapshot) { workWindow, _ in
             let sidebar = WorkSidebarView(window: workWindow)
+            try sidebar.inspect().find(button: "delivery").tap()
+            #expect(workWindow.scope == nil && workWindow.canvas == .work(wave))
             let picker = try sidebar.inspect().find(ViewType.Picker.self)
             try picker.select(value: Optional(wave))
             #expect(workWindow.scope == wave)
@@ -176,7 +258,7 @@ struct WorkScopeTests {
             #expect(workWindow.canvas == .work(WorkId("working")))
             workWindow.navigate(to: .init(place: .work(task)))
             workWindow.state.expandedWork = []
-            #expect(workWindow.sidebarEntries.first?.hidesActive == true)
+            #expect(workWindow.sidebarAncestor == WorkId("intermediate"))
             let header = WorkTopBarView(window: workWindow)
             @MainActor func crumbs() -> [String] {
                 guard case .runningHead(let trail, _) = header.location else { return [] }

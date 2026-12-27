@@ -49,8 +49,11 @@ extension NSView {
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
+        case indexAll = "LoopflowMac.WorkWindowView · All repositories"
         case repoScope = "LoopflowMac.WorkWindowView · Repository scope"
         case waveScope = "LoopflowMac.WorkWindowView · Wave scope"
+        case crew = "LoopflowMac.WorkWindowView · Wave Crew"
+        case crewExpanded = "LoopflowMac.WorkWindowView · Expanded Wave Crew"
         case collapsedScope = "LoopflowMac.WorkWindowView · Collapsed scoped sidebar"
         case repositories = "LoopflowMac.RepositoriesWindowView"
         case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
@@ -116,7 +119,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .pages, .staleChanges: .review
             case .land: .land
@@ -155,8 +158,11 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
         }
         static let companion = [
+            desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
             desktop(.waveScope, "scope-wave"),
+            desktop(.crew, "wave-crew"),
+            desktop(.crewExpanded, "wave-crew-expanded"),
             desktop(.collapsedScope, "scope-collapsed", .narrow),
             desktop(.fresh, WorkflowStage.fresh.rawValue),
             desktop(.live, WorkflowStage.live.rawValue),
@@ -206,6 +212,28 @@ struct OffscreenSnapshotHarnessTests {
         try await capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes, density: density)
     }
 
+    @Test func crewOpensWaitingWorkWithoutChangingScope() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        try await WorkWindowSnapshotFixture.use(includePage: false) { fixture in
+            try await fixture.seedCrew()
+            let window = try #require(fixture.page)
+            await fixture.seedTranscripts(in: window)
+            let waiting = try #require(window.store.projection.waiting.first)
+            let wave = window.canvas
+            _ = try await renderMounted(WorkWindowView(window: window), press: "Crew",
+                visible: "Implement is running. · Studio Mac", size: WorkWindowViewport.wide.size,
+                theme: .dark, density: .compact, alsoVisible: "No verification commands recorded", capture: { host in
+                #expect(window.state.crewExpanded)
+                try await host.pressAX("Waiting for review.")
+                try await eventually("Crew opens the waiting Task") { window.canvas == .work(waiting.work) }
+                #expect(window.scope == nil)
+                window.step(.back)
+                #expect(window.canvas == wave && window.state.crewExpanded)
+                return try OffscreenSnapshot.bitmap(of: host)
+            })
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: Surface.detailed)
     private func writesDetailedTwoTimesPNGInEachTheme(surface: Surface) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -249,6 +277,11 @@ struct OffscreenSnapshotHarnessTests {
                     try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
                 case .portfolio, .allRecords, .unread, .children, .disambiguated:
                     try await fixture.seedPortfolio(surface.scene)
+                case .crew, .crewExpanded:
+                    try await fixture.seedCrew()
+                    fixture.page?.state.crewExpanded = surface.scene == .crewExpanded
+                case .indexAll:
+                    try await fixture.seedSidebarUsage()
                 case .repoScope, .waveScope, .collapsedScope:
                     let workWindow = try #require(fixture.page)
                     let task = try #require(workWindow.store.projection.workID(for: workWindow.canvas))
@@ -288,11 +321,16 @@ struct OffscreenSnapshotHarnessTests {
                                 press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
                                 alsoVisible: "api, south/api")
                             workWindow.switcher.cancel()
-                        } else if surface.scene == .children {
+                        } else if [.crew, .crewExpanded, .children].contains(surface.scene) {
                             let workWindow = try #require(fixture.page)
                             await fixture.seedTranscripts(in: workWindow)
+                            let visible = switch surface.scene {
+                            case .crew: "Crew"
+                            case .crewExpanded: "Implement is running. · Studio Mac"
+                            default: "All children"
+                            }
                             bitmap = try await renderMounted(WorkWindowView(window: workWindow),
-                                press: nil, visible: "All children", size: size, theme: theme, density: density,
+                                press: nil, visible: visible, size: size, theme: theme, density: density,
                                 alsoVisible: "No verification commands recorded")
                         } else if [.staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                             bitmap = try await reconnect(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
@@ -306,7 +344,7 @@ struct OffscreenSnapshotHarnessTests {
                                 if surface.scene == .shell { try? GhosttyManager.shared.applyTheme(previousTheme) }
                             }
                             switch surface.scene {
-                            case .work, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
+                            case .work, .indexAll, .repoScope, .waveScope, .collapsedScope, .fresh, .live, .kickoff, .land:
                                 workWindow.showCompanion(.brief)
                                 visible = stage.brief
                             case .clean: workWindow.showCompanion(.changes); visible = "No changes"
@@ -854,6 +892,26 @@ final class WorkWindowSnapshotFixture {
         try #require(seat.id == studio.id)
         store.settings = RepositorySettings(seat, transport: transport)
         await store.settings?.load()
+    }
+
+    func seedCrew() async throws {
+        let transport = try WorkFixtureTransport(lowDisk: false, providerLimited: false, workCount: 6)
+        let local = await transport.localMachine()
+        let snapshot = await transport.snapshot()
+        let wave = try #require(snapshot.work?.works.first { $0.shortName == "delivery" })
+        let session = try #require(snapshot.machines[local]?.state?.unboundSessions.first)
+        try await transport.bindSession(session.id, on: local, to: wave.id)
+        try seedWorkCache(await transport.snapshot(), in: directory)
+        page = try await open(transport, places: [.portfolio, .work(wave.id)], failure: nil)
+        try await seedSidebarUsage()
+    }
+
+    func seedSidebarUsage() async throws {
+        let window = try #require(page)
+        let transport = try #require(window.store.transport as? WorkFixtureTransport)
+        let ids = window.sidebarEntries.filter(\.work.isRepository).map(\.id.rawValue)
+        await transport.reportUsage(try Self.repositoryUsage(ids))
+        await window.store.refreshRepositoryUsage()
     }
 
     fileprivate func seedRepositories(empty: Bool) async throws {

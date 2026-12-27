@@ -120,13 +120,14 @@ private struct PersistedInterfaceDensity: ViewModifier {
 /// Mono Regular / Bold / Italic / Bold Italic. Request only those; any other
 /// weight is synthesized by CoreText and renders heavier than the design.
 ///
-/// The ramp (DESIGN.md), serif on two steps and applied only with `.serif(_:)`.
+/// The ramp (DESIGN.md), serif on three steps and applied only with `.serif(_:)`.
 /// The step names are the same on each platform; iPhone steps follow Dynamic Type.
 ///
 /// | step        | face                | Mac | iPhone |
 /// |-------------|---------------------|-----|--------|
 /// | display     | Old Standard        | 34  | 34     |
 /// | title       | Old Standard        | 26  | 26     |
+/// | place       | Old Standard        | 17  | —      |
 /// | lede        | Atkinson 600        | 17  | 20     |
 /// | paneTitle   | Atkinson 600        | 15  | 17     |
 /// | text        | Atkinson 400        | 13  | 17     |
@@ -251,19 +252,17 @@ public extension View {
     func codeFont() -> some View { modifier(ScaledDesktopFont(key: \.code)) }
 }
 
-/// The two serif steps. They are not `Font` values: serif is set only through
+/// The serif steps. They are not `Font` values: serif is set only through
 /// `.serif(_:)`, which applies the face with common ligatures off ("fl" stays two
 /// letters in "Loopflow") and its −3% tracking together.
 public enum SerifStep: Sendable {
-    /// Wave name, "What do you want?".
-    case display
-    /// Task title in the Brief, dashboard name, state titles.
-    case title
+    case display, title, place
 
     public var size: CGFloat {
         switch self {
         case .display: 34
         case .title: 26
+        case .place: 17
         }
     }
 
@@ -271,6 +270,7 @@ public enum SerifStep: Sendable {
         switch self {
         case .display: .largeTitle
         case .title: .title
+        case .place: .headline
         }
     }
 }

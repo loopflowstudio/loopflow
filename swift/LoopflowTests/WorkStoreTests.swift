@@ -75,7 +75,7 @@ struct WorkStoreTests {
     }
 
     @Test func expandedSidebarReusesRowsAcrossNavigation() async throws {
-        let fixture = try WorkFixtureTransport()
+        let fixture = try WorkFixtureTransport(nestedTail: true)
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let snapshot = await fixture.snapshot()
@@ -83,6 +83,7 @@ struct WorkStoreTests {
         let window = store.window()
         let child = try #require(snapshot.work?.works.last)
         let parent = try #require(child.parentId)
+        window.setScope(store.projection.scopeParent(of: child.id))
         window.navigate(to: .init(place: .work(child.id)))
 
         let order = window.sidebarEntries.map(\.id)
@@ -100,10 +101,10 @@ struct WorkStoreTests {
         #expect(store.attendedWork.isEmpty)
         window.clearSidebarSelection()
         window.toggleBranch(parent)
-        #expect(window.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
+        #expect(window.sidebarAncestor == parent)
         window.step(.back)
         #expect(window.canvas == .portfolio)
-        #expect(window.sidebarEntries.last?.hidesActive == false)
+        #expect(window.sidebarAncestor == nil)
         await store.preferences.flush()
     }
 
@@ -333,7 +334,8 @@ struct WorkStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { window.sidebarEntries.contains { $0.id == work } && store.canSetAttended(work) }
+            try await awaitWorkChange { store.projection.work(work) != nil && store.canSetAttended(work) }
+            window.setScope(store.projection.scopeParent(of: work))
             window.navigate(to: .init(place: page))
             let closing = try #require(store.setAttended(false, for: work, notices: window.notices))
             #expect(!store.attendedWork.contains(work))
@@ -587,6 +589,7 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) && store.projection.work(work) != nil }
+            window.setScope(store.projection.scopeParent(of: work))
             window.navigate(to: .init(place: .work(work)))
             try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == true)
             let closing = try #require(store.setAttended(false, for: work, notices: window.notices))

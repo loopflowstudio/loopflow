@@ -14,7 +14,8 @@ actor WorkFixtureTransport: WorkTransport {
     private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
-    private var usageSeries: RepositoryUsageSeries?
+    private var usageRead: (@Sendable () async throws -> RepositoryUsageSeries)?
+    private(set) var usageReadCount = 0
     private var membership: Portfolio?
     private(set) var portfolioChanges: [(change: PortfolioChange, machine: String?)] = []
     private var portfolioWrite: (@Sendable () throws -> Portfolio)?
@@ -847,13 +848,18 @@ extension WorkFixtureTransport {
     }
 
     func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
-        usageSeries = series
+        usageRead = { series }
         membership = portfolio
     }
 
-    func repositoryUsage(asOf: UnixSeconds) throws -> RepositoryUsageSeries {
+    func handleUsageReads(_ read: @escaping @Sendable () async throws -> RepositoryUsageSeries) {
+        usageRead = read
+    }
+
+    func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries {
         callCount += 1
-        if let usageSeries { return usageSeries }
+        usageReadCount += 1
+        if let usageRead { return try await usageRead() }
         return try Self.decode(loadFixture("contract_repository_usage.json"))
     }
 

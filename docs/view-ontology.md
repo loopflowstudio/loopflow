@@ -203,7 +203,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 - Canonical nouns (`Work`, `Run`, `Session`, `Workspace`, `Machine`), the four Run states (`Waiting`, `Working`, `Stopped`, `Idle`), and one shared `WorkStatusFilter` (`all | waiting | working | stopped | idle | done`) filtering strictly by Run state.
 - Mode vocabulary (`Chat`, `TUI`, `Brief`, `Changes`, `Files`, `Workflow`, `Review`, and `Shell`).
 - Checkpoint question, neutral option ordering, exact `generation` submission, and answered receipt (with `44 pt` neutral touch buttons and zero numeral keycaps on Mobile).
-- Content typography rule (`Old Standard TT` reserved for standalone full-canvas editorial views plus the scoped Desktop `PlaceRow` Repository-title exception in neutral `text` ink; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
+- Content typography rule (`Old Standard TT` reserved for standalone full-canvas editorial views plus the scoped Desktop `PlaceTitle` Repository-title exception in neutral `text` ink across `PlaceRow`, `RepositoryCard`, and the Repositories window featured seat; `Atkinson` semibold `headerTitle` in `WindowHeader`, quiet `MetaLine` in docked `Brief`, `Atkinson` + `.monospacedDigit()` for UI counts, `Spline Sans Mono` for machine bytes) and tone semantics (amber Waiting, neutral hollow Working).
 
 ### Mobile interaction & frame
 

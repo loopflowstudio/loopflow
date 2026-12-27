@@ -88,14 +88,14 @@ struct WorkSearchProjectionTests {
             try makeWork(id: $0, parent: nil, shortName: nil, title: "Queue", rank: 0)
         }
         let list = WorkList(works: works, revisions: Revisions([:]))
-        try await withPalette(.init(work: list)) { store, palette in
-            palette.open(.search, in: store)
+        try await withPalette(.init(work: list)) { window, palette in
+            palette.open(.search, in: window)
             for (rawID, terms) in cases {
                 let id = WorkId(rawID)
                 for (term, expected) in terms {
-                    let catalog = store.projection.catalog(matching: term)
+                    let catalog = window.store.projection.catalog(matching: term)
                     #expect(catalog.contains { $0.id == id } == expected, "\(term) in \(rawID)")
-                    let rows = store.projection.portfolioRows(.init(search: term))
+                    let rows = window.store.projection.portfolioRows(.init(search: term))
                     #expect(rows.contains { $0.id == id } == expected, "\(term) in \(rawID)")
                     palette.text = term
                     #expect(paletteWorkIDs(palette).contains(id) == expected, "\(term) in \(rawID)")
@@ -166,8 +166,8 @@ struct WorkSearchProjectionTests {
         checkPortfolio(projection, queries: queries)
 
         let list = WorkList(works: works, revisions: Revisions([:]))
-        try await withPalette(.init(work: list)) { store, palette in
-            palette.open(.search, in: store)
+        try await withPalette(.init(work: list)) { window, palette in
+            palette.open(.search, in: window)
             for query in queries {
                 palette.text = query
                 let prepared = PreparedQuery(query)
@@ -230,18 +230,18 @@ struct WorkSearchProjectionTests {
         let exact = try makeWork(id: "item", parent: nil, shortName: nil, title: "Review queue",
                                  identifier: "LOO-12", rank: 85)
         let list = WorkList(works: partial + [exact], revisions: Revisions([:]))
-        try await withPalette(.init(work: list)) { store, palette in
-            store.navigate(to: .init(place: .work(partial[1].id)))
-            palette.open(.search, in: store)
+        try await withPalette(.init(work: list)) { window, palette in
+            window.navigate(to: .init(place: .work(partial[1].id)))
+            palette.open(.search, in: window)
             for term in ["ITEM", "loo-12"] {
                 palette.text = term
                 #expect(palette.rows.count == 80)
                 #expect(palette.index == 0 && palette.highlighted == .work(exact.id))
                 #expect(palette.rows[1].title == partial[1].title)
-                #expect(store.projection.portfolioRows(.init(search: term)).map(\.id) == list.works.map(\.id))
+                #expect(window.store.projection.portfolioRows(.init(search: term)).map(\.id) == list.works.map(\.id))
             }
-            palette.commit(in: store)
-            #expect(store.canvas == .work(exact.id))
+            palette.commit(in: window)
+            #expect(window.canvas == .work(exact.id))
         }
     }
 
@@ -293,7 +293,7 @@ struct WorkSearchProjectionTests {
         for entry in tree.catalog {
             let work = entry.work
             let included = switch query.filter {
-            case .all: !query.filtered || work.ended == nil
+            case .all: work.ended == nil
             case .waiting: !tree.waitingItems(for: work.id).isEmpty
             case .done: work.ended != nil
             default: tree.status(for: work.id)?.status.rawValue == query.filter.rawValue

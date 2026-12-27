@@ -7,15 +7,28 @@ import Testing
 
 @MainActor
 struct ChromaBudgetTests {
+    @Test func repositoryHeaderStaysNeutralInEveryTheme() throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        let size = CGSize(width: 244, height: 32)
+        for theme in ThemeDefinition.builtins {
+            let view = ScopeHeader("loopflow", monogram: "L", selected: true) { Text("All repositories") }
+                .background(theme.palette.desk)
+            let bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: .compact)
+            let budget = ChromaBudget(theme.palette.definition)
+            let excess = try budget.firstExcess(in: bitmap, region: CGRect(origin: .zero, size: size))
+            #expect(excess == nil, "\(theme.name) unexpected color at \(String(describing: excess))")
+        }
+    }
+
     @Test(arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
     func workChromeKeepsColorInsideSemanticMarks(theme name: String) async throws {
         LoopflowDesign.bootstrapLoopflowApp()
         let theme = try #require(OffscreenSnapshot.themes(name).first)
         try await WorkWindowSnapshotFixture.use { fixture in
-            let store = try #require(fixture.page)
-            #expect(WorkHealthSummary(machines: store.machines).machineCount == 0)
-            #expect(store.projection.waiting.count == 1)
-            let view = WorkWindowView(store: store, deck: fixture.deck)
+            let workWindow = try #require(fixture.page)
+            #expect(WorkHealthSummary(machines: workWindow.store.machines).machineCount == 0)
+            #expect(workWindow.store.projection.waiting.count == 1)
+            let view = WorkWindowView(window: workWindow)
             let size = WorkWindowViewport.narrow.size
             let capture = try FrameCapture(view, size: size, theme: theme, density: .compact)
             let sidebar = try capture.rect(.sidebar)

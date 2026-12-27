@@ -11,25 +11,23 @@ extension WorkDesktopTests {
     func mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() async throws {
         _ = NSApplication.shared
         GhosttyManager.shared.initialize()
-        try await withLiveFixture { store, fixture in
-            let work = try #require(store.projection.waiting.first?.work)
-            let checkout = try #require(store.projection.checkouts(for: .work(work)).first {
-                store.machineName($0.machine) == "Laptop"
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let work = try #require(workWindow.store.projection.waiting.first?.work)
+            let checkout = try #require(workWindow.store.projection.checkouts(for: .work(work)).first {
+                workWindow.store.machineName($0.machine) == "Laptop"
             })
             // Workspace panes require the Session reading to match this checkout even while offline.
             let selection = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.workspace)
-            let address = try #require(store.projection.chatSessions(for: selection).first)
-            let state = try #require(store.machines[address.machine]?.state)
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let deck = WorkSessionDeckStore(query: RegistryQuery(), transcripts: SessionTranscriptRegistry(directory: directory))
-            store.navigate(to: .init(place: selection))
+            let address = try #require(workWindow.store.projection.chatSessions(for: selection).first)
+            let state = try #require(workWindow.store.machines[address.machine]?.state)
+            let deck = workWindow.deck
+            workWindow.navigate(to: .init(place: selection))
             _ = deck.panes(for: selection, sessions: [address])
             deck.setMode(.tui, for: address, model: nil)
             let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
                                   styleMask: .titled, backing: .buffered, defer: false)
-            window.contentView = NSHostingView(rootView: WorkPage(store: store, selection: selection, deck: deck))
+            window.contentView = NSHostingView(rootView: WorkPage(window: workWindow, selection: selection))
             defer { window.contentView = nil; deck.retain([]) }
             try await eventually("mount the TUI") {
                 window.layoutIfNeeded()
@@ -41,9 +39,9 @@ extension WorkDesktopTests {
             let calls = await fixture.attachmentCalls
 
             await fixture.disconnect(address.machine)
-            try await awaitWorkChange { !store.isLive(address.machine) }
+            try await awaitWorkChange { !workWindow.store.isLive(address.machine) }
             window.layoutIfNeeded()
-            let cached = try #require(deck.presentation(for: address, reading: nil, in: store.projection))
+            let cached = try #require(deck.presentation(for: address, reading: nil, in: workWindow.store.projection))
             #expect(!cached.canOpenTerminal)
             #expect(cached.showsTerminal)
             #expect(deck.existingPanes(for: selection)?.focused == address)
@@ -51,7 +49,7 @@ extension WorkDesktopTests {
             #expect(window.firstResponder === view)
 
             await fixture.publishState(.live(value: state), to: address.machine)
-            try await awaitWorkChange { store.isLive(address.machine) }
+            try await awaitWorkChange { workWindow.store.isLive(address.machine) }
             window.layoutIfNeeded()
             #expect(deck.mode(for: address) == .tui)
             #expect(deck.surfaces.view(for: terminal).surface == surface)
@@ -94,18 +92,16 @@ extension WorkDesktopTests {
     @Test(.requiresDisplay)
     func retryFleetRestartsTerminatedSessionWatch() async throws {
         _ = NSApplication.shared
-        try await withLiveFixture { store, fixture in
-            let work = try #require(store.projection.waiting.first?.work)
+        try await withLiveFixture(query: RegistryQuery()) { workWindow, fixture in
+            let work = try #require(workWindow.store.projection.waiting.first?.work)
             let selection = ViewAddress.Place.work(work)
-            let address = try #require(store.projection.chatSessions(for: selection).first)
-            let state = try #require(store.machines[address.machine]?.state)
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let deck = WorkSessionDeckStore(query: RegistryQuery(), transcripts: SessionTranscriptRegistry(directory: directory))
-            store.navigate(to: .init(place: selection))
+            let address = try #require(workWindow.store.projection.chatSessions(for: selection).first)
+            let state = try #require(workWindow.store.machines[address.machine]?.state)
+            let deck = workWindow.deck
+            workWindow.navigate(to: .init(place: selection))
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
                                   styleMask: .titled, backing: .buffered, defer: false)
-            window.contentView = NSHostingView(rootView: WorkPage(store: store, selection: selection, deck: deck))
+            window.contentView = NSHostingView(rootView: WorkPage(window: workWindow, selection: selection))
             defer { window.contentView = nil; deck.retain([]) }
             @MainActor func waitForFeed(_ what: String) async throws {
                 let deadline = ContinuousClock.now + .seconds(5)
@@ -118,12 +114,12 @@ extension WorkDesktopTests {
             try await waitForFeed("open initial session watch")
 
             await fixture.disconnect(address.machine)
-            try await awaitWorkChange { !store.isLive(address.machine) }
+            try await awaitWorkChange { !workWindow.store.isLive(address.machine) }
             await fixture.publishState(.live(value: state), to: address.machine)
-            try await awaitWorkChange { store.isLive(address.machine) }
+            try await awaitWorkChange { workWindow.store.isLive(address.machine) }
             #expect(!(await fixture.hasSessionFeed(address.id, on: address.machine)))
 
-            store.retryFleet()
+            workWindow.store.retryFleet()
             try await waitForFeed("restart session watch on fleet retry")
         }
     }

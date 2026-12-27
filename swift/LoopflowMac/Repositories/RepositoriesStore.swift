@@ -127,6 +127,7 @@ struct RepositoryStage {
 @MainActor @Observable
 final class RepositoriesStore {
     let work: WorkStore
+    let notices = NoticeCenter()
     private(set) var usage = Reading<RepositoryUsageSeries>.loading
     private(set) var portfolio = Reading<Portfolio>.loading
     private(set) var harnesses = Reading<HarnessCatalog>.loading
@@ -195,7 +196,7 @@ final class RepositoriesStore {
         do {
             try await work.transport.continueRun(id, on: report.machine)
         } catch {
-            work.notices.post(Notice(error.localizedDescription))
+            notices.post(Notice(error.localizedDescription))
         }
     }
 

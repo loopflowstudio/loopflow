@@ -330,9 +330,10 @@ struct ServerClientTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = WorkStore(transport: LiveWorkTransport(location: peer.location), directory: directory)
         let work = WorkId("task_fixture")
-        let composer = store.composer(for: .work(work))
+        let window = store.window()
+        let composer = window.composer(for: .work(work))
         composer.edit("Check again", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
-        await composer.submit(to: store)
+        await composer.submit(to: window)
         guard case .unconfirmed("Check again") = composer.receipt else {
             Issue.record("An unreadable success should leave the original text unconfirmed")
             return

@@ -5,7 +5,6 @@ import SwiftUI
 
 struct RepositoriesWindowView: View {
     @State var store: RepositoriesStore
-    let showWorkWindow: () -> Void
     @Binding var settings: SettingsNavigation
     @Environment(\.appearsActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,7 +28,7 @@ struct RepositoriesWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .overlay(alignment: .bottom) { NoticeView(center: work.notices) }
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .ignoresSafeArea(.container, edges: .top)
         .measuredWindowMetrics()
         .font(Typography.text)
@@ -211,15 +210,14 @@ struct RepositoriesWindowView: View {
                 }
                 Spacer(minLength: 0)
                 Button("Open Work window") {
-                    work.navigate(to: .init(place: .work(seat.id)))
-                    showWorkWindow()
+                    work.route(.init(place: .work(seat.id)))
                 }
                 .buttonStyle(LoopflowButtonStyle(.accent))
             }
             RepositoryGraph(series: seat.usage?.series, window: $store.window)
                 .onAppear { Perf.end(.repositoriesReady, id: "repositories", owner: interval) }
             StudioColumns {
-                RepositoryWaiting(store: store, repository: seat.id, showWorkWindow: showWorkWindow)
+                RepositoryWaiting(store: store, repository: seat.id)
             } trailing: {
                 RepositorySetup(store: store, seat: seat, stage: stage, refresh: refresh, navigation: $settings)
             }
@@ -231,7 +229,6 @@ struct RepositoriesWindowView: View {
             if stage.setAside > 0 {
                 Button("\(stage.setAside.formatted()) set aside") {
                     work.showAllRecords()
-                    showWorkWindow()
                 }
                 .padding(.leading, -Spacing.sm)
             }

@@ -12,13 +12,16 @@ struct WorkAction: Identifiable {
         DesktopShortcut(table: .work, action: id, title: title, scope: .window, defaultKey: defaultKey)
     }
     var key: DesktopKeyBinding { DesktopShortcutStore.shared.key(for: shortcut) }
-    var enabled: (WorkStore) -> Bool = { _ in true }
-    let run: (WorkStore) -> Void
+    var enabled: (WorkWindow) -> Bool = { _ in true }
+    let run: (WorkWindow) -> Void
 
+    static let newWindow = Self(id: "new-window", title: "New Window", defaultKey: .init(.character("n"), .command)) {
+        $0.store.newWindow(scope: $0.scope)
+    }
     static let search = Self(id: "search", title: "Command Palette", defaultKey: .init(.character("k"), .command)) { $0.switcher.open(.search, in: $0) }
     static let portfolio = Self(id: "all-work", title: "Portfolio", defaultKey: .init(.character("m"), [])) { $0.navigate(to: .init(place: .portfolio)) }
     static let sidebar = Self(id: "toggle-sidebar", title: "Toggle Sidebar", defaultKey: .init(.character("\\"), .command)) {
-        $0.preferences.sidebarCollapsed.toggle()
+        $0.state.sidebarCollapsed.toggle()
     }
     static let back = Self(id: "back", title: "Back", defaultKey: .init(.character("["), .command),
                            enabled: { $0.canStep(.back) }) { $0.step(.back) }
@@ -33,22 +36,23 @@ struct WorkAction: Identifiable {
         $0.switcher.cycle(-1, in: $0)
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
-                                  enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
+                                  enabled: { !$0.store.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
     static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKey: .init(.character("z"), .command),
-                           enabled: { $0.canUndoTriage }) { store in
-        Task { await store.undoTriage() }
+                           enabled: { $0.canUndoTriage }) { workWindow in
+        Task { await workWindow.undoTriage() }
     }
     static let numbered = (1...9).map { number in
         Self(id: "goto-\(number)", title: "Sidebar Target \(number)", defaultKey: .init(.character(Character(String(number))), .command),
-             enabled: { $0.navigationTargets.count >= number }) {
-            if let target = $0.navigationTargets.dropFirst(number - 1).first { $0.navigate(to: .init(place: target)) }
+             enabled: { $0.sidebarEntries.count >= number }) { window in
+            let row = window.sidebarEntries[number - 1]
+            window.navigate(to: .init(place: .work(row.id)))
         }
     }
 
     static let openFile = Self(id: "open-file", title: "Open File", defaultKey: .init(.character("p"), .command),
-                               enabled: { $0.canvas.selection != nil }) { store in
-        store.companion(for: store.canvas).searchRequest += 1
-        store.navigate(to: .init(place: store.canvas, target: .files))
+                               enabled: { $0.canvas.selection != nil }) { workWindow in
+        workWindow.companion(for: workWindow.canvas).searchRequest += 1
+        workWindow.navigate(to: .init(place: workWindow.canvas, target: .files))
     }
 
     static let modes = CompanionMode.allCases.enumerated().map { index, mode in
@@ -60,34 +64,49 @@ struct WorkAction: Identifiable {
     static let shell = Self(id: "toggle-shell", title: "Toggle Shell", defaultKey: .init(.character("j"), .command),
                             enabled: { $0.canvas.selection != nil }) { $0.toggleShell() }
     static let zoom = Self(id: "zoom-pane", title: "Zoom Pane", defaultKey: .init(.return, [.command, .shift]),
-                           enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
+                           enabled: { $0.canvas.selection != nil }) { $0.state.zoomed.toggle() }
 
     private static let navigation = [search, openFile, shell, zoom, portfolio, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    static let all = navigation + [undo] + numbered
+    static let all = navigation + [newWindow, undo] + numbered
     static let go = navigation.filter { $0.id != reverse.id }
-    static let commands = go.filter { $0.id != search.id } + [undo]
+    static let commands = go.filter { $0.id != search.id } + [newWindow, undo]
 
     // A menu or palette choice has no modifier release to commit a held switch.
-    func choose(in store: WorkStore) {
-        if id == Self.recent.id { store.switcher.open(.picker, in: store) }
-        else { perform(store) }
+    func choose(in workWindow: WorkWindow) {
+        if id == Self.recent.id { workWindow.switcher.open(.picker, in: workWindow) }
+        else { perform(workWindow) }
     }
 
     @discardableResult
-    func perform(_ store: WorkStore) -> Bool {
-        guard enabled(store) else { return false }
-        run(store)
+    func perform(_ workWindow: WorkWindow) -> Bool {
+        guard enabled(workWindow) else { return false }
+        run(workWindow)
         return true
     }
 }
 
-struct WorkKeyMonitor: NSViewRepresentable {
-    let store: WorkStore
+extension WorkWindow {
+    func windowActions(for place: ViewAddress.Place) -> [(title: String, perform: @MainActor () -> Void)] {
+        var actions: [(String, @MainActor () -> Void)] = [
+            ("Open in New Window", { [store] in
+                let scope = store.projection.scopePath(for: place).first
+                store.newWindow(scope: scope, selecting: place)
+            })
+        ]
+        if case .work(let id) = place, let work = store.projection.work(id), store.projection.isScope(work) {
+            actions.append(("Scope Window to “\(work.displayName)”", { self.setScope(id) }))
+        }
+        return actions
+    }
+}
 
-    func makeCoordinator() -> Coordinator { Coordinator(store: store) }
+struct WorkKeyMonitor: NSViewRepresentable {
+    let workWindow: WorkWindow
+
+    func makeCoordinator() -> Coordinator { Coordinator(workWindow: workWindow) }
 
     func makeNSView(context: Context) -> NSView {
-        let view = WindowReader(store: store)
+        let view = WindowReader(workWindow: workWindow)
         context.coordinator.install(for: view)
         return view
     }
@@ -97,10 +116,10 @@ struct WorkKeyMonitor: NSViewRepresentable {
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
 
     private final class WindowReader: NSView {
-        weak var store: WorkStore?
+        weak var workWindow: WorkWindow?
 
-        init(store: WorkStore) {
-            self.store = store
+        init(workWindow: WorkWindow) {
+            self.workWindow = workWindow
             super.init(frame: .zero)
         }
 
@@ -109,18 +128,20 @@ struct WorkKeyMonitor: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            store?.window = window
+            guard let workWindow else { return }
+            workWindow.nsWindow = window
+            if window?.isKeyWindow == true { workWindow.store.becameKey(workWindow) }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject {
-        let store: WorkStore
+        let workWindow: WorkWindow
         private weak var view: NSView?
         private var monitor: Any?
         private var heldModifier: NSEvent.ModifierFlags = []
 
-        init(store: WorkStore) { self.store = store }
+        init(workWindow: WorkWindow) { self.workWindow = workWindow }
 
         func install(for view: NSView) {
             self.view = view
@@ -132,32 +153,39 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 return self.handle(event, in: window) ? nil : event
             }
             let center = NotificationCenter.default
-            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.didResignKeyNotification, object: nil)
-            center.addObserver(self, selector: #selector(interrupt(_:)), name: NSWindow.willBeginSheetNotification, object: nil)
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                         NSWindow.willBeginSheetNotification, NSWindow.willCloseNotification] {
+                center.addObserver(self, selector: #selector(windowChanged(_:)), name: name, object: nil)
+            }
         }
 
         func uninstall() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             NotificationCenter.default.removeObserver(self)
-            store.switcher.cancel()
-            store.saveViewport()
+            workWindow.switcher.cancel()
+            workWindow.saveViewport()
         }
 
-        @objc private func interrupt(_ note: Notification) {
+        @objc private func windowChanged(_ note: Notification) {
             guard let window = note.object as? NSWindow, window === view?.window else { return }
-            store.switcher.cancel()
-            store.saveViewport()
+            switch note.name {
+            case NSWindow.didBecomeKeyNotification: workWindow.store.becameKey(workWindow)
+            case NSWindow.willCloseNotification: workWindow.store.close(workWindow)
+            default:
+                workWindow.switcher.cancel()
+                workWindow.saveViewport()
+            }
         }
 
         func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
             switch event.type {
             case .flagsChanged:
-                if store.switcher.mode == .held, !event.modifierFlags.contains(heldModifier) { store.switcher.commit(in: store) }
+                if workWindow.switcher.mode == .held, !event.modifierFlags.contains(heldModifier) { workWindow.switcher.commit(in: workWindow) }
                 // Ghostty and WebKit still need the modifier-up event.
                 return false
             case .scrollWheel:
-                return store.switcher.mode == nil && trackSwipe(event, in: window)
+                return workWindow.switcher.mode == nil && trackSwipe(event, in: window)
             case .keyDown:
                 break
             default:
@@ -171,34 +199,34 @@ struct WorkKeyMonitor: NSViewRepresentable {
             }
             let responder = window.firstResponder
             guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
-            if store.switcher.mode != nil {
+            if workWindow.switcher.mode != nil {
                 switch event.keyCode {
-                case 53: store.switcher.cancel(); return true
-                case 36, 76: store.switcher.commit(in: store); return true
-                case 125: store.switcher.move(1); return true
-                case 126: store.switcher.move(-1); return true
+                case 53: workWindow.switcher.cancel(); return true
+                case 36, 76: workWindow.switcher.commit(in: workWindow); return true
+                case 125: workWindow.switcher.move(1); return true
+                case 126: workWindow.switcher.move(-1); return true
                 default: break
                 }
-                if store.switcher.mode == .search {
+                if workWindow.switcher.mode == .search {
                     // Pass editing keys only to the palette field, never to a parked terminal.
                     return !(responder is NSTextView || responder is NSTextField)
                 }
             }
-            let actions = store.switcher.mode == nil ? WorkAction.all : [.recent, .reverse]
+            let actions = workWindow.switcher.mode == nil ? WorkAction.all : [.recent, .reverse]
             for action in actions {
                 let binding = action.key
                 guard binding.matches(event) else { continue }
                 if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
                    Self.acceptsTyping(responder) { continue }
                 if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }
-                guard action.perform(store) else { continue }
-                if store.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
+                guard action.perform(workWindow) else { continue }
+                if workWindow.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),
                    let modifier = [NSEvent.ModifierFlags.control, .command, .option].first(where: binding.modifiers.contains) {
                     heldModifier = modifier
                 }
                 return true
             }
-            return store.switcher.mode != nil
+            return workWindow.switcher.mode != nil
         }
 
         static func acceptsTyping(_ responder: NSResponder?) -> Bool {
@@ -218,13 +246,13 @@ struct WorkKeyMonitor: NSViewRepresentable {
                   let content = window.contentView else { return false }
             let direction: WorkHistoryDirection = event.scrollingDeltaX > 0 ? .back : .forward
             let location = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-            guard store.canStep(direction), !Self.consumesSwipe(content.hitTest(location), direction: direction) else { return false }
-            let generation = store.navigationGeneration
+            guard workWindow.canStep(direction), !Self.consumesSwipe(content.hitTest(location), direction: direction) else { return false }
+            let generation = workWindow.navigationGeneration
             event.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
                                   dampenAmountThresholdMin: -1, max: 1) { [weak self, weak window] amount, _, complete, _ in
                 guard complete, abs(amount) >= 1, let self, let window,
-                      window.acceptsPaneEvent(from: window), self.store.navigationGeneration == generation else { return }
-                self.store.step(direction)
+                      window.acceptsPaneEvent(from: window), self.workWindow.navigationGeneration == generation else { return }
+                self.workWindow.step(direction)
             }
             return true
         }
@@ -256,17 +284,17 @@ struct WorkKeyMonitor: NSViewRepresentable {
 }
 
 struct WorkGoActions: View {
-    @FocusedValue(\.workStore) private var store
+    @FocusedValue(\.workWindow) private var workWindow
     let openWork: () -> Void
 
     var body: some View {
-        if let store {
+        if let workWindow {
             ForEach(WorkAction.go) { action in
-                menuItem(action, in: store)
+                menuItem(action, in: workWindow)
             }
             Menu("Go to Sidebar Target") {
                 ForEach(WorkAction.numbered) { action in
-                    menuItem(action, in: store)
+                    menuItem(action, in: workWindow)
                 }
             }
         } else {
@@ -275,9 +303,9 @@ struct WorkGoActions: View {
     }
 
     @ViewBuilder
-    private func menuItem(_ action: WorkAction, in store: WorkStore) -> some View {
-        let button = Button(action.title) { action.choose(in: store) }
-            .disabled(!action.enabled(store))
+    private func menuItem(_ action: WorkAction, in workWindow: WorkWindow) -> some View {
+        let button = Button(action.title) { action.choose(in: workWindow) }
+            .disabled(!action.enabled(workWindow))
         let key = action.key
         if !key.eventModifiers.isEmpty {
             button.keyboardShortcut(key)

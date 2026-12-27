@@ -133,20 +133,20 @@ final class WorkComposer {
         }
     }
 
-    func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {
+    func submit(to window: WorkWindow, delivery: SteerDeliveryMode = .immediate) async {
         guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
         let revision = editRevision
         let previous = receipt
         receipt = .sending(text)
         do {
-            let saved = try await store.sendSteer(text, to: target.destination, on: target.machine,
+            let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
                                                  delivery: delivery, requestID: UUID().uuidString)
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
         } catch let error as ServerError where error.isDefiniteRefusal {
             receipt = previous
-            store.notices.post(Notice(error.localizedDescription))
+            window.notices.post(Notice(error.localizedDescription))
             return
         } catch {
             receipt = .unconfirmed(text)
@@ -156,39 +156,39 @@ final class WorkComposer {
         else { edit(String(draft.dropFirst((text + Self.dropSeparator).count)), to: target) }
     }
 
-    func trackSteer(_ id: String, from store: WorkStore) async {
+    func trackSteer(_ id: String, from window: WorkWindow) async {
         do {
-            for try await update in await store.observeSteer(id, on: steerMachine) {
+            for try await update in await window.store.observeSteer(id, on: steerMachine) {
                 guard !Task.isCancelled, steerID == id else { return }
                 if update.id == id { receipt = .steer(update) }
             }
         } catch {
-            if !Task.isCancelled { store.notices.post(Notice(error.localizedDescription)) }
+            if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }
         }
     }
 
-    func retract(through store: WorkStore) async {
+    func retract(through window: WorkWindow) async {
         guard !busy, let steer, steer.retractable, steer.retractedAt == nil else { return }
         retracting = true
         defer { retracting = false }
         do {
-            if case .claimed = try await store.retractSteer(steer.id, on: steerMachine) {
-                store.notices.post(Notice("A Session already read this steer."))
+            if case .claimed = try await window.store.retractSteer(steer.id, on: steerMachine) {
+                window.notices.post(Notice("A Session already read this steer."))
             }
         } catch {
-            store.notices.post(Notice(error.localizedDescription))
+            window.notices.post(Notice(error.localizedDescription))
         }
     }
 }
 
 struct WorkSessionComposerView: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     var workspaceSession: (WorkTreeProjection.SessionAddress, String)? = nil
     var focusRequest = 0
     var showsField = true
 
-    private var composer: WorkComposer { store.composer(for: selection) }
+    private var composer: WorkComposer { window.composer(for: selection) }
 
     var body: some View {
         let defaultTarget = showsField ? steerTarget : nil
@@ -200,14 +200,14 @@ struct WorkSessionComposerView: View {
                     if let target {
                         let resolved = resolve(target)
                         WorkSteerHeaderRow(
-                            store: store,
+                            window: window,
                             composer: composer,
                             target: target,
                             resolved: resolved,
                             showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
                         )
                         WorkSteerInputRow(
-                            store: store,
+                            window: window,
                             selection: selection,
                             composer: composer,
                             target: target,
@@ -215,7 +215,7 @@ struct WorkSessionComposerView: View {
                             focusRequest: focusRequest
                         )
                     }
-                    WorkSteerReceiptSlot(store: store, composer: composer)
+                    WorkSteerReceiptSlot(window: window, composer: composer)
                 }
                 .padding(.horizontal, Spacing.paneInset)
                 .padding(.vertical, Spacing.sm)
@@ -226,9 +226,9 @@ struct WorkSessionComposerView: View {
     private func resolve(_ target: WorkSteerTarget) -> ResolvedSteerTarget {
         switch target.destination {
         case .work(let id):
-            return .work(id, store.projection.steerReach(for: id))
+            return .work(id, window.store.projection.steerReach(for: id))
         case .session(let id):
-            let live = target.machine.map { store.projection.hasLiveSession(.init(machine: $0, id: id)) } ?? false
+            let live = target.machine.map { window.store.projection.hasLiveSession(.init(machine: $0, id: id)) } ?? false
             return .session(id, live: live)
         }
     }
@@ -237,10 +237,10 @@ struct WorkSessionComposerView: View {
         switch selection {
         case .portfolio: return nil
         case .work(let id):
-            guard let work = store.projection.work(id) else { return nil }
+            guard let work = window.store.projection.work(id) else { return nil }
             return WorkSteerTarget(.work(workId: id), title: work.title, machine: nil)
         case .session(let machine, let id):
-            return store.projection.session(selection).map {
+            return window.store.projection.session(selection).map {
                 WorkSteerTarget(.session(sessionId: id), title: $0.value.title, machine: machine)
             }
         case .workspace:
@@ -270,7 +270,7 @@ private struct WorkSteerHeaderRow: View {
         let sessions: [String]
     }
 
-    let store: WorkStore
+    let window: WorkWindow
     let composer: WorkComposer
     let target: WorkSteerTarget
     let resolved: ResolvedSteerTarget
@@ -298,7 +298,7 @@ private struct WorkSteerHeaderRow: View {
             if preview != nil { preview = nil }
             guard let previewScope else { return }
             do {
-                let result = try await store.previewSteer(.work(workId: previewScope.work), on: previewScope.machine)
+                let result = try await window.store.previewSteer(.work(workId: previewScope.work), on: previewScope.machine)
                 try Task.checkCancellation()
                 preview = result.map { (previewScope.work, $0) }
             } catch {
@@ -315,7 +315,7 @@ private struct WorkSteerHeaderRow: View {
                 ?? reach.sessions
             let groups = Dictionary(grouping: sessions, by: \.machine)
             let scope = groups.map { machine, sessions in
-                "\(store.machineName(machine)) (\(sessions.count))"
+                "\(window.store.machineName(machine)) (\(sessions.count))"
             }.sorted()
             HStack(spacing: Spacing.xs) {
                 Text("Steer \(target.title)").font(Typography.meta).foregroundStyle(palette.textSecondary)
@@ -328,7 +328,7 @@ private struct WorkSteerHeaderRow: View {
                 }
                 if !reach.unconfirmedMachines.isEmpty {
                     let unknown = reach.unconfirmedMachines.map { machine in
-                        "\(workMachineName(machine)) (\(machine.id.map(store.machineFreshness) ?? "awaiting report"))"
+                        "\(workMachineName(machine)) (\(machine.id.map(window.store.machineFreshness) ?? "awaiting report"))"
                     }
                     Text("·").font(Typography.meta).foregroundStyle(palette.textTertiary)
                     Text("Cannot confirm \(unknown.joined(separator: " · "))")
@@ -340,7 +340,7 @@ private struct WorkSteerHeaderRow: View {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Steer · \(target.title)").font(Typography.textStrong)
                 if let machine = target.machine {
-                    Text("\(store.machineName(machine)) · \(store.machineFreshness(machine))").help(id)
+                    Text("\(window.store.machineName(machine)) · \(window.store.machineFreshness(machine))").help(id)
                 }
             }
             .foregroundStyle(palette.textSecondary)
@@ -349,7 +349,7 @@ private struct WorkSteerHeaderRow: View {
 }
 
 private struct WorkSteerInputRow: View {
-    let store: WorkStore
+    let window: WorkWindow
     let selection: ViewAddress.Place
     let composer: WorkComposer
     let target: WorkSteerTarget
@@ -375,34 +375,34 @@ private struct WorkSteerInputRow: View {
             .accessibilityLabel(queued ? "Queue" : "Steer")
             .disabled(composer.busy || !composer.hasDraft || !canSend)
         }
-        .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-            if store.canvas.selection == selection, store.visitFocus == .composer {
+        .onChange(of: window.navigationGeneration, initial: true) { _, _ in
+            if window.canvas.selection == selection, window.visitFocus == .composer {
                 composerFocused = true
             }
         }
         .onChange(of: focusRequest) { _, _ in composerFocused = true }
         .onChange(of: composerFocused) { _, focused in
-            if focused { store.noteFocus(.composer, on: selection) }
+            if focused { window.noteFocus(.composer, on: selection) }
         }
     }
 
     private func submit() {
-        guard canSend, store.canSteer(target.destination, on: target.machine) else { return }
-        Task { await composer.submit(to: store, delivery: queued ? .afterTurn : .immediate) }
+        guard canSend, window.store.canSteer(target.destination, on: target.machine) else { return }
+        Task { await composer.submit(to: window, delivery: queued ? .afterTurn : .immediate) }
     }
 }
 
 private struct WorkSteerReceiptSlot: View {
-    let store: WorkStore
+    let window: WorkWindow
     let composer: WorkComposer
 
     var body: some View {
         if let receipt = composer.receipt {
             WorkSteerReceiptView(receipt: receipt, canRetract: !composer.busy) {
-                Task { await composer.retract(through: store) }
+                Task { await composer.retract(through: window) }
             }
             .task(id: composer.steerID) {
-                if let id = composer.steerID { await composer.trackSteer(id, from: store) }
+                if let id = composer.steerID { await composer.trackSteer(id, from: window) }
             }
         }
     }

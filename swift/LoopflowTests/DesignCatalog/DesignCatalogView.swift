@@ -96,7 +96,7 @@ struct DesignCatalogView: View {
         ]
         return StudioLayout(others) {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                Text("loopflow").font(Typography.lede)
+                PlaceTitle("loopflow")
                 Text("16.5B tokens in 7,106 turns, 95% from cache").monospacedDigit()
                 UsageButterfly(bars: Array(month.prefix(24)),
                                ticks: [.init(0, "Midnight"), .init(6, "6 am"), .init(12, "Noon"),

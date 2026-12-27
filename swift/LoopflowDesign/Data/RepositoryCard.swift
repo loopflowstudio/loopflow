@@ -27,23 +27,20 @@ public struct RepositoryCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                    Text(verbatim: title)
-                        .font(Typography.textStrong)
-                        .foregroundStyle(palette.text)
-                        .lineLimit(1)
+                    PlaceTitle(title)
                     Spacer(minLength: 0)
                     Text(verbatim: total)
                         .metadataStyle(palette)
+                        .monospacedDigit()
                         .fixedSize()
                 }
-                if !status.isEmpty { MetaLine(status) }
+                if !status.isEmpty { MetaLine(status).monospacedDigit() }
                 if !bars.isEmpty {
                     UsageButterfly(bars: bars, size: .card, label: total)
                         .accessibilityHidden(true)
                         .padding(.top, Spacing.xs)
                 }
             }
-            .monospacedDigit()
             .padding(density.textInset)
             .background(hovered ? palette.surfaceMuted : palette.stage, in: shape)
             .overlay(shape.strokeBorder(focused || highlighted ? palette.borderActive : palette.border, lineWidth: Mark.hairline))

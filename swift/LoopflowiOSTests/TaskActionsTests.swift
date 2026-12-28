@@ -68,7 +68,7 @@ final class TaskActionsTests: XCTestCase {
         let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         try await ViewHosting.host(workspace) {
             // Proof is only read once the brief has rendered.
-            try await until { await server.requests.contains("work.proof") }
+            try await until { await server.requestCounts["work.proof"] == 1 }
             XCTAssertNoThrow(try workspace.inspect().find(button: "Pause"))
             feed.pendingChanges.linkLost()
             let unread = try XCTUnwrap(feed.row(work)?.unread)
@@ -80,12 +80,12 @@ final class TaskActionsTests: XCTestCase {
             XCTAssertThrowsError(try workspace.inspect().find(TaskStartFromMenu.self))
 
             root.deck.mode = .workflow
-            try await until { await server.requests.contains("run.ls") }
+            try await until { await server.requestCounts["run.ls"] != nil }
             root.deck.mode = .brief
-            try await until { await server.requests.filter { $0 == "work.proof" }.count == 2 }
-            let requests = await server.requests
-            XCTAssertEqual(requests.filter { $0 == "work.show" }.count, 1)
-            XCTAssertEqual(requests.filter { $0 == "run.show" }.count, 1)
+            try await until { await server.requestCounts["work.proof"] == 2 }
+            let counts = await server.requestCounts
+            XCTAssertEqual(counts["work.show"], 1)
+            XCTAssertEqual(counts["run.show"], 1)
         }
     }
 

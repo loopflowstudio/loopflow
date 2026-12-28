@@ -28,20 +28,15 @@ final class TaskFeed {
     @ObservationIgnored private var cachedTree: MobileWorkTree?
 
     /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
-    private var live: Bool {
-        !failed && pendingChanges.link == .connected && readingLink == pendingChanges.linkGeneration
-    }
-
     var tree: MobileWorkTree? {
-        guard let read = tasks.value else { return nil }
-        if live { return read }
-        if let cachedTree { return cachedTree }
-        let cached = read.cached
-        cachedTree = cached
-        return cached
+        if let current = tasks.current, pendingChanges.link == .connected,
+           readingLink == pendingChanges.linkGeneration { return current }
+        if cachedTree == nil { cachedTree = tasks.value?.cached }
+        return cachedTree
     }
 
     var machines: [String: MachineReport] { tree?.machines ?? [:] }
+    var machineLabels: [String: String] { tree?.machineLabels ?? [:] }
 
     var liveMachines: Set<String> {
         Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
@@ -78,8 +73,6 @@ final class TaskFeed {
                                         describe: machineConnectionMessage, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
-
-    var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
 
     func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
@@ -160,11 +153,6 @@ final class TaskFeed {
         }
     }
 
-    /// A read failed: the list keeps what it showed.
-    private func failed(_ message: String) {
-        tasks = tasks.failed(message)
-    }
-
     func start() async {
         guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
@@ -195,7 +183,7 @@ final class TaskFeed {
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
-                        self.failed(reason)
+                        self.tasks = self.tasks.failed(reason)
                         return
                     }
                     guard self.tasks.yields(to: update) else { return }
@@ -210,7 +198,7 @@ final class TaskFeed {
                 case .failure(let error):
                     self.waiting?.finish(.failed)
                     self.stop()
-                    self.failed(machineConnectionMessage(error))
+                    self.tasks = self.tasks.failed(machineConnectionMessage(error))
                 }
             }
         }
@@ -233,7 +221,7 @@ final class TaskFeed {
         submissions.reconcile()
         do { try await observation.refresh() } catch {
             guard self.observation === observation, !Task.isCancelled else { return }
-            failed(machineConnectionMessage(error))
+            tasks = tasks.failed(machineConnectionMessage(error))
         }
     }
 

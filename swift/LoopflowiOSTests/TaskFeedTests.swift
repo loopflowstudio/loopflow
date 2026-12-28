@@ -25,7 +25,7 @@ actor HeldServer: ServerCarrier {
     private var theme: RawJSON?
     private var supportsContinuity = false
     private var workLinks: [String: JSONValue] = [:]
-    private(set) var requests: [String] = []
+    private(set) var requestCounts: [String: Int] = [:]
     private(set) var reviewReads: [JSONValue] = []
     private var offlinePeer = false
     private var archivePaths: [String] = []
@@ -347,7 +347,7 @@ actor HeldServer: ServerCarrier {
         if ["session.attach", "session.open", "workspace.shell.start", "workspace.shell.attach"].contains(kind) {
             terminalOperations.append(kind)
         }
-        if json["type"] as? String == "request" { requests.append(kind) }
+        if json["type"] as? String == "request" { requestCounts[kind, default: 0] += 1 }
         switch json["type"] as? String {
         case "hello":
             deliver(["type": "welcome", "client_id": "phone", "revision": ServerProtocol.revision,
@@ -884,25 +884,23 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(feed.row(work)?.status?.word, "Working")
         XCTAssertFalse(feed.shown(in: repo).agents.isEmpty)
 
-        func checkCached() throws {
-            let tree = try XCTUnwrap(feed.tree)
-            XCTAssertEqual(tree, live.cached)
-            XCTAssertTrue(feed.liveMachines.isEmpty)
-            XCTAssertTrue(tree.reviewCheckpoints(in: repo).isEmpty)
-            XCTAssertNil(tree.reviewOwner(of: checkpoint.address, in: repo))
-            XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
-            XCTAssertEqual(feed.row(work)?.status?.word, "Unavailable")
-            for filter in [WorkStatusFilter.waiting, .working, .stopped, .idle] {
-                feed.filter = filter
-                XCTAssertTrue(feed.shown(in: repo).rows.isEmpty)
-            }
-            feed.filter = .all
-        }
-
         feed.pendingChanges.linkLost()
-        try checkCached()
+        let cached = try XCTUnwrap(feed.tree)
+        XCTAssertEqual(cached, live.cached)
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertTrue(cached.reviewCheckpoints(in: repo).isEmpty)
+        XCTAssertNil(cached.reviewOwner(of: checkpoint.address, in: repo))
+        XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
+        XCTAssertEqual(feed.row(work)?.status?.word, "Unavailable")
+        for filter in [WorkStatusFilter.waiting, .working, .stopped, .idle] {
+            feed.filter = filter
+            XCTAssertTrue(feed.shown(in: repo).rows.isEmpty)
+        }
+        feed.filter = .all
+
         feed.pendingChanges.linkReturned()
-        try checkCached()
+        XCTAssertEqual(feed.tree, cached)
+        XCTAssertTrue(feed.shown(in: repo).agents.isEmpty)
         await feed.refresh()
         XCTAssertEqual(feed.tree, live)
         XCTAssertEqual(feed.row(work)?.status?.word, "Working")
@@ -944,14 +942,12 @@ final class TaskFeedTests: XCTestCase {
         let machine = feed.client.machineID
         await feed.start()
         try await until { feed.liveMachines == [machine] }
-        let report = try XCTUnwrap(feed.machines[machine])
         let tree = try XCTUnwrap(feed.tree)
 
         await server.showArchive(foundAt: [], source: .unavailable)
         await feed.refresh()
         try await until { feed.failed }
         XCTAssertTrue(feed.liveMachines.isEmpty)
-        XCTAssertEqual(feed.machines[machine], report.cached)
         XCTAssertEqual(feed.tree, tree.cached)
         XCTAssertTrue(feed.shown(in: nil).agents.isEmpty)
 

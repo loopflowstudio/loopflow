@@ -1674,27 +1674,25 @@ steering and switching Work preserve the terminal grid on your Machine.
   that saved the steer remembers its receipt for one day. Resending after
   the Work moves can save a second steer on the new Machine. **Dismiss**
   clears the local copy.
-- **Read while disconnected.** Suppose your paired Machine restarts while a
-  Work is running. The line above the panels says **Reconnecting** and shows
-  when the visible data was last read, if known (longer outages also show
-  **Retry**). **Agents** disappears, Work rows with cached reports read
-  **Unavailable** with their **as of** time, and live filters (**Waiting**,
-  **Working**, **Stopped**, **Idle**) empty out while **All** keeps open Work
-  visible—the same cached view shown when the app opens offline. Inside an open
-  Work, **Brief**, **Workflow**, **Chat**, and **Files** keep their loaded
-  contents on screen; in the `···` menu, Run controls (**Run**, **Continue**,
-  **Pause**, **Interrupt step**, **Start from…**) give way to the **as of**
-  time until a longer outage hides Work edits. **Companion → Review** clears
-  waiting checkpoint marks on cached reports and shows **Review unavailable on
-  …** above the loaded list. Everything reconnects and returns to live
-  automatically once a fresh reading arrives on the new connection, even if the
-  app opens offline, with no pull-to-refresh needed. Backgrounding the app
-  pauses retries. Chat clears the live tail and disables **Send**, **Steer**,
-  and **Resend** until it gets a live reading. If the connected server reports
-  the Work’s Machine offline, Chat shows the reason with **Retry**. A refusal
-  such as **Session not found** stops automatic retries. If the last reading
-  has no recorded end, Chat says **Was working as of HH:MM:SS** or **Nothing
-  here says it stopped**.
+- **Read while disconnected.** The line above the panels says **Reconnecting**
+  and shows the last read time, if known. Longer outages also show **Retry**.
+  **Agents** disappears and the **Waiting**, **Working**, **Stopped**, and
+  **Idle** filters empty out. Choose **All** to see open Work. Cached rows show
+  **Unavailable** with an **as of** time.
+
+  An open Work keeps its loaded **Brief**, **Workflow**, **Chat**, and **Files**.
+  The `···` menu shows the last report time in place of Run controls until a
+  longer outage hides Work edits. **Companion → Review** keeps the page list,
+  clears waiting marks, and shows **Review unavailable on …**.
+
+  Mobile reconnects automatically, even if it opens offline. Live status returns
+  with the first fresh reading. Backgrounding the app pauses retries.
+  Chat clears the live tail and disables **Send**, **Steer**, and **Resend**
+  until it gets a live reading. If the connected server reports the Work’s
+  Machine offline, Chat shows the reason with **Retry**. A refusal such as
+  **Session not found** stops automatic retries. If the last reading has no
+  recorded end, Chat says **Was working as of HH:MM:SS** or **Nothing here
+  says it stopped**.
 - **Read a Session with missing history.** An empty interactive Session opens
   directly above the composer. A running headless Session awaiting its provider
   thread shows **No conversation yet**. An empty ended headless Session

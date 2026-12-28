@@ -129,6 +129,14 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
+    private func machineState(edit: (inout [String: Any]) throws -> Void) throws -> MachineState {
+        var state = try loadFixture("contract_machine_state.json")
+        var executions = try #require(state["works"] as? [[String: Any]])
+        try edit(&executions[0])
+        state["works"] = executions
+        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+    }
+
     @Test func restoredCheckoutMatchesStayVisibleButCannotAuthorizeReconnect() throws {
         let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
         let state = try #require(sample.machines["away"]?.state)
@@ -157,13 +165,11 @@ struct MobileWorkTreeTests {
         }
         let works = sample.list.works
         let desk = try #require(sample.machines["desk"]?.state)
-        var state = try loadFixture("contract_machine_state.json")
-        var executions = try #require(state["works"] as? [[String: Any]])
-        executions[0]["primary_run"] = ["id": "run_peer", "state": "running", "current_step_id": NSNull()] as [String: Any]
-        executions[0].setExecutionStatus(.working)
-        executions[0]["checkpoints"] = []
-        state["works"] = executions
-        let peer = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let peer = try machineState { execution in
+            execution["primary_run"] = ["id": "run_peer", "state": "running", "current_step_id": NSNull()] as [String: Any]
+            execution.setExecutionStatus(.working)
+            execution["checkpoints"] = []
+        }
         let earlier = UnixSeconds(rawValue: 42)
         let fleet = FleetState(machines: [
             .init(machine: "travel", label: "Travel", reading: .live(value: peer)),
@@ -194,17 +200,13 @@ struct MobileWorkTreeTests {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works
         let owner = works[3].id
-        var state = try loadFixture("contract_machine_state.json")
-        var executions = try #require(state["works"] as? [[String: Any]])
-        executions[0]["work_id"] = owner.rawValue
-        var workspaces = try #require(executions[0]["workspaces"] as? [[String: Any]])
-        workspaces[0]["work_id"] = owner.rawValue
-        var ended = workspaces[0]
-        ended["id"] = "ws_ended"
-        ended["ended_at"] = 42
-        executions[0]["workspaces"] = workspaces + [ended]
-        state["works"] = executions
-        let machine = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let machine = try machineState { execution in
+            let workspaces = try #require(execution["workspaces"] as? [[String: Any]])
+            var ended = workspaces[0]
+            ended["id"] = "ws_ended"
+            ended["ended_at"] = 42
+            execution["workspaces"] = workspaces + [ended]
+        }
         let fleet = FleetState(machines: [.init(machine: "desk", label: "Desk", reading: .live(value: machine)),
                                           .init(machine: "away", label: "Away",
                                                 reading: .cached(at: machine.observedAt, value: machine))],
@@ -227,11 +229,7 @@ struct MobileWorkTreeTests {
         let sample = try PortfolioFixture(largeCatalog: false)
         let repo = hasChildren ? sample.list.works[1].id : WorkId("repo_101")
         let empty = WorkId("repo_102")
-        var state = try loadFixture("contract_machine_state.json")
-        var executions = try #require(state["works"] as? [[String: Any]])
-        executions[0]["work_id"] = repo.rawValue
-        state["works"] = executions
-        let machine = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let machine = try machineState { $0["work_id"] = repo.rawValue }
         let fleet = FleetState(machines: [.init(machine: "desk", label: "Desk", reading: .live(value: machine))],
                                setAside: sample.setAside)
         let tree = MobileWorkTree(works: sample.list.works, fleet: fleet)

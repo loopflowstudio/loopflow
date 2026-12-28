@@ -7,7 +7,16 @@ import Observation
 @MainActor @Observable
 public final class MobileReadyFeed {
     public let refusals = LaunchRefusals()
-    public private(set) var reports: [String: MachineReport] = [:]
+    private var latest: [String: MachineReport] = [:]
+    private var readingLink: Int?
+    private var current: [String: MachineReport]? {
+        changes.isCurrent(readingLink) ? latest : nil
+    }
+
+    public var reports: [String: MachineReport] {
+        current ?? latest.mapValues(\.cached)
+    }
+
     public private(set) var loaded = false
     public private(set) var failure: String?
     public private(set) var titles: [WorkId: String] = [:]
@@ -39,7 +48,7 @@ public final class MobileReadyFeed {
 
     private let cache: SessionTranscriptCache
     private let notices: NoticeCenter
-    private let connected: @MainActor () -> Bool
+    private let changes: PendingChanges
     private let submit: CheckpointReply.Submit
     private let read: CheckpointReply.Read
     private var entries: [Entry] = []
@@ -47,18 +56,17 @@ public final class MobileReadyFeed {
     public private(set) var warning: String?
     private var restored = false
     private var invalidated = false
-    @ObservationIgnored private var awaitingReport = true
 
     public convenience init(client: RemoteMobileClient, changes: PendingChanges, notices: NoticeCenter) {
-        self.init(cache: client.recoveryCache, notices: notices,
-                  connected: { changes.link == .connected }, submit: client.reply, read: client.checkpointOutcome)
+        self.init(cache: client.recoveryCache, notices: notices, changes: changes,
+                  submit: client.reply, read: client.checkpointOutcome)
     }
 
-    init(cache: SessionTranscriptCache, notices: NoticeCenter, connected: @escaping @MainActor () -> Bool,
+    init(cache: SessionTranscriptCache, notices: NoticeCenter, changes: PendingChanges,
          submit: @escaping CheckpointReply.Submit, read: @escaping CheckpointReply.Read) {
         self.cache = cache
         self.notices = notices
-        self.connected = connected
+        self.changes = changes
         self.submit = submit
         self.read = read
         retryStorage()
@@ -87,7 +95,7 @@ public final class MobileReadyFeed {
             }
             restored = true
             warning = nil
-            if !awaitingReport { checkPending() }
+            if current != nil { checkPending() }
         } catch {
             warning = "Couldn’t read saved checkpoint replies. Retry before answering."
         }
@@ -170,14 +178,14 @@ public final class MobileReadyFeed {
     }
 
     private func checkStatus(_ entry: Entry) {
-        guard entry.check == nil, entry.reply.needsReadback, connected() else { return }
-        entry.check = Task { [weak entry, connected, read, notices] in
+        guard entry.check == nil, entry.reply.needsReadback, changes.link == .connected else { return }
+        entry.check = Task { [weak entry, changes, read, notices] in
             guard let entry else { return }
             defer { entry.check = nil }
             repeat {
                 entry.recheck = false
                 await entry.reply.checkStatus(notices: notices, read: read)
-            } while entry.recheck && entry.reply.needsReadback && connected()
+            } while entry.recheck && entry.reply.needsReadback && changes.link == .connected
         }
     }
 
@@ -189,7 +197,8 @@ public final class MobileReadyFeed {
             entry.reply.invalidate()
         }
         entries.removeAll()
-        reports.removeAll()
+        readingLink = nil
+        latest.removeAll()
         titles.removeAll()
         warning = nil
     }
@@ -199,7 +208,7 @@ public final class MobileReadyFeed {
         let id = UUID()
         active = id
         failure = nil
-        markCached()
+        readingLink = nil
         let watch = client.observeMachines(status: [.waiting])
         let workTitles = Task { await followTitles(client, id: id) }
         defer {
@@ -207,7 +216,7 @@ public final class MobileReadyFeed {
             workTitles.cancel()
             if active == id {
                 active = nil
-                markCached()
+                readingLink = nil
             }
         }
         do {
@@ -215,7 +224,7 @@ public final class MobileReadyFeed {
                 guard !Task.isCancelled, active == id else { return }
                 if let reason = frame.unavailable {
                     failure = reason
-                    markCached()
+                    readingLink = nil
                 } else if let fleet = frame.body {
                     apply(fleet.machines)
                 }
@@ -243,36 +252,30 @@ public final class MobileReadyFeed {
 
     func apply(_ rows: [MachineReading<MachineState>]) {
         guard !invalidated else { return }
-        let previous = reports
-        reports = MachineReport.merge(rows, holding: previous)
+        let previous = current
+        latest = MachineReport.merge(rows, holding: latest)
+        readingLink = changes.linkGeneration
         loaded = true
         failure = nil
         for entry in entries where entry.reply.isPending {
             let reply = entry.reply
-            let target = reply.target
-            let before = previous[target.machine]
-            let after = reports[target.machine]
-            let departed = Self.contains(target, in: before) && !Self.contains(target, in: after)
-            let returned = before?.stateReach.isLive != true && after?.stateReach.isLive == true
-            guard awaitingReport || departed || returned else { continue }
+            if let previous {
+                let target = reply.target
+                let before = previous[target.machine]
+                let after = latest[target.machine]
+                let departed = Self.contains(target, in: before) && !Self.contains(target, in: after)
+                let returned = before?.stateReach.isLive != true && after?.stateReach.isLive == true
+                guard departed || returned else { continue }
+            }
             reply.lostConfirmation()
             // A read started before departure can still return waiting.
             if reply.isChecking { entry.recheck = true }
             else { checkStatus(entry) }
         }
-        awaitingReport = false
-    }
-
-    public func markCached() {
-        awaitingReport = true
-        for entry in entries { entry.reply.lostConfirmation() }
-        for id in reports.keys where reports[id]?.stateReach.isLive == true {
-            reports[id]?.stateReach = .cached(at: nil)
-        }
     }
 
     public func canReply(to target: WaitingStop) -> Bool {
-        guard restored, !invalidated, connected(), Self.contains(target, in: reports[target.machine]) else { return false }
+        guard restored, Self.contains(target, in: current?[target.machine]) else { return false }
         guard let reply = receipt(for: target) else { return true }
         return reply.canSubmit && reply.target.checkpoint == target.checkpoint
     }
@@ -282,6 +285,7 @@ public final class MobileReadyFeed {
     }
 
     public func readyTarget(for work: WorkId) -> WaitingStop? {
+        guard let reports = current else { return nil }
         for machine in reports.keys.sorted() {
             if let target = Self.targets(for: work, on: machine, in: reports[machine]).first { return target }
         }

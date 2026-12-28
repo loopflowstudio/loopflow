@@ -24,12 +24,13 @@ struct MobileReadyView: View {
     }
 
     var body: some View {
+        let reports = ready.reports
         NavigationStack {
             List {
                 CheckpointReceipts(feed: feed, visible: visible && selected == nil)
                     .listRowBackground(palette.stage)
-                ForEach(ready.reports.keys.sorted(), id: \.self) { machine in
-                    if let report = ready.reports[machine] {
+                ForEach(reports.keys.sorted(), id: \.self) { machine in
+                    if let report = reports[machine] {
                         let works = report.state?.works ?? []
                         if !works.isEmpty || !report.stateReach.isLive {
                             Section {
@@ -64,17 +65,17 @@ struct MobileReadyView: View {
             .overlay {
                 if !hasRecovery && !ready.loaded && ready.failure == nil {
                     ProgressView()
-                } else if !hasRecovery, let failure = ready.failure, ready.reports.isEmpty {
+                } else if !hasRecovery, let failure = ready.failure, reports.isEmpty {
                     StateView("Couldn’t load Waiting", sentence: failure) {
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
                 } else if !hasRecovery && ready.loaded && ready.failure == nil
-                            && ready.reports.values.allSatisfy({ $0.stateReach.isLive && $0.state?.works.isEmpty == true }) {
+                            && reports.values.allSatisfy({ $0.stateReach.isLive && $0.state?.works.isEmpty == true }) {
                     StateView("Nothing waiting")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let failure = ready.failure, !ready.reports.isEmpty || hasRecovery {
+                if let failure = ready.failure, !reports.isEmpty || hasRecovery {
                     HStack {
                         MetaText(failure)
                         Spacer()

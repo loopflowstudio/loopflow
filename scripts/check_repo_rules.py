@@ -212,8 +212,9 @@ def _check_workflows(root: Path) -> list[str]:
             compiles_rust = (
                 "cargo " in runs and "cargo fetch" not in runs and "--binaries-metadata" not in runs
             )
-            checks_history = "check_repo_rules.py" in runs or "check_migrations.py" in runs
-            if not (compiles_rust or checks_history):
+            checks_rules = "check_repo_rules.py" in runs
+            checks_migrations = "check_migrations.py" in runs
+            if not (compiles_rust or checks_rules or checks_migrations):
                 continue
             checkouts = [
                 step
@@ -221,6 +222,24 @@ def _check_workflows(root: Path) -> list[str]:
                 if isinstance(step, dict)
                 and str(step.get("uses", "")).startswith("actions/checkout@")
             ]
+            if checks_migrations and not (compiles_rust or checks_rules):
+                # The migration checker reads only the canonical main history.
+                checkout_index = max(
+                    (index for index, step in enumerate(steps) if step in checkouts), default=-1
+                )
+                migration_index = next(
+                    index
+                    for index, step in enumerate(steps)
+                    if isinstance(step, dict) and "check_migrations.py" in str(step.get("run", ""))
+                )
+                if any(
+                    isinstance(step, dict)
+                    and "if" not in step
+                    and step.get("run")
+                    == "git fetch --unshallow --no-tags origin main:refs/remotes/origin/main"
+                    for step in steps[checkout_index + 1 : migration_index]
+                ):
+                    continue
             if checkouts and not any(
                 (step.get("with") or {}).get("fetch-depth") == 0 for step in checkouts
             ):

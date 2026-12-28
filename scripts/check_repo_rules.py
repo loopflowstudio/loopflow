@@ -209,16 +209,11 @@ def _check_workflows(root: Path) -> list[str]:
                 continue
             steps = job.get("steps") or []
             runs = "\n".join(str(step.get("run", "")) for step in steps if isinstance(step, dict))
-            needs_history = (
-                "check_repo_rules.py" in runs
-                or "check_migrations.py" in runs
-                or (
-                    "cargo " in runs
-                    and "cargo fetch" not in runs
-                    and "--binaries-metadata" not in runs
-                )
+            compiles_rust = (
+                "cargo " in runs and "cargo fetch" not in runs and "--binaries-metadata" not in runs
             )
-            if not needs_history:
+            checks_history = "check_repo_rules.py" in runs or "check_migrations.py" in runs
+            if not (compiles_rust or checks_history):
                 continue
             checkouts = [
                 step
@@ -432,6 +427,16 @@ def _wire_shape(value: object) -> object:
     return shape
 
 
+def _parse_server_schema(source: str, label: str) -> dict:
+    try:
+        schema = json.loads(source)
+    except ValueError as error:
+        raise ValueError(f"{label}: invalid JSON ({error})") from error
+    if not isinstance(schema, dict) or type(schema.get("x-revision")) is not int:
+        raise ValueError(f"{label}: expected an integer x-revision")
+    return schema
+
+
 def _check_protocol_revision_bump(root: Path, base: str | None) -> list[str]:
     fixture = root / SERVER_SCHEMA
     if not fixture.is_file() or not (root / ".git").exists():
@@ -450,21 +455,16 @@ def _check_protocol_revision_bump(root: Path, base: str | None) -> list[str]:
     if not commit:
         return [] if base is None else [f"cannot resolve protocol revision base {ref!r}"]
 
-    def parse(source: str, label: str) -> dict:
-        try:
-            schema = json.loads(source)
-        except ValueError as error:
-            raise ValueError(f"{label}: invalid JSON ({error})") from error
-        if not isinstance(schema, dict) or type(schema.get("x-revision")) is not int:
-            raise ValueError(f"{label}: expected an integer x-revision")
-        return schema
+    def schema_at(commit: str) -> dict | None:
+        path = f"{commit}:{SERVER_SCHEMA}"
+        source = git("show", path)
+        return _parse_server_schema(source, path) if source is not None else None
 
     try:
-        current = parse(fixture.read_text(), SERVER_SCHEMA)
-        previous = git("show", f"{commit}:{SERVER_SCHEMA}")
-        if previous is None:
+        current = _parse_server_schema(fixture.read_text(), SERVER_SCHEMA)
+        target = schema_at(commit)
+        if target is None:
             return []
-        target = parse(previous, f"{ref}:{SERVER_SCHEMA}")
         revision, baseline = current["x-revision"], target["x-revision"]
         if revision > baseline or current == target:
             return []
@@ -474,12 +474,8 @@ def _check_protocol_revision_bump(root: Path, base: str | None) -> list[str]:
 
         # A stale branch may differ only because the base advanced after the fork.
         fork = git("merge-base", "HEAD", commit)
-        if fork and fork != commit:
-            original = git("show", f"{fork}:{SERVER_SCHEMA}")
-            if original is not None and shape == _wire_shape(
-                parse(original, f"{fork}:{SERVER_SCHEMA}")
-            ):
-                return []
+        if fork and fork != commit and shape == _wire_shape(schema_at(fork)):
+            return []
     except ValueError as error:
         return [str(error)]
 
@@ -505,8 +501,7 @@ def check_repository(root: Path = REPO_ROOT, base: str | None = None) -> list[st
         _check_agents_md_size,
         _check_skills_and_qa_hygiene,
     )
-    errors: list[str] = []
-    errors.extend(_check_protocol_revision_bump(root, base))
+    errors = _check_protocol_revision_bump(root, base)
     for check in checks:
         errors.extend(check(root))
     return errors

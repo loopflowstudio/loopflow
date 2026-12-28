@@ -160,19 +160,9 @@ _SCHEMA = "tests/fixtures/dto/server_schema.json"
 
 
 def _git(root: Path, *args: str) -> str:
+    git = ["git", "-c", "user.email=test@example.com", "-c", "user.name=Test"]
     return subprocess.check_output(
-        [
-            "git",
-            "-c",
-            "user.email=test@example.com",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "commit.gpgsign=false",
-            *args,
-        ],
-        cwd=root,
-        text=True,
+        [*git, "-c", "commit.gpgsign=false", *args], cwd=root, text=True
     ).strip()
 
 

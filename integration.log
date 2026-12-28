@@ -1,0 +1,17 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 38.19s
+     Running tests/integration.rs (target/debug/deps/integration-39a34ff7f636b623)
+
+running 2 tests
+test dto_fixtures::session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct ... ok
+test machine_commands::session_continuity_reads_and_mutations_follow_the_task_to_its_machine ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 679 filtered out; finished in 4.38s
+
+     Running tests/served_reads.rs (target/debug/deps/served_reads-329fbc4c35f7c9a9)
+
+running 1 test
+test session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 5.12s
+

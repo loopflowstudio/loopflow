@@ -15,7 +15,7 @@ When one seat claims and sends a Chat draft while another seat is offline or qui
    ```bash
    env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib contract::tests::continuity < /dev/null && \
    env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::continuity:: < /dev/null && \
-   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test dto_fixtures --test served_reads session_continuity < /dev/null
+   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration --test served_reads session_continuity < /dev/null
    ```
 2. Swift contracts, draft file persistence, continuity controller, and relaunch store (without and with server restart):
    ```bash
@@ -82,40 +82,11 @@ When one seat claims and sends a Chat draft while another seat is offline or qui
 
 ## Passes
 
-### Pass 1: Rust wire contract, continuity store, protocol rev 47, fixtures & schema
-- Rename `SessionContinuity.claimed_draft_revision` → `claimed_draft_id` in `rust/loopflow-model/src/contract/session_continuity.rs`.
-- Update `rust/loopflow/src/server/continuity.rs`:
-  - `claim` sets `state.claimed_draft_id = Some(draft.id.clone())`.
-  - `clear_sent_draft` clears both `state.draft` (if `draft.id == key`) and `state.claimed_draft_id` (if `claimed_draft_id == Some(key)`), independently so `set("")` arriving before `steer.send` still clears the claim marker.
-  - `is_empty`, `empty`, and `prune` use `claimed_draft_id`.
-- Bump `REVISION` / `MIN_REVISION` 46 → 47 in `rust/loopflow-execution/src/machine/wire.rs`.
-- Update server/contract fixtures (`session_continuity*.json`, `session_draft_*_answer.json`, `session_reading_handoff_answer.json`, `hello/status/welcome.json`) and regenerate `tests/fixtures/dto/server_schema.json` with `cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`.
-- Update and expand Rust tests:
-  - `continuity.rs` unit tests: verify `claimed_draft_id` outlasts manual `set("")` until idle prune; verify `clear_sent_draft` clears both `draft` and `claimed_draft_id` (both when `draft` is present and when `set("")` already cleared `draft`), while ignoring unrelated keys.
-  - `dto_fixtures.rs` and `served_reads.rs`: verify `claimed_draft_id` on claim, preservation on manual clear, clearing on `steer.send`, and `draft_sent` conflict both before and after server restart.
-- Run focused Rust tests to prove Pass 1 green.
-
-### Pass 2: Swift contract, boolean confirmation, unified claim reconciliation, tests & docs
-- Update `swift/Loopflow/Models/Contract/SessionContinuityContract.swift` (`claimedDraftId` / `"claimed_draft_id"`) and `swift/Loopflow/Services/ServerProtocol.swift` (`revision` / `minRevision` 46 → 47).
-- Update `swift/Loopflow/Views/Chat/ChatDraftFile.swift`:
-  - Replace `SavedChatDraft.confirmedRevision: String?` with `confirmed = false`, decoded with `decodeIfPresent(Bool.self, forKey: .confirmed) ?? false` (no legacy key), and update the missing-ID validation guard.
-- Update `swift/Loopflow/Views/Chat/SessionChatModel.swift`:
-  - Replace `confirmedDraftRevision: String?` with `isDraftConfirmed: Bool`. Delete `Submission.confirmedRevision` with no replacement: `savedDraft` uses `held == nil && isDraftConfirmed`, `submit` stops capturing it, and `dismiss` drops the line that restored it.
-  - Update `restoreDraft(_:id:confirmed:)` (ensuring `isDraftConfirmed = !value.text.isEmpty && confirmed`), `confirmDraft(_:)`, `savedDraft`, `submit`, `dismiss`, and `toggleStash`.
-- Update `swift/Loopflow/Views/Chat/SessionContinuityController.swift`:
-  - Unify `reconcileTransfer()` with the holder guard (`!(continuity?.draft?.holder.id == seat.id && continuity?.draft?.id == id)`) and `id == continuity?.claimedDraftId || id == remoteDraft?.id`.
-  - Update `resumePendingWork()`, `applySavedDraft()`, `claim()`, `draftSent()`, and `relinquishDraft()` to use `isDraftConfirmed`.
-- Update and expand Swift tests:
-  - `DTOFixtureTests.swift`, `ServerProtocolTests.swift`, `SessionTranscriptStreamTests.swift`, `TaskFeedTests.swift`, `OffscreenSnapshotHarnessTests.swift`, `WorkDesktopNavigationTests.swift`.
-  - `ChatDraftFileTests.swift`: add encode check (`confirmed` bool, no `confirmedRevision`), a PR #2303 file (`"confirmedRevision": "R1"`, no `confirmed`) loading as unconfirmed with no warning, and missing-ID validation test.
-  - `SessionContinuityControllerTests.swift`: update `ContinuityMachine` (`claimed_draft_id`, `clearSentDraft`); test claim+send with `(restarted: [false, true], editedWhileAway: [false, true])` producing identical sent-draft notices; test claim+manual-clear (silent relinquishment, no notice); test claimer keeps its newly claimed draft (and claim-back); test post-restart claimer-reconnects-first fallback via `remoteDraft.id`; test the claimer keeps its text when it claims, sends while the Machine wakes (held, so the Machine's draft empties and the marker stays), then (a) `stopWaitingForMachine()` and a continuity frame arrives before the re-save, and (b) relaunches from the draft file.
-  - `SessionTranscriptStoreTests.swift`: parameterize `relaunchAfterPhoneSendAndServerRestartKeepsOnlyLocalChanges` over `(restarted: [false, true], edited: [false, true])`.
-- Update `rust/loopflow/src/server/README.md`, `docs/server.md`, `docs/surfaces.md`, and add `release/unreleased/claimed-draft-id.md`.
-- Run focused Swift desktop tests (`scripts/test_desktop.sh --filter ...`) and `uv run python scripts/check_swift_multiplatform_boundaries.py`.
+- Passes 1 and 2 committed together in `e813cde51` for the exact-match protocol. Nine Rust tests passed (`dto_fixtures` belongs to `--test integration`), as did Swift parsing, boundary checks and standalone fixture and legacy file checks. Run the focused Desktop tests above in CI with Swift 6.2, as this Machine has 6.1.2.
 
 ## Docs written
 
-Updated in place before implementation (verify against final implementation in Pass 2):
+Verified against the implementation:
 - `docs/surfaces.md`
 - `docs/server.md`
 - `rust/loopflow/src/server/README.md`

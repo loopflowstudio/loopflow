@@ -1,0 +1,135 @@
+   Compiling syn v3.0.3
+   Compiling cc v1.2.56
+   Compiling libc v0.2.190
+   Compiling getrandom v0.4.1
+   Compiling memchr v2.8.0
+   Compiling serde_json v1.0.151
+   Compiling libsqlite3-sys v0.38.2
+   Compiling serde_derive_internals v0.30.0
+   Compiling ref-cast-impl v1.0.27
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast v1.0.27
+   Compiling schemars_derive v1.2.2
+   Compiling thiserror-impl v2.0.21
+   Compiling bitflags v2.11.0
+   Compiling smallvec v1.15.1
+   Compiling rusqlite v0.40.2
+   Compiling thiserror v2.0.21
+   Compiling uuid v1.27.0
+   Compiling serde v1.0.229
+   Compiling schemars v1.2.2
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-model)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.55s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_model-05acad2f05da0664)
+
+running 1 test
+test contract::tests::continuity_timestamps_round_trip_as_unix_milliseconds ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.00s
+
+   Compiling serde_core v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling num-traits v0.2.19
+   Compiling tracing v0.1.44
+   Compiling tokio v1.50.0
+   Compiling allocator-api2 v0.2.21
+   Compiling hashbrown v0.17.1
+   Compiling tokio-util v0.7.19
+   Compiling hashlink v0.12.0
+   Compiling num-integer v0.1.47
+   Compiling rusqlite v0.40.2
+   Compiling h2 v0.4.13
+   Compiling getrandom v0.3.4
+   Compiling zerocopy v0.8.40
+   Compiling hyper v1.8.1
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-storage)
+   Compiling num-bigint v0.4.8
+   Compiling ahash v0.8.12
+   Compiling hyper-util v0.1.20
+   Compiling num-rational v0.4.2
+   Compiling tower v0.5.3
+   Compiling serde v1.0.229
+   Compiling deranged v0.5.8
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling num v0.4.3
+   Compiling tokio-rustls v0.26.4
+   Compiling time v0.3.55
+   Compiling schemars v1.2.2
+   Compiling ring v0.17.14
+   Compiling borrow-or-share v0.2.4
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-definitions)
+   Compiling unicode-general-category v1.1.0
+   Compiling jsonschema-value v0.60.2
+   Compiling serde_yaml_ng v0.10.0
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-model)
+   Compiling fluent-uri v0.4.1
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling fraction v0.17.0
+   Compiling axum-core v0.5.6
+   Compiling serde_urlencoded v0.7.1
+   Compiling serde_path_to_error v0.1.20
+   Compiling strum_macros v0.28.0
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-execution)
+   Compiling matchit v0.8.4
+   Compiling link-section v0.19.3
+   Compiling num-cmp v0.1.0
+   Compiling linktime-proc-macro v0.2.3
+   Compiling outref v0.5.2
+   Compiling micromap v0.3.0
+   Compiling vsimd v0.8.0
+   Compiling bytecount v0.6.9
+   Compiling ctor v1.0.13
+   Compiling uuid-simd v0.8.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling referencing v0.60.2
+   Compiling axum v0.8.9
+   Compiling strum v0.28.0
+   Compiling chrono v0.4.45
+   Compiling reqwest v0.13.5
+   Compiling tokio-tungstenite v0.30.0
+   Compiling yasna v0.6.0
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-terminal)
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow-test-support)
+   Compiling secrecy v0.8.0
+   Compiling email_address v0.2.9
+   Compiling pem v4.0.0
+   Compiling jsonschema-regex v0.60.2
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/rust/loopflow)
+   Compiling jsonschema v0.60.2
+   Compiling rcgen v0.14.10
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 42s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f29d36d5de0aa52a)
+
+running 5 tests
+test server::continuity::tests::draft_id_is_present_only_with_text_and_bounded_in_bytes ... ok
+test server::continuity::tests::capacity_evicts_the_oldest_idle_entry_without_replacing_a_live_watch ... ok
+test server::continuity::tests::idle_draft_expires_without_breaking_its_live_watch ... ok
+test server::continuity::tests::claimed_id_outlasts_manual_clear_until_idle_prune ... ok
+test server::continuity::tests::sending_clears_the_claim_even_after_emptying_or_replacing_the_draft ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 753 filtered out; finished in 0.14s
+
+error: no test target named `dto_fixtures` in `loopflow` package
+help: available test targets:
+    agent_tests
+    codex_live_smoke
+    discovery_tests
+    global_commands
+    golden_prompt
+    integration
+    one_machine_tests
+    planning_reconnect_tests
+    process_ownership_tests
+    served_reads
+    session_launch_contract
+    session_lifecycle_tests
+    step4_single_writer_e2e
+    task_pr_authority_tests
+    task_pr_range_tests
+    task_remote_tests
+    test_environment_tests
+    transport_tests
+    work_admission_vertical_slice

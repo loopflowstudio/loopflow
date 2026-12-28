@@ -69,6 +69,7 @@ public final class MobileReadyFeed {
         self.changes = changes
         self.submit = submit
         self.read = read
+        changes.whenLinkReturns { [weak self] in self?.checkPending() }
         retryStorage()
     }
 

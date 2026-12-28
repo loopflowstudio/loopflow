@@ -165,13 +165,14 @@ public final class MobileSubmissions {
     private var checking: Task<Void, Never>?
     private var recheck = false
 
-    public init(client: any MobileTaskCreationClient, notices: NoticeCenter,
+    public init(client: any MobileTaskCreationClient, changes: PendingChanges, notices: NoticeCenter,
                 support: URL = .applicationSupportDirectory,
                 refreshTasks: @escaping @MainActor () -> Void) {
         self.client = client
         self.notices = notices
         self.refreshTasks = refreshTasks
         store = MobileSubmissionStore(support: support, machineID: client.machineID)
+        changes.whenLinkReturns { [weak self] in self?.reconcile() }
         do { pending = try store.load() }
         catch {
             storageUnavailable = true

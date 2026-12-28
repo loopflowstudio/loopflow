@@ -56,6 +56,7 @@ public final class PendingChanges {
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
     @ObservationIgnored private var centers: [WeakNoticeCenter] = []
     @ObservationIgnored private var away: Task<Void, Never>?
+    @ObservationIgnored private var recoveries: [@MainActor () -> Void] = []
     @ObservationIgnored private var tails: [WorkId: (id: String, answer: AsyncStream<Bool>)] = [:]
     @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
     private var invalidated = false
@@ -150,6 +151,7 @@ public final class PendingChanges {
     public func invalidate() {
         invalidated = true
         away?.cancel()
+        recoveries.removeAll()
         for task in deliveries.values { task.cancel() }
         deliveries.removeAll()
         tails.removeAll()
@@ -222,6 +224,11 @@ public final class PendingChanges {
         }
     }
 
+    /// Run after each reconnection, even if the loss and return happen in one render pass.
+    public func whenLinkReturns(_ recover: @escaping @MainActor () -> Void) {
+        recoveries.append(recover)
+    }
+
     /// The Machine answered again.
     public func linkReturned() {
         away?.cancel()
@@ -232,6 +239,7 @@ public final class PendingChanges {
         }
         linkGeneration += 1
         link = .connected
+        for recover in recoveries { recover() }
     }
 
     private static var awayCondition: Notice {

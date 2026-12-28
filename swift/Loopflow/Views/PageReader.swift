@@ -1,17 +1,9 @@
 import LoopflowDesign
 import SwiftUI
 
-public enum PageAway: Equatable, Sendable {
+public enum PageAway: Sendable {
     case link
     case machine(String)
-
-    // The connection line already covers a dropped link.
-    var notice: String? {
-        switch self {
-        case .link: nil
-        case .machine(let name): "\(name) is away; showing what was last read"
-        }
-    }
 
     public var empty: String {
         switch self {
@@ -80,16 +72,17 @@ public struct PageReader<Content: View>: View {
     }
 
     func display(_ html: String?, failure: Failure?) -> some View {
-        var page: Reading<String> = html.map { .available($0) } ?? .loading
-        if failure != nil, let away, html == nil {
-            page = page.failed(away.empty)
-        } else if away == nil, case .read(let reason) = failure {
-            page = page.failed(reason)
+        let reason: String? = switch (failure, away) {
+        case (.read(let message), nil): message
+        case (.some, let away?): html == nil ? away.empty : nil
+        default: nil
         }
+        let page = Reading(value: html, readAt: nil, failure: reason)
         // Keep the browser mounted in the same slot as the notice changes.
         return VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let notice = away?.notice, html != nil, failure != nil {
-                InlineCallout(notice, tone: .stopped) {
+            // The connection line already covers a dropped link.
+            if html != nil, failure != nil, case .machine(let name) = away {
+                InlineCallout("\(name) is away; showing what was last read", tone: .stopped) {
                     Button("Retry") { attempt += 1 }
                 }
             }
@@ -111,7 +104,8 @@ public struct PageReader<Content: View>: View {
                     html = value.isEmpty ? nil : value
                     failure = value.isEmpty ? .read("Empty page") : nil
                 } catch {
-                    if !Task.isCancelled { failure = away == nil ? .read(message(error)) : .interrupted }
+                    guard !Task.isCancelled else { return }
+                    failure = away == nil ? .read(message(error)) : .interrupted
                 }
             }
     }

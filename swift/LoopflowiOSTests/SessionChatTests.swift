@@ -274,10 +274,7 @@ final class SessionChatTests: XCTestCase {
         let title = try XCTUnwrap(feed.workTitle(owner))
         let path = "study.html"
         let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
-        let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
-                                openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
-        let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
-                                      connectionRetry: 0, openWork: fixture.root.deck.select, showChat: { XCTFail() }, links: links)
+        let review = fixture.review(.constant(target))
         let detail = review.detail(target)
         XCTAssertNil(try? detail.inspect().find(button: "Open"))
 
@@ -371,6 +368,12 @@ final class SessionChatTests: XCTestCase {
         }
     }
 
+    private static func scrollReview(_ page: WKWebView) async throws -> CGFloat {
+        _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
+        try await until { page.scrollView.contentOffset.y > 300 }
+        return page.scrollView.contentOffset.y
+    }
+
     func testLinkedReviewKeepsItsPlaceAcrossReconnect() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
@@ -391,18 +394,16 @@ final class SessionChatTests: XCTestCase {
                 let page = try await Self.reviewPage(in: window)
                 let heading = try await page.evaluateJavaScript("document.querySelector('h1').textContent")
                 XCTAssertEqual(heading as? String, "Delivery checks")
-                _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
-                try await Self.until { page.scrollView.contentOffset.y > 300 }
-                let offset = page.scrollView.contentOffset.y
+                let offset = try await Self.scrollReview(page)
                 let height = page.bounds.height
 
                 await route.point(to: nil)
                 await fixture.server.close()
-                try await Self.until { await route.failures >= 2 && feed.liveMachines.isEmpty }
+                try await Self.until { await route.failed && feed.liveMachines.isEmpty }
                 XCTAssertTrue(window.firstView(WKWebView.self) === page)
                 XCTAssertEqual(page.scrollView.contentOffset.y, offset, accuracy: 1)
-                XCTAssertEqual(page.bounds.height, height)
                 try await self.capture(window, name: "review-disconnected-\(theme.name)")
+                XCTAssertEqual(page.bounds.height, height)
 
                 let target = selection.target
                 try await Self.clickLink("study.html", in: page)
@@ -419,14 +420,13 @@ final class SessionChatTests: XCTestCase {
                 _ = try empty.find(text: "This page opens when the Machine reconnects.")
                 _ = try empty.find(button: "Retry")
 
-                let headingTarget = ViewAddress.Target.page(machineId: machine, workspace: placement.workspace.id,
-                                                            path: "sibling.html", fragment: "heading")
-                let checkTarget = ViewAddress.Target.page(machineId: machine, workspace: placement.workspace.id,
-                                                          path: "sibling.html", fragment: "check6")
+                func sibling(_ fragment: String) -> ViewAddress.Target {
+                    .page(machineId: machine, workspace: placement.workspace.id, path: "sibling.html", fragment: fragment)
+                }
                 try await Self.clickLink("#heading", in: page)
-                try await Self.until { page.scrollView.contentOffset.y < 100 && selection.target == headingTarget }
+                try await Self.until { page.scrollView.contentOffset.y < 100 && selection.target == sibling("heading") }
                 try await Self.clickLink("sibling.html#check6", in: page)
-                try await Self.until { page.scrollView.contentOffset.y > 300 && selection.target == checkTarget }
+                try await Self.until { page.scrollView.contentOffset.y > 300 && selection.target == sibling("check6") }
                 XCTAssertNotEqual(feed.notices.current?.key, "link")
                 XCTAssertTrue(window.firstView(WKWebView.self) === page)
                 let anchorOffset = page.scrollView.contentOffset.y
@@ -456,9 +456,7 @@ final class SessionChatTests: XCTestCase {
             let view = fixture.review($selection.target).background(theme.palette.stage).scene(theme)
             try await capture(view, name: "review-peer-returned-\(theme.name)", width: 375) { window in
                 let page = try await Self.reviewPage(in: window)
-                _ = try await page.evaluateJavaScript("window.scrollTo(0, 320)")
-                try await Self.until { page.scrollView.contentOffset.y > 300 }
-                let offset = page.scrollView.contentOffset.y
+                let offset = try await Self.scrollReview(page)
                 let height = page.bounds.height
 
                 await fixture.server.setPeerOnline(false)
@@ -1242,7 +1240,7 @@ final class SessionChatTests: XCTestCase {
         await route.point(to: nil)
         await fixture.server.close()
         _ = await send.value
-        try await Self.until { await route.failures > 0 }
+        try await Self.until { await route.failed }
         XCTAssertEqual(feed.submissions.rows.map(\.id), [request.id])
 
         let returned = try HeldServer(machineID: id)
@@ -2128,12 +2126,12 @@ final class SessionChatTests: XCTestCase {
 
     private actor ControlRoute {
         private var server: HeldServer?
-        private(set) var failures = 0
+        private(set) var failed = false
 
         func point(to server: HeldServer?) { self.server = server }
         func open() throws -> HeldServer {
             guard let server else {
-                failures += 1
+                failed = true
                 throw RegistryQueryError(ServerLink.disconnected)
             }
             return server
@@ -2186,7 +2184,7 @@ final class SessionChatTests: XCTestCase {
             let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
                                     openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
             return MobileReviewView(feed: feed, work: WorkId(HeldServer.repository), title: "fixture",
-                                    target: target, connectionRetry: 0, openWork: { _ in }, showChat: {}, links: links)
+                                    target: target, connectionRetry: 0, openWork: root.deck.select, showChat: { XCTFail() }, links: links)
         }
         @MainActor func forget() { try? feed.forget() }
 

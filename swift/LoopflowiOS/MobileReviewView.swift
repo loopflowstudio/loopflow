@@ -120,7 +120,7 @@ struct MobileReviewView: View {
         let live = feed.liveMachines
         if live.contains(machine) { return nil }
         // Until the first fresh reading after reconnect, we know nothing about peers.
-        guard feed.pendingChanges.link == .connected, !live.isEmpty else { return .link }
+        if live.isEmpty { return .link }
         return .machine(feed.machines[machine]?.label ?? feed.ready.reports[machine]?.label ?? "Another Machine")
     }
 
@@ -147,14 +147,11 @@ struct MobileReviewView: View {
                     let fileLinks = ownPage ? links
                         : links.withFiles(.unavailable("Open this page’s Work to view files."))
                     let selectPage: (String, String?) -> Void = { nextPath, nextFragment in
-                        target = .page(machineId: machine, workspace: workspace, path: nextPath, fragment: nextFragment)
-                    }
-                    let openLink = fileLinks.reviewHandler { nextPath, nextFragment in
                         if nextPath != path, let away = pageAway(machine) {
                             fileLinks.open(.refused(away.refusal))
-                        } else {
-                            selectPage(nextPath, nextFragment)
+                            return
                         }
+                        target = .page(machineId: machine, workspace: workspace, path: nextPath, fragment: nextFragment)
                     }
                     let comments = feed.reviewQueues[owner]
                     PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
@@ -162,7 +159,7 @@ struct MobileReviewView: View {
                         MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                          interaction: (comments, {
                             try await query.workspaceFile(workspace, machine: machine, path: $0)
-                        }), openLink: openLink, fragmentChanged: { live in
+                        }), openLink: fileLinks.reviewHandler(openPage: selectPage), fragmentChanged: { live in
                             guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
                             selectPage(path, live)
                         })
@@ -171,10 +168,8 @@ struct MobileReviewView: View {
                                      title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)
                 }
                 .id(pageID)
-            } else if compiled, let away {
-                awayPage(away, retry: retry)
             } else {
-                StateView("This page is no longer available")
+                unavailablePage(compiled ? away : nil, retry: retry)
             }
         } else if let item = review.landed.first(where: { $0.target == selected }) {
             landedDetail(item)
@@ -217,8 +212,13 @@ struct MobileReviewView: View {
     }
 }
 
-@MainActor private func awayPage(_ away: PageAway, retry: @escaping () -> Void) -> some View {
-    StateView("Page unavailable", sentence: away.empty) { Button("Retry", action: retry) }
+@MainActor @ViewBuilder
+private func unavailablePage(_ away: PageAway?, retry: @escaping () -> Void) -> some View {
+    if let away {
+        StateView("Page unavailable", sentence: away.empty) { Button("Retry", action: retry) }
+    } else {
+        StateView("This page is no longer available")
+    }
 }
 
 /// Keep the open reader's Work until its Machine can confirm ownership again.
@@ -234,10 +234,8 @@ private struct ReviewPageOwner<Reader: View>: View {
         Group {
             if let owner {
                 reader(owner)
-            } else if let away {
-                awayPage(away, retry: retry)
             } else {
-                StateView("This page is no longer available")
+                unavailablePage(away, retry: retry)
             }
         }
         .onChange(of: owner, initial: true) { _, next in held = next }

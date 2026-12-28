@@ -202,6 +202,7 @@
     }));
     const active = new Map(defaults);
     const isActive = (key) => active.get(groupOf(key)) === key;
+    const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
 
     function apply(keys) {
       for (const key of keys) {
@@ -215,7 +216,9 @@
 
     function select(keys) {
       apply(keys);
-      const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
+      const hash = Array.from(active.values())
+        .filter((key) => key !== defaults.get(groupOf(key)) && isVisible(key))
+        .join("&");
       try {
         if (window.location.hash.slice(1) !== hash) {
           window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);

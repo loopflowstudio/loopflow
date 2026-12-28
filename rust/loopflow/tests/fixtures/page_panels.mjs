@@ -37,14 +37,16 @@ function load(hash, expected, scroll = []) {
   }
 
   const main = new Element("main");
-  const show = new Element("button", { "data-show": "view:b topic:2" }, main);
+  const buttons = ["view:b topic:2", "topic:1", "detail:a", "detail:b", "tab:y"]
+    .map(keys => new Element("button", { "data-show": keys }, main));
   const panel = (key, parent = main) => new Element("section", { "data-panel": key }, parent);
   const anchor = (id, parent = main) => new Element("h2", { id }, parent);
   const first = panel("topic:1");
   const second = panel("topic:2");
   const nested = panel("detail:b", first);
-  elements.push(show, panel("view:a"), panel("view:b"), first, second,
-    panel("detail:a", first), nested, anchor("deep link", nested),
+  elements.push(...buttons, panel("view:a"), panel("view:b"), first, second,
+    panel("detail:a", first), nested, panel("tab:x", nested), panel("tab:y", nested),
+    anchor("deep link", nested),
     anchor("outside"), anchor("inside-1", first), anchor("inside-2", second));
 
   const body = new Element("body");
@@ -58,8 +60,8 @@ function load(hash, expected, scroll = []) {
     addEventListener() {},
   };
   const window = {
-    location: { hash },
-    history: { replaceState(_state, _title, url) { window.location.hash = url; } },
+    location: new URL(hash, "https://example.org/page"),
+    history: { replaceState(_state, _title, url) { window.location = new URL(url, window.location); } },
     webkit: { messageHandlers: { loopflow: { postMessage() {} } } },
     addEventListener(type, fn) { this[type] = fn; },
   };
@@ -77,9 +79,10 @@ function load(hash, expected, scroll = []) {
   }
   check(hash, expected, scroll);
   return {
-    click() {
+    click(keys, fragment, selected) {
+      const show = buttons.find(button => button.attrs["data-show"] === keys);
       show.click({ target: show, preventDefault() {} });
-      check("#view:b&topic:2", "view:b topic:2 detail:a");
+      check(fragment, selected);
     },
     go(fragment, selected, scroll) {
       window.location.hash = fragment;
@@ -89,20 +92,29 @@ function load(hash, expected, scroll = []) {
   };
 }
 
-const defaults = "view:a topic:1 detail:a";
-const selected = "view:b topic:2 detail:a";
+const defaults = "view:a topic:1 detail:a tab:x";
+const selected = "view:b topic:2 detail:a tab:x";
 const page = load("", defaults);
-page.click();
+page.click("view:b topic:2", "#view:b&topic:2", selected);
 for (const hash of ["#outside", "#missing", "#%zz", "#lf-page", "#inside-2"]) {
   page.go(hash, selected);
 }
-page.go("#inside-1", "view:b topic:1 detail:a", ["inside-1"]);
-page.go("#topic:2", "view:a topic:2 detail:a");
+page.go("#inside-1", "view:b topic:1 detail:a tab:x", ["inside-1"]);
+page.go("#topic:2", "view:a topic:2 detail:a tab:x");
 page.go("", defaults);
-page.click();
-page.go("#deep%20link", "view:b topic:1 detail:b", ["deep link"]);
+page.click("view:b topic:2", "#view:b&topic:2", selected);
+page.go("#deep%20link", "view:b topic:1 detail:b tab:x", ["deep link"]);
 
 load("#topic:2&view:b", selected);
 load("#outside", defaults);
 load("#inside-1", defaults);
-load("#inside-2", "view:a topic:2 detail:a", ["inside-2"]);
+load("#inside-2", "view:a topic:2 detail:a tab:x", ["inside-2"]);
+
+const nested = load("", defaults);
+nested.click("detail:b", "#detail:b", "view:a topic:1 detail:b tab:x");
+nested.click("tab:y", "#detail:b&tab:y", "view:a topic:1 detail:b tab:y");
+nested.click("detail:a", "", "view:a topic:1 detail:a tab:y");
+nested.click("detail:b", "#detail:b&tab:y", "view:a topic:1 detail:b tab:y");
+nested.click("view:b topic:2", "#view:b&topic:2", "view:b topic:2 detail:b tab:y");
+nested.go("#outside", "view:b topic:2 detail:b tab:y");
+nested.click("topic:1", "#view:b&detail:b&tab:y", "view:b topic:1 detail:b tab:y");

@@ -1,0 +1,197 @@
+<h1>Ship review: preserve inline code and find highlights under Desktop selections</h1>
+
+<p>Task <code>e1f2ac</code> · PR <a href="https://github.com/loopflowstudio/loopflow/pull/2365">#2365</a> · <code>1e1877fa8c</code> · 12 files (+216 / −60).</p>
+
+<p><strong>Recommendation: advance.</strong> One <code>LoopflowDesign</code> primitive (<code>HighlightedText</code>) now owns selection-safe run backgrounds across Markdown, Chat tool output, Changes, and Chat turn diffs, deleting the separate diff-only implementation from #2357. No fixes were needed in this pass, and CI is running on <code>1e1877fa8c</code>. One check stays for interactive review: an active-window drag in the Dev app.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Dragging a text selection across Markdown prose, headings, quotes, table cells, fenced code blocks, Chat tool bodies, or Changes diff lines keeps inline code wells (<code>codeWell</code>), the current find match (<code>palette.findMatch</code>, 45% <code>keyboardFocus</code>), and changed-word diff fills visible beneath the translucent selection tint instead of blanking them out while selected.</p>
+
+<p><strong>Try it in the Dev app</strong> (active-window drag check):</p>
+
+<pre><code>uv run python scripts/loopflow-dev.py run</code></pre>
+
+<p>Open a Session whose reply contains a wrapped paragraph with inline code and a tool call, narrow the chat column until the inline code wraps across lines, press <code>⌘F</code> for a word in both the tool body and Markdown, and drag a selection across each. Inline code wells and the amber find match stay visible and aligned under the translucent selection tint.</p>
+
+<h2>Rendered UI verification</h2>
+
+<p>Inspected resting captures from <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong>, plus supplemental offscreen drag probes in <code>.lf/scratch/probe/</code>:</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> Chat prose, headings, links, fenced code wells, tool output blocks, and Composer footer align cleanly; Companion Changes gutter numbers, markers, and changed-word fills hold baseline alignment; pinned Chat turn diffs and note blocks line up with zero drift.</li>
+  <li><strong>Control styling from <code>LoopflowDesign/</code>:</strong> Uses <code>HighlightedText</code>, <code>DiffSurface</code>, <code>.codeWell()</code>, <code>Composer</code>, and <code>LoopflowButtonStyle</code>; zero new colors or theme changes across the 24 bundled themes.</li>
+  <li><strong>Hierarchy &amp; hygiene:</strong> Unchanged at rest (with a minor cleanup where paragraphs containing both a link and inline code no longer bleed wells into the <code>4.5 pt</code> line spacing). No leaked internal IDs or raw paths.</li>
+  <li><strong>Offscreen limit:</strong> Offscreen windows paint opaque macOS inactive gray even with active <code>selectedTextAttributes</code>, so the drag probes below replace inactive gray on the selection layers with each theme's <code>textSelectionPaint</code> to isolate alignment and compositing. Real active-window tint delivery is left to the Dev app walkthrough above.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h3>Loopflow Dark</h3>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-loopflow-dark.png" alt="Desktop Chat narrow in Loopflow Dark showing headings, linked prose, fenced code block, and tool output">
+    <figcaption>Resting Chat (narrow) — Markdown prose, link, fenced code well, and tool output.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/companion-loopflow-dark-compact.png" alt="Companion Changes diff surface in Loopflow Dark showing changed-word highlights">
+    <figcaption>Resting Companion Changes — <code>DiffSurface</code> changed-word highlight rendered through <code>HighlightedText</code>.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-pinned-diff-narrow-loopflow-dark.png" alt="Pinned Chat turn diff in Loopflow Dark showing removed and added word fills">
+    <figcaption>Resting Chat turn diff — <code>ChatTurnDiffFile</code> using the shared <code>HighlightedText</code> path.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/Loopflow Dark-simulated-tint.png" alt="Simulated active selection tint over wrapped inline code and find match in Loopflow Dark">
+    <figcaption>Supplemental drag probe (simulated active tint) — wrapped inline code well and find match stay aligned under selection.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/tool-Loopflow Dark-simulated-tint.png" alt="Simulated active selection tint over Chat tool output find match in Loopflow Dark">
+    <figcaption>Supplemental drag probe (simulated active tint) — Chat tool output find match stays visible under selection.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <h3>Loopflow Light</h3>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-loopflow-light.png" alt="Desktop Chat narrow in Loopflow Light showing headings, linked prose, fenced code block, and tool output">
+    <figcaption>Resting Chat (narrow) — Loopflow Light.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/companion-loopflow-light-compact.png" alt="Companion Changes diff surface in Loopflow Light showing changed-word highlights">
+    <figcaption>Resting Companion Changes — Loopflow Light.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-pinned-diff-narrow-loopflow-light.png" alt="Pinned Chat turn diff in Loopflow Light showing removed and added word fills">
+    <figcaption>Resting Chat turn diff — Loopflow Light.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/Loopflow Light-simulated-tint.png" alt="Simulated active selection tint over wrapped inline code and find match in Loopflow Light">
+    <figcaption>Supplemental drag probe (simulated active tint) — Loopflow Light Markdown.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/tool-Loopflow Light-simulated-tint.png" alt="Simulated active selection tint over Chat tool output find match in Loopflow Light">
+    <figcaption>Supplemental drag probe (simulated active tint) — Loopflow Light tool output.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <h3>Terracotta</h3>
+  <figure>
+    <img src="screenshots/desktop-chat-narrow-terracotta.png" alt="Desktop Chat narrow in Terracotta showing headings, linked prose, fenced code block, and tool output">
+    <figcaption>Resting Chat (narrow) — Terracotta.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/catalog/companion-terracotta-compact.png" alt="Companion Changes diff surface in Terracotta showing changed-word highlights">
+    <figcaption>Resting Companion Changes — Terracotta.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-pinned-diff-narrow-terracotta.png" alt="Pinned Chat turn diff in Terracotta showing removed and added word fills">
+    <figcaption>Resting Chat turn diff — Terracotta.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/Terracotta-simulated-tint.png" alt="Simulated active selection tint over wrapped inline code and find match in Terracotta">
+    <figcaption>Supplemental drag probe (simulated active tint) — Terracotta Markdown.</figcaption>
+  </figure>
+  <figure>
+    <img src="probe/tool-Terracotta-simulated-tint.png" alt="Simulated active selection tint over Chat tool output find match in Terracotta">
+    <figcaption>Supplemental drag probe (simulated active tint) — Terracotta tool output.</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+
+<p>SwiftUI draws selectable <code>Text</code> itself at rest, then mounts a TextKit 2 <code>NSTextView</code> on drag that strips <code>backgroundColor</code> inside the selection while leaving the view transparent behind the selection tint. <code>HighlightedText</code> splits any <code>AttributedString</code> carrying a run background into a selectable foreground <code>Text(ink)</code> (with <code>backgroundColor</code> stripped) over a non-selectable, hit-test-free <code>Text(wash)</code> (with clear foreground and stripped link/underline/strikethrough attributes) that inherits layout modifiers from the parent.</p>
+
+<lf-diff path="swift/LoopflowDesign/Data/HighlightedText.swift">
+  <lf-note line="11">Fast path: plain strings without any <code>backgroundColor</code> run render a single <code>Text</code> with zero extra layout.</lf-note>
+  <lf-note line="18">Stripping <code>.link</code> keeps <code>wash</code> on SwiftUI's lightweight <code>CGTextLayer</code>; keeping <code>.link</code> forces AppKit's interactive text renderer, which inflates wells into the <code>lineSpacing</code> gap.</lf-note>
+  <lf-note line="29">Disabled selection, hit-testing, and accessibility keep Chat selection citation and VoiceOver reading one text.</lf-note>
+</lf-diff>
+
+<h3>Shared surface contract for future callers</h3>
+
+<table>
+  <thead>
+    <tr><th>Symbol</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>HighlightedText(_ text: AttributedString)</code></td>
+      <td>Sole <code>LoopflowDesign</code> view for any <code>AttributedString</code> that may carry <code>backgroundColor</code> runs. Apply layout modifiers (<code>.font</code>, <code>.fontWeight</code>, <code>.lineSpacing</code>, <code>.multilineTextAlignment</code>, <code>.lineLimit</code>) outside <code>HighlightedText</code> so both layers wrap identically. Foreground-only syntax coloring (<code>CodeSurface</code>) keeps plain <code>Text</code>.</td>
+    </tr>
+    <tr>
+      <td><code>LoopflowPalette.findMatch</code></td>
+      <td>Computed palette token (<code>keyboardFocus.opacity(0.45)</code>) shared by Markdown find matches and Chat tool output.</td>
+    </tr>
+    <tr>
+      <td><code>LoopflowPalette.diffLine(_:selected:cursor:)</code></td>
+      <td>Returns <code>(marker: String, code: AttributedString, fill: Color, gutter: Color)</code>; replaces the deleted <code>plainCode</code> / <code>highlightedCode</code> split on <code>DiffSurface.Row</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Call sites moved onto <code>HighlightedText</code></h3>
+
+<lf-diff path="swift/LoopflowDesign/Data/DiffSurface.swift">
+  <lf-note line="28">Blank diff-row <code>" "</code> fallback stays in <code>DiffSurface.Row</code> rather than <code>HighlightedText</code> so empty Markdown table cells and empty tool payloads stay empty.</lf-note>
+  <lf-note line="89">Replaces the manual <code>.background { paint.highlightedCode?... }</code> layering from #2357.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/MarkdownBlocks.swift">
+  <lf-note line="72">Uses the shared <code>palette.findMatch</code> token instead of inline opacity.</lf-note>
+  <lf-note line="147">Applies <code>codeWell</code> only when <code>run.backgroundColor == nil</code> so a find match inside inline code wins on the matched characters.</lf-note>
+  <lf-note line="159"><code>inlineText</code> returns <code>HighlightedText</code> directly so headings, paragraphs, quotes, and table cells cannot bypass the wrapper.</lf-note>
+  <lf-note line="248">Fenced code blocks render through <code>HighlightedText</code> so find matches inside code blocks survive selection.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift">
+  <lf-note line="444">Tool input/output payloads return <code>HighlightedText</code> using <code>palette.findMatch</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift">
+  <lf-note line="262">Takes <code>HighlightedText</code> unconditionally even without range selection so Chat turn diffs share one render path with <code>DiffSurface</code>.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Unconditional split on macOS and iOS (kept over <code>#if os(macOS)</code>):</strong> Inline code is common in agent replies, so most Chat paragraphs lay out two <code>Text</code> views, and Mobile pays the second layout without having range selection. Kept unconditional for one render path and one resting look to verify; gating to macOS inside <code>HighlightedText.init</code> is a ~6-line exit if scrolling ever regresses.</li>
+  <li><strong>Intentional resting visual cleanup on linked paragraphs:</strong> Previously, a paragraph containing both a link and inline code inflated the inline code well into the <code>4.5 pt</code> line-spacing gap under AppKit's interactive text renderer. Stripping <code>.link</code> from <code>wash</code> aligns linked-paragraph wells cleanly with unlinked ones.</li>
+  <li><strong>No regex rule in <code>DesignDisciplineTests</code>:</strong> Helpers legitimately assign <code>AttributedString.backgroundColor</code> before passing strings to a view, so grep rules would either miss indirect sites or false-positive. Enforced via <code>DESIGN.md</code> and caller assertions in <code>HighlightedTextTests</code>.</li>
+  <li><strong>Deferred visual redesign:</strong> Rounded/padded inline code pills via <code>Text.LayoutKey</code> were passed over because they change resting visuals; left out of scope.</li>
+  <li><strong>Security &amp; schema scope:</strong> Pure SwiftUI presentation over already-rendered <code>AttributedString</code> values. No credentials, auth, outbound data, storage schemas, wire DTOs, or install/release changes; neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<p>None — code, tests, docs (<code>DESIGN.md</code>, <code>swift/LoopflowDesign/Themes/README.md</code>), and <code>.lf/scratch/tour.yaml</code> at <code>1e1877fa8c</code> needed no fixes in this pass.</p>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Gate the second layout to macOS" recommendation="Drop">
+  <p>Chat replies contain inline code in most paragraphs, so <code>HighlightedText</code> runs a second <code>Text</code> layout on both macOS and iOS even though only Desktop TextKit drops backgrounds under selection. Reversible in ~6 lines of <code>#if os(macOS)</code> inside <code>HighlightedText.init</code>, at the cost of a second resting render path to verify on Mobile. Recommended: drop unless scrolling shows a measured regression.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Rename HighlightedText" recommendation="Drop">
+  <p><code>LoopflowDesign</code> already has <code>MarkdownBlocks.Highlight</code> (find-match range), <code>DiffHighlight</code> (palette color pair), and <code>CodeSyntaxHighlighter</code> (foreground only), and inline code wells are not highlights. Reversible across five call sites; <code>DESIGN.md</code> now defines <code>HighlightedText</code> by run backgrounds and notes foreground-only syntax coloring uses plain <code>Text</code>. Recommended: drop.</p>
+</lf-component>
+
+<p><strong>Dropped without a card:</strong></p>
+
+<ul>
+  <li><strong>Hardcoded <code>keyboardFocus.opacity(0.45)</code> in two tests</strong> (<code>SessionChatViewTests.swift:1043</code>, <code>HighlightedTextTests.swift:42</code>) — kept so tests pin the concrete opacity value of <code>LoopflowPalette.findMatch</code>.</li>
+  <li><strong>Possibly redundant <code>" "</code> blank-line fallback in <code>DiffSurface.Row.code(wordFill:)</code></strong> — both callers already place a non-empty marker in the same <code>HStack</code>, but deleting it without testing empty context rows risks height/baseline regressions; revisit next time <code>DiffSurface</code> is open.</li>
+  <li><strong><code>&lt;= 0.05</code> composited pixel tolerance in <code>HighlightedTextTests</code></strong> — exercises CoreGraphics layer antialiasing; if a future macOS release shifts antialiasing, drop this assertion rather than widening it because the exact 0-diff highlight-box comparison and attribute checks carry the proof.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<ol>
+  <li><strong>macOS-only wash split:</strong> (a) Keep unconditional on Desktop and Mobile until a scroll profile says otherwise (recommended), or (b) file a follow-up Task to add <code>#if os(macOS)</code> inside <code>HighlightedText.init</code>.</li>
+  <li><strong><code>HighlightedText</code> name:</strong> (a) Keep <code>HighlightedText</code> with the <code>DESIGN.md</code> clarification (recommended), or (b) file a follow-up Task to rename it (e.g. <code>BackgroundedText</code> / <code>RunBackgroundText</code>).</li>
+</ol>

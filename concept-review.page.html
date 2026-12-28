@@ -1,104 +1,114 @@
 <h1>Concept review: who owns an open Review page on Mobile</h1>
 
 <p><strong>Area:</strong> Companion → Review on Loopflow Mobile, for one phone paired to one or two Machines whose link drops for a few seconds while a compiled page is open.
-<strong>Stage:</strong> plan review. The branch has no code yet (<code>HEAD</code> is the base commit), so everything under "proposed" is from <code>.lf/scratch/plan.md</code>.</p>
+<strong>Stage:</strong> built review, pass 1, at <code>fc6380b48e</code> (three commits over <code>036a6ef5a5</code>).</p>
 
-<p><strong>Verdict:</strong> the plan's model is right and stays. Three plan edits were applied (below). Nothing blocks <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The built code is the rule the plan chose, in one place, and the outcome holds in the hosted test and the six captures. The plan had no <code>## Review targets</code>; this pass adds none. Three findings wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr></thead>
 <tbody>
 <tr>
 <td>A Review page lives in a Workspace on a Machine. Reading it needs only that address and a path.</td>
-<td><code>PageReader(query:address:path:)</code> reads by address. It keeps the loaded HTML mounted when a reload fails.</td>
+<td><code>PageReader(query:address:path:)</code>, unchanged. It keeps loaded HTML mounted when a reload fails.</td>
 <td>Matches.</td>
 </tr>
 <tr>
-<td>The page's owner is the Work that Workspace belongs to. It decides where notes go and whether the page is in this Review's scope. It does not change when the link drops.</td>
-<td>Two sources with different freshness: <code>review.pages</code> (kept when no Machine answers, dropped per Machine when another one answers) and <code>MobileWorkTree.reviewOwner</code> (live placements only).</td>
-<td><strong>Mismatch.</strong> A stable fact is read from two sources that both forget it on a drop.</td>
+<td>The page's owner is the Work that Workspace belongs to. It does not change when the link drops.</td>
+<td><code>reviewPageOwner(resolved:held:machineIsLive:)</code>. The open reader keeps the last owner a live reading or page list gave it.</td>
+<td><strong>Matches now</strong>, for an open reader. A fresh lookup still forgets it (finding 1).</td>
 </tr>
 <tr>
-<td>"This page is no longer available" means a Machine said so: the Workspace ended or left the Review's scope.</td>
-<td>Shown whenever the owner lookup returns nil, including when the Machine merely stopped answering.</td>
-<td><strong>Mismatch.</strong> "Unknown" renders as "gone" and tears down the reader.</td>
+<td>"This page is no longer available" means a Machine said so.</td>
+<td>For an open reader: shown only when the Machine is live and resolves no owner. For a new link while disconnected: still shown without anyone having checked.</td>
+<td><strong>Matches for open readers.</strong> Mismatch remains for new links (finding 2).</td>
 </tr>
 <tr>
 <td>Whether a Machine is currently confirmed.</td>
-<td><code>TaskFeed.liveMachines</code>, derived once from <code>TaskFeed.tree</code>.</td>
-<td>Matches. The plan reuses it and adds no second liveness source.</td>
+<td><code>TaskFeed.liveMachines</code>, read once more in <code>detail(_:)</code>. No second liveness source.</td>
+<td>Matches.</td>
+</tr>
+<tr>
+<td>One notice per outage.</td>
+<td>Review-level <strong>Review unavailable on …</strong> plus reader-level <strong>Page unavailable</strong>, each with Retry.</td>
+<td>Mismatch, older than this branch (finding 3).</td>
 </tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch and what was built</h2>
 
-<p>The owner lookup doubles as the availability check, so an unconfirmed Machine reads as a page that is gone. The reader itself would have survived: only the <code>if let owner</code> around it fails.</p>
+<p>The owner lookup doubled as the availability check, so a silent Machine read as a page that was gone and the reader was torn down.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Today.</strong> Owner missing for any reason replaces the reader.</p>
-<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="127-152"></lf-file>
+<p><strong>Base.</strong> Owner missing for any reason replaces the reader.</p>
+<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="124-152" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Proposed (plan, not yet written).</strong> One place decides the open reader's owner from three inputs. The same expression is the next held value, so the rule is a pure state transition.</p>
-<pre><code>// owner = next held
-resolved ?? (confirmed ? nil : held)
-
-resolved  confirmed  held   → owner
-X         any        any    → X      live or listed answer wins
-nil       false      X      → X      Machine silent, reader open: keep
-nil       false      nil    → nil    new link while silent: not opened
-nil       true       any    → nil    Machine says gone: clear the hold</code></pre>
-<p>Someone reading a linked page sees it stay at its scroll position under <strong>Review unavailable on …</strong>. Tapping a new page link while disconnected still shows <strong>This page is no longer available</strong>.</p>
+<p><strong>HEAD.</strong> One function decides the open reader's owner. Its result is also the next held value.</p>
+<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="196-218"></lf-file>
 </div>
 </lf-component>
 
-<p>Why live-only lookups stay: the Task brief says so, and the tests from #2353 pin it.</p>
-<lf-file path="swift/LoopflowMobile/MobileTaskList.swift" lines="253-264"></lf-file>
+<lf-diff path="swift/LoopflowiOS/MobileReviewView.swift" lines="124-155">
+<lf-note line="129">The only new input is whether this page's Machine is live. A peer Machine going silent holds its open page the same way.</lf-note>
+<lf-note line="151">The hold is view state under this id, so it ends when the reader closes or another page is selected.</lf-note>
+</lf-diff>
 
-<h2>Plan edits applied</h2>
+<p><strong>What someone sees.</strong> Disconnected, the linked page stays at Reply 5 under both callouts. Reconnected, the same page is at the same offset with no callout.</p>
+<p><img src="screenshots/review-disconnected-Loopflow-Light.png" alt="Linked page held while disconnected" width="280">
+<img src="screenshots/review-reconnected-Loopflow-Light.png" alt="Linked page after reconnect" width="280"></p>
 
-<ol>
-<li><strong>The peer-Machine case is part of the outcome.</strong> The plan called it a "bonus". Reading the code, it is a present defect with the same cause: with Machines A and B, when only B stops answering, <code>ReviewContents.load</code> still gets an answer from A, so B's pages leave <code>review.pages</code>, and B's placements are no longer live, so <code>reviewOwner</code> returns nil. An open page on B, listed or linked, is replaced by "This page is no longer available". The proposed rule fixes it with no extra code. The outcome and doc sentence now say "an open Review page", not only "a linked page". (Found by reading; not reproduced on a device.)
-<lf-file path="swift/Loopflow/Views/ReviewContents.swift" lines="66-74"></lf-file></li>
-<li><strong>Test the rule as a sequence, not a table plus a hosted teardown.</strong> Because the owner is also the next held value, folding the function over readings <code>(X, live) → (nil, silent) → (nil, live) → (nil, silent)</code> must give <code>X, X, nil, nil</code>. That proves a page confirmed gone is not resurrected by a later drop, without the fixture having to end a Workspace mid-test. The hosted test keeps what only a hosted view can show: the same <code>WKWebView</code> object across the drop and reconnect, and a fresh view offline showing the unavailable state.</li>
-<li><strong>Security sentence made exact.</strong> Notes written during the drop do route to the held owner. That owner was confirmed by a live reading or a Machine's page list while this reader was open; nothing is taken from cached placements. Listed pages already behave this way.</li>
-</ol>
+<h2>Outcome evidence</h2>
+
+<table>
+<thead><tr><th>Acceptance item (plan)</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Sequence test: a page confirmed gone is not resurrected</td><td>Met</td><td><code>testReviewPageForgetsAnOwnerConfirmedGone</code> folds live → silent → live-gone → silent and gets <code>X, X, nil, nil</code>.</td></tr>
+<tr><td>2. Hosted unlisted page keeps the same web view and offset across drop and reconnect; fresh lookup offline is refused</td><td>Met</td><td><code>testLinkedReviewKeepsItsPlaceAcrossReconnect</code>, run in three themes against a closed transport and a replacement server.</td></tr>
+<tr><td>3. Existing un-hosted Review tests unchanged</td><td>Met</td><td><code>testRepositoryReviewOpensTheWorkWithItsQueuedNote</code> passed in the same run.</td></tr>
+<tr><td>4. Captures inspected in three themes</td><td>Met</td><td>Six PNGs in <code>.lf/scratch/screenshots/</code>; Light pair re-read this pass.</td></tr>
+</tbody>
+</table>
+
+<p>The passing run is <code>.lf/scratch/compress-ios.log</code>, finished 50 seconds before the last commit. <code>reader-test.log</code> is an earlier failed build and is stale. The peer-Machine case is covered by the rule and by reading, not by a hosted test with two Machines; the affected suites are left to <code>gate</code> and CI.</p>
 
 <h2>Noun inventory verdicts</h2>
 
 <table>
 <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td><code>ReviewPageOwner</code> (new view with one <code>@State</code>)</td><td>Survives</td><td>Tested collapsing it into <code>ReviewContents</code> (a page-keyed held owner) and into <code>MobileReviewView</code> state. Both need manual clearing on navigation. Under <code>.id(pageID)</code> the hold dies with the reader.</td></tr>
-<tr><td><code>MobileWorkTree.reviewOwner</code> live-only</td><td>Survives, challenged</td><td>Recorded direction. See deferred finding 1.</td></tr>
-<tr><td><code>ReviewContents.pages</code> staying when nothing answers</td><td>Survives</td><td>Still needed for the list. It stops being what keeps an open reader alive.</td></tr>
-<tr><td>Hosted "confirmed gone" test step</td><td>Deleted</td><td>Replaced by the pure sequence test.</td></tr>
+<tr><td><code>ReviewPageOwner</code> (private view, one <code>@State</code>)</td><td>Survives</td><td>Holds one <code>WorkId?</code> for one reader's lifetime. No cache, timer or feed state.</td></tr>
+<tr><td><code>reviewPageOwner(resolved:held:machineIsLive:)</code></td><td>Survives</td><td>The whole rule in one expression, tested without a view. Renamed from the plan's static <code>owner(resolved:held:confirmed:)</code>.</td></tr>
+<tr><td>Second missing-owner <code>StateView</code> in <code>detail(_:)</code></td><td>Survives, narrowed</td><td>Now only for a missing Workspace or a non-compiled path. Same copy as the owner-missing state.</td></tr>
+<tr><td><code>MobileWorkTree.reviewOwner</code> live-only</td><td>Survives, challenged</td><td>Recorded direction. Finding 1.</td></tr>
 </tbody>
 </table>
 
 <h2>Findings and open questions</h2>
 
+<p>None meets the bar for a Review target. All three are in <code>## Deferred findings</code> in <code>plan.md</code>.</p>
+
 <lf-component name="decision" id="f1" title="1. Mobile and Desktop answer &quot;may I open a linked page while disconnected&quot; differently" recommendation="Drop">
-<p><em>Separate outcome, small (one function and two tests).</em> Desktop resolves a linked page's owner from its cached Workspace, so a new page link opens while disconnected and the reader reports the failed read. Mobile refuses the lookup. The owner is identity, which a cache holds safely; only the read needs the link. If Mobile matched Desktop, this Task's hold would be unnecessary. The brief explicitly keeps lookups live-only, so the plan follows it. Recommendation: leave as is unless the two apps disagreeing starts to bother someone in use.</p>
+<p><em>Separate outcome, small (one function and two tests).</em> Desktop resolves a linked page's owner from its cached Workspace, so a new page link opens while disconnected and the reader reports the failed read. Mobile refuses the lookup. If Mobile matched Desktop, <code>ReviewPageOwner</code> could be deleted. The Task brief keeps lookups live-only, so the branch follows it.</p>
 <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="169-175"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="2. Tapping a new page link mid-drop loses the page being read" recommendation="File Task">
-<p><em>Separate outcome, small.</em> While disconnected, tapping a sibling link swaps the open page for <strong>This page is no longer available</strong>, which is untrue of a page nobody has checked, and the only way back is <strong>All</strong>. A linked page that is not in the list cannot be reopened until the link returns. Options: say "Reconnect to open this page" with a way back to the previous page, or do not navigate until the Machine is confirmed. This is question 3 in <code>questions.md</code>; the brief asks for no new copy.</p>
+<p><em>Separate outcome, small.</em> While disconnected, tapping a sibling link swaps the held page for <strong>This page is no longer available</strong>, which is untrue of a page nobody has checked, and <strong>All</strong> is the only way back. An unlisted page cannot be reopened until the link returns. The docs now state this behavior. Options: say "Reconnect to open this page" and keep the previous page, or do not navigate until the Machine is live.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Two callouts may stack during a drop" recommendation="Drop">
-<p><em>This work, decided from the Simulator capture.</em> <strong>Page unavailable</strong> may sit under <strong>Review unavailable on …</strong>. Listed pages already do this. Keep unless the capture looks wrong.</p>
+<lf-component name="decision" id="f3" title="3. Two callouts with two Retry buttons during one outage" recommendation="File Task">
+<p><em>Separate outcome, small; covers listed and linked pages.</em> Confirmed in all three themes. The lower one shows a raw transport sentence in monospace: "Server disconnected; refresh state before retrying a command". Listed pages did this before the branch.</p>
 </lf-component>
 
 <p><strong>Notes (speculative, no real case found):</strong></p>
 <ul>
-<li>A Machine removed from the tree while its page is open counts as "not confirmed", so the page is held until the reader closes.</li>
-<li>On reconnect, a listed page whose owner is outside the live tree would show the unavailable state until the Review reload finishes, then remount at the top. No such page is known: the server lists pages only for Workspaces of Work in scope.</li>
+<li>A Machine removed from the tree while its page is open counts as not live, so the page is held until the reader closes.</li>
+<li>On reconnect, a listed page whose owner is outside the live tree would show the unavailable state until the Review reload lands. The server lists pages only for Workspaces of Work in scope.</li>
 </ul>
 
-<p><strong>Irreversible choices:</strong> none. The change is view state in one file.</p>
+<p><strong>Irreversible choices:</strong> none. The change is view state in one file plus one doc sentence.</p>

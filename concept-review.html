@@ -1154,143 +1154,212 @@ button.lf-mark-number {
 <h1>Concept review: who owns an open Review page on Mobile</h1>
 
 <p><strong>Area:</strong> Companion → Review on Loopflow Mobile, for one phone paired to one or two Machines whose link drops for a few seconds while a compiled page is open.
-<strong>Stage:</strong> plan review. The branch has no code yet (<code>HEAD</code> is the base commit), so everything under "proposed" is from <code>.lf/scratch/plan.md</code>.</p>
+<strong>Stage:</strong> built review, pass 1, at <code>fc6380b48e</code> (three commits over <code>036a6ef5a5</code>).</p>
 
-<p><strong>Verdict:</strong> the plan's model is right and stays. Three plan edits were applied (below). Nothing blocks <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The built code is the rule the plan chose, in one place, and the outcome holds in the hosted test and the six captures. The plan had no <code>## Review targets</code>; this pass adds none. Three findings wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr></thead>
 <tbody>
 <tr>
 <td>A Review page lives in a Workspace on a Machine. Reading it needs only that address and a path.</td>
-<td><code>PageReader(query:address:path:)</code> reads by address. It keeps the loaded HTML mounted when a reload fails.</td>
+<td><code>PageReader(query:address:path:)</code>, unchanged. It keeps loaded HTML mounted when a reload fails.</td>
 <td>Matches.</td>
 </tr>
 <tr>
-<td>The page's owner is the Work that Workspace belongs to. It decides where notes go and whether the page is in this Review's scope. It does not change when the link drops.</td>
-<td>Two sources with different freshness: <code>review.pages</code> (kept when no Machine answers, dropped per Machine when another one answers) and <code>MobileWorkTree.reviewOwner</code> (live placements only).</td>
-<td><strong>Mismatch.</strong> A stable fact is read from two sources that both forget it on a drop.</td>
+<td>The page's owner is the Work that Workspace belongs to. It does not change when the link drops.</td>
+<td><code>reviewPageOwner(resolved:held:machineIsLive:)</code>. The open reader keeps the last owner a live reading or page list gave it.</td>
+<td><strong>Matches now</strong>, for an open reader. A fresh lookup still forgets it (finding 1).</td>
 </tr>
 <tr>
-<td>"This page is no longer available" means a Machine said so: the Workspace ended or left the Review's scope.</td>
-<td>Shown whenever the owner lookup returns nil, including when the Machine merely stopped answering.</td>
-<td><strong>Mismatch.</strong> "Unknown" renders as "gone" and tears down the reader.</td>
+<td>"This page is no longer available" means a Machine said so.</td>
+<td>For an open reader: shown only when the Machine is live and resolves no owner. For a new link while disconnected: still shown without anyone having checked.</td>
+<td><strong>Matches for open readers.</strong> Mismatch remains for new links (finding 2).</td>
 </tr>
 <tr>
 <td>Whether a Machine is currently confirmed.</td>
-<td><code>TaskFeed.liveMachines</code>, derived once from <code>TaskFeed.tree</code>.</td>
-<td>Matches. The plan reuses it and adds no second liveness source.</td>
+<td><code>TaskFeed.liveMachines</code>, read once more in <code>detail(_:)</code>. No second liveness source.</td>
+<td>Matches.</td>
+</tr>
+<tr>
+<td>One notice per outage.</td>
+<td>Review-level <strong>Review unavailable on …</strong> plus reader-level <strong>Page unavailable</strong>, each with Retry.</td>
+<td>Mismatch, older than this branch (finding 3).</td>
 </tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Biggest mismatch and what was built</h2>
 
-<p>The owner lookup doubles as the availability check, so an unconfirmed Machine reads as a page that is gone. The reader itself would have survived: only the <code>if let owner</code> around it fails.</p>
+<p>The owner lookup doubled as the availability check, so a silent Machine read as a page that was gone and the reader was torn down.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today.</strong> Owner missing for any reason replaces the reader.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:127-152</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let listed = review.pages.first { $0.id == pageID }</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>            if let address, ReviewPageItem.isCompiledPath(path),</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                let fileLinks = ownPage ? links</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                    : links.withFiles(.unavailable(&quot;Open this page’s Work to view files.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                let openLink = fileLinks.reviewHandler {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                let comments = feed.reviewQueues[owner]</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                           message: machineConnectionMessage) { path, html in</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>                                     interaction: (comments, {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                    }), openLink: openLink, fragmentChanged: { live in</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                    })</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                .withQueuedNotes(comments, reviewing: work, owner: owner,</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>                .id(pageID)</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                StateView(&quot;This page is no longer available&quot;)</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            }</td></tr>
+<p><strong>Base.</strong> Owner missing for any reason replaces the reader.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:124-152 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-single">124</td><td>            let current = feed.row(work)?.workspace</td></tr>
+<tr class="lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
+<tr class="lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-single">126</td><td>            let pageID = selected.withoutFragment</td></tr>
+<tr class="lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let listed = review.pages.first { $0.id == pageID }</td></tr>
+<tr class="lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-single">128</td><td>            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
+<tr class="lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-single">129</td><td>            if let address, ReviewPageItem.isCompiledPath(path),</td></tr>
+<tr class="lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-single">130</td><td>               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {</td></tr>
+<tr class="lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-single">131</td><td>                let fileLinks = ownPage ? links</td></tr>
+<tr class="lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-single">132</td><td>                    : links.withFiles(.unavailable(&quot;Open this page’s Work to view files.&quot;))</td></tr>
+<tr class="lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-single">133</td><td>                let openLink = fileLinks.reviewHandler {</td></tr>
+<tr class="lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-single">134</td><td>                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)</td></tr>
+<tr class="lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-single">135</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-single">136</td><td>                let comments = feed.reviewQueues[owner]</td></tr>
+<tr class="lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-single">137</td><td>                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-single">138</td><td>                           message: machineConnectionMessage) { path, html in</td></tr>
+<tr class="lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-single">139</td><td>                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,</td></tr>
+<tr class="lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-single">140</td><td>                                     interaction: (comments, {</td></tr>
+<tr class="lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-single">141</td><td>                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)</td></tr>
+<tr class="lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-single">142</td><td>                    }), openLink: openLink, fragmentChanged: { live in</td></tr>
+<tr class="lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-single">143</td><td>                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-single">144</td><td>                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)</td></tr>
+<tr class="lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-single">145</td><td>                    })</td></tr>
+<tr class="lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-single">146</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-single">147</td><td>                .withQueuedNotes(comments, reviewing: work, owner: owner,</td></tr>
+<tr class="lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-single">148</td><td>                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)</td></tr>
+<tr class="lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-single">149</td><td>                .id(pageID)</td></tr>
+<tr class="lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-single">150</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-single">151</td><td>                StateView(&quot;This page is no longer available&quot;)</td></tr>
+<tr class="lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-single">152</td><td>            }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed (plan, not yet written).</strong> One place decides the open reader's owner from three inputs. The same expression is the next held value, so the rule is a pure state transition.</p>
-<pre><code>// owner = next held
-resolved ?? (confirmed ? nil : held)
-
-resolved  confirmed  held   → owner
-X         any        any    → X      live or listed answer wins
-nil       false      X      → X      Machine silent, reader open: keep
-nil       false      nil    → nil    new link while silent: not opened
-nil       true       any    → nil    Machine says gone: clear the hold</code></pre>
-<p>Someone reading a linked page sees it stay at its scroll position under <strong>Review unavailable on …</strong>. Tapping a new page link while disconnected still shows <strong>This page is no longer available</strong>.</p>
+<p><strong>HEAD.</strong> One function decides the open reader's owner. Its result is also the next held value.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:196-218</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>/// Keep the open reader&#39;s Work until its Machine can confirm ownership again.</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>private struct ReviewPageOwner&lt;Reader: View&gt;: View {</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>    let resolved: WorkId?</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>    let machineIsLive: Bool</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>    @ViewBuilder let reader: (WorkId) -&gt; Reader</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>    @State private var held: WorkId?</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td></td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        let owner = reviewPageOwner(resolved: resolved, held: held, machineIsLive: machineIsLive)</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        Group {</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>            if let owner {</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>                reader(owner)</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>                StateView(&quot;This page is no longer available&quot;)</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>        .onChange(of: owner, initial: true) { _, next in held = next }</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td></td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>func reviewPageOwner(resolved: WorkId?, held: WorkId?, machineIsLive: Bool) -&gt; WorkId? {</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    resolved ?? (machineIsLive ? nil : held)</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>}</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>Why live-only lookups stay: the Task brief says so, and the tests from #2353 pin it.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileTaskList.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileTaskList.swift</span><span class="lf-codeblock-range">:253-264</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -&gt; WorkId? {</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>        for node in scopes.subtree(of: root) {</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>            guard let row = rows[node.id] else { continue }</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>            for placement in row.livePlacements where placement.machine == address.machine {</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>                if placement.execution.workspaces.contains(where: { $0.id == address.workspace &amp;&amp; $0.endedAt == nil }) {</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>                    return row.id</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        return nil</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td></td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewView.swift</span><span class="lf-codeblock-range">:124-155</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -121,31 +121,33 @@ struct MobileReviewView: View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let current = feed.row(work)?.workspace</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="126"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let pageID = selected.withoutFragment</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="127"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let listed = review.pages.first { $0.id == pageID }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if let address, ReviewPageItem.isCompiledPath(path),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let fileLinks = ownPage ? links</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    : links.withFiles(.unavailable(&quot;Open this page’s Work to view files.&quot;))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let openLink = fileLinks.reviewHandler {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let comments = feed.reviewQueues[owner]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                           message: machineConnectionMessage) { path, html in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                     interaction: (comments, {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    }), openLink: openLink, fragmentChanged: { live in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            if let workspace, ReviewPageItem.isCompiledPath(path) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>                let pageID = selected.withoutFragment</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>                let address = WorkspaceAddress(workspace: workspace, machine: machine)</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>                let listed = review.pages.first { $0.id == pageID }</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>                let resolved = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work)</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>                ReviewPageOwner(resolved: resolved, machineIsLive: feed.liveMachines.contains(machine)) { owner in</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The only new input is whether this page's Machine is live. A peer Machine going silent holds its open page the same way.</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>                    let current = feed.row(work)?.workspace</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>                    let ownPage = current?.machine == machine &amp;&amp; current?.workspace.id == workspace</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>                    let fileLinks = ownPage ? links</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>                        : links.withFiles(.unavailable(&quot;Open this page’s Work to view files.&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>                    let selectPage: (String, String?) -&gt; Void = { path, fragment in</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: fragment)</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>                    let comments = feed.reviewQueues[owner]</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>                    PageReader(query: query, address: address, path: path, attempt: $pageAttempt,</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>                               message: machineConnectionMessage) { path, html in</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>                        MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>                                         interaction: (comments, {</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                            try await query.workspaceFile(workspace, machine: machine, path: $0)</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>                        }), openLink: fileLinks.reviewHandler(openPage: selectPage), fragmentChanged: { live in</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>                            guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>                            selectPage(path, live)</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>                        })</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>                    .withQueuedNotes(comments, reviewing: work, owner: owner,</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>                                     title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="150"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .withQueuedNotes(comments, reviewing: work, owner: owner,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="151"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>                .id(pageID)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The hold is view state under this id, so it ends when the reader closes or another page is selected.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="152"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>            } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="153"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>                StateView(&quot;This page is no longer available&quot;)</td></tr>
 </tbody></table></div></div>
 
-<h2>Plan edits applied</h2>
+<p><strong>What someone sees.</strong> Disconnected, the linked page stays at Reply 5 under both callouts. Reconnected, the same page is at the same offset with no callout.</p>
+<p><img width="1125" height="2532" data-lf-src="screenshots/review-disconnected-Loopflow-Light.png"  alt="Linked page held while disconnected" >
+<img width="1125" height="2532" data-lf-src="screenshots/review-reconnected-Loopflow-Light.png"  alt="Linked page after reconnect" ></p>
 
-<ol>
-<li><strong>The peer-Machine case is part of the outcome.</strong> The plan called it a "bonus". Reading the code, it is a present defect with the same cause: with Machines A and B, when only B stops answering, <code>ReviewContents.load</code> still gets an answer from A, so B's pages leave <code>review.pages</code>, and B's placements are no longer live, so <code>reviewOwner</code> returns nil. An open page on B, listed or linked, is replaced by "This page is no longer available". The proposed rule fixes it with no extra code. The outcome and doc sentence now say "an open Review page", not only "a linked page". (Found by reading; not reproduced on a device.)
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewContents.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewContents.swift</span><span class="lf-codeblock-range">:66-74</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        var result = ReviewContents()</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        result.unavailableMachines = ids.filter { replies[$0] == nil }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        let order = ids.filter { $0 == local } + ids.filter { $0 != local }</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        let reports = order.compactMap { id in</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            replies[id].map { (machine: id, review: $0) }</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        guard let (machine, primary) = reports.first else { return result }</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        result.hasAnswer = true</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        result.pages = reviewPages(replies, checkpoints: checkpoints)</td></tr>
-</tbody></table></div></div></li>
-<li><strong>Test the rule as a sequence, not a table plus a hosted teardown.</strong> Because the owner is also the next held value, folding the function over readings <code>(X, live) → (nil, silent) → (nil, live) → (nil, silent)</code> must give <code>X, X, nil, nil</code>. That proves a page confirmed gone is not resurrected by a later drop, without the fixture having to end a Workspace mid-test. The hosted test keeps what only a hosted view can show: the same <code>WKWebView</code> object across the drop and reconnect, and a fresh view offline showing the unavailable state.</li>
-<li><strong>Security sentence made exact.</strong> Notes written during the drop do route to the held owner. That owner was confirmed by a live reading or a Machine's page list while this reader was open; nothing is taken from cached placements. Listed pages already behave this way.</li>
-</ol>
+<h2>Outcome evidence</h2>
+
+<table>
+<thead><tr><th>Acceptance item (plan)</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Sequence test: a page confirmed gone is not resurrected</td><td>Met</td><td><code>testReviewPageForgetsAnOwnerConfirmedGone</code> folds live → silent → live-gone → silent and gets <code>X, X, nil, nil</code>.</td></tr>
+<tr><td>2. Hosted unlisted page keeps the same web view and offset across drop and reconnect; fresh lookup offline is refused</td><td>Met</td><td><code>testLinkedReviewKeepsItsPlaceAcrossReconnect</code>, run in three themes against a closed transport and a replacement server.</td></tr>
+<tr><td>3. Existing un-hosted Review tests unchanged</td><td>Met</td><td><code>testRepositoryReviewOpensTheWorkWithItsQueuedNote</code> passed in the same run.</td></tr>
+<tr><td>4. Captures inspected in three themes</td><td>Met</td><td>Six PNGs in <code>.lf/scratch/screenshots/</code>; Light pair re-read this pass.</td></tr>
+</tbody>
+</table>
+
+<p>The passing run is <code>.lf/scratch/compress-ios.log</code>, finished 50 seconds before the last commit. <code>reader-test.log</code> is an earlier failed build and is stale. The peer-Machine case is covered by the rule and by reading, not by a hosted test with two Machines; the affected suites are left to <code>gate</code> and CI.</p>
 
 <h2>Noun inventory verdicts</h2>
 
 <table>
 <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td><code>ReviewPageOwner</code> (new view with one <code>@State</code>)</td><td>Survives</td><td>Tested collapsing it into <code>ReviewContents</code> (a page-keyed held owner) and into <code>MobileReviewView</code> state. Both need manual clearing on navigation. Under <code>.id(pageID)</code> the hold dies with the reader.</td></tr>
-<tr><td><code>MobileWorkTree.reviewOwner</code> live-only</td><td>Survives, challenged</td><td>Recorded direction. See deferred finding 1.</td></tr>
-<tr><td><code>ReviewContents.pages</code> staying when nothing answers</td><td>Survives</td><td>Still needed for the list. It stops being what keeps an open reader alive.</td></tr>
-<tr><td>Hosted "confirmed gone" test step</td><td>Deleted</td><td>Replaced by the pure sequence test.</td></tr>
+<tr><td><code>ReviewPageOwner</code> (private view, one <code>@State</code>)</td><td>Survives</td><td>Holds one <code>WorkId?</code> for one reader's lifetime. No cache, timer or feed state.</td></tr>
+<tr><td><code>reviewPageOwner(resolved:held:machineIsLive:)</code></td><td>Survives</td><td>The whole rule in one expression, tested without a view. Renamed from the plan's static <code>owner(resolved:held:confirmed:)</code>.</td></tr>
+<tr><td>Second missing-owner <code>StateView</code> in <code>detail(_:)</code></td><td>Survives, narrowed</td><td>Now only for a missing Workspace or a non-compiled path. Same copy as the owner-missing state.</td></tr>
+<tr><td><code>MobileWorkTree.reviewOwner</code> live-only</td><td>Survives, challenged</td><td>Recorded direction. Finding 1.</td></tr>
 </tbody>
 </table>
 
 <h2>Findings and open questions</h2>
+
+<p>None meets the bar for a Review target. All three are in <code>## Deferred findings</code> in <code>plan.md</code>.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
@@ -1298,7 +1367,7 @@ nil       true       any    → nil    Machine says gone: clear the hold</code><
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small (one function and two tests).</em> Desktop resolves a linked page's owner from its cached Workspace, so a new page link opens while disconnected and the reader reports the failed read. Mobile refuses the lookup. The owner is identity, which a cache holds safely; only the read needs the link. If Mobile matched Desktop, this Task's hold would be unnecessary. The brief explicitly keeps lookups live-only, so the plan follows it. Recommendation: leave as is unless the two apps disagreeing starts to bother someone in use.</p>
+<p><em>Separate outcome, small (one function and two tests).</em> Desktop resolves a linked page's owner from its cached Workspace, so a new page link opens while disconnected and the reader reports the failed read. Mobile refuses the lookup. If Mobile matched Desktop, <code>ReviewPageOwner</code> could be deleted. The Task brief keeps lookups live-only, so the branch follows it.</p>
 <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:169-175</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>    // Direct links can name files outside the bounded scratch walk.</td></tr>
 <tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>    private func linkedOwner(_ workspace: Workspace?, path: String) -&gt; WorkId? {</td></tr>
@@ -1323,7 +1392,7 @@ nil       true       any    → nil    Machine says gone: clear the hold</code><
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> While disconnected, tapping a sibling link swaps the open page for <strong>This page is no longer available</strong>, which is untrue of a page nobody has checked, and the only way back is <strong>All</strong>. A linked page that is not in the list cannot be reopened until the link returns. Options: say "Reconnect to open this page" with a way back to the previous page, or do not navigate until the Machine is confirmed. This is question 3 in <code>questions.md</code>; the brief asks for no new copy.</p>
+<p><em>Separate outcome, small.</em> While disconnected, tapping a sibling link swaps the held page for <strong>This page is no longer available</strong>, which is untrue of a page nobody has checked, and <strong>All</strong> is the only way back. An unlisted page cannot be reopened until the link returns. The docs now state this behavior. Options: say "Reconnect to open this page" and keep the previous page, or do not navigate until the Machine is live.</p>
 </div>
   <div data-choice="f2" data-label="2. Tapping a new page link mid-drop loses the page being read">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1335,13 +1404,13 @@ nil       true       any    → nil    Machine says gone: clear the hold</code><
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Two callouts may stack during a drop</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">3. Two callouts with two Retry buttons during one outage</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, decided from the Simulator capture.</em> <strong>Page unavailable</strong> may sit under <strong>Review unavailable on …</strong>. Listed pages already do this. Keep unless the capture looks wrong.</p>
+<p><em>Separate outcome, small; covers listed and linked pages.</em> Confirmed in all three themes. The lower one shows a raw transport sentence in monospace: "Server disconnected; refresh state before retrying a command". Listed pages did this before the branch.</p>
 </div>
-  <div data-choice="f3" data-label="3. Two callouts may stack during a drop">
+  <div data-choice="f3" data-label="3. Two callouts with two Retry buttons during one outage">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1351,13 +1420,13 @@ nil       true       any    → nil    Machine says gone: clear the hold</code><
 
 <p><strong>Notes (speculative, no real case found):</strong></p>
 <ul>
-<li>A Machine removed from the tree while its page is open counts as "not confirmed", so the page is held until the reader closes.</li>
-<li>On reconnect, a listed page whose owner is outside the live tree would show the unavailable state until the Review reload finishes, then remount at the top. No such page is known: the server lists pages only for Workspaces of Work in scope.</li>
+<li>A Machine removed from the tree while its page is open counts as not live, so the page is held until the reader closes.</li>
+<li>On reconnect, a listed page whose owner is outside the live tree would show the unavailable state until the Review reload lands. The server lists pages only for Workspaces of Work in scope.</li>
 </ul>
 
-<p><strong>Irreversible choices:</strong> none. The change is view state in one file.</p>
+<p><strong>Irreversible choices:</strong> none. The change is view state in one file plus one doc sentence.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/5e2ca1-hold-resolved-reviewowner","work":{"kind":"task","issue":"5e2ca1"},"steer":{"kind":"work","work_id":"5e2ca1b5-5dc0-81f6-bffb-48d76c667700"},"operations":[],"images":[],"base":"036a6ef5a5141ccd8949ff5aa88e0ef18bfdcbbf","head":"036a6ef5a5","path":".lf/scratch/concept-review.html","build_id":"8c2968a2738ca256","controls":[{"kind":"choice","id":"f1","label":"1. Mobile and Desktop answer \"may I open a linked page while disconnected\" differently","reference":"`.lf/scratch/concept-review.html` § 1. Mobile and Desktop answer \"may I open a linked page while disconnected\" differently: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Tapping a new page link mid-drop loses the page being read","reference":"`.lf/scratch/concept-review.html` § 2. Tapping a new page link mid-drop loses the page being read: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Two callouts may stack during a drop","reference":"`.lf/scratch/concept-review.html` § 3. Two callouts may stack during a drop: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/5e2ca1-hold-resolved-reviewowner","work":{"kind":"task","issue":"5e2ca1"},"steer":{"kind":"work","work_id":"5e2ca1b5-5dc0-81f6-bffb-48d76c667700"},"operations":[],"images":[{"src":"screenshots/review-disconnected-Loopflow-Light.png","path":".lf/scratch/screenshots/review-disconnected-Loopflow-Light.png","sha256":"57b5d263ba0312001c69b11c36d780c9f5f495dc9f46949beddbba9c7ffe843b","width":1125,"height":2532,"mime":"image/png"},{"src":"screenshots/review-reconnected-Loopflow-Light.png","path":".lf/scratch/screenshots/review-reconnected-Loopflow-Light.png","sha256":"33bf52ae5d8fbd022569a6ae76be4125dad82d6cbdd999fafac37f886c2ef3e0","width":1125,"height":2532,"mime":"image/png"}],"base":"036a6ef5a5141ccd8949ff5aa88e0ef18bfdcbbf","head":"fc6380b48e","path":".lf/scratch/concept-review.html","build_id":"9dc9692ba830ac7c","controls":[{"kind":"choice","id":"f1","label":"1. Mobile and Desktop answer \"may I open a linked page while disconnected\" differently","reference":"`.lf/scratch/concept-review.html` § 1. Mobile and Desktop answer \"may I open a linked page while disconnected\" differently: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Tapping a new page link mid-drop loses the page being read","reference":"`.lf/scratch/concept-review.html` § 2. Tapping a new page link mid-drop loses the page being read: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Two callouts with two Retry buttons during one outage","reference":"`.lf/scratch/concept-review.html` § 3. Two callouts with two Retry buttons during one outage: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

@@ -156,9 +156,10 @@ Built in `3bf3a2be64` with docs in `d7bf982d87`. Three focused SessionChatTests 
 
 ## Deferred findings
 
-From concept-review (plan stage, 2026-12-28; page at `.lf/scratch/concept-review.html`). None blocks `implement`.
+From concept-review (built stage, pass 1, 2026-12-28, at `fc6380b48e`; page at `.lf/scratch/concept-review.html`). Outcome holds: all four acceptance items met in `.lf/scratch/compress-ios.log` and the six captures. No Review targets raised. `reader-test.log` is a stale failed build.
 
-1. **Mobile and Desktop disagree on linked lookups while disconnected.** Desktop `WorkReviewView.linkedOwner` resolves from the cached Workspace, so a new page link opens offline and the reader reports the failed read. Mobile keeps `reviewOwner` live-only per the Task brief. Matching Desktop would make the hold unnecessary. Constraint kept; challenge recorded. Cost if taken later: one function, two tests (`WorkScopesTests.swift:243`, `TaskFeedTests.swift:896`).
-2. **Tapping a new page link mid-drop loses the page being read**, shows copy that is untrue of an unchecked page, and offers only **All** as the way back (questions.md 3). Separate Task, small.
-3. **Stacked callouts** (questions.md 4). Confirmed in all three themes. A separate change should consolidate the two Retry actions for listed and linked pages.
-4. Notes, no real case found: a Machine removed from the tree while its page is open holds the page until the reader closes; a listed page whose owner is outside the live tree would flash unavailable on reconnect until the Review reload lands.
+1. **Mobile and Desktop disagree on linked lookups while disconnected.** Desktop `WorkReviewView.linkedOwner` resolves from the cached Workspace, so a new page link opens offline and the reader reports the failed read. Mobile keeps `reviewOwner` live-only per the Task brief. Matching Desktop would let `ReviewPageOwner` be deleted. Constraint kept; challenge recorded. Cost if taken later: one function, two tests (`WorkScopesTests.swift:243`, `TaskFeedTests.swift:896`).
+2. **Tapping a new page link mid-drop loses the page being read**, shows copy that is untrue of an unchecked page, and offers only **All** as the way back (questions.md 3). `docs/surfaces.md` now states this behavior. Separate Task, small.
+3. **Stacked callouts** (questions.md 4). Confirmed in all three themes; the lower one shows the raw transport sentence "Server disconnected; refresh state before retrying a command" in monospace. A separate change should consolidate the two Retry actions for listed and linked pages.
+4. The peer-Machine case (one Machine silent, another live) is covered by the pure rule and by reading, not by a hosted two-Machine test.
+5. Notes, no real case found: a Machine removed from the tree while its page is open holds the page until the reader closes; a listed page whose owner is outside the live tree would flash unavailable on reconnect until the Review reload lands.

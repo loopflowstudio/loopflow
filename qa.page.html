@@ -1,0 +1,14 @@
+<h1>QA — hold resolved Review owner on Mobile</h1>
+<p>Ran <code>SessionChatTests</code> on the Simulator: <code>testLinkedReviewKeepsItsPlaceAcrossReconnect</code>, <code>testReviewPageForgetsAnOwnerConfirmedGone</code>, <code>testRepositoryReviewOpensTheWorkWithItsQueuedNote</code> all passed.</p>
+<h2>Works</h2>
+<ul><li>Linked page followed from study.html, scrolled 320pt, transport closed: the same WKWebView stays mounted at the same offset (Reply 5 at top) under the "Review unavailable on studio" callout; no "This page is no longer available".</li>
+<li>Reconnect clears both callouts and the page stays in place.</li>
+<li>Fresh lookup while disconnected still shows "This page is no longer available".</li></ul>
+<h2>Still rough</h2>
+<ul><li>While disconnected two callouts stack ("Review unavailable" and "Page unavailable", each with Retry). Pre-existing for listed pages; recommend a separate fix.</li>
+<li>Not exercised: a physical iPhone and a real Mac server drop (fixture transport only).</li></ul>
+<h2>Screenshots (Light, Dark, Terracotta)</h2>
+<p>Disconnected:</p>
+<img src="screenshots/review-disconnected-Loopflow-Light.png" width="260"> <img src="screenshots/review-disconnected-Loopflow-Dark.png" width="260"> <img src="screenshots/review-disconnected-Terracotta.png" width="260">
+<p>Reconnected:</p>
+<img src="screenshots/review-reconnected-Loopflow-Light.png" width="260"> <img src="screenshots/review-reconnected-Loopflow-Dark.png" width="260"> <img src="screenshots/review-reconnected-Terracotta.png" width="260">

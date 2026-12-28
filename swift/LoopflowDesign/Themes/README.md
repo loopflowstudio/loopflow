@@ -81,9 +81,10 @@ Edit both under **Selection → Row selection tint** and **Row selection opacity
 
 Edit **Selection → Text selection fill** and **Selected text** in the theme
 editor or in `~/.lf/themes/<name>`. `loopflow-text-selection-fill` sets the
-exact selection color on Desktop’s stage; each surface derives a translucent
-paint from it. In Loopflow Light, this blue fill derives `#002850` at 20%
-opacity: it paints `#ccd4dc` (1.50:1) on white and deepens an added diff word
+selection color on Desktop’s stage. The paint reproduces that color exactly
+in the theme calculation. macOS can round a channel by one step when drawing
+it. In Loopflow Light, this blue fill gives `#002850` at 20% opacity. It
+paints `#ccd4dc` (1.50:1) on white and deepens an added diff word
 from `#a5ddae` to `#84b99b` (1.45:1).
 
 ```text

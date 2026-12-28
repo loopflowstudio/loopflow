@@ -60,12 +60,12 @@ final class MachineThemeTests: XCTestCase {
         let terracottaLight = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
         for theme in try captureThemes() + [terracottaLight] {
             let offStage: KeyPath<PaletteDefinition, ThemeRGB> = theme.isDark ? \.surface : \.background
-            // In Terracotta Light, 20% black is the darkest possible overlay per channel.
-            let fields: [(String, InputField.Lines, InputField.Style, KeyPath<PaletteDefinition, ThemeRGB>, ThemeRGB)] = [
-                ("well", .one, .well, \.stage, ThemeRGB(0xC9B7B2)),
-                ("off-stage", .one, .well, offStage, ThemeRGB(0xC9B2A9)),
-                ("growing", .growing(1...6), .bare, \.stage, ThemeRGB(0xCABFBA)),
-                ("editor", .editor, .bare, \.surface, ThemeRGB(0xCABFBA)),
+            // Only the bare fields clip the blue channel in Terracotta Light.
+            let fields: [(String, InputField.Lines, InputField.Style, KeyPath<PaletteDefinition, ThemeRGB>, ThemeRGB?)] = [
+                ("well", .one, .well, \.stage, nil),
+                ("off-stage", .one, .well, offStage, nil),
+                ("growing", .growing(1...6), .bare, \.stage, ThemeRGB(0xD8C2BA)),
+                ("editor", .editor, .bare, \.surface, ThemeRGB(0xD8C2BA)),
             ]
             for (name, lines, style, ground, clipped) in fields {
                 let field = InputField("Instructions", text: .constant("Review the changes before merging"),
@@ -105,7 +105,7 @@ final class MachineThemeTests: XCTestCase {
                 try await Self.until { feed.search == "Loopflow" }
                 search.selectAll(nil)
             }
-            try checkSelection(image, theme: theme, expected: theme == terracottaLight ? ThemeRGB(0xC9B7B2) : nil)
+            try checkSelection(image, theme: theme)
         }
     }
 

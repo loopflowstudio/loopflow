@@ -39,6 +39,10 @@ public struct ThemePaint: Equatable, Sendable {
     public var rgb: ThemeRGB
     public var opacity: Double
     public var color: Color { rgb.color.opacity(opacity) }
+
+    func over(_ ground: ThemeRGB) -> ThemeRGB {
+        ground.mixed(with: rgb, amount: opacity)
+    }
 }
 
 public struct ThemeTone: Equatable, Sendable {
@@ -52,7 +56,8 @@ public struct ThemeTone: Equatable, Sendable {
 
 public struct DiffHighlight: Sendable {
     public let word: Color
-    public var line: Color { word.opacity(0.45) }
+    static let lineOpacity = 0.45
+    public var line: Color { word.opacity(Self.lineOpacity) }
 }
 
 /// SwiftUI projection of a complete theme. Aliases deliberately share one role.
@@ -109,7 +114,6 @@ public struct LoopflowPalette: Sendable {
     public var actionHover: Color { surfaceElement }
 
     /// iOS WebKit ignores ::selection and blends at 20% in both appearances.
-    /// The dark page needs extended sRGB components just above white.
     public static func reviewPageSelectionTint(for scheme: ColorScheme) -> Color {
         let page = (scheme == .dark ? dark : light).definition
         let channels = page.background.mixedChannels(with: page.textSelectionFill, amount: 1 / 0.20)
@@ -137,10 +141,34 @@ extension PaletteDefinition {
     public var stageWell: ThemeRGB { well(on: stage) }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
 
+    /// Keep as much of the underlying color as possible. Each channel bounds
+    /// how far we can extrapolate from the stage through the requested fill.
+    public var textSelectionPaint: ThemePaint {
+        let alpha = zip(stage.channels, textSelectionFill.channels).reduce(0.0) { opacity, pair in
+            let (base, fill) = pair
+            if fill < base { return max(opacity, (base - fill) / base) }
+            if fill > base { return max(opacity, (fill - base) / (1 - base)) }
+            return opacity
+        }
+        let rgb = alpha == 0 ? stage : stage.mixed(with: textSelectionFill, amount: 1 / alpha)
+        return ThemePaint(rgb: rgb, opacity: alpha)
+    }
+
+    private var mobileSelectionOpacity: Double { isDark ? 0.35 : 0.20 }
+
     /// UIKit overlays its tint at 35% in dark appearance and 20% in light.
     /// Extrapolate from the ground through the desired fill, clipping unreachable channels.
     func textSelectionTint(on ground: ThemeRGB) -> ThemeRGB {
-        ground.mixed(with: textSelectionFill, amount: 1 / (isDark ? 0.35 : 0.20))
+        ground.mixed(with: textSelectionFill, amount: 1 / mobileSelectionOpacity)
+    }
+
+    var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+        [("background", background), ("surface", surface),
+         ("stage code well", stageWell), ("background code well", well(on: background))]
+    }
+
+    func mobileTextSelection(on ground: ThemeRGB) -> ThemeRGB {
+        ground.mixed(with: textSelectionTint(on: ground), amount: mobileSelectionOpacity)
     }
 
     static let textSelectionVisibility = 1.25
@@ -159,6 +187,23 @@ extension PaletteDefinition {
             ("unfocused stage", stageUnfocused),
             ("surface", surface),
         ] + Self.insetGrounds(stage: stage, text: text)
+    }
+
+    var textSelectionTints: [(name: String, rgb: ThemeRGB)] {
+        var tints = [("added word", diffAdded), ("removed word", diffRemoved)]
+        for (name, base) in [("stage", stage), ("unfocused stage", stageUnfocused)] {
+            tints.append(("added line on \(name)", base.mixed(with: diffAdded, amount: DiffHighlight.lineOpacity)))
+            tints.append(("removed line on \(name)", base.mixed(with: diffRemoved, amount: DiffHighlight.lineOpacity)))
+            tints.append(("note line on \(name)", base.mixed(with: accentInk, amount: Self.selectedLineOpacity)))
+            tints.append(("cursor row on \(name)", selectionFill.over(base)))
+        }
+        return tints
+    }
+
+    var desktopTextSelections: [(name: String, ground: ThemeRGB, selected: ThemeRGB, visibility: Double)] {
+        let paint = textSelectionPaint
+        return textSelectionGrounds.map { ($0.name, $0.rgb, paint.over($0.rgb), Self.textSelectionVisibility) }
+            + textSelectionTints.map { ($0.name, $0.rgb, paint.over($0.rgb), 1.2) }
     }
 
     static let selectedLineOpacity = 0.24
@@ -209,10 +254,14 @@ extension PaletteDefinition {
         for (_, ground) in Self.insetGrounds(stage: stage, text: text) {
             check("inset text", textTertiary, on: ground)
         }
-        for (name, ground) in textSelectionGrounds {
-            check("text selection on \(name)", textSelectionFill, on: ground, ratio: Self.textSelectionVisibility)
+        for (name, ground, selected, visibility) in desktopTextSelections {
+            check("text selection on \(name)", selected, on: ground, ratio: visibility)
+            check("selected text on \(name)", textSelectionInk, on: selected)
         }
-        check("selected text", textSelectionInk, on: textSelectionFill)
+        for (name, ground) in mobileTextSelectionGrounds {
+            check("Mobile text selection on \(name)", mobileTextSelection(on: ground), on: ground,
+                  ratio: Self.textSelectionVisibility)
+        }
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)
         check("pressed button text", accentText, on: accentPressed)

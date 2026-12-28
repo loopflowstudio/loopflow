@@ -18,11 +18,15 @@ public struct DiffSurface: View {
             self.spans = spans
         }
 
+        fileprivate var hasChanges: Bool { spans.contains(where: \.changed) }
+
+        fileprivate var plainCode: Text {
+            let value = text
+            return Text(verbatim: value.isEmpty ? " " : value)
+        }
+
         fileprivate func code(wordFill: Color?) -> Text {
-            guard let wordFill, spans.contains(where: \.changed) else {
-                let value = text
-                return Text(verbatim: value.isEmpty ? " " : value)
-            }
+            guard let wordFill, hasChanges else { return plainCode }
             var value = AttributedString()
             for span in spans {
                 var part = AttributedString(span.text)
@@ -90,9 +94,15 @@ public struct DiffSurface: View {
                 metrics.number(row.new)
                 Text(verbatim: paint.marker + " ")
             }
-            paint.code
+            row.plainCode
                 .textSelection(.enabled)
                 .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
+                .background {
+                    // TextKit removes attributed backgrounds inside a selection.
+                    if row.hasChanges {
+                        paint.code.foregroundStyle(.clear).accessibilityHidden(true)
+                    }
+                }
         }
         .foregroundStyle(paint.gutter)
         .fixedSize()

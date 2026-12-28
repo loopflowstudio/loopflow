@@ -367,7 +367,9 @@ struct WorkCompanionTests {
             .environment(\.palette, palette)
         let view = try surface.inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
-            let text = try view.find(text: "\(prefix) \(word)").attributedString()
+            let code = try view.find(text: "\(prefix) \(word)")
+            #expect(throws: InspectionError.self) { try code.attributedString() }
+            let text = try code.background().find(ViewType.Text.self).attributedString()
             let changed = text.runs.filter { $0.backgroundColor == fill }
             #expect(changed.map { String(text.characters[$0.range]) } == [word])
         }
@@ -409,7 +411,8 @@ struct WorkCompanionTests {
             let row = try code.find(ViewType.HStack.self, relation: .parent)
             let fill = try row.background().color().value()
             #expect(fill == (noted ? palette.keyboardFocus.opacity(0.24) : palette.selectionFill))
-            let text = try code.attributedString()
+            #expect(throws: InspectionError.self) { try code.attributedString() }
+            let text = try code.background().find(ViewType.Text.self).attributedString()
             let changed = text.runs.filter { $0.backgroundColor == palette.diffAdded.word }
             #expect(changed.map { String(text.characters[$0.range]) } == ["let connection = "])
             #expect(text.runs.allSatisfy { $0.foregroundColor == nil })

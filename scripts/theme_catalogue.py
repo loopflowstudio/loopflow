@@ -92,6 +92,17 @@ def mix(a, b, amount):
     return hexs(tuple(x * (1 - amount) + y * amount for x, y in zip(rgb(a), rgb(b))))
 
 
+def _selection_paint(ground: str, fill: str) -> tuple[str, float]:
+    """Minimum opacity that produces fill on ground, as in PaletteDefinition."""
+    alpha = 0.0
+    for base, target in zip(rgb(ground), rgb(fill)):
+        if target < base:
+            alpha = max(alpha, (base - target) / base)
+        elif target > base:
+            alpha = max(alpha, (target - base) / (1 - base))
+    return (mix(ground, fill, 1 / alpha) if alpha else ground), alpha
+
+
 def ok(L, C, h):
     """OKLCH to sRGB hex, clipped to the gamut."""
     a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
@@ -288,17 +299,6 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    selection_grounds = [desk, stage, mix(stage, desk, 0.5), ladder[1], *insets]
-    for percent in range(36 if ratio == 7 else 18, 6, -1):
-        offset = (percent if dark else -percent) / 100
-        text_selection_fill = ok(L0 + offset, max(C0, 0.012) + 0.008, h0)
-        if cr(text, text_selection_fill) >= ratio and all(
-            cr(text_selection_fill, ground) >= 1.25 for ground in selection_grounds
-        ):
-            break
-    else:
-        raise ValueError(f"{spec['name']} has no readable text selection")
-
     hues = dict(HUES, **spec["hues"])
     roles = {
         "desk": desk, "background": bg, "surface": ladder[1],
@@ -308,7 +308,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "text-selection-fill": text_selection_fill, "text-selection-ink": text,
+        "text-selection-ink": text,
         "selection-fill": text,
     }
 
@@ -341,6 +341,39 @@ def generate(spec, dark):
             roles["diff-removed"] = diff_fill(seed)
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
+
+    unfocused = mix(stage, desk, 0.5)
+    plain = [desk, stage, unfocused, ladder[1], *insets]
+    words = [roles["diff-added"], roles["diff-removed"]]
+    tints = words.copy()
+    for base in (stage, unfocused):
+        tints.extend(mix(base, word, 0.45) for word in words)
+        tints.extend([mix(base, ink, 0.24), mix(base, text, opacity)])
+    mobile = [bg, ladder[1], insets[0], mix(bg, text, 0.05)]
+    mobile_opacity = 0.35 if dark else 0.20
+
+    def readable_selection(selection: str) -> bool:
+        paint, alpha = _selection_paint(stage, selection)
+        for bases, minimum in ((plain, 1.25), (tints, 1.2)):
+            for ground in bases:
+                selected = mix(ground, paint, alpha)
+                # Allow for AppKit rounding premultiplied channels on diff words.
+                if cr(selected, ground) < minimum or cr(text, selected) < ratio + 0.02:
+                    return False
+        for ground in mobile:
+            tint = mix(ground, selection, 1 / mobile_opacity)
+            if cr(ground, mix(ground, tint, mobile_opacity)) < 1.25:
+                return False
+        return True
+
+    for percent in range(36 if ratio == 7 else 18, 6, -1):
+        offset = (percent if dark else -percent) / 100
+        selection = ok(L0 + offset, C0, h0)
+        if readable_selection(selection):
+            roles["text-selection-fill"] = selection
+            break
+    else:
+        raise ValueError(f"{spec['name']} has no readable text selection")
 
     # Terminal: the same ground and text as the window; the accent ink is the cursor.
     def ansi(name, L, C, r=4.5):
@@ -435,36 +468,21 @@ def website(light: dict) -> str:
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
-def _page_selection_opacity(theme: dict) -> float:
+def _page_selection(theme: dict) -> str:
     roles = theme["roles"]
-    surface = roles["surface"]
     ink = roles["text-selection-ink"]
-    fill = roles["text-selection-fill"]
-
-    # Project the solid fill onto the surface-to-ink line. One opacity keeps
-    # the selection visible even on diff rows close to the solid fill.
-    base, target = _rgb_bytes(surface), _rgb_bytes(fill)
-    direction = [i - s for i, s in zip(_rgb_bytes(ink), base)]
-    offset = [f - s for f, s in zip(target, base)]
-    length_squared = sum(d * d for d in direction)
-    if not length_squared:
-        raise ValueError(f"{theme['name']} selection ink matches the surface")
-    alpha = round(sum(d * o for d, o in zip(direction, offset)) / length_squared, 3)
-    actual = mix(surface, ink, alpha)
-    error = max(abs(a - f) for a, f in zip(_rgb_bytes(actual), target))
-    if not 0 < alpha < 1 or error > 3:
-        raise ValueError(
-            f"{theme['name']} selection overlay gives {actual} on surface, expected {fill}"
-        )
-
+    paint, alpha = _selection_paint(roles["surface"], roles["text-selection-fill"])
+    # Three decimal places can shift a channel by one byte on a saturated fill.
+    alpha = round(alpha, 6)
     for ground in (
         "background", "surface", "surface-muted", "surface-element",
         "working-fill", "warning-fill", "failure-fill", "success-fill",
     ):
-        selected = mix(roles[ground], ink, alpha)
+        selected = mix(roles[ground], paint, alpha)
         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
             raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
-    return alpha
+    channels = ", ".join(map(str, _rgb_bytes(paint)))
+    return f"rgba({channels}, {alpha})"
 
 
 def _page_root(theme: dict) -> str:
@@ -476,10 +494,9 @@ def _page_root(theme: dict) -> str:
 
     ink = channels("accent-ink")
     shadow = channels("shadow")
-    selection = channels("text-selection-ink")
     tokens = {
         "bg": roles["background"],
-        "text-selection-fill": f"rgba({selection}, {_page_selection_opacity(theme)})",
+        "text-selection-fill": _page_selection(theme),
         **{role: roles[role] for role in PAGE_ROLES},
         "highlight": f"rgba({ink}, {0.16 if dark else 0.14})",
         "highlight-active": f"rgba({ink}, {0.34 if dark else 0.28})",

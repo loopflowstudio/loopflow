@@ -30,7 +30,18 @@ struct WorkPaletteTests {
         }
         let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let colors = palette.definition
-        #expect(colors.textSelectionInk.contrast(colors.textSelectionFill) >= minimum)
+        let paint = colors.textSelectionPaint
+        #expect(paint.over(colors.stage) == colors.textSelectionFill)
+        for (grounds, visibility) in [(colors.textSelectionGrounds, 1.25), (colors.textSelectionTints, 1.2)] {
+            for (name, ground) in grounds {
+                let selected = paint.over(ground)
+                #expect(selected.contrast(ground) >= visibility, "\(theme) selection on \(name)")
+                #expect(colors.textSelectionInk.contrast(selected) >= minimum, "\(theme) selected ink on \(name)")
+            }
+        }
+        for (name, ground) in colors.mobileTextSelectionGrounds {
+            #expect(colors.mobileTextSelection(on: ground).contrast(ground) >= 1.25, "\(theme) Mobile on \(name)")
+        }
         #expect(definition.terminal.readabilityErrors.isEmpty)
         for surface in surfaces {
             let base = rgb(surface, environment)

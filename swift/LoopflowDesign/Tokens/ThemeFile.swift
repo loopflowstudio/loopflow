@@ -172,9 +172,8 @@ public struct ThemeFile: Sendable {
         var ansi = (0..<16).map { indexed[$0] ?? preset[$0] }
         ansi += TerminalPalette.xtermExtended
         for (index, value) in indexed where index >= 16 { ansi[index] = value }
-        var palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi,
-                                                 dark: dark, roles: roles)
-        if let opacity { palette.selectionFill.opacity = opacity }
+        let palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi,
+                                                 dark: dark, roles: roles, rowOpacity: opacity)
 
         let cursor = colors["cursor-color"] ?? palette.accentInk
         let selection = colors["selection-background"] ?? foreground

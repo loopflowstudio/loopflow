@@ -225,7 +225,8 @@ def _check_workflows(root: Path) -> list[str]:
                 (step.get("with") or {}).get("fetch-depth") == 0 for step in checkouts
             ):
                 errors.append(
-                    f"workflow job {rel}::{job_name} runs history-dependent checks without fetch-depth: 0"
+                    f"workflow job {rel}::{job_name} runs history-dependent checks "
+                    "without fetch-depth: 0"
                 )
     return errors
 

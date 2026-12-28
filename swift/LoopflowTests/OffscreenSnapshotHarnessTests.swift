@@ -120,7 +120,7 @@ struct OffscreenSnapshotHarnessTests {
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
         case staleChanges = "LoopflowMac.WorkWindowView · Cached Changes"
         case shell = "LoopflowMac.WorkWindowView · Shell"
-        case disambiguated = "LoopflowMac.WorkWindowView · Projects sharing a name"
+        case disambiguated = "LoopflowMac.WorkWindowView · Repositories sharing a name"
         case palette = "LoopflowMac.WorkWindowView · Command Palette"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }

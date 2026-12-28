@@ -54,7 +54,7 @@ final class SessionChatCompletions {
 
     static func work(matching text: String, projection: WorkTreeProjection, attended: Set<WorkId>,
                      pullRequest: PullRequest?) -> ChatCompletions {
-        var linked = projection.projectCatalog(attended: attended).compactMap { entry in
+        var linked = projection.repositoryCatalog(attended: attended).compactMap { entry in
             entry.work.tracker?.identifier.map { ChatCompletionCandidate(token: "#" + $0, detail: entry.work.title) }
         }
         if let number = pullRequest?.number {

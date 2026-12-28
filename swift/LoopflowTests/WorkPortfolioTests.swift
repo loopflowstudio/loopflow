@@ -35,20 +35,20 @@ struct WorkPortfolioTests {
         #expect(try dot.accessibilityLabel().string().hasPrefix("Xyzzy · "))
     }
 
-    @Test func projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() throws {
+    @Test func repositoryLabelsIncludeRecentRepositoriesOnceAndStayOutOfSearch() throws {
         let fixture = try PortfolioFixture(largeCatalog: false)
         let tree = fixture.tree
         let studio = fixture.list.works[1].id
-        let current = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_101")])
+        let current = tree.repositoryLabels(attended: [], alongside: [studio, WorkId("repo_101")])
         #expect(current[studio] == nil)
         #expect(current[WorkId("repo_101")] == "north/api")
-        let recent = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_old1")])
+        let recent = tree.repositoryLabels(attended: [], alongside: [studio, WorkId("repo_old1")])
         #expect(Set([recent[studio], recent[WorkId("repo_old1")]].compactMap { $0 }).count == 2)
         #expect(tree.portfolioRows(.init(search: "north")).isEmpty)
         #expect(tree.catalog(matching: "north").isEmpty)
     }
 
-    @Test func paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() async throws {
+    @Test func paletteLabelsCurrentAndRecentRepositoriesWithoutSearchingTheLabels() async throws {
         try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { workWindow, palette in
             let north = ViewAddress.Place.work(WorkId("repo_101"))
             let south = ViewAddress.Place.work(WorkId("repo_102"))
@@ -177,7 +177,7 @@ struct WorkPortfolioTests {
         }
     }
 
-    @Test func paletteKeepsEveryProjectWhenAMachineHasNotReported() async throws {
+    @Test func paletteKeepsEveryRepositoryWhenAMachineHasNotReported() async throws {
         var snapshot = try PortfolioFixture().snapshot
         let sentence = "No reading from Travel (unreachable: version mismatch)"
         snapshot.setAside = .unknown(sentence: sentence)
@@ -417,7 +417,7 @@ struct PortfolioFixture {
             item["title"] = title
             nodes.append(item)
         }
-        func project(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
+        func repository(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
             add(id, name, to: root)
             nodes[nodes.count - 1]["kind"] = "repository"
             nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
@@ -440,20 +440,20 @@ struct PortfolioFixture {
         add("intermediate", "Sprint", to: area)
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
-        project("repo_101", "api", checkout("/src/api"), remote: "git@example.com:north/api.git")
-        project("repo_102", "api", checkout("/src/api"), remote: "https://example.com/south/api.git")
-        project("repo_one", "local", checkout("/first/local"))
-        project("repo_two", "local", checkout("/second/local"))
-        project("repo_offline", "offline", checkout("/src/offline", "checkout_missing"))
+        repository("repo_101", "api", checkout("/src/api"), remote: "git@example.com:north/api.git")
+        repository("repo_102", "api", checkout("/src/api"), remote: "https://example.com/south/api.git")
+        repository("repo_one", "local", checkout("/first/local"))
+        repository("repo_two", "local", checkout("/second/local"))
+        repository("repo_offline", "offline", checkout("/src/offline", "checkout_missing"))
         add("stale", "Held reading", to: "repo_offline")
-        project("repo_test", "test", checkout("/tmp/test", "temporary"))
+        repository("repo_test", "test", checkout("/tmp/test", "temporary"))
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
         var hidden: [WorkId] = []
         for i in 1...(largeCatalog ? 30 : 3) {
             let id = "repo_temp\(i)"
             hidden.append(WorkId(id))
-            project(id, "archive \(i)", i == 2 ? unlisted : checkout("/tmp/\(i)", "checkout_missing"))
+            repository(id, "archive \(i)", i == 2 ? unlisted : checkout("/tmp/\(i)", "checkout_missing"))
             add("task_old\(i)", "Orphan plan \(i)", to: id)
             if i == 1 {
                 nodes[nodes.count - 1]["tracker"] = [
@@ -464,7 +464,7 @@ struct PortfolioFixture {
         }
         for i in 1...(largeCatalog ? 4 : 1) {
             hidden.append(WorkId("repo_old\(i)"))
-            project("repo_old\(i)", "studio", earlier)
+            repository("repo_old\(i)", "studio", earlier)
         }
         setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }

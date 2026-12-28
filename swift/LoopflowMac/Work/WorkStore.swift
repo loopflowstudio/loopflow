@@ -28,11 +28,12 @@ final class WorkStore {
     private var workList: WorkList?
     private var projectionRevisions: Revisions?
     var publishedWorkTree: Bool { projectionRevisions != nil }
-    private var confirmedEnded: [WorkId: (ended: Bool, at: Revisions?)] = [:]
+    private var pendingEnded = RevisionFencedWrites<WorkId, Bool>()
+    private var completedWork: Set<WorkId> = []
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
     @ObservationIgnored private var setAside: SetAside?
-    private var pendingAttendance: [WorkId: AttendanceChange] = [:]
+    private var pendingAttendance = RevisionFencedWrites<WorkId, Attendance>()
     private var projectionGeneration = 0
     private(set) var observationGeneration = 0
     let refusals = LaunchRefusals()
@@ -49,21 +50,9 @@ final class WorkStore {
         @ObservationIgnored fileprivate var request: Task<Void, Never>?
     }
 
-    private struct AttendanceChange {
-        let requestID = UUID().uuidString
-        let owners: Set<String>
+    private struct Attendance {
         let attended: Bool
-        var phase = Phase.sending
-
-        enum Phase {
-            case sending
-            /// Shown until that Machine's live reading reaches these revisions.
-            case answered(machine: String, revisions: Revisions)
-            /// No answer to fence on: shown until an owner reports again.
-            case unconfirmed
-        }
-
-        var isSending: Bool { if case .sending = phase { true } else { false } }
+        let machines: Set<String>
     }
 
     private(set) var projection: WorkTreeProjection
@@ -286,15 +275,26 @@ final class WorkStore {
     }
 
     func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {
-        confirmedEnded[id] = (ended, revisions)
+        pendingEnded.hold(id, ended, at: revisions)
+        releaseEnded(at: projectionRevisions)
+        if ended { completedWork.insert(id) }
+        else { completedWork.remove(id) }
     }
 
     func ended(_ id: WorkId) -> Bool? {
-        let listed = projection.work(id).map { $0.ended != nil }
-        guard let write = confirmedEnded[id] else { return listed }
-        if let at = write.at, projectionRevisions?.covers(at) != true { return write.ended }
-        // The open-only tree also omits open children of ended parents.
-        return listed ?? (write.ended ? true : nil)
+        if let write = pendingEnded[id] { return write.value }
+        if let work = projection.work(id) { return work.ended != nil }
+        // The open-only list also omits open children of ended parents.
+        return completedWork.contains(id) ? true : nil
+    }
+
+    private func releaseEnded(at revisions: Revisions?) {
+        guard let revisions else { return }
+        let remaining = pendingEnded.releasing { entry in
+            guard case .answered(let answer) = entry.phase else { return false }
+            return revisions.covers(answer)
+        }
+        if let remaining { pendingEnded = remaining }
     }
 
     func canApply(_ action: WorkTriageAction, to id: WorkId) -> Bool {
@@ -406,7 +406,7 @@ final class WorkStore {
     }
 
     func isAttended(_ id: WorkId) -> Bool {
-        pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
+        pendingAttendance[id]?.value.attended ?? (projection.attendedOwners[id] != nil)
     }
 
     func attendanceHelp(_ id: WorkId) -> String {
@@ -431,10 +431,12 @@ final class WorkStore {
     }
 
     var attendedWork: Set<WorkId> {
-        pendingAttendance.reduce(into: Set(projection.attendedOwners.keys)) { attended, entry in
-            if entry.value.attended { attended.insert(entry.key) }
-            else { attended.remove(entry.key) }
+        var attended = Set(projection.attendedOwners.keys)
+        for (id, entry) in pendingAttendance.entries {
+            if entry.value.attended { attended.insert(id) }
+            else { attended.remove(id) }
         }
+        return attended
     }
 
     func canSetAttended(_ work: WorkId) -> Bool {
@@ -450,30 +452,31 @@ final class WorkStore {
 
     private func attendedOwners(for work: WorkId) -> Set<String> {
         if let owner = projection.work(work)?.owner?.machineId { return [owner] }
-        return projection.attendedOwners[work] ?? pendingAttendance[work]?.owners ?? []
+        return projection.attendedOwners[work] ?? pendingAttendance[work]?.value.machines ?? []
     }
 
     @discardableResult
     func setAttended(_ attended: Bool, for id: WorkId, notices: NoticeCenter, failureAction: String? = nil) -> Task<Bool, Never>? {
         guard pendingAttendance[id]?.isSending != true, isAttended(id) != attended else { return nil }
-        let previousChange = pendingAttendance[id]
-        let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
-        pendingAttendance[id] = change
+        let requestID = UUID().uuidString
+        let change = Attendance(attended: attended, machines: attendedOwners(for: id))
+        let previous = pendingAttendance.begin(id, change, requestID: requestID)
         return Task {
             do {
-                let receipt = try await transport.attendWork(id, attended: attended, requestID: change.requestID)
-                finishAttendance(id, requestID: change.requestID, phase: .answered(
-                    machine: receipt.attendance.machineId, revisions: receipt.revisions))
+                let receipt = try await transport.attendWork(id, attended: attended, requestID: requestID)
+                let answer = Attendance(attended: attended, machines: [receipt.attendance.machineId])
+                pendingAttendance.answer(id, requestID: requestID, answer, at: receipt.revisions)
+                releaseAttendance(in: projection)
                 return receipt.attendance.execution.attended == attended
             } catch {
-                guard pendingAttendance[id]?.requestID == change.requestID else { return false }
+                guard pendingAttendance[id]?.phase == .sending(requestID) else { return false }
                 if (error as? ServerError)?.mayHaveHappened == true {
-                    if change.owners.isEmpty { pendingAttendance[id] = nil }
-                    else { finishAttendance(id, requestID: change.requestID, phase: .unconfirmed) }
+                    if change.machines.isEmpty { pendingAttendance.restore(nil, for: id, requestID: requestID) }
+                    else { pendingAttendance.markUnconfirmed(id, requestID: requestID) }
                 } else {
-                    pendingAttendance[id] = previousChange
+                    pendingAttendance.restore(previous, for: id, requestID: requestID)
                     // Its reading may have arrived while this change was in the way.
-                    releaseAnswered(id, in: projection)
+                    releaseAttendance(in: projection)
                 }
                 if let failureAction {
                     reportTriageFailure(failureAction, work: id, detail: error.localizedDescription, notices: notices)
@@ -483,21 +486,6 @@ final class WorkStore {
                 return false
             }
         }
-    }
-
-    private func finishAttendance(_ id: WorkId, requestID: String, phase: AttendanceChange.Phase) {
-        guard pendingAttendance[id]?.requestID == requestID else { return }
-        pendingAttendance[id]?.phase = phase
-        releaseAnswered(id, in: projection)
-    }
-
-    /// Drop an answered change once its Machine's live reading covers it. A
-    /// queued reading from before the write stays behind the fence.
-    private func releaseAnswered(_ id: WorkId, in reading: WorkTreeProjection) {
-        guard case .answered(let machine, let revisions) = pendingAttendance[id]?.phase,
-              let report = reading.machines[machine], report.stateReach.isLive,
-              report.state?.readAt.covers(revisions) == true else { return }
-        pendingAttendance[id] = nil
     }
 
     func runReading(at position: WorkTreeProjection.RunPosition) -> RunReading? {
@@ -675,20 +663,21 @@ final class WorkStore {
         await rebuildProjection()
     }
 
-    private func reconcileAttendance(with next: WorkTreeProjection) {
-        for (work, change) in pendingAttendance {
-            switch change.phase {
-            case .sending: continue
-            case .answered: releaseAnswered(work, in: next)
-            case .unconfirmed:
-                let reported = change.owners.contains { id in
-                    // Binding MachineReport across the state read crashes Swift 6.2.3's -O CopyPropagation pass.
-                    guard next.machines[id]?.stateReach.isLive == true else { return false }
-                    return !isLive(id) || next.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
+    private func releaseAttendance(in reading: WorkTreeProjection) {
+        let remaining = pendingAttendance.releasing { entry in
+            entry.value.machines.contains { id in
+                // Binding MachineReport across the state read crashes Swift 6.2.3's -O CopyPropagation pass.
+                guard reading.machines[id]?.stateReach.isLive == true else { return false }
+                switch entry.phase {
+                case .sending: return false
+                case .answered(let revisions):
+                    return reading.machines[id]?.state?.readAt.covers(revisions) == true
+                case .unconfirmed:
+                    return !isLive(id) || reading.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt
                 }
-                if reported { pendingAttendance[work] = nil }
             }
         }
+        if let remaining { pendingAttendance = remaining }
     }
 
     private func rebuildProjection() async {
@@ -701,7 +690,8 @@ final class WorkStore {
             WorkTreeProjection(works: list?.works ?? [], machines: machines, setAside: setAside, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
-        reconcileAttendance(with: next)
+        releaseAttendance(in: next)
+        releaseEnded(at: list?.revisions)
         for position in runReads.keys where !next.reportedRunPositions.contains(position) {
             runReads.removeValue(forKey: position)?.request?.cancel()
         }

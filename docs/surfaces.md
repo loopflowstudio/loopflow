@@ -1256,8 +1256,9 @@ You can also fix or remove a missing checkout directly in **Go → Repositories*
   reports a checkout has its own row, with this Mac first.
 - If the repository is set aside, find the missing notice in the footer (for
   example, **1 checkout is missing on this Mac.**) and choose **Fix or
-  remove**. The footer groups missing checkouts by Machine. **Show N more**
-  reveals up to four more at a time. Deleted temporary checkouts don't count.
+  remove**. The footer groups missing checkouts by Machine, including missing
+  checkouts outside a manual list. **Show N more** reveals up to four more at
+  a time. Removed checkouts and deleted temporary checkouts don't count.
 
 Loopflow checks non-hidden folders directly inside that Machine's
 [repositories folder](config.md#repositories) (`repo_root`, default
@@ -1265,6 +1266,8 @@ Loopflow checks non-hidden folders directly inside that Machine's
 `Checkout missing at …/payments. Found at …/payments-api.`, choose
 **Reconnect** to reattach the checkout to its repository ID and Work history.
 If several folders match, choose **Reconnect** beside the path you want.
+In manual mode, **Reconnect** and **Locate…** also add the checkout to the
+manual list.
 
 If the new path isn't listed, choose **Locate…** and select the folder.
 On a connected peer, enter the path on that Machine and choose **Move**.
@@ -1289,10 +1292,14 @@ Starting a Run never clones a repository. For CLI recovery commands, see
   Option-click to change folders. **Add them** registers all untracked
   checkouts in the footer. Matches for missing checkouts appear only on
   their **Reconnect** rows.
-- In **Setup → Checkouts**, use the folder button to reveal the local checkout
-  in Finder. **Use a manual list** saves the displayed local checkouts and
-  switches off folder discovery. Choose **Remove from this Mac** to drop an
-  entry from that list. **Show every repository again** restores folder mode.
+- In **Setup → Checkouts**, a live local checkout shows the folder button to
+  reveal it in Finder—including a live temporary or unlisted checkout. When a
+  checkout is unreadable or its Machine report is cached, the row shows the
+  Machine's reason (such as `Checkout unreadable at …`) instead of a bare path
+  and hides the folder button. **Use a manual list** saves the displayed local
+  checkouts and switches off folder discovery. Choose **Remove from this Mac**
+  to drop an entry from that list. **Show every repository again** restores
+  folder mode.
 - Before you confirm removal, Loopflow tells you whether the card stays in
   Repositories or is set aside. A current checkout on another Machine,
   live or cached activity, or a missing Machine report keeps the card visible.

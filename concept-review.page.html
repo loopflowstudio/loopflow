@@ -1,0 +1,122 @@
+<h1>Concept review: the ground behind a Mobile text field</h1>
+
+<p>Area: how a text field on Loopflow Mobile learns the opaque color behind it, so its selection highlight lands on the theme's fill. Setup: one iPhone on a light theme such as Terracotta Light, where <code>stage</code>, <code>surface</code> and <code>background</code> differ. This is a plan review; no code exists on the branch yet. <code>plan.md</code> has no <code>## Review targets</code> section.</p>
+
+<p><strong>Verdict:</strong> the plan's central concept is right and matches recorded direction (choice 2a). Three places still let a caller or reader restate the ground. I fixed all three in <code>plan.md</code>; each is reversible. Nothing needs a decision before <code>implement</code>.</p>
+
+<h2>Domain and code concepts</h2>
+
+<table>
+<thead><tr><th>Domain fact</th><th>At HEAD</th><th>In the plan after this review</th></tr></thead>
+<tbody>
+<tr><td>UIKit overlays the selection tint at 20% or 35%, so the tint depends on the color underneath.</td><td>Matches. <code>textSelectionTint(on:)</code> does the math.</td><td>Unchanged.</td></tr>
+<tr><td>The color underneath is a fact about whoever painted it.</td><td>Mismatch. Each field restates it as <code>on:</code>, 14 times, and <code>stageWell</code> exists to spell one nested case.</td><td>The painter publishes it: <code>.ground(_:)</code> and <code>.codeWell(in:)</code>.</td></tr>
+<tr><td>There is always some color underneath.</td><td>Matches by default argument (<code>on: \.stage</code>).</td><td>Was <code>ThemeRGB?</code> plus an unwrap helper. Now a computed <code>ThemeRGB</code>.</td></tr>
+<tr><td>A search bar pinned above a list sits on the screen's ground.</td><td>Mismatch. <code>MobileListSearch</code> takes <code>ground:</code> and repaints it.</td><td>Was kept. Now deleted; the bar reads the environment.</td></tr>
+<tr><td>A code well changes the ground for what sits inside it.</td><td>Mismatch. Only <code>InputWell</code> knows; a diff card needs <code>\.stageWell</code>.</td><td>Every code well background publishes. One lint rule, no container-versus-mark judgment.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the ground was still an argument in one place and an optional in every reader</h2>
+
+<p>The plan removed <code>on:</code> from fields but kept the same idea twice. <code>MobileListSearch</code> kept a <code>ground:</code> key path, and the environment value was optional, which added a third thing named "ground" just to unwrap it.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p>The search bar at HEAD. The caller names the ground, the bar passes it to the field and paints it again.</p>
+<lf-file path="swift/LoopflowiOS/MobileListHeading.swift" lines="17-33"></lf-file>
+<p>The plan as written kept line 20 and added:</p>
+<pre><code>@Entry var ground: ThemeRGB? = nil
+extension PaletteDefinition {
+    func ground(_ published: ThemeRGB?) -> ThemeRGB { published ?? stage }
+}</code></pre>
+</div>
+<div slot="after">
+<p>One value, never absent. The fallback lives in the getter and follows the theme.</p>
+<pre><code>extension EnvironmentValues {
+    @Entry fileprivate var paintedGround: ThemeRGB?
+    public var ground: ThemeRGB {
+        get { paintedGround ?? palette.definition.stage }
+        set { paintedGround = newValue }
+    }
+}</code></pre>
+<p>The bar reads it. No parameter.</p>
+<pre><code>struct MobileListSearch: ViewModifier {
+    let prompt: String
+    @Binding var text: String
+    @Environment(\.ground) private var ground
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            InputField.search(prompt, text: $text)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.vertical, Spacing.sm)
+                .background(ground.color)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+}</code></pre>
+<p>Each screen paints after the modifier, so the inset is inside the ground:</p>
+<pre><code>.modifier(MobileListSearch(prompt: "Repository name or path", text: $search))
+.ground(\.background)</code></pre>
+</div>
+</lf-component>
+
+<p>What a person sees: nothing different. What an author sees: there is no place left to type a ground for a field or a search bar.</p>
+
+<p>One assumption rides on this. SwiftUI must re-read a computed environment value when <code>\.palette</code> changes. Pass 3 now captures a field with no <code>.ground</code> ancestor across a live theme switch. If that fails, the fallback is the optional with one private unwrap inside <code>Ground.swift</code>.</p>
+
+<h2>One real example, creation through reporting</h2>
+
+<p>The brief says this fixes <code>LandedDetail</code> on Mobile light themes. I traced it.</p>
+<ol>
+<li><code>TaskWorkspaceView</code> paints <code>stage</code> behind the companion panel.</li>
+<li><code>MobileReviewView</code> and <code>LandedDetail</code> paint nothing between.</li>
+<li><code>FollowUpForm</code>'s field takes the default, <code>on: \.stage</code>.</li>
+</ol>
+<lf-file path="swift/LoopflowiOS/TaskWorkspaceView.swift" lines="137-143"></lf-file>
+<lf-file path="swift/Loopflow/Views/LandedDetail.swift" lines="211-211"></lf-file>
+
+<p>By source, that field is already tinted for the right ground. I found no Mobile field at HEAD that declares the wrong one. So the honest outcome is that nothing visible changes, and a wrong ground stops being writable. <code>plan.md</code> now says this. Pass 1 still takes the Simulator capture, and the PR claims a fix only if the capture shows one.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Make the ground non-optional" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>. Deletes <code>PaletteDefinition.ground(_:)</code> before it is written. Reversible. Rides on the theme-switch check above.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Delete MobileListSearch.ground" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>. Costs a modifier reorder in <code>TaskListView</code> and <code>MobileRepositoryPicker</code>, plus one test row: the bar under <code>.ground(\.background)</code> in Terracotta Light paints <code>background</code>. If a screen forgets to wrap the inset, the bar paints <code>stage</code>, the same failure as today's default argument.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Lint every code well background, Keycap included" recommendation="Fix here">
+<p><em>This work.</em> Applied to <code>plan.md</code>. The plan's lint covered four surface tokens and left code wells to a "container or mark" judgment. A field in an unpublished well is the bug that created <code>stageWell</code>. The rule is now mechanical: no <code>.background(palette.codeWell</code> outside <code>Ground.swift</code>. <code>Keycap</code> converts; its pixels do not move because it already clips to the same shape.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Pane publishes a ground nobody reads" recommendation="Drop">
+<p><em>Note, deferred to ship-review.</em> <code>Pane</code> is Desktop-only and Desktop's tint is a no-op. I kept the one line: once <code>WindowScaffold</code> publishes <code>desk</code>, every pane would otherwise carry a wrong value for the first Desktop reader to trip on. "Drop" here means drop the finding.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="List rows and muted surfaces paint without publishing" recommendation="Drop">
+<p><em>Note, speculative.</em> 23 <code>listRowBackground(palette.*)</code> sites and 7 <code>surfaceMuted</code> / <code>surfaceElement</code> backgrounds sit outside the lint. None holds a field. <code>MobileRepositoryPicker:27</code> is the one row whose color differs from its list. A row publisher would be new behavior; file it when a field lands in a row.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Sheets inherit the presenter's ground until they paint" recommendation="Drop">
+<p><em>Note.</em> A sheet opened from inside a code well starts with the well's ground. Every sheet root paints its own today.</p>
+</lf-component>
+
+<h2>Noun inventory verdicts</h2>
+<table>
+<thead><tr><th>Noun</th><th>Plan said</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td><code>EnvironmentValues.ground</code></td><td>survives, optional</td><td>survives, computed <code>ThemeRGB</code></td></tr>
+<tr><td><code>PaletteDefinition.ground(_:)</code></td><td>survives</td><td>passed over</td></tr>
+<tr><td><code>MobileListSearch.ground</code></td><td>survives</td><td>deleted</td></tr>
+<tr><td><code>View.codeWell(in:)</code></td><td>4 containers</td><td>every code well background, 5 sites</td></tr>
+<tr><td><code>View.ground(_:)</code>, <code>ground(_:in:)</code>, <code>textSelectionTint()</code>, <code>InputWell</code>, <code>Pane</code></td><td>survive</td><td>survive, unchanged</td></tr>
+<tr><td><code>on:</code>, <code>stageWell</code>, <code>TextSelectionTint.style</code></td><td>deleted</td><td>deleted</td></tr>
+</tbody>
+</table>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. Assumptions 2, 6 and 7 are recorded in <code>questions.md</code>.</p>

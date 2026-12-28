@@ -391,8 +391,8 @@ struct ThemeTests {
             #expect(store.selectedTheme.name == "Pale")
             try await check("light:Broken,dark:Fig", problem: "Broken")
             try await check("Night", problem: "Night")
-            #expect(store.selectedSource == .ghostty)
             #expect(store.selectedTheme.name == "Night")
+            #expect(!store.canDelete)
 
             try paths.write("background=fff4df\nforeground=34291f", theme: "Loopflow Light")
             try paths.write("background=171924\nforeground=cad2ef", theme: "Loopflow Dark")
@@ -408,10 +408,8 @@ struct ThemeTests {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
             await store.selectTheme("Folio", notices: NoticeCenter(), manager: nil)
-            #expect(store.selectedSource == .builtin)
             #expect(!store.canDelete)
             store.editTheme { palette, _ in palette.accent = ThemeRGB(0x224466) }
-            #expect(store.selectedSource == .yours)
             #expect(store.deleteRevertsToBuiltin)
             #expect(store.effectiveTheme.palette.definition.accent.hex == 0x224466)
             #expect(!FileManager.default.fileExists(atPath: paths.themes.appendingPathComponent("Folio").path))
@@ -420,7 +418,7 @@ struct ThemeTests {
             #expect(saved.palette.definition.accent.hex == 0x224466)
             let relaunched = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
             #expect(relaunched.effectiveTheme.palette.definition.accent.hex == 0x224466)
-            #expect(relaunched.entries(for: relaunched.previewSide).builtins.first { $0.name == "Folio" }?.source == .yours)
+            #expect(relaunched.entries(for: relaunched.previewSide).builtins.first { $0.name == "Folio" } == saved)
             relaunched.deleteTheme(); await relaunched.apply()
             #expect(!FileManager.default.fileExists(atPath: paths.themes.appendingPathComponent("Folio").path))
             #expect(relaunched.effectiveTheme.name == "Folio")
@@ -447,7 +445,7 @@ struct ThemeTests {
             store.deleteTheme()
             #expect(store.current.dark == "Loopflow Dark")
             await store.apply()
-            #expect(store.library.yours.isEmpty)
+            #expect(store.library.resolve("Personal") == nil)
         }
     }
 
@@ -455,16 +453,18 @@ struct ThemeTests {
         try await withThemeServer { location, paths in
             try paths.write("background=101010\nforeground=EEEEEE", theme: "Midnight", ghostty: true)
             try paths.write("background=FFFFFF\nforeground=000000", theme: "Folio", ghostty: true)
+            try paths.write("broken", theme: "Midnight")
             try paths.writeConfig("theme: Midnight\n")
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
             #expect(store.effectiveTheme.name == "Midnight")
-            #expect(store.selectedSource == .ghostty)
+            #expect(store.themeNotice != nil)
             #expect(store.entries(for: store.previewSide).yours.map(\.name) == ["Midnight"])
             #expect(store.library.resolve("Folio")?.palette.definition == ThemeDefinition.builtins.first { $0.name == "Folio" }?.palette.definition)
             #expect(!store.canDelete)
             store.customize(); await store.apply()
-            #expect(FileManager.default.fileExists(atPath: paths.themes.appendingPathComponent("Midnight").path))
-            #expect(store.selectedSource == .yours)
+            #expect(try ThemeFile.read(paths.themes.appendingPathComponent("Midnight")).theme == store.selectedTheme)
+            #expect(store.canDelete)
+            #expect(store.themeNotice == nil)
         }
     }
 
@@ -475,9 +475,8 @@ struct ThemeTests {
         try paths.write("background=FFF4DF\nforeground=34291F\nloopflow-waiting-ink = #7A4A00\nloopflow-waiting-fill=#FFF0D0",
                         theme: "Paper")
         try paths.write("background=101010\nforeground=EEEEEE\nloopflow-waiting-ink = #E0B050", theme: "Midnight", ghostty: true)
-        _ = try ThemeFile.migrateRetiredRoles(in: paths.themes)
-        let library = ThemeLibrary.load(paths)
-        let paper = try #require(library.yours["Paper"]).palette.definition
+        let library = AppearanceStore(paths: paths, systemDark: false).library
+        let paper = try #require(library["Paper", from: .personal]).palette.definition
         #expect(paper.warningTone.inkRGB == ThemeRGB(0x7A4A00))
         #expect(paper.warningTone.fillRGB == ThemeRGB(0xFFF0D0))
         #expect(paper.availableTone.inkRGB != ThemeRGB(0x7A4A00))
@@ -807,7 +806,7 @@ struct ThemeTests {
             #expect(store.effectiveTheme.terminal.indexed[1].hex == 0)
             #expect(store.failure == nil)
             #expect(store.effectiveTheme.terminal.foreground.hex == 0)
-            #expect(store.library.yours.count == 1)
+            #expect(store.library.fileNames == ["Personal"])
         }
     }
 }

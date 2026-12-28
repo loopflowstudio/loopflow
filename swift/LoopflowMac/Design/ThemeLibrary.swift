@@ -1,6 +1,5 @@
 import LoopflowDesign
 import Foundation
-import Loopflow
 
 /// Where theme files live; Loopflow writes only `themes`. The `theme:` choice is the server's.
 struct ThemePaths: Equatable {
@@ -19,45 +18,11 @@ struct ThemePaths: Equatable {
     }
 }
 
-/// One theme the chooser can show, with where it came from.
-struct ThemeEntry: Identifiable {
-    enum Source: Equatable { case builtin, yours, ghostty }
-    let theme: ThemeDefinition
-    let source: Source
-    var id: String { theme.name }
-    var name: String { theme.name }
-}
-
 extension ThemeLibrary {
-    static func load(_ paths: ThemePaths) -> Self {
-        var library = Self()
-        library.read(paths.themes, from: .personal)
-        if let ghostty = paths.ghostty { library.read(ghostty, from: .ghostty) }
-        return library
-    }
-
-    private mutating func read(_ directory: URL, from source: Source) {
+    mutating func read(_ directory: URL, from source: Source) {
         guard let files = try? ThemeFile.directory(directory) else { return }
         for url in files {
             add(url.lastPathComponent, from: source) { try ThemeFile.read(url) }
         }
-    }
-
-    /// One side's themes: built-ins (yours where you override one), then yours and Ghostty's.
-    func entries(dark: Bool) -> (builtins: [ThemeEntry], yours: [ThemeEntry]) {
-        let builtins = ThemeDefinition.builtins.filter { $0.isDark == dark }.map { theme in
-            yours[theme.name].map { ThemeEntry(theme: $0, source: .yours) } ?? ThemeEntry(theme: theme, source: .builtin)
-        }
-        let own = yours.values.filter { !isBuiltin($0.name) }.map { ThemeEntry(theme: $0, source: .yours) }
-        let ghostty = ghostty.values.filter { yours[$0.name] == nil && !isBuiltin($0.name) }
-            .map { ThemeEntry(theme: $0, source: .ghostty) }
-        let rest = (own + ghostty).filter { $0.theme.isDark == dark }.sorted { $0.name < $1.name }
-        return (builtins, rest)
-    }
-
-    func source(of name: String) -> ThemeEntry.Source? {
-        if yours[name] != nil { return .yours }
-        if isBuiltin(name) { return .builtin }
-        return ghostty[name] == nil ? nil : .ghostty
     }
 }

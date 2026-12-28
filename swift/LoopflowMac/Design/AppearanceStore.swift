@@ -119,7 +119,7 @@ final class AppearanceStore {
     private var currentLibrary: ThemeLibrary {
         guard let draft else { return library }
         var result = library
-        result.yours[draft.name] = draft.theme
+        result[draft.name, from: .personal] = draft.theme
         return result
     }
     var removingTheme: String? { draft.flatMap { $0.theme == nil ? $0.name : nil } }
@@ -129,11 +129,18 @@ final class AppearanceStore {
         let library = currentLibrary
         return library.resolve(selectedName) ?? ThemeChoice.resolve(nil, in: library).theme(dark: previewSide == .dark)
     }
-    var selectedSource: ThemeEntry.Source? { currentLibrary.source(of: selectedName) }
-    func entries(for side: AppearanceMode) -> (builtins: [ThemeEntry], yours: [ThemeEntry]) {
-        currentLibrary.entries(dark: side == .dark)
+    func entries(for side: AppearanceMode) -> (builtins: [ThemeDefinition], yours: [ThemeDefinition]) {
+        let library = currentLibrary
+        let dark = side == .dark
+        // Overrides keep the bundled theme’s position and side in the chooser.
+        let builtins = ThemeDefinition.builtins.filter { $0.isDark == dark }.map {
+            library[$0.name, from: .personal] ?? $0
+        }
+        let others = library.fileNames.subtracting(ThemeDefinition.builtins.map(\.name))
+        let yours = others.compactMap(library.resolve).filter { $0.isDark == dark }.sorted { $0.name < $1.name }
+        return (builtins, yours)
     }
-    var canDelete: Bool { selectedSource == .yours }
+    var canDelete: Bool { currentLibrary[selectedName, from: .personal] != nil }
     var deleteRevertsToBuiltin: Bool { canDelete && currentLibrary.isBuiltin(selectedName) }
     var draftErrors: [String] {
         guard let theme = draft?.theme else { return [] }
@@ -146,7 +153,10 @@ final class AppearanceStore {
         var failure: String?
         do { _ = try ThemeFile.migrateRetiredRoles(in: paths.themes) }
         catch { failure = "\(paths.themes.path): \(error.localizedDescription)" }
-        return (ThemeLibrary.load(paths), failure)
+        var library = ThemeLibrary()
+        library.read(paths.themes, from: .personal)
+        if let ghostty = paths.ghostty { library.read(ghostty, from: .ghostty) }
+        return (library, failure)
     }
 
     func reload() async {

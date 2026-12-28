@@ -109,7 +109,7 @@ struct ThemeWorkflowTests {
             try paths.writeConfig("theme: Signal\n")
             await store.apply()
             #expect(store.editing && store.canApply)
-            #expect(store.library.yours["Midnight"] != nil)
+            #expect(store.library["Midnight", from: .personal] != nil)
             #expect(try await savedTheme(location) == "Signal")
             #expect(store.failure?.contains("changed") == true)
             await store.apply()
@@ -175,7 +175,7 @@ struct ThemeWorkflowTests {
             #expect(FileManager.default.fileExists(atPath: file.path))
             await appearance.apply()
             #expect(!FileManager.default.fileExists(atPath: file.path))
-            #expect(appearance.selectedSource == .builtin)
+            #expect(!appearance.canDelete)
         }
     }
 }

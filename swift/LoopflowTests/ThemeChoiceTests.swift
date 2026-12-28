@@ -8,8 +8,8 @@ struct ThemeChoiceTests {
         let folio = try #require(library.resolve("Folio"))
         let broken = unreadable("Broken", from: fig)
         let pale = unreadable("Pale", from: folio)
-        library.yours[broken.name] = broken
-        library.ghostty[pale.name] = pale
+        library[broken.name, from: .personal] = broken
+        library[pale.name, from: .ghostty] = pale
 
         let unknown = ThemeChoice.Problem.unknown("Onxy")
         let darkError = ThemeChoice.Problem.unreadable("Broken", broken.readabilityErrors)
@@ -46,7 +46,7 @@ struct ThemeChoiceTests {
 
         // Even a light override of Loopflow Dark leaves the dark file selected for repair.
         let override = ThemeDefinition(name: "Loopflow Dark", palette: folio.palette, terminal: folio.terminal)
-        library.yours[override.name] = override
+        library[override.name, from: .personal] = override
         check("Broken", override, override, selection: .pinned(name: "Broken", dark: true), problems: [darkError])
     }
 
@@ -54,7 +54,7 @@ struct ThemeChoiceTests {
         var library = ThemeLibrary()
         let folio = try #require(library.resolve("Folio"))
         let custom = ThemeDefinition(name: "Loopflow Light", palette: folio.palette, terminal: folio.terminal)
-        library.yours[custom.name] = custom
+        library[custom.name, from: .personal] = custom
         for text in [nil, "dark:Fig", "Onxy", "Loopflow Light"] {
             let result = ThemeChoice.resolve(text, in: library)
             #expect(result.light == custom)
@@ -63,7 +63,7 @@ struct ThemeChoiceTests {
         #expect(ThemeChoice.resolve(custom.name, in: library).dark == custom)
 
         let broken = unreadable("Loopflow Dark", from: .dark)
-        library.yours[broken.name] = broken
+        library[broken.name, from: .personal] = broken
         for text in [nil, "Loopflow Dark"] {
             let result = ThemeChoice.resolve(text, in: library)
             #expect(result.dark == .dark)
@@ -73,7 +73,7 @@ struct ThemeChoiceTests {
         #expect(ThemeChoice.resolve("Fig", in: library).problems.isEmpty)
     }
 
-    @Test func onlyTheWinningFileCanExplainAMissingName() throws {
+    @Test func onlyTheWinningFileCanExplainAMissingName() {
         for sources: [ThemeLibrary.Source] in [[.ghostty, .personal], [.personal, .ghostty]] {
             var library = ThemeLibrary()
             for source in sources {
@@ -90,7 +90,7 @@ struct ThemeChoiceTests {
         #expect(ThemeChoice.resolve("Night", in: library).problems == [
             .unparsed(.init(name: "Night", source: .ghostty, detail: "bad"))
         ])
-        library.yours["Night"] = .dark
+        library["Night", from: .personal] = .dark
         #expect(ThemeChoice.resolve("Night", in: library).problems.isEmpty)
         for name in ["Fig", "Loopflow Light", "Loopflow Dark"] {
             library.add(name, from: .ghostty) { throw ThemeError("bad") }
@@ -106,11 +106,12 @@ struct ThemeChoiceTests {
         let result = ThemeChoice.resolve("Fig", in: library)
         #expect(result.light == fig)
         #expect(result.problems == [.unparsed(.init(name: "Fig", source: .personal, detail: "bad"))])
-        library.yours["Fig"] = fig
+        library["Fig", from: .personal] = fig
+        #expect(library.unparsed.isEmpty)
         #expect(ThemeChoice.resolve("Fig", in: library).problems.isEmpty)
 
         let night = unreadable("Night", from: fig)
-        library.ghostty["Night"] = night
+        library["Night", from: .ghostty] = night
         library.add("Night", from: .personal) { throw ThemeError("bad") }
         let fallback = ThemeChoice.resolve("Night", in: library)
         #expect(fallback.dark == .dark)

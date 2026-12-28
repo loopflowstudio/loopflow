@@ -23,7 +23,7 @@ public enum ThemeChoice: Equatable, Sendable {
 }
 
 public extension ThemeChoice {
-    enum Problem: Equatable, Sendable {
+    enum Problem: Hashable, Sendable {
         case unknown(String)
         case unparsed(ThemeLibrary.Unparsed)
         case unreadable(String, [String])
@@ -53,7 +53,7 @@ public extension ThemeChoice {
         func lookup(_ name: String) -> ThemeDefinition? {
             let theme = library.resolve(name)
             // A personal file should have won even if a built-in or Ghostty can stand in.
-            if library.yours[name] == nil, let file = library.unparsed(name, from: .personal) {
+            if let file = library.unparsed(name, from: .personal) {
                 report(.unparsed(file))
             } else if theme == nil {
                 report(library.unparsed(name, from: .ghostty).map(Problem.unparsed) ?? .unknown(name))

@@ -12,8 +12,7 @@ struct MachineThemeNoticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
-                    ForEach(notice.problems.indices, id: \.self) { index in
-                        let problem = notice.problems[index]
+                    ForEach(notice.problems, id: \.self) { problem in
                         InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
                                       machine: problem.detail, tone: .warning)
                     }

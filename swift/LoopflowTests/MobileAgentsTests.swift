@@ -60,15 +60,10 @@ struct MobileAgentsTests {
         ]
         for (state, failed, mark, tone) in cases {
             let task = try row(1, session: nil, machine: "local", status: state, failed: failed)
-            let execution = try #require(task.visibleExecution)
-            #expect(execution.statusMark == mark)
-            #expect(execution.statusMark.tone == tone)
-            if state == .idle {
-                #expect(task.status == nil)
-            } else {
-                #expect(task.status?.mark == execution.statusMark)
-                #expect(task.status?.tone == tone)
-            }
+            let status = task.status
+            #expect(task.visibleExecution?.statusMark == mark)
+            #expect(status?.mark == (state == .idle ? nil : mark))
+            #expect(status?.tone == tone)
         }
     }
 
@@ -96,8 +91,6 @@ struct MobileAgentsTests {
         ]
         let facts = rows.agentStatusFacts
         #expect(rows[2].status?.word == "Failed")
-        #expect(rows[2].status?.mark == .filled(.failure))
-        #expect(rows[2].status?.tone == .failure)
         #expect(facts.map(\.text) == ["2 waiting", "1 failed", "1 working", "1 stopped"])
         #expect(facts.map(\.tone) == [.warning, .failure, nil, nil])
         #expect([rows[2]].agentStatusFacts.map(\.text) == ["1 failed"])

@@ -24,8 +24,11 @@ public enum TaskRowStatus: Equatable, Sendable {
     }
 
     public var tone: WorkTone? {
-        if case .pending(_, .some) = self { return .warning }
-        return mark.tone
+        switch self {
+        case .execution(_, .filled(let tone), _): tone
+        case .pending(_, .some): .warning
+        default: nil
+        }
     }
 
     public var detail: String? {

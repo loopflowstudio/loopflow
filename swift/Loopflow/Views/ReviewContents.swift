@@ -123,6 +123,15 @@ public struct ReviewContents: Sendable {
     }
 }
 
+extension WorkExecution {
+    public func reviewPage(for checkpoint: Checkpoint) -> (workspace: Workspace, path: String)? {
+        guard checkpoint.answer == nil, let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path),
+              let workspace = workspaces.first(where: { $0.endedAt == nil && $0.primaryRunId == checkpoint.runId })
+        else { return nil }
+        return (workspace, path)
+    }
+}
+
 public struct ReviewCheckpoints: Sendable {
     public private(set) var pages: [ReviewPageItem] = []
     public private(set) var waiting: Set<ViewAddress.Target> = []
@@ -132,15 +141,13 @@ public struct ReviewCheckpoints: Sendable {
 
     public mutating func add(from execution: WorkExecution, machine: String, title: String?) {
         let waitingIds = Set(execution.waitingStops(on: machine).map(\.checkpoint.stopId))
-        for checkpoint in execution.checkpoints where checkpoint.answer == nil {
-            guard let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path) else { continue }
-            for workspace in execution.workspaces where workspace.endedAt == nil {
-                let item = ReviewPageItem(
-                    address: .init(workspace: workspace.id, machine: machine), path: path, work: execution.workId,
-                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)
-                pages.append(item)
-                if waitingIds.contains(checkpoint.stopId) { waiting.insert(item.id) }
-            }
+        for checkpoint in execution.checkpoints {
+            guard let (workspace, path) = execution.reviewPage(for: checkpoint) else { continue }
+            let item = ReviewPageItem(
+                address: .init(workspace: workspace.id, machine: machine), path: path, work: execution.workId,
+                workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)
+            pages.append(item)
+            if waitingIds.contains(checkpoint.stopId) { waiting.insert(item.id) }
         }
     }
 }

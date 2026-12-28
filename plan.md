@@ -113,3 +113,7 @@ For `ship-review`; none of these block the build.
 - **Producer adjacency (note).** A Flow that puts a non-presenting step between the review skill and `- checkpoint` (for example `- cmd: sync`) serves `page_path: null`. No shipped Flow does this. Walking back to the nearest earlier step with a page would trade this for stale-page leaks; not worth it without a real Flow.
 - **`lf page show` writes the store from the CLI process (note).** Matches how `graph.rs` writes `run_steps` and how `page.rs` already reads Sessions. Separate outcome if Run-step writes move behind the server.
 - **Swift files change on the `code` flow (note).** `ReviewContents.swift` and `WorkDetailView.swift` change a predicate, not a layout. If the implementation ends up touching what renders, the Task belongs on `desktop`.
+- **Swift Review tests are unrun (deferred check).** `reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint` and the rest of `WorkScopesTests` / `WorkReviewTests` need Swift 6.2; CI is their first run. Read that result before landing.
+- **A page shown while the Run is parked is not recorded (note).** Recording needs an open step. A parked Session that rebuilds the same file keeps the checkpoint correct; only a renamed page would leave it pointing at the old one. No shipped skill renames.
+
+Built concept review (pass 1, `d7a54c309`): code matches the plan's concepts, no Review targets raised. A live-store read confirmed a harness step's `LF_AGENT_CALLER.origin_exec_id` is its own open `run_steps.lf_process_id`.

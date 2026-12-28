@@ -5,107 +5,102 @@ through SQLite and <code>machine.state</code> / <code>run.get</code> to the Revi
 <strong>Setup:</strong> one Mac running <code>lf server</code> with Desktop, a phone on Mobile, and a Task whose Flow
 ends a loop with <code>ship-review</code> then <code>- checkpoint</code>.</p>
 
-<p>This is a plan review; no code exists yet. Two concepts in the plan were second copies of facts the system
-already holds. Both are fixed in <code>.lf/scratch/plan.md</code>. The plan had no <code>## Review targets</code>.</p>
+<p>Built review at <code>d7a54c309</code>, after two implement passes. The code holds the concepts the plan review
+settled on: one stored fact, two derived ones, no new wire field. No finding meets the bar for another pass.
+The plan has no <code>## Review targets</code>; its acceptance check stands in for them below.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Where it lives in the code</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A step presented a page</td><td>New <code>run_steps.page_path</code>, written by <code>lf page show</code> for the open step that called it</td><td>Matches. One row, one owner.</td></tr>
-<tr><td>The page a checkpoint waits on</td><td>Plan: copied onto the checkpoint row at <code>park_in</code> and again in the reopen trigger</td><td><strong>Mismatch.</strong> The checkpoint already names its producer step in <code>stop_payload</code>. Now derived at read time.</td></tr>
-<tr><td>The Workspace that page is in</td><td>Plan: new wire field <code>Checkpoint.workspace_id</code>, protocol 52 → 53</td><td><strong>Biggest mismatch.</strong> Already served as <code>Workspace.primary_run_id</code> and <code>Run.workspace_id</code>. Field and bump removed.</td></tr>
+<tr><td>A step presented a page</td><td><code>run_steps.page_path</code>, written by <code>lf page show</code> for the open step that called it</td><td>Matches. One column, one writer.</td></tr>
+<tr><td>The page a checkpoint waits on</td><td><code>CHECKPOINT_PAGE</code> subquery: the producer step named in the checkpoint's own <code>stop_payload</code></td><td>Matches. Derived at read, used by both served reads. <code>park_in</code> and the reopen trigger are untouched.</td></tr>
+<tr><td>The Workspace that page is in</td><td><code>WorkExecution.reviewPage(for:)</code>: the live Workspace whose <code>primaryRunId</code> is the checkpoint's Run</td><td>Matches. One helper, used by Review and by Brief. No <code>Checkpoint.workspace_id</code>, protocol still 52.</td></tr>
+<tr><td>Who may record a page</td><td><code>open_step_checkout</code>: the caller's process id must be an open <code>run_steps</code> row; the path must be compiled HTML under that step's checkout</td><td>Matches.</td></tr>
 <tr><td>Waiting on a person</td><td><code>WorkExecution.waitingStops(on:)</code>, unchanged</td><td>Matches.</td></tr>
-<tr><td>Who may record a page</td><td>Only a caller whose process id is an open <code>run_steps</code> row; path must be compiled HTML inside the Run's Workspace</td><td>Matches.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the Workspace link was about to be sent twice</h2>
+<h2>Acceptance check</h2>
 
-<p>A waiting checkpoint only ever comes from a Work's unreplaced primary Run, and the Machine already tells clients
-which Workspace hosts that Run:</p>
+<table>
+<thead><tr><th>Behavior</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>A Flow of <code>page show</code> then <code>checkpoint</code> serves <code>page_path</code> in <code>run.get</code> and <code>machine.state</code>, and exactly one Workspace claims the Run</td><td>Met</td><td><code>checkpoint_page_is_served_on_the_run_and_its_workspace</code> in <code>step4_single_writer_e2e.rs</code> (passed in pass 1; not rerun here)</td></tr>
+<tr><td>Terminal, chat Session, ended step, non-HTML file, and symlink out of the checkout record nothing</td><td>Met</td><td><code>page_show_records_only_compiled_pages_inside_the_calling_steps_checkout</code> in <code>page_tests.rs</code> (passed in pass 1; not rerun here)</td></tr>
+<tr><td>Last page of the producer wins; an earlier step's page never leaks; the page survives reopen</td><td>Met</td><td><code>cargo test -p loopflow-storage --lib sqlite::runs::</code> rerun in this review: 11 passed</td></tr>
+<tr><td>Wire schema does not move</td><td>Met</td><td><code>git diff --exit-code origin/main -- tests/fixtures/dto/server_schema.json</code> is clean</td></tr>
+<tr><td>Review lists one row and one dot, under the hosting Workspace; none when that Workspace ended</td><td>Written, not run on this Mac</td><td><code>reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint</code> in <code>WorkScopesTests.swift</code>. SwiftPM here is 6.1.2 and the package needs 6.2, so this is left to CI.</td></tr>
+<tr><td>A real harness step is recognised as the caller</td><td>Met</td><td>Read from the live store during this review: this Session's <code>LF_AGENT_CALLER.origin_exec_id</code> is the <code>lf_process_id</code> of its own open <code>run_steps</code> row, on a Run with a Workspace. The test sets that variable by hand; the live Machine confirms the harness sets it the same way.</td></tr>
+</tbody>
+</table>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/machine_state.rs" lines="158-162"></lf-file>
-<lf-file path="rust/loopflow-model/src/contract/workspace.rs" lines="36-37"></lf-file>
-<lf-file path="rust/loopflow-model/src/contract/run.rs" lines="158-161"></lf-file>
+<h2>Biggest mismatch, now closed: which Workspace the page is in</h2>
 
-<p>So <code>checkpoint.run_id</code> joined to <code>workspace.primary_run_id</code> is the exact Workspace, read from the
-same <code>runs.workspace_id</code> column the plan meant to copy onto <code>Checkpoint</code>. In <code>run.get</code> the
-checkpoint sits inside a <code>Run</code> that already has <code>workspace_id</code>, and
-<code>WorkWorkflowView</code> already uses it.</p>
+<p>Before this work the client had a page path and no way to say which checkout it lived in, so it guessed twice,
+differently. Review listed the page under every live Workspace. Brief opened it only when there was exactly one.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan as written</strong></p>
+<p><strong>On <code>main</code></strong></p>
 <ul>
-<li>New required-nullable <code>Checkpoint.workspace_id</code> in Rust and Swift</li>
-<li><code>REVISION</code> and <code>MIN_REVISION</code> 52 → 53: older Desktop and Mobile builds are refused</li>
-<li>Regenerated <code>server_schema.json</code>, four DTO fixtures, <code>run_target.rs</code> test JSON, <code>TaskFeedTests.swift</code></li>
-<li>Swift matches <code>workspace.id == checkpoint.workspaceId</code></li>
+<li>Server always sends <code>page_path: null</code></li>
+<li>Review: one row and one amber dot per live Workspace of the Work</li>
+<li>Brief: <strong>Open full page</strong> with no Workspace when the Work has two</li>
 </ul>
 </div>
 <div slot="after">
-<p><strong>Plan now</strong> (proposed, not yet written)</p>
+<p><strong>On this branch</strong></p>
 <ul>
-<li>No DTO, schema, or protocol change. <code>page_path</code> stops being <code>null</code>.</li>
-<li>Swift matches the live Workspace with <code>primaryRunId == checkpoint.runId</code>, once, in a helper shared by <code>ReviewCheckpoints.add</code> and Brief's <strong>Open full page</strong></li>
-<li>An ended Workspace still yields nothing: detaching clears <code>runs.workspace_id</code>, so no Workspace claims the Run</li>
+<li>Server sends the producer step's last compiled page</li>
+<li>Review and Brief both ask <code>reviewPage(for:)</code>: the live Workspace whose <code>primaryRunId</code> is the checkpoint's Run</li>
+<li>A sibling checkout gets no row, no dot, no link. An ended host gets none either.</li>
 </ul>
 </div>
 </lf-component>
 
-<p>What it replaces today:</p>
-<lf-file path="swift/Loopflow/Views/ReviewContents.swift" lines="133-145"></lf-file>
-<lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="282-288"></lf-file>
+<lf-diff path="swift/Loopflow/Views/ReviewContents.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkDetailView.swift"></lf-diff>
 
-<p>What someone sees: the same thing under either plan on an updated app — one Review row and one amber dot, under
-the Workspace the Run is in. The difference is on an app that has not updated. With the bump it cannot connect at
-all. Without it, it connects and, for a Work with two live Workspaces, lists the page under both until it updates.</p>
+<p>The server side of the same fact, read once and shared by <code>machine.state</code> and <code>run.get</code>:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/runs.rs" lines="314-316"></lf-file>
 
-<h2>Second mismatch: the checkpoint's page was stored twice</h2>
-
-<p>The plan kept the page on the step that showed it and copied it onto the checkpoint row when the Run parks,
-then recreated the reopen trigger to copy it a third time. The checkpoint row already carries its producer's
-process id in <code>stop_payload</code>, and the reopen trigger already restores that:</p>
-
-<lf-file path="rust/loopflow-storage/src/migrations/unassign_reopen_guard.sql" lines="46-54"></lf-file>
-
-<p>The plan now reads the producer's page when a checkpoint is served. The migration shrinks to one
-<code>ALTER TABLE</code>; <code>park_in</code> and the 24-line trigger are left alone. A Task moved to a fresh Machine
-reads <code>null</code> because the producer's step row is not there, which is the right answer: the checkout is not
-there either.</p>
+<p>And the one writer:</p>
+<lf-file path="rust/loopflow/src/lf/commands/page.rs" lines="65-89"></lf-file>
 
 <h2>Findings and open questions</h2>
 
-<lf-component name="decision" id="f1" title="1. Drop Checkpoint.workspace_id and the protocol bump" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. Challenges the Task brief's wording ("send the checkpoint Workspace
-alongside page_path"); the brief's outcome — no phantom rows or dots — holds through the existing link. Reversible:
-the field can be added later in one bump. Adding it now and regretting it costs two.</p>
+<p>All below the bar for another pass. They are in <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>
+for <code>ship-review</code>.</p>
+
+<lf-component name="decision" id="b1" title="1. Swift Review tests have not run anywhere yet" recommendation="Leave to CI">
+<p><em>This work, deferred check.</em> <code>WorkScopesTests</code> and <code>WorkReviewTests</code> need Swift 6.2; this
+Mac has 6.1.2. The predicate was exercised in 12 standalone projection cases during pass 2. CI is the first real
+run of the Swift suite, so read its result before landing.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Derive the checkpoint's page from its producer step" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan. No wire effect either way, so a copy can come back if the read shows
-up in a query plan. The plan asks the storage test to confirm <code>waiting_checkpoints_in</code> still drives from
-<code>run_steps_open_stops</code>.</p>
+<lf-component name="decision" id="b2" title="2. A page regenerated while the Run is parked keeps the old path" recommendation="Drop">
+<p><em>Note.</em> Recording requires an open step. If someone answers questions in the parked Session and it runs
+<code>lf page show</code> again, nothing is written. Review skills rebuild the same file, so the checkpoint still
+points at the fresh page. It would only go stale if the rebuilt page had a new name. No shipped skill does that.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Old apps fan out instead of being refused" recommendation="Drop">
-<p><em>Note, deferred to ship-review.</em> Consequence of finding 1. A duplicate Review row on an old phone seems
-milder than a refused connection. Worth revisiting only if multi-Workspace Works are common on Mobile; no real
-case was found in this pass.</p>
+<lf-component name="decision" id="b3" title="3. Old apps list the page under every live Workspace until they update" recommendation="Drop">
+<p><em>Note, carried from the plan review.</em> The price of not bumping the protocol. A duplicate row on an old
+phone is milder than a refused connection.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. The page is captured as a side effect of lf page show" recommendation="Drop">
-<p><em>Constraint kept, deferred to ship-review.</em> The checkpoint's page is whatever compiled page its producer
-step last showed. The alternative — a page declared on <code>- checkpoint</code> in the Flow — is a separate outcome
-(Flow schema, every review skill, docs). All six shipped Flows put the presenting skill directly before the
-checkpoint, so nothing needs it today.</p>
+<lf-component name="decision" id="b4" title="4. The page is captured as a side effect of lf page show" recommendation="Drop">
+<p><em>Constraint kept, separate outcome if challenged.</em> Declaring the page on <code>- checkpoint</code> in the
+Flow would touch the Flow schema, every review skill, and the docs. All six shipped Flows put the presenting skill
+directly before the checkpoint, so nothing needs it today.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Swift predicate change on the code flow" recommendation="Drop">
-<p><em>Note.</em> <code>ReviewContents.swift</code> and <code>WorkDetailView.swift</code> change which Workspace is
-picked, not what renders. If the build ends up changing layout, the Task moves to the <code>desktop</code> flow.</p>
+<lf-component name="decision" id="b5" title="5. lf page show writes the store from the CLI process" recommendation="Drop">
+<p><em>Note, separate outcome.</em> Same writer model as <code>graph.rs</code> for <code>run_steps</code>. It moves
+if Run-step writes ever move behind the server.</p>
 </lf-component>
 
-<p>No irreversible question is open. Nothing here needs an answer before <code>implement</code> starts on Pass 1.</p>
+<p>No irreversible question is open. The wire did not change, the migration is one additive column, and nothing
+here needs an answer before <code>compress</code>.</p>

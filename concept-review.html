@@ -1158,143 +1158,178 @@ through SQLite and <code>machine.state</code> / <code>run.get</code> to the Revi
 <strong>Setup:</strong> one Mac running <code>lf server</code> with Desktop, a phone on Mobile, and a Task whose Flow
 ends a loop with <code>ship-review</code> then <code>- checkpoint</code>.</p>
 
-<p>This is a plan review; no code exists yet. Two concepts in the plan were second copies of facts the system
-already holds. Both are fixed in <code>.lf/scratch/plan.md</code>. The plan had no <code>## Review targets</code>.</p>
+<p>Built review at <code>d7a54c309</code>, after two implement passes. The code holds the concepts the plan review
+settled on: one stored fact, two derived ones, no new wire field. No finding meets the bar for another pass.
+The plan has no <code>## Review targets</code>; its acceptance check stands in for them below.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Where it lives in the code</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>A step presented a page</td><td>New <code>run_steps.page_path</code>, written by <code>lf page show</code> for the open step that called it</td><td>Matches. One row, one owner.</td></tr>
-<tr><td>The page a checkpoint waits on</td><td>Plan: copied onto the checkpoint row at <code>park_in</code> and again in the reopen trigger</td><td><strong>Mismatch.</strong> The checkpoint already names its producer step in <code>stop_payload</code>. Now derived at read time.</td></tr>
-<tr><td>The Workspace that page is in</td><td>Plan: new wire field <code>Checkpoint.workspace_id</code>, protocol 52 → 53</td><td><strong>Biggest mismatch.</strong> Already served as <code>Workspace.primary_run_id</code> and <code>Run.workspace_id</code>. Field and bump removed.</td></tr>
+<tr><td>A step presented a page</td><td><code>run_steps.page_path</code>, written by <code>lf page show</code> for the open step that called it</td><td>Matches. One column, one writer.</td></tr>
+<tr><td>The page a checkpoint waits on</td><td><code>CHECKPOINT_PAGE</code> subquery: the producer step named in the checkpoint's own <code>stop_payload</code></td><td>Matches. Derived at read, used by both served reads. <code>park_in</code> and the reopen trigger are untouched.</td></tr>
+<tr><td>The Workspace that page is in</td><td><code>WorkExecution.reviewPage(for:)</code>: the live Workspace whose <code>primaryRunId</code> is the checkpoint's Run</td><td>Matches. One helper, used by Review and by Brief. No <code>Checkpoint.workspace_id</code>, protocol still 52.</td></tr>
+<tr><td>Who may record a page</td><td><code>open_step_checkout</code>: the caller's process id must be an open <code>run_steps</code> row; the path must be compiled HTML under that step's checkout</td><td>Matches.</td></tr>
 <tr><td>Waiting on a person</td><td><code>WorkExecution.waitingStops(on:)</code>, unchanged</td><td>Matches.</td></tr>
-<tr><td>Who may record a page</td><td>Only a caller whose process id is an open <code>run_steps</code> row; path must be compiled HTML inside the Run's Workspace</td><td>Matches.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the Workspace link was about to be sent twice</h2>
+<h2>Acceptance check</h2>
 
-<p>A waiting checkpoint only ever comes from a Work's unreplaced primary Run, and the Machine already tells clients
-which Workspace hosts that Run:</p>
+<table>
+<thead><tr><th>Behavior</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>A Flow of <code>page show</code> then <code>checkpoint</code> serves <code>page_path</code> in <code>run.get</code> and <code>machine.state</code>, and exactly one Workspace claims the Run</td><td>Met</td><td><code>checkpoint_page_is_served_on_the_run_and_its_workspace</code> in <code>step4_single_writer_e2e.rs</code> (passed in pass 1; not rerun here)</td></tr>
+<tr><td>Terminal, chat Session, ended step, non-HTML file, and symlink out of the checkout record nothing</td><td>Met</td><td><code>page_show_records_only_compiled_pages_inside_the_calling_steps_checkout</code> in <code>page_tests.rs</code> (passed in pass 1; not rerun here)</td></tr>
+<tr><td>Last page of the producer wins; an earlier step's page never leaks; the page survives reopen</td><td>Met</td><td><code>cargo test -p loopflow-storage --lib sqlite::runs::</code> rerun in this review: 11 passed</td></tr>
+<tr><td>Wire schema does not move</td><td>Met</td><td><code>git diff --exit-code origin/main -- tests/fixtures/dto/server_schema.json</code> is clean</td></tr>
+<tr><td>Review lists one row and one dot, under the hosting Workspace; none when that Workspace ended</td><td>Written, not run on this Mac</td><td><code>reviewTargetsOnlyTheLiveWorkspaceHostingTheCheckpoint</code> in <code>WorkScopesTests.swift</code>. SwiftPM here is 6.1.2 and the package needs 6.2, so this is left to CI.</td></tr>
+<tr><td>A real harness step is recognised as the caller</td><td>Met</td><td>Read from the live store during this review: this Session's <code>LF_AGENT_CALLER.origin_exec_id</code> is the <code>lf_process_id</code> of its own open <code>run_steps</code> row, on a Run with a Workspace. The test sets that variable by hand; the live Machine confirms the harness sets it the same way.</td></tr>
+</tbody>
+</table>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/machine_state.rs</span><span class="lf-codeblock-range">:158-162</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    let mut query = conn.prepare_cached(</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>        &quot;SELECT value,(SELECT run_id FROM runs</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>                       WHERE workspace_id=value AND is_primary=1 AND replaced_at IS NULL LIMIT 1)</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>         FROM json_each(?1)&quot;,</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    )?;</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/workspace.rs</span><span class="lf-codeblock-range">:36-37</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    pub primary_run_id: Option&lt;RunId&gt;,</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/run.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/run.rs</span><span class="lf-codeblock-range">:158-161</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>pub struct Checkpoint {</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    pub stop_id: StopId,</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    pub run_step_id: RunStepId,</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    pub run_id: RunId,</td></tr>
-</tbody></table></div></div>
+<h2>Biggest mismatch, now closed: which Workspace the page is in</h2>
 
-<p>So <code>checkpoint.run_id</code> joined to <code>workspace.primary_run_id</code> is the exact Workspace, read from the
-same <code>runs.workspace_id</code> column the plan meant to copy onto <code>Checkpoint</code>. In <code>run.get</code> the
-checkpoint sits inside a <code>Run</code> that already has <code>workspace_id</code>, and
-<code>WorkWorkflowView</code> already uses it.</p>
+<p>Before this work the client had a page path and no way to say which checkout it lived in, so it guessed twice,
+differently. Review listed the page under every live Workspace. Brief opened it only when there was exactly one.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written</strong></p>
+<p><strong>On <code>main</code></strong></p>
 <ul>
-<li>New required-nullable <code>Checkpoint.workspace_id</code> in Rust and Swift</li>
-<li><code>REVISION</code> and <code>MIN_REVISION</code> 52 → 53: older Desktop and Mobile builds are refused</li>
-<li>Regenerated <code>server_schema.json</code>, four DTO fixtures, <code>run_target.rs</code> test JSON, <code>TaskFeedTests.swift</code></li>
-<li>Swift matches <code>workspace.id == checkpoint.workspaceId</code></li>
+<li>Server always sends <code>page_path: null</code></li>
+<li>Review: one row and one amber dot per live Workspace of the Work</li>
+<li>Brief: <strong>Open full page</strong> with no Workspace when the Work has two</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now</strong> (proposed, not yet written)</p>
+<p><strong>On this branch</strong></p>
 <ul>
-<li>No DTO, schema, or protocol change. <code>page_path</code> stops being <code>null</code>.</li>
-<li>Swift matches the live Workspace with <code>primaryRunId == checkpoint.runId</code>, once, in a helper shared by <code>ReviewCheckpoints.add</code> and Brief's <strong>Open full page</strong></li>
-<li>An ended Workspace still yields nothing: detaching clears <code>runs.workspace_id</code>, so no Workspace claims the Run</li>
+<li>Server sends the producer step's last compiled page</li>
+<li>Review and Brief both ask <code>reviewPage(for:)</code>: the live Workspace whose <code>primaryRunId</code> is the checkpoint's Run</li>
+<li>A sibling checkout gets no row, no dot, no link. An ended host gets none either.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p>What it replaces today:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewContents.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewContents.swift</span><span class="lf-codeblock-range">:133-145</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    public mutating func add(from execution: WorkExecution, machine: String, title: String?) {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        let waitingIds = Set(execution.waitingStops(on: machine).map(\.checkpoint.stopId))</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        for checkpoint in execution.checkpoints where checkpoint.answer == nil {</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            guard let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path) else { continue }</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            for workspace in execution.workspaces where workspace.endedAt == nil {</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                let item = ReviewPageItem(</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                    address: .init(workspace: workspace.id, machine: machine), path: path, work: execution.workId,</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>                pages.append(item)</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                if waitingIds.contains(checkpoint.stopId) { waiting.insert(item.id) }</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewContents.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewContents.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -123,6 +123,15 @@ public struct ReviewContents: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="123"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="124"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="125"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>extension WorkExecution {</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>    public func reviewPage(for checkpoint: Checkpoint) -&gt; (workspace: Workspace, path: String)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        guard checkpoint.answer == nil, let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path),</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>              let workspace = workspaces.first(where: { $0.endedAt == nil &amp;&amp; $0.primaryRunId == checkpoint.runId })</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        else { return nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>        return (workspace, path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="135"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>public struct ReviewCheckpoints: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="136"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>    public private(set) var pages: [ReviewPageItem] = []</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="137"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>    public private(set) var waiting: Set&lt;ViewAddress.Target&gt; = []</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -132,15 +141,13 @@ public struct ReviewCheckpoints: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="141"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="142"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign"> </td><td>    public mutating func add(from execution: WorkExecution, machine: String, title: String?) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="143"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>        let waitingIds = Set(execution.waitingStops(on: machine).map(\.checkpoint.stopId))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        for checkpoint in execution.checkpoints where checkpoint.answer == nil {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            guard let path = checkpoint.pagePath, ReviewPageItem.isCompiledPath(path) else { continue }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            for workspace in execution.workspaces where workspace.endedAt == nil {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let item = ReviewPageItem(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    address: .init(workspace: workspace.id, machine: machine), path: path, work: execution.workId,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                pages.append(item)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if waitingIds.contains(checkpoint.stopId) { waiting.insert(item.id) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        for checkpoint in execution.checkpoints {</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>            guard let (workspace, path) = execution.reviewPage(for: checkpoint) else { continue }</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>            let item = ReviewPageItem(</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>                address: .init(workspace: workspace.id, machine: machine), path: path, work: execution.workId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>                workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            pages.append(item)</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>            if waitingIds.contains(checkpoint.stopId) { waiting.insert(item.id) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="151"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="152"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="153"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:282-288</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>                if let path = checkpoint.pagePath, checkpoint.answer == nil {</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>                    Button(&quot;Open full page&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>                        let active = report.value.workspaces.filter { $0.endedAt == nil }</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>                        window.navigate(to: .init(place: selection, target: .page(machineId: report.machine,</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>                            workspace: active.count == 1 ? active.first?.id : nil, path: path)))</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>                    }.buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>                }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -279,11 +279,10 @@ struct WorkDetailView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="279" data-line="279"><td class="lf-ln lf-ln-old">279</td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="280" data-line="280"><td class="lf-ln lf-ln-old">280</td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign"> </td><td>            ForEach(report.value.checkpoints, id: \.stopId) { checkpoint in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="281"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign"> </td><td>                let stop = WaitingStop(machine: report.machine, work: report.value.workId, checkpoint: checkpoint)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="282"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let path = checkpoint.pagePath, checkpoint.answer == nil {</td></tr>
+<tr class="lf-add lf-code-row" data-line="282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign">+</td><td>                if let (workspace, path) = report.value.reviewPage(for: checkpoint) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="283" data-line="283"><td class="lf-ln lf-ln-old">283</td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign"> </td><td>                    Button(&quot;Open full page&quot;) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="284"><td class="lf-ln lf-ln-old">284</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        let active = report.value.workspaces.filter { $0.endedAt == nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="285" data-line="284"><td class="lf-ln lf-ln-old">285</td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign"> </td><td>                        window.navigate(to: .init(place: selection, target: .page(machineId: report.machine,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="286"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            workspace: active.count == 1 ? active.first?.id : nil, path: path)))</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>                            workspace: workspace.id, path: path)))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="287" data-line="286"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign"> </td><td>                    }.buttonStyle(LoopflowButtonStyle(.quiet))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="288" data-line="287"><td class="lf-ln lf-ln-old">288</td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="289" data-line="288"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>                if let answer = checkpoint.answer {</td></tr>
 </tbody></table></div></div>
 
-<p>What someone sees: the same thing under either plan on an updated app — one Review row and one amber dot, under
-the Workspace the Run is in. The difference is on an app that has not updated. With the bump it cannot connect at
-all. Without it, it connects and, for a Work with two live Workspaces, lists the page under both until it updates.</p>
-
-<h2>Second mismatch: the checkpoint's page was stored twice</h2>
-
-<p>The plan kept the page on the step that showed it and copied it onto the checkpoint row when the Run parks,
-then recreated the reopen trigger to copy it a third time. The checkpoint row already carries its producer's
-process id in <code>stop_payload</code>, and the reopen trigger already restores that:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/unassign_reopen_guard.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/unassign_reopen_guard.sql</span><span class="lf-codeblock-range">:46-54</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    -- Only restore a stop on the Run just restored. A new id fences late replies.</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    SELECT r.run_id,unixepoch(),s.stop_kind,</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>           (SELECT coalesce(max(stop_generation),0)+1 FROM work_stops</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>            WHERE task_id=NEW.id AND stop_kind=s.stop_kind),s.stop_payload</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    FROM runs r JOIN run_steps s ON s.seq=(SELECT MAX(seq) FROM run_steps WHERE run_id=r.run_id)</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    WHERE changes()=1 AND r.task_id=NEW.id AND r.is_primary=1 AND r.replaced_at IS NULL</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>      AND r.ended_at IS NULL AND r.lf_process_id IS NULL</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>      AND s.closed_by_work_finish=1 AND s.answered_at IS NULL;</td></tr>
+<p>The server side of the same fact, read once and shared by <code>machine.state</code> and <code>run.get</code>:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/runs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/runs.rs</span><span class="lf-codeblock-range">:314-316</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>// Reopening a checkpoint restores its cursor, including the original producer.</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>const CHECKPOINT_PAGE: &amp;str = &quot;(SELECT p.page_path FROM run_steps p</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>    WHERE p.lf_process_id=json_extract(s.stop_payload,&#39;$.cursor.producer&#39;) AND p.run_id=s.run_id)&quot;;</td></tr>
 </tbody></table></div></div>
 
-<p>The plan now reads the producer's page when a checkpoint is served. The migration shrinks to one
-<code>ALTER TABLE</code>; <code>park_in</code> and the 24-line trigger are left alone. A Task moved to a fresh Machine
-reads <code>null</code> because the producer's step row is not there, which is the right answer: the checkout is not
-there either.</p>
+<p>And the one writer:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page.rs</span><span class="lf-codeblock-range">:65-89</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>fn record_step_page(page: &amp;Path) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    if !scratch::is_compiled_page(page) {</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    // Direct Flow commands reach page show before journal admission.</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    let Some(process) = journal::agent_caller()</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        .map(|caller| caller.origin_lf_process_id)</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        .or_else(|| LfProcessId::parse(&amp;std::env::var(journal::LF_EXECUTION_ID_ENV).ok()?).ok())</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    let database = store::database_path_from_env()?;</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>    if !database.try_exists()? {</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    let sqlite = store::open_sqlite(&amp;database)?;</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    let Some(checkout) = sqlite.open_step_checkout(&amp;process)? else {</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    let root = std::fs::canonicalize(checkout)?;</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    if let Some(relative) = page.strip_prefix(root).ok().and_then(Path::to_str) {</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        sqlite.record_step_page(&amp;process, relative)?;</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>}</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings and open questions</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<p>All below the bar for another pass. They are in <code>## Deferred findings</code> in <code>.lf/scratch/plan.md</code>
+for <code>ship-review</code>.</p>
+
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Drop Checkpoint.workspace_id and the protocol bump</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Swift Review tests have not run anywhere yet</span>
+    <span class="lf-decision-rec">Recommended: Leave to CI</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. Challenges the Task brief's wording ("send the checkpoint Workspace
-alongside page_path"); the brief's outcome — no phantom rows or dots — holds through the existing link. Reversible:
-the field can be added later in one bump. Adding it now and regretting it costs two.</p>
+<p><em>This work, deferred check.</em> <code>WorkScopesTests</code> and <code>WorkReviewTests</code> need Swift 6.2; this
+Mac has 6.1.2. The predicate was exercised in 12 standalone projection cases during pass 2. CI is the first real
+run of the Swift suite, so read its result before landing.</p>
 </div>
-  <div data-choice="f1" data-label="1. Drop Checkpoint.workspace_id and the protocol bump">
+  <div data-choice="b1" data-label="1. Swift Review tests have not run anywhere yet">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1302,35 +1337,17 @@ the field can be added later in one bump. Adding it now and regretting it costs 
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Derive the checkpoint&#39;s page from its producer step</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. No wire effect either way, so a copy can come back if the read shows
-up in a query plan. The plan asks the storage test to confirm <code>waiting_checkpoints_in</code> still drives from
-<code>run_steps_open_stops</code>.</p>
-</div>
-  <div data-choice="f2" data-label="2. Derive the checkpoint&#39;s page from its producer step">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Old apps fan out instead of being refused</span>
+    <span class="lf-decision-title">2. A page regenerated while the Run is parked keeps the old path</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note, deferred to ship-review.</em> Consequence of finding 1. A duplicate Review row on an old phone seems
-milder than a refused connection. Worth revisiting only if multi-Workspace Works are common on Mobile; no real
-case was found in this pass.</p>
+<p><em>Note.</em> Recording requires an open step. If someone answers questions in the parked Session and it runs
+<code>lf page show</code> again, nothing is written. Review skills rebuild the same file, so the checkpoint still
+points at the fresh page. It would only go stale if the rebuilt page had a new name. No shipped skill does that.</p>
 </div>
-  <div data-choice="f3" data-label="3. Old apps fan out instead of being refused">
+  <div data-choice="b2" data-label="2. A page regenerated while the Run is parked keeps the old path">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1338,18 +1355,34 @@ case was found in this pass.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f4">
+<div class="lf-decision" data-decision-id="b3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Old apps list the page under every live Workspace until they update</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note, carried from the plan review.</em> The price of not bumping the protocol. A duplicate row on an old
+phone is milder than a refused connection.</p>
+</div>
+  <div data-choice="b3" data-label="3. Old apps list the page under every live Workspace until they update">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="b4">
   <div class="lf-decision-head">
     <span class="lf-decision-title">4. The page is captured as a side effect of lf page show</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Constraint kept, deferred to ship-review.</em> The checkpoint's page is whatever compiled page its producer
-step last showed. The alternative — a page declared on <code>- checkpoint</code> in the Flow — is a separate outcome
-(Flow schema, every review skill, docs). All six shipped Flows put the presenting skill directly before the
-checkpoint, so nothing needs it today.</p>
+<p><em>Constraint kept, separate outcome if challenged.</em> Declaring the page on <code>- checkpoint</code> in the
+Flow would touch the Flow schema, every review skill, and the docs. All six shipped Flows put the presenting skill
+directly before the checkpoint, so nothing needs it today.</p>
 </div>
-  <div data-choice="f4" data-label="4. The page is captured as a side effect of lf page show">
+  <div data-choice="b4" data-label="4. The page is captured as a side effect of lf page show">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1357,16 +1390,16 @@ checkpoint, so nothing needs it today.</p>
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
+<div class="lf-decision" data-decision-id="b5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Swift predicate change on the code flow</span>
+    <span class="lf-decision-title">5. lf page show writes the store from the CLI process</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Note.</em> <code>ReviewContents.swift</code> and <code>WorkDetailView.swift</code> change which Workspace is
-picked, not what renders. If the build ends up changing layout, the Task moves to the <code>desktop</code> flow.</p>
+<p><em>Note, separate outcome.</em> Same writer model as <code>graph.rs</code> for <code>run_steps</code>. It moves
+if Run-step writes ever move behind the server.</p>
 </div>
-  <div data-choice="f5" data-label="5. Swift predicate change on the code flow">
+  <div data-choice="b5" data-label="5. lf page show writes the store from the CLI process">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1374,9 +1407,10 @@ picked, not what renders. If the build ends up changing layout, the Task moves t
 </div>
 
 
-<p>No irreversible question is open. Nothing here needs an answer before <code>implement</code> starts on Pass 1.</p>
+<p>No irreversible question is open. The wire did not change, the migration is one additive column, and nothing
+here needs an answer before <code>compress</code>.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/025417-serve-checkpoint-page","work":{"kind":"task","issue":"025417"},"steer":{"kind":"work","work_id":"02541712-7aa9-87f2-b1ea-9c236c667700"},"operations":[],"images":[],"base":"6f30f1338f0905bd3ba64f57e2e9ef20dd4ccec2","head":"6f30f1338","path":".lf/scratch/concept-review.html","build_id":"544b9e45d95571a3","controls":[{"kind":"choice","id":"f1","label":"1. Drop Checkpoint.workspace_id and the protocol bump","reference":"`.lf/scratch/concept-review.html` § 1. Drop Checkpoint.workspace_id and the protocol bump: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Derive the checkpoint's page from its producer step","reference":"`.lf/scratch/concept-review.html` § 2. Derive the checkpoint's page from its producer step: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Old apps fan out instead of being refused","reference":"`.lf/scratch/concept-review.html` § 3. Old apps fan out instead of being refused: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. The page is captured as a side effect of lf page show","reference":"`.lf/scratch/concept-review.html` § 4. The page is captured as a side effect of lf page show: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Swift predicate change on the code flow","reference":"`.lf/scratch/concept-review.html` § 5. Swift predicate change on the code flow: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/025417-serve-checkpoint-page","work":{"kind":"task","issue":"025417"},"steer":{"kind":"work","work_id":"02541712-7aa9-87f2-b1ea-9c236c667700"},"operations":[],"images":[],"base":"275ead6db812a44eb1e4f2c9f5cd1f95ee74b8a1","head":"d7a54c309","path":".lf/scratch/concept-review.html","build_id":"df58aef6a28bfdaf","controls":[{"kind":"choice","id":"b1","label":"1. Swift Review tests have not run anywhere yet","reference":"`.lf/scratch/concept-review.html` § 1. Swift Review tests have not run anywhere yet: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"2. A page regenerated while the Run is parked keeps the old path","reference":"`.lf/scratch/concept-review.html` § 2. A page regenerated while the Run is parked keeps the old path: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"3. Old apps list the page under every live Workspace until they update","reference":"`.lf/scratch/concept-review.html` § 3. Old apps list the page under every live Workspace until they update: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"4. The page is captured as a side effect of lf page show","reference":"`.lf/scratch/concept-review.html` § 4. The page is captured as a side effect of lf page show: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"5. lf page show writes the store from the CLI process","reference":"`.lf/scratch/concept-review.html` § 5. lf page show writes the store from the CLI process: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";
@@ -1582,6 +1616,7 @@ picked, not what renders. If the build ends up changing layout, the Task moves t
     }));
     const active = new Map(defaults);
     const isActive = (key) => active.get(groupOf(key)) === key;
+    const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
 
     function apply(keys) {
       for (const key of keys) {
@@ -1595,7 +1630,9 @@ picked, not what renders. If the build ends up changing layout, the Task moves t
 
     function select(keys) {
       apply(keys);
-      const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
+      const hash = Array.from(active.values())
+        .filter((key) => key !== defaults.get(groupOf(key)) && isVisible(key))
+        .join("&");
       try {
         if (window.location.hash.slice(1) !== hash) {
           window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);

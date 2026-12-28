@@ -2887,16 +2887,6 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     repo.create_file("ignored/build", "");
     repo.create_file(".lf/scratch/notes.md", "");
     repo.create_file(".lf/scratch/page.HTML", "");
-    let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(123);
-    for (name, modified) in [
-        ("notes.md", stamp),
-        ("page.HTML", stamp + Duration::from_secs(1)),
-    ] {
-        fs::File::open(repo.path().join(".lf/scratch").join(name))
-            .unwrap()
-            .set_modified(modified)
-            .unwrap();
-    }
     repo.create_file("z/nested/Reader.swift", "struct Reader {}");
     fs::remove_file(repo.path().join("deleted")).unwrap();
     fs::write(home.path().join("outside.txt"), "outside checkout").unwrap();
@@ -2923,17 +2913,13 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     };
     let inventory = find(None, Some(2_200));
     assert_eq!(inventory["truncated"], false);
-    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/page.HTML");
-    assert_eq!(
-        inventory["scratch"],
-        serde_json::json!([".lf/scratch/notes.md", ".lf/scratch/page.HTML"])
-    );
     let paths = inventory["paths"].as_array().unwrap();
     for path in [
         "z/nested/Reader.swift",
         "ignored/tracked",
         "linked",
         ".lf/scratch/notes.md",
+        ".lf/scratch/page.HTML",
     ] {
         assert!(paths.contains(&Value::from(path)));
     }

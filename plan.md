@@ -102,11 +102,7 @@ The wire schema does not change. `Checkpoint.page_path` already exists and start
 
 Pass 1 complete in `53fd2e6cd`. Private Machine demo in `step4_single_writer_e2e.rs` verified both served paths and exactly one Workspace by primary Run. Caller isolation, storage including reopen and query plans, DTOs, migration and formatting passed. The writable store uses `open_sqlite` and standalone Flows use `run_attempts.cwd`.
 
-### Pass 2: Exact-Workspace Review targeting in Swift, docs, and repo checks
-1. Update `ReviewCheckpoints.add` in `swift/Loopflow/Views/ReviewContents.swift` and **Open full page** in `WorkDetailView.swift` to use the live Workspace with `primaryRunId == checkpoint.runId`.
-2. Add multi-Workspace and no-matching-Workspace regression tests in `WorkScopesTests.swift` / `WorkReviewTests.swift` proving zero phantom rows or waiting dots on sibling Workspaces; set `primaryRunId` on the fixture Workspaces those tests rely on.
-3. Confirm `docs/surfaces.md` and `docs/orchestration.md` (updated in `write-docs`) still match the finished implementation.
-4. Run Swift tests (`WorkScopesTests`, `WorkReviewTests`), `scripts/check_repo_rules.py`, `scripts/check_architecture.py`, and `scripts/check_migrations.py`.
+Pass 2 complete in `d7a54c309`. Review and Brief share the live Run lookup. Docs confirmed, repo checks and 12 standalone Swift projection cases passed. SwiftPM requires 6.2, local Swift is 6.1.2, so WorkScopesTests and WorkReviewTests remain for CI.
 
 ## Deferred findings
 

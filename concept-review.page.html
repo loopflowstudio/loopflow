@@ -1,0 +1,64 @@
+<h1>Concept review: Chat draft claims between two seats</h1>
+
+<p>Area: Chat draft continuity for one Session on one Machine, used from Loopflow Desktop and Loopflow Mobile. This is a plan review. No code exists on the branch yet, so every excerpt below is <code>HEAD</code> and every change is proposed.</p>
+
+<p><strong>Verdict:</strong> the plan's direction holds, with two changes now written into <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed. Nothing needs a decision before <code>implement</code>.</p>
+
+<h2>Domain vs code</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>After the plan</th></tr></thead>
+<tbody>
+<tr><td>A draft, the same thing on every seat</td><td><code>SessionDraft.id</code>. Matches.</td><td>Unchanged.</td></tr>
+<tr><td>"This draft was sent"</td><td>Durable: <code>is_steer_admitted(draft_id)</code> answers <code>draft_sent</code>. Matches, and survives a restart.</td><td>Unchanged.</td></tr>
+<tr><td>"Another seat took this draft"</td><td>Two signals: a live holder with the same ID, and <code>claimed_draft_revision</code>, which names the <em>loser's copy</em>. The marker outlives a send, so an unedited returning seat clears silently unless the server restarted.</td><td>One ID signal. <code>claimed_draft_id</code> is cleared by the send, so the receipt always answers.</td></tr>
+<tr><td>"My composer text is what the Machine has"</td><td><code>confirmedDraftRevision: String?</code>, also copied onto held submissions and into the draft file.</td><td><code>isDraftConfirmed: Bool</code> on the composer and the file only.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: an ID names both sides of a transfer</h2>
+
+<p>The outgoing revision identified one seat's copy. The draft ID is shared by the seat that lost the draft and the seat that took it. The plan covers this with a guard: skip when this seat is the Machine's current holder of that ID. That guard stops working once the claimer has emptied the Machine's draft but still has the text locally.</p>
+
+<p>Real case. On iPhone, tap <strong>Continue here</strong>, then send while the Machine is still waking. The message is held, the composer empties, and the Machine's draft clears. The marker stays, because nothing was sent. If the wake is abandoned or the app relaunches, the text returns to the composer under the same ID. The plan as written carried the confirmation flag through the held message, so the iPhone would match its own claim marker and clear the text it just claimed.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><code>HEAD</code>: a held message remembers its confirmation and hands it back.</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="872-882"></lf-file>
+</div>
+<div slot="after">
+<p>Proposed: delete <code>Submission.confirmedRevision</code> with no boolean replacement. A held send already saved <code>""</code>, so the Machine does not hold that text and "confirmed" is false. Relinquishing an unconfirmed draft keeps the text under a new ID.</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="224-229"></lf-file>
+<p>The marker rule can then fire for the claimer without loss. The plan records the invariant: confirmed becomes true only from a save reply or a claim reply.</p>
+</div>
+</lf-component>
+
+<p>The store side of the plan is sound. This is the function that gains the marker clear:</p>
+<lf-file path="rust/loopflow/src/server/continuity.rs" lines="133-151"></lf-file>
+
+<h2>Changes applied to the plan</h2>
+
+<ol>
+<li><strong>Held submissions carry no confirmation</strong> (this work). Noun deleted, demo line and two tests added: claimer keeps its text after claim, held send, then (a) the wake is abandoned and a continuity frame arrives before the re-save, (b) relaunch from the draft file.</li>
+<li><strong>No legacy <code>confirmedRevision</code> decode</strong> (this work). The decoder ignores unknown keys, so a PR #2303 file reads as unconfirmed with no warning. Cost: once per saved draft on upgrade, a draft that was claimed or sent elsewhere keeps its text under a new ID instead of clearing. The <code>LegacyCodingKeys</code> fallback and its test are gone from the plan.</li>
+</ol>
+
+<h2>Findings left open</h2>
+
+<lf-component name="decision" id="f1" title="Does the claim marker earn its place at all?" recommendation="Drop">
+<p><em>Separate outcome, small. Challenges recorded direction.</em> Without <code>claimed_draft_id</code>, one rule remains: another seat holding your ID takes the draft, and the receipt covers sent drafts. Every case would then behave the same with and without a restart.</p>
+<p>What you would see: claim on iPhone, delete the text there, reopen Desktop. The old text is back in Desktop's composer and iPhone shows it as a draft to continue. With the marker, Desktop clears quietly, but only until a server restart or 24 idle hours. So this one case still differs across a restart after this Task.</p>
+<p>PR #2303 chose the marker to prevent that return. The plan keeps it.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Name the claiming seat on the wire" recommendation="Drop">
+<p><em>Separate outcome. Alternative to change 1.</em> <code>claimed_draft: {id, holder_id}</code> would make the rule "taken by someone else". It costs more wire to fix a case that the unconfirmed rule already makes lossless. Worth revisiting only if a new path needs a confirmed draft that the Machine does not hold.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+<li>iPhone claims and sends <code>D1</code>, then types a new draft before Desktop returns. Desktop keeps the sent text with no notice until the new draft clears. Same as the post-restart behavior today. Sending it from Desktop reuses key <code>D1</code>.</li>
+<li><code>SessionDraft.revision</code> keeps one reader, <code>expected_draft_revision</code> on a reading handoff. It stays.</li>
+<li>The protocol revision bump 46 → 47 is the only compatibility cost. It is reversible by another bump.</li>
+</ul>

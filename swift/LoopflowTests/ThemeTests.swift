@@ -3,6 +3,7 @@
 import AppKit
 import Foundation
 import LoopflowMobile
+import SwiftUI
 import Testing
 import ViewInspector
 #if canImport(GhosttyKit)
@@ -558,7 +559,7 @@ struct ThemeTests {
         #expect(store.diagnostics.isEmpty)
     }
 
-    @Test func nativeTextSelectionUsesTheAuthoredFillAndInk() throws {
+    @Test func selectionChangePaintsAnyTextView() throws {
         let file = try imported("""
         background=FFFFFF
         foreground=171615
@@ -566,9 +567,35 @@ struct ThemeTests {
         loopflow-text-selection-ink=#FFF0D0
         """)
         let view = NSTextView()
-        view.applyPalette(file.theme.palette)
-        #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(ThemeRGB(0x123456).color))
-        #expect(view.selectedTextAttributes[.foregroundColor] as? NSColor == NSColor(ThemeRGB(0xFFF0D0).color))
+        view.string = "Select me"
+        view.selectedTextAttributes = [.backgroundColor: NSColor.black]
+        withExtendedLifetime(TextSelectionPainter { file.theme.palette }) {
+            view.setSelectedRange(NSRange(location: 0, length: 6))
+            #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == ThemeRGB(0x123456).nsColor)
+            #expect(view.selectedTextAttributes[.foregroundColor] as? NSColor == ThemeRGB(0xFFF0D0).nsColor)
+        }
+
+        view.selectedTextAttributes = [.backgroundColor: NSColor.black]
+        view.selectAll(nil)
+        #expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == .black)
+    }
+
+    @Test func swiftUITextFieldSelectionUsesTheTheme() throws {
+        _ = NSApplication.shared
+        let palette = ThemeDefinition.dark.palette
+        let painter = TextSelectionPainter { palette }
+        defer { withExtendedLifetime(painter) {} }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 60),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: InputField("Search", text: .constant("Loopflow")))
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        let field = try #require(host.firstDescendant(ofType: NSTextField.self))
+        window.makeFirstResponder(field)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == palette.definition.textSelectionFill.nsColor)
+        #expect(editor.selectedTextAttributes[.foregroundColor] as? NSColor == palette.definition.textSelectionInk.nsColor)
     }
 
     @Test func unreadableTextSelectionBlocksApply() {

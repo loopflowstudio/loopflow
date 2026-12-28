@@ -699,7 +699,7 @@ struct WorkOutlinerRegressionTests {
     }
 }
 
-private extension NSView {
+extension NSView {
     func firstDescendant<T: NSView>(ofType type: T.Type, where predicate: (T) -> Bool = { _ in true }) -> T? {
         if let match = self as? T, predicate(match) { return match }
         for child in subviews {
@@ -708,7 +708,7 @@ private extension NSView {
         return nil
     }
 
-    func countDescendants<T: NSView>(ofType type: T.Type) -> Int {
+    fileprivate func countDescendants<T: NSView>(ofType type: T.Type) -> Int {
         var total = self is T ? 1 : 0
         for child in subviews { total += child.countDescendants(ofType: type) }
         return total

@@ -184,7 +184,8 @@ final class TerminalSearchBar: NSView, NSSearchFieldDelegate {
 
     private func applyEditorPalette() {
         guard let editor = field.currentEditor() as? NSTextView else { return }
-        editor.applyPalette(palette)
+        editor.textColor = NSColor(palette.text)
+        editor.insertionPointColor = NSColor(palette.keyboardFocus)
         editor.backgroundColor = NSColor(palette.surface)
     }
 

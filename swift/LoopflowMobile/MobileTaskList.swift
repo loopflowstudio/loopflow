@@ -149,8 +149,11 @@ public struct MobileWorkTree: Equatable, Sendable {
     public let scopes: WorkScopes
     public let rows: [WorkId: MobileTaskRow]
     public let repositories: [WorkId]
-    public let machineLabels: [String: String]
-    public let liveMachines: Set<String>
+    public let machines: [String: MachineReport]
+    public var machineLabels: [String: String] { machines.mapValues(\.label) }
+    public var liveMachines: Set<String> {
+        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
+    }
     private let summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState, restored: Bool = false) {
@@ -167,31 +170,23 @@ public struct MobileWorkTree: Equatable, Sendable {
         self.repositories = repositories
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
-        var labels: [String: String] = [:]
-        var live: Set<String> = []
+        var reports: [String: MachineReport] = [:]
         for machine in fleet.machines {
-            labels[machine.machine] = machine.label
-            let state: MachineState
-            let cachedAt: UnixSeconds?
-            switch machine.reading {
-            case .live(let value):
-                state = value
-                if !restored { live.insert(machine.machine) }
-                cachedAt = restored ? value.observedAt : nil
-            case .cached(let at, let value):
-                state = value
-                cachedAt = at
-            case .unreachable(_, let reason):
-                unread[machine.machine] = reason
-                continue
+            var report = MachineReport(machine, holding: nil)
+            if restored, report.stateReach.isLive, let state = report.state {
+                report.stateReach = .cached(at: state.observedAt)
             }
+            reports[machine.machine] = report
+            if case .unreachable(_, let reason) = report.stateReach {
+                unread[machine.machine] = reason
+            }
+            guard let state = report.state else { continue }
+            let cachedAt = report.stateReach.cachedAt(observedAt: state.observedAt)
             for execution in state.works {
                 placements[execution.workId, default: []].append(.init(machine: machine.machine, execution: execution, cachedAt: cachedAt))
             }
         }
-
-        machineLabels = labels
-        liveMachines = live
+        machines = reports
 
         var rows: [WorkId: MobileTaskRow] = [:]
         for repository in repositories {

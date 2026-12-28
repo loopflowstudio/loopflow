@@ -32,7 +32,6 @@ extension MobileReadyTests {
             )
             let notices = NoticeCenter()
             let cache = SessionTranscriptCache(machineID: machine, caches: fixture.root, support: fixture.root)
-            let changes = PendingChanges(send: { _, _ in nil })
             var results: [CheckpointReplyResult] = []
             var writes = 0
             let feed = MobileReadyFeed(cache: cache, notices: notices, changes: changes, submit: {

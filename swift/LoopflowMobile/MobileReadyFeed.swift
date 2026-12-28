@@ -9,10 +9,12 @@ public final class MobileReadyFeed {
     public let refusals = LaunchRefusals()
     private var latest: [String: MachineReport] = [:]
     private var readingLink: Int?
-    private var current: Bool { changes.isCurrent(readingLink) }
+    private var current: [String: MachineReport]? {
+        changes.isCurrent(readingLink) ? latest : nil
+    }
 
     public var reports: [String: MachineReport] {
-        current ? latest : latest.mapValues(\.cached)
+        current ?? latest.mapValues(\.cached)
     }
 
     public private(set) var loaded = false
@@ -93,7 +95,7 @@ public final class MobileReadyFeed {
             }
             restored = true
             warning = nil
-            if current { checkPending() }
+            if current != nil { checkPending() }
         } catch {
             warning = "Couldn’t read saved checkpoint replies. Retry before answering."
         }
@@ -250,20 +252,21 @@ public final class MobileReadyFeed {
 
     func apply(_ rows: [MachineReading<MachineState>]) {
         guard !invalidated else { return }
-        let first = !current
-        let previous = latest
-        latest = MachineReport.merge(rows, holding: previous)
+        let previous = current
+        latest = MachineReport.merge(rows, holding: latest)
         readingLink = changes.linkGeneration
         loaded = true
         failure = nil
         for entry in entries where entry.reply.isPending {
             let reply = entry.reply
-            let target = reply.target
-            let before = previous[target.machine]
-            let after = latest[target.machine]
-            let departed = Self.contains(target, in: before) && !Self.contains(target, in: after)
-            let returned = before?.stateReach.isLive != true && after?.stateReach.isLive == true
-            guard first || departed || returned else { continue }
+            if let previous {
+                let target = reply.target
+                let before = previous[target.machine]
+                let after = latest[target.machine]
+                let departed = Self.contains(target, in: before) && !Self.contains(target, in: after)
+                let returned = before?.stateReach.isLive != true && after?.stateReach.isLive == true
+                guard departed || returned else { continue }
+            }
             reply.lostConfirmation()
             // A read started before departure can still return waiting.
             if reply.isChecking { entry.recheck = true }
@@ -272,7 +275,7 @@ public final class MobileReadyFeed {
     }
 
     public func canReply(to target: WaitingStop) -> Bool {
-        guard restored, !invalidated, Self.contains(target, in: reports[target.machine]) else { return false }
+        guard restored, Self.contains(target, in: current?[target.machine]) else { return false }
         guard let reply = receipt(for: target) else { return true }
         return reply.canSubmit && reply.target.checkpoint == target.checkpoint
     }
@@ -282,7 +285,7 @@ public final class MobileReadyFeed {
     }
 
     public func readyTarget(for work: WorkId) -> WaitingStop? {
-        let reports = self.reports
+        guard let reports = current else { return nil }
         for machine in reports.keys.sorted() {
             if let target = Self.targets(for: work, on: machine, in: reports[machine]).first { return target }
         }

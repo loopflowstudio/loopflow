@@ -64,8 +64,7 @@ struct MobileReadyTests {
     }
 
     @Test func reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() throws {
-        let changes = PendingChanges(send: { _, _ in nil })
-        let feed = phone(changes: changes)
+        let feed = phone()
         let target = try open(feed)
         let state = try #require(feed.reports[target.machine]?.state)
         #expect(feed.canReply(to: target))
@@ -90,9 +89,9 @@ struct MobileReadyTests {
     private let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private var cache: SessionTranscriptCache { SessionTranscriptCache(machineID: "paired", caches: root, support: root) }
     private let notices = NoticeCenter()
+    let changes = PendingChanges(send: { _, _ in nil })
 
-    private func phone(changes: PendingChanges = PendingChanges(send: { _, _ in nil }),
-                       submit: @escaping CheckpointReply.Submit = { _, _, _ in
+    private func phone(submit: @escaping CheckpointReply.Submit = { _, _, _ in
                            Issue.record("Unexpected run.answer")
                            throw CancellationError()
                        },
@@ -205,8 +204,7 @@ struct MobileReadyTests {
         defer { try? FileManager.default.removeItem(at: root) }
         var sends: [String] = []
         var reads = 0
-        let changes = PendingChanges(send: { _, _ in nil })
-        let feed = phone(changes: changes, submit: { value, _, _ in
+        let feed = phone(submit: { value, _, _ in
             sends.append(value)
             if sends.count == 2 { throw URLError(.networkConnectionLost) }
             throw ServerError(code: "invalid", message: "Choice refused", data: .null)
@@ -242,8 +240,7 @@ struct MobileReadyTests {
     @Test func reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (gate, release) = AsyncStream<Void>.makeStream()
-        let changes = PendingChanges(send: { _, _ in nil })
-        let feed = phone(changes: changes, submit: { _, _, _ in
+        let feed = phone(submit: { _, _, _ in
             for await _ in gate {}
             throw CancellationError()
         }, read: { target in .answered(answer: try winner(target)) })
@@ -252,7 +249,7 @@ struct MobileReadyTests {
         try await eventually { feed.receipts.first?.state == .sending("land") }
         changes.linkLost()
         changes.linkReturned()
-        feed.apply([])
+        feed.apply([try live()])
         let receipt = try #require(feed.receipts.first)
         try await eventually { !receipt.isPending }
         feed.dismiss(receipt)
@@ -349,7 +346,7 @@ struct MobileReadyTests {
         try await eventually { sends == 1 }
         let foreign = SessionTranscriptCache(machineID: "../other", caches: root, support: root)
         try FileManager.default.copyItem(at: cache.draftDirectory, to: foreign.draftDirectory)
-        let other = MobileReadyFeed(cache: foreign, notices: notices, changes: PendingChanges(send: { _, _ in nil }),
+        let other = MobileReadyFeed(cache: foreign, notices: notices, changes: changes,
                                     submit: { _, _, _ in throw CancellationError() }, read: { _ in .waiting })
         #expect(other.receipts.isEmpty && other.warning != nil)
         feed.invalidate()

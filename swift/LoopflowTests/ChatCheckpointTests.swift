@@ -39,6 +39,20 @@ struct ChatCheckpointTests {
         #expect(other.current == nil)
     }
 
+    @Test func heldCheckoutRefusalRestoresChoicesWithoutPostingANotice() async throws {
+        let target = WaitingStop(machine: "mini", work: WorkId("task_fixture"), checkpoint: try stop())
+        let reply = CheckpointReply(target: target)
+        let notices = NoticeCenter()
+        let refusals = LaunchRefusals()
+        let error = missingCheckout()
+        let refuse: CheckpointReply.Submit = { _, _, _ in throw error }
+        await reply.submit("choice-0", connected: false, notices: notices, inline: refusals, reply: refuse)
+        await reply.sendHeldAnswer(inline: refusals, reply: refuse)
+        #expect(reply.canSubmit && reply.state == .ready)
+        #expect(notices.current == nil)
+        #expect(refusals.active(for: target.work, in: [:]) == error.checkoutRefusal)
+    }
+
     @Test func cancellingAnOfflineAnswerLeavesItUnsent() async throws {
         let checkpoint = try stop()
         let reply = CheckpointReply(target: .init(machine: "Mini", work: WorkId("task_fixture"), checkpoint: checkpoint))

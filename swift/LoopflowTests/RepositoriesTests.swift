@@ -336,6 +336,25 @@ extension RepositoriesTests {
         #expect(await transport.continuedRuns.count == 1)
     }
 
+    @MainActor @Test func resumeKeepsCheckoutRefusalWithTheTaskUntilRetry() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, stoppedRun: .failed)
+        let transport = try WorkFixtureTransport()
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot, localMachineId: "other")
+        let store = RepositoriesStore(work: work)
+        let id = WorkId("failed")
+        let report = try #require(work.projection.stoppedExecution(for: id))
+        let error = missingCheckout(on: report.machine)
+        await transport.failNextContinue(error)
+        await store.resume(report)
+        #expect(store.notices.current == nil && store.continuing.isEmpty)
+        #expect(work.refusals.active(for: id, in: work.machines) == error.checkoutRefusal)
+        #expect(await transport.continuedRuns.count == 1)
+        await store.resume(report)
+        #expect(work.refusals.active(for: id, in: work.machines) == nil)
+    }
+
     @MainActor @Test func repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() async throws {
         let transport = try WorkFixtureTransport()
         let snapshot = await transport.snapshot()

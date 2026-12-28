@@ -22,6 +22,7 @@ final class TaskFeed {
     let notices = NoticeCenter()
     let sessionChats: SessionChats
     let ready: MobileReadyFeed
+    var refusals: LaunchRefusals { ready.refusals }
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
@@ -132,7 +133,7 @@ final class TaskFeed {
     }
 
     func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
+        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: refusals) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }

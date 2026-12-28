@@ -33,6 +33,7 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var observationGeneration = 0
+    let refusals = LaunchRefusals()
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
     @ObservationIgnored var openRepositoriesWindow: (() -> Void)?
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
@@ -329,7 +330,7 @@ final class WorkStore {
             }
             checkpointReplies[stop.work, default: []].append(reply)
         }
-        await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: transport.reply)
+        await reply.submit(value, connected: isLive(stop.machine), notices: notices, inline: refusals, reply: transport.reply)
     }
 
     func readCheckpoint(_ reply: CheckpointReply, notices: NoticeCenter) async {
@@ -706,7 +707,7 @@ final class WorkStore {
             guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {
                 guard isLive(reply.target.machine) else { return }
-                await reply.sendHeldAnswer(reply: transport.reply)
+                await reply.sendHeldAnswer(inline: refusals, reply: transport.reply)
             }
         }
     }

@@ -163,6 +163,25 @@ struct MobileReadyTests {
         #expect(restored.receipts.isEmpty)
     }
 
+    @Test func checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let error = missingCheckout()
+        var attempts = 0
+        let feed = phone(submit: { _, target, _ in
+            attempts += 1
+            if attempts == 1 { throw error }
+            return .accepted(answer: try winner(target))
+        })
+        let target = try open(feed)
+        await feed.answer("hold", at: target)
+        #expect(attempts == 1 && feed.canReply(to: target))
+        #expect(notices.current == nil && feed.receipts.isEmpty && phone().receipts.isEmpty)
+        #expect(feed.refusals.active(for: target.work, in: feed.reports) == error.checkoutRefusal)
+        await feed.answer("hold", at: target)
+        #expect(attempts == 2)
+        #expect(feed.refusals.active(for: target.work, in: [:]) == nil)
+    }
+
     @Test func liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         var sends: [String] = []

@@ -1,0 +1,10 @@
+at: 65c016338815638ef9dd417adafdf86567b1886f
+first:
+  - path: docs/surfaces.md
+    why: the behavior in words
+  - path: swift/LoopflowiOS/MobileReviewView.swift
+    why: owner rule and hold
+  - path: swift/LoopflowiOSTests/SessionChatTests.swift
+    why: rule sequence and reader test
+  - path: swift/LoopflowiOSTests/TaskFeedTests.swift
+  - path: swift/LoopflowiOSTests/SimulatorCapture.swift

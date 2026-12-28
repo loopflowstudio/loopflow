@@ -1076,4 +1076,42 @@ mod tests {
             saved
         );
     }
+
+    #[test]
+    fn task_parent_sql_returns_only_task_parents() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/saved/repository");
+        let wave = Wave::new(WaveId::new(), "delivery".into(), "/saved/repository".into());
+        crate::test_fixture::wave(&store, &wave);
+        let task = TaskId::new();
+        store
+            .create_task(&NewTask {
+                parent_task_id: None,
+                repository_id: repo.clone(),
+                id: task.clone(),
+                project_id: None,
+                title: "Parent task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let conn = store.conn.lock().unwrap();
+        let read_parent = |parent_id: &str| -> Option<String> {
+            conn.query_row(
+                &format!("SELECT ({})", super::task_parent_sql("?1")),
+                [parent_id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            read_parent(loopflow_model::id::WorkId::PERSONAL_ROOT_ID),
+            None
+        );
+        assert_eq!(read_parent(repo.as_str()), None);
+        assert_eq!(read_parent(wave.id().as_str()), None);
+        assert_eq!(read_parent("missing-parent-id"), None);
+        assert_eq!(read_parent(task.as_str()).as_deref(), Some(task.as_str()));
+    }
 }

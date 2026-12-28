@@ -127,9 +127,10 @@ struct MobileRemoteTaskWorkspaceTests {
             // The repository has Work once it has filed something.
             _ = try await world.createTask("Existing work")
             _ = try await world.laptop.run(["set", "--global", "default_agent", "claude"], cwd: world.repo)
-            let observation = client.observeTasks()
+            let joined = AsyncThrowingStream<Reading<MobileWorkTree>, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let observation = client.observeTasks { result in joined.continuation.yield(with: result) }
             defer { observation.close() }
-            var readings = observation.readings.makeAsyncIterator()
+            var readings = joined.stream.makeAsyncIterator()
             let reading = try await readings.next()
             let destinations = try #require(reading?.value?.destinations(on: client.machineID, liveMachines: []))
             let repository = try #require(destinations.repositories.first)

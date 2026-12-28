@@ -57,7 +57,6 @@ final class TaskFeed {
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
     @ObservationIgnored private var observation: RemoteTaskObservation?
-    @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     private enum Lifetime { case active, replaced, forgetting, forgotten }
     @ObservationIgnored private var lifetime = Lifetime.active
@@ -178,23 +177,19 @@ final class TaskFeed {
             tasks = .loading
             receivedAt = nil
         }
-        let observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks()
-        }
-        self.observation = observation
-        submissions.reconcile()
-        reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
-            do {
-                for try await update in observation.readings {
-                    guard let self, current == self.generation else { return }
+        observation = InteractionTrace.$current.withValue(waiting) {
+            client.observeTasks { [weak self] result in
+                guard let self, current == self.generation else { return }
+                switch result {
+                case .success(let update):
                     self.pendingChanges.read("tasks", update)
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
                         self.failed(reason)
-                        continue
+                        return
                     }
-                    guard self.tasks.yields(to: update) else { continue }
+                    guard self.tasks.yields(to: update) else { return }
                     self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
@@ -203,15 +198,14 @@ final class TaskFeed {
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
+                case .failure(let error):
+                    self.waiting?.finish(.failed)
+                    self.stop()
+                    self.failed(machineConnectionMessage(error))
                 }
-                throw RegistryQueryError("Work updates ended.")
-            } catch {
-                guard let self, current == self.generation else { return }
-                self.waiting?.finish(.failed)
-                self.stop()
-                self.failed(machineConnectionMessage(error))
             }
-        } }
+        }
+        submissions.reconcile()
     }
 
     func project() { (requested ?? waiting)?.work.project() }
@@ -238,8 +232,6 @@ final class TaskFeed {
         waiting?.finish(.cancelled)
         waiting = nil
         generation += 1
-        reader?.cancel()
-        reader = nil
         observation?.close()
         observation = nil
         readingLink = nil

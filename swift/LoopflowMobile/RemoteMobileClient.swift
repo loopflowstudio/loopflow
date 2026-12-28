@@ -88,8 +88,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Tasks in the fleet’s visible repositories, kept current.
-    public func observeTasks() -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings, observe: observe)
+    public func observeTasks(
+        deliver: @escaping @MainActor (Result<Reading<MobileWorkTree>, any Error>) -> Void
+    ) -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones

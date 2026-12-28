@@ -80,40 +80,51 @@ Edit both under **Selection → Row selection tint** and **Row selection opacity
 ### Text selection
 
 Edit **Selection → Text selection fill** and **Selected text** in the theme
-editor or in `~/.lf/themes/<name>`. This blue selection reaches 1.50:1 on
-white in Loopflow Light.
+editor or in `~/.lf/themes/<name>`. `loopflow-text-selection-fill` sets the
+exact selection color on Desktop’s stage; each surface derives a translucent
+paint from it. In Loopflow Light, this blue fill derives `#002850` at 20%
+opacity: it paints `#ccd4dc` (1.50:1) on white and deepens an added diff word
+from `#a5ddae` to `#84b99b` (1.45:1).
 
 ```text
 loopflow-text-selection-fill = #ccd4dc
 loopflow-text-selection-ink = #171615
 ```
 
-- **Desktop** paints the solid fill and ink. Reselect text after changing
-  themes or editing a draft. Inactive windows use macOS gray. Because the fill
-  is opaque, a selection can still blend into diff word highlights or tinted
-  callout backgrounds. Terminal cells use `selection-background` and
-  `selection-foreground`.
-- **Loopflow Mobile** uses the Machine theme’s fill. UIKit shares one tint
-  across the caret, handles and highlight. The highlight uses 20% opacity
-  in light appearance and 35% in dark. For example, `#002850` at 20% over
-  white gives `#ccd4dc`. Mobile clips each tint channel to the 0–255 range.
-  Selected text keeps its original ink.
+- **Desktop** derives the lowest-opacity paint that reproduces the fill on the
+  stage and pairs it with `loopflow-text-selection-ink`. Diff line tints, note
+  lines, cursor rows, and changed words show through the selection in
+  **Changes**; inline code wells and find highlights in Markdown and Chat tool
+  output still flatten under a selection. Reselect text after changing themes
+  or editing a draft. Inactive windows use macOS gray. Terminal cells use
+  `selection-background` and `selection-foreground`.
+- **Loopflow Mobile** uses the Machine theme’s fill, deriving a UIKit tint for
+  each input field’s own ground so the highlight matches the fill there until a
+  channel clips to 0–255. UIKit shares that tint across the caret, handles, and
+  highlight, blending the highlight at 20% opacity in light appearance and 35%
+  in dark. For example, `#002850` at 20% over white gives `#ccd4dc`. Selected
+  text keeps its original ink.
 - **Review pages** follow the document’s Loopflow Light or Dark appearance.
-  The catalogue generator blends selection ink over `loopflow-surface` to
-  match the fill while preserving code, diff and note backgrounds. Browsers
-  and Desktop honor [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
+  The catalogue generator derives the same lowest-opacity paint over
+  `loopflow-surface`, matching the fill on `surface` while preserving code,
+  diff, note, and callout backgrounds. Browsers and Desktop honor
+  [repository overrides](../../../docs/orchestration.md#build-and-customize-review-pages).
   On Mobile, WebKit ignores `::selection` and blends at 20% in both appearances.
-  Loopflow Dark needs extended sRGB to reach its fill at that opacity.
 
-The fill needs 1.25:1 contrast against the desk, stage, unfocused stage,
-surface, code well and request tint. The editor names each background that
-fails and disables **Apply**. Selected text needs 4.5:1 contrast on the fill
-(7:1 in the bundled Contrast themes). Page selections need 1.2:1 against each
-background.
+Desktop checks the composited translucent selection for ≥ 1.25:1 contrast
+against six plain grounds (desk, stage, unfocused stage, surface, code well,
+and request tint) and ≥ 1.2:1 against diff grounds (added and removed words,
+plus added/removed lines, note lines, and cursor rows over focused and
+unfocused stage). Selected text needs ≥ 4.5:1 contrast on every composited
+plain and diff ground (7:1 in the bundled Contrast themes). Mobile checks its
+rendered highlight for ≥ 1.25:1 on input field grounds (background, surface,
+and code wells on the stage and background). Page selections need ≥ 4.5:1 text
+contrast and ≥ 1.2:1 against each page background. The editor names each
+failing ground and disables **Apply**.
 
 Omit `loopflow-text-selection-fill` to derive the fill after applying your
 other colors. Omit `loopflow-text-selection-ink` to adapt the text color to
-the resulting fill, including one you set explicitly.
+the resulting composited selections, including a fill you set explicitly.
 
 ### Retired and renamed keys
 

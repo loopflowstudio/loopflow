@@ -1,0 +1,54 @@
+<h1>Ship review: Split <code>TerminalHyperlink.defaultApp</code> into <code>.web</code> and <code>.mail</code></h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2337">#2337</a> (commit <code>4e5a0a77be</code>, Task <code>9e6e36</code>) splits <code>TerminalHyperlink.defaultApp(URL)</code> into <code>.web(URL)</code> and <code>.mail(URL)</code> so callers consume the parser's classification directly instead of re-deriving it from host or scheme checks.</p>
+
+<h2>What changes for the person</h2>
+<p>No visible behavior, UI layout, styling, or notice copy changes on Loopflow Desktop or Loopflow Mobile. Web and <code>mailto:</code> links open the same way as before on Mac and show the same confirmation Notice on iPhone. Because this is a model and link-routing refactor with no view or styling changes, no rendered UI screenshots apply.</p>
+<p>A full-repository search confirms zero remaining <code>.defaultApp</code> enum references (only SwiftUI's <code>.defaultAppStorage</code>). Verify locally with:</p>
+<pre><code>scripts/test_desktop.sh --filter "TerminalHyperlinkTests|SessionLinksTests|SessionChatViewTests|WorkReviewTests" &amp;&amp; uv run python scripts/check_swift_multiplatform_boundaries.py</code></pre>
+
+<h2>How it works</h2>
+<p><code>TerminalHyperlink</code> is an in-memory Swift enum; no SQLite table, wire DTO, or serialized format stores its cases. The parser in <code>urlLink(_:)</code> already separated <code>http</code>/<code>https</code> validation from <code>mailto</code> validation before collapsing both into <code>.defaultApp(URL)</code>. Keeping them separate removes the host heuristic in <code>webURL</code> and the scheme check in <code>MobileLinks</code>.</p>
+
+<lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift">
+  <lf-note line="32">Replaces <code>case defaultApp(URL)</code> with explicit <code>.web(URL)</code> and <code>.mail(URL)</code> cases.</lf-note>
+  <lf-note line="169">Existing validation stays intact: web links require a non-empty host with no credentials; mail links require no host and a non-empty recipient path.</lf-note>
+  <lf-note line="185">Pure case projection matching <code>refusal</code> right below it; deletes the old <code>url.host</code> workaround and doc comment.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMobile/SessionLinks.swift">
+  <lf-note line="60">Mail links read their recipient directly in the <code>.mail</code> arm instead of re-checking <code>parts.scheme</code>.</lf-note>
+  <lf-note line="70">Shared Notice helper keeps the <code>"Open link"</code> confirmation identical for both cases.</lf-note>
+  <lf-note line="76">Renamed from <code>destination(_:)</code>; keeps ASCII punycode (<code>encodedHost</code>), port, and non-root path formatting for web URLs.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+  <lf-note line="355">Desktop is the one consumer that routes both kinds identically through <code>NSWorkspace.shared.open</code>.</lf-note>
+</lf-diff>
+
+<p>Six existing readers keep using <code>.webURL</code> unchanged: <code>ChatToolPresentation</code>, <code>LandedDetail</code>, <code>WorkDetailView</code>, <code>TaskWorkspaceView</code>, <code>MobileLinks.openPullRequest</code>, and <code>TerminalHyperlink.init(pullRequest:beside:)</code>. Five test files update expectations from <code>.defaultApp</code> to <code>.web</code>/<code>.mail</code>, and <code>SessionLinksTests</code> adds two invalid <code>mailto:</code> refusal cases (<code>mailto:?subject=Review</code> and <code>mailto://example.com/team</code>).</p>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Keep <code>webURL</code> vs delete it:</strong> Kept as a two-line projection so the six expression-oriented callers avoid switching to <code>if case .web</code> bindings.</li>
+  <li><strong><code>URLComponents.path</code> vs <code>url.path(percentEncoded: false)</code>:</strong> Kept <code>URLComponents.path</code> because the package targets iOS 18 where no local test runs; it matches the already-shipped behavior.</li>
+  <li><strong>Plain <code>URL</code> payload vs validated newtype:</strong> Kept <code>URL</code> directly on <code>.web(URL)</code> and <code>.mail(URL)</code>; <code>webDestination</code> retains its <code>absoluteString</code> fallback for directly constructed values in tests.</li>
+  <li><strong>Security &amp; contracts:</strong> No changes to URL validation rules, trust boundaries, punycode display, iPhone leave confirmation, wire formats, or storage. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Keep TerminalHyperlink.webURL as a case projection" recommendation="Drop">
+    <p>Recorded assumption in <code>.lf/scratch/questions.md</code>: <code>webURL</code> stays as a two-line <code>.web</code> projection mirroring <code>refusal</code> so six callers stay single-line optional bindings. <strong>Drop</strong> keeps <code>webURL</code> as shipped; <strong>File Task</strong> removes <code>webURL</code> and switches those callers to pattern matching.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. iPhone Notice shows only the recipient on mailto links" recommendation="Drop">
+    <p>Deferred note from concept review: a link like <code>mailto:team@example.com?cc=…&amp;body=…</code> displays <code>team@example.com</code> in the iPhone <code>"Open link"</code> Notice and hides query parameters. This is existing behavior pinned by <code>SessionLinksTests.confirmationNamesTheDestinationAndKeepsTheFullURL</code>, and the mail app opens a draft before anything sends. After the split, showing extra parameters is a one-line change in the <code>.mail</code> arm if wanted. <strong>Drop</strong> keeps recipient-only display; <strong>File Task</strong> surfaces additional <code>mailto:</code> parameters in the Notice.</p>
+  </lf-component>
+
+  <p><strong>Dropped without a card:</strong></p>
+  <ul>
+    <li><strong>Drop:</strong> Validated URL payload wrapper for <code>.web(URL)</code> / <code>.mail(URL)</code> — more machinery than six readers justify; <code>webDestination</code> keeps its <code>absoluteString</code> fallback.</li>
+    <li><strong>Drop:</strong> Replacing <code>URLComponents.path</code> with <code>url.path(percentEncoded: false)</code> — untested on iOS 18 with no behavior change over shipped <code>URLComponents.path</code>.</li>
+  </ul>
+</section>

@@ -46,9 +46,9 @@ pub struct SessionContinuity {
     pub draft: Option<SessionDraft>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub handoff: Option<SessionReadingHandoff>,
-    /// The outgoing draft revision from the most recent ownership transfer.
+    /// The most recently transferred draft ID, cleared when that draft is sent.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub claimed_draft_revision: Option<String>,
+    pub claimed_draft_id: Option<String>,
 }
 
 /// The private text accepted by a save and returned only by a claim.

@@ -31,7 +31,8 @@ struct SessionContinuityControllerTests {
 
         let phoneAttachment = ChatAttachment.paste("iPhone-only notes")
         phone.model.composerDraft.attachments.append(phoneAttachment)
-        await phone.model.submit { body, _, _ in
+        await phone.model.submit { body, request, _ in
+            try machine.send(request)
             #expect(body == phoneAttachment.wire + "\n\nCheck this 🧑‍🚀")
             return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
         }
@@ -155,8 +156,10 @@ struct SessionContinuityControllerTests {
         #expect(machine.saves == ["saved before sleep", local])
     }
 
-    @Test(arguments: [false, true])
-    func reconnectAfterClaimAndSendClearsOnlyTheConfirmedEdit(editedWhileAway: Bool) async throws {
+    enum Outcome: CaseIterable { case cleared, sent, sentThenRestarted }
+
+    @Test(arguments: Outcome.allCases, [false, true])
+    func reconnectAfterClaimClearsOnlyTheConfirmedEdit(outcome: Outcome, editedWhileAway: Bool) async throws {
         let machine = ContinuityMachine()
         let mac = machine.chat("Mac")
         let phone = machine.chat("iPhone")
@@ -175,20 +178,102 @@ struct SessionContinuityControllerTests {
         try await until { phone.controller.continuity?.draft?.holder == phone.controller.seat }
         claimGate.continuation.finish()
         try await claim.value
-        await phone.model.submit { body, _, _ in
-            #expect(body == "original")
-            return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
+        let id = try #require(mac.model.draftID)
+        #expect(phone.model.draftID == id && phone.model.isDraftConfirmed)
+        if outcome == .cleared {
+            phone.model.draft = ""
+        } else {
+            await phone.model.submit { body, request, _ in
+                #expect(body == "original" && request == id)
+                try machine.send(request)
+                return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
+            }
         }
         try await phone.controller.flushDraft()
-        #expect(machine.saves == ["original", ""])
+        if outcome == .sentThenRestarted { try machine.restart() }
 
         mac.controller.start()
         try await until { mac.controller.isAvailable }
+        try await mac.controller.flushDraft()
         #expect(mac.model.draft == (editedWhileAway ? "new edit" : ""))
-        if !editedWhileAway {
+        #expect(mac.model.draftID != id)
+        let notice = editedWhileAway ? "An earlier version of this draft was already sent." : "This draft was already sent."
+        #expect(mac.model.continuityNotice == (outcome == .cleared ? nil : notice))
+        if editedWhileAway {
             try await mac.controller.flushDraft()
-            #expect(machine.saves == ["original", ""])
+            #expect(machine.saves.last == "new edit")
         }
+    }
+
+    @Test func firstSeatBackAfterRestartKeepsTheDraftUntilClaimedBack() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        mac.model.draft = "shared"
+        let id = try #require(mac.model.draftID)
+        try await mac.controller.flushDraft()
+        mac.controller.stop()
+        try await until { phone.controller.remoteDraft?.id == id }
+        try await phone.controller.claimDraft()
+        phone.controller.stop()
+        try machine.restart()
+        phone.controller.start()
+        try await until { phone.controller.isAvailable }
+        try await phone.controller.flushDraft()
+        mac.controller.start()
+        try await until { mac.controller.remoteDraft?.id == id }
+        #expect(mac.model.draft.isEmpty && mac.model.continuityNotice == nil)
+        #expect(mac.controller.continuity?.claimedDraftId == nil)
+        try await mac.controller.claimDraft()
+        try await until { phone.model.draft.isEmpty }
+        #expect(mac.model.draft == "shared" && mac.model.draftID == id && mac.model.isDraftConfirmed)
+    }
+
+    @Test(arguments: [false, true])
+    func restoringHeldClaimKeepsTheClaimersText(relaunch: Bool) async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let url = directory.appending(path: "draft.json")
+        defer {
+            mac.controller.stop()
+            phone.controller.stop()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let file = ChatDraftFile(url: url, machineID: nil, sessionID: machine.session, model: phone.model)
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        mac.model.draft = "keep me"
+        let id = try #require(mac.model.draftID)
+        try await mac.controller.flushDraft()
+        try await until { phone.controller.remoteDraft?.id == id }
+        try await phone.controller.claimDraft()
+        phone.model.beginWaking()
+        await phone.model.submit { _, _, _ in
+            Issue.record("The send should stay held")
+            throw RegistryQueryError("offline")
+        }
+        try await phone.controller.flushDraft()
+        file.flush()
+        phone.controller.stop()
+        let restored = relaunch ? machine.chat("iPhone") : phone
+        defer { restored.controller.stop() }
+        let storage: ChatDraftFile
+        if relaunch {
+            storage = ChatDraftFile(url: url, machineID: nil, sessionID: machine.session, model: restored.model)
+        } else {
+            storage = file
+            restored.model.stopWaitingForMachine()
+            restored.controller.start()
+        }
+        #expect(storage.warning == nil && !restored.model.isDraftConfirmed)
+        try await until { restored.controller.isAvailable }
+        #expect(restored.controller.continuity?.claimedDraftId == id)
+        #expect(restored.model.draft == "keep me" && restored.model.draftID != id)
+        try await restored.controller.flushDraft()
+        #expect(machine.saves.last == "keep me")
     }
 
     @Test func claimArrivingBeforeTheSaveReplyClearsOnlyAfterConfirmation() async throws {
@@ -265,7 +350,7 @@ struct SessionContinuityControllerTests {
         } else {
             try await save.value
         }
-        #expect(mac.model.draft == "v2" && mac.model.confirmedDraftRevision == nil)
+        #expect(mac.model.draft == "v2" && !mac.model.isDraftConfirmed)
         #expect((mac.model.draftID != id) == claimed)
         if !claimed {
             try await mac.controller.flushDraft()
@@ -287,7 +372,7 @@ struct SessionContinuityControllerTests {
         try await until { mac.controller.isAvailable }
         mac.model.draft = "edited"
         let id = try #require(mac.model.draftID)
-        machine.admitted.insert(id)
+        try machine.send(id)
         let key = ChatItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
         await #expect(throws: ServerError.self) { try await mac.controller.handoffReading(at: key) }
         #expect(mac.model.draftID != id && mac.model.draft == "edited")
@@ -316,7 +401,7 @@ final class ContinuityMachine {
     private var draft = ""
     private var draftID: String?
     private var draftRevision = ""
-    private var claimedDraftRevision: String?
+    private var claimedDraftId: String?
     private var handoffSeat: ContinuitySeat?
     private(set) var handoffKey: TranscriptItemKey?
     private(set) var handoffDraft: String?
@@ -330,7 +415,7 @@ final class ContinuityMachine {
     var loseNextClaim = false
     var loseNextSave = false
     private var handedOffAt = 1001
-    var admitted = Set<String>()
+    private var admitted = Set<String>()
 
     private func checkDraft(_ id: String?, text: String?) throws {
         #expect((id != nil) == (text?.isEmpty == false))
@@ -374,10 +459,22 @@ final class ContinuityMachine {
         for stream in streams { stream.yield(.unavailable("offline")) }
     }
 
+    func send(_ id: String) throws {
+        admitted.insert(id)
+        if claimedDraftId == id { claimedDraftId = nil }
+        if draftID == id {
+            holder = nil
+            draftID = nil
+            draft = ""
+        }
+        try publish()
+    }
+
     func restart() throws {
         holder = nil
+        draftID = nil
         draft = ""
-        claimedDraftRevision = nil
+        claimedDraftId = nil
         try publish()
     }
 
@@ -405,7 +502,7 @@ final class ContinuityMachine {
             _ = try #require(holder)
             claims.append(seat)
             if holder != seat {
-                claimedDraftRevision = draftRevision
+                claimedDraftId = draftID
                 holder = seat
                 draftRevision = UUID().uuidString
             }
@@ -459,7 +556,7 @@ final class ContinuityMachine {
             handoff = NSNull()
         }
         return ["session_id": session, "draft": draft, "handoff": handoff,
-                "machine_id": owner, "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
+                "machine_id": owner, "claimed_draft_id": claimedDraftId as Any? ?? NSNull()]
     }
 
     private func frame() throws -> ServerSubscriptionUpdate {

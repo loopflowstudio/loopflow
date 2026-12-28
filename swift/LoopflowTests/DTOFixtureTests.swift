@@ -63,7 +63,7 @@ struct DTOFixtureTests {
     @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
         let held = try loadFixture("session_continuity.json")
         let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),
-                                    "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_revision": NSNull()]
+                                    "handoff": NSNull(), "machine_id": NSNull(), "claimed_draft_id": NSNull()]
         try check(SessionContinuity.self, [held, empty], name: "continuity")
 
         let envelope = RawJSON(try serverFixture("session_draft_claim_answer"))

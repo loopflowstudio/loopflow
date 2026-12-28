@@ -164,7 +164,7 @@ fn observed_locator(checkout: &Path, machine: &MachineId) -> Option<RepositoryId
 }
 
 pub(crate) fn moved_checkouts<'a>(
-    store: &SqliteStore,
+    machine: &MachineId,
     home: &Path,
     config: &serde_yaml_ng::Value,
     registrations: impl Iterator<Item = (&'a str, &'a str)>,
@@ -172,7 +172,6 @@ pub(crate) fn moved_checkouts<'a>(
 ) -> Result<HashMap<String, Vec<String>>> {
     let root = selection::discovery_root(config, home)?;
     let entries = selection::discovery_entries(&root)?;
-    let machine = store.saved_local_machine()?;
     let mut found = HashMap::<String, Vec<String>>::new();
     // The Git locator may still name an earlier ID at the same saved path.
     let mut addresses = HashMap::new();
@@ -193,7 +192,7 @@ pub(crate) fn moved_checkouts<'a>(
             continue;
         }
         let Some(&source) =
-            observed_locator(&path, &machine.id).and_then(|id| addresses.get(id.as_str()))
+            observed_locator(&path, machine).and_then(|id| addresses.get(id.as_str()))
         else {
             continue;
         };
@@ -263,6 +262,9 @@ fn checkout_refusal_in(
 ) -> crate::engine::Error {
     use crate::engine::{Error, ErrorCode};
 
+    let machine = store
+        .and_then(|store| store.saved_local_machine().ok())
+        .map(|m| m.id);
     let matches = |path: &str| {
         let store = store?;
         let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
@@ -270,7 +272,7 @@ fn checkout_refusal_in(
         let addresses = plans
             .iter()
             .map(|plan| (plan.id.as_str(), plan.path.as_str()));
-        moved_checkouts(store, home, &config, addresses, BTreeSet::new())
+        moved_checkouts(machine.as_ref()?, home, &config, addresses, BTreeSet::new())
             .ok()?
             .remove(path)
     };
@@ -310,8 +312,11 @@ fn checkout_refusal_in(
             " To clone it, run `git clone {url}` and then `{fix}` from the new checkout."
         ));
     }
-    Error::new(ErrorCode::NotFound, message)
-        .with(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
+    Error::new(ErrorCode::NotFound, message).with(serde_json::json!({
+        "reason": "checkout_missing",
+        "repository_id": id,
+        "machine_id": machine,
+    }))
 }
 
 /// Resolve a launch directory without registering, restoring or cloning anything.
@@ -822,7 +827,11 @@ mod tests {
             assert_eq!(error.code, ErrorCode::NotFound);
             assert_eq!(
                 error.data,
-                Some(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
+                Some(serde_json::json!({
+                    "reason": "checkout_missing",
+                    "repository_id": id,
+                    "machine_id": store.saved_local_machine().unwrap().id,
+                }))
             );
             error.message
         };

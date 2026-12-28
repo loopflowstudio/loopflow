@@ -519,9 +519,9 @@ Admission never clones.
 
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
 has code `not_found`, `data.reason` set to `checkout_missing`,
-`data.repository_id`, and `data.machine_id` (the refusing Machine's ID, or
-`null` when the Machine has no saved local Machine ID; older revision-49 peers
-may omit `machine_id`).
+`data.repository_id`, and `data.machine_id`. The Machine that refused the
+action sends its own ID, or `null` if it cannot read its saved identity.
+Older revision-49 peers may omit `machine_id`.
 
 ```json
 {
@@ -541,10 +541,12 @@ may omit `machine_id`).
 Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
 When the Machine finds a moved checkout under `repo_root`, the message lists
 each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
-Match `data.machine_id` to the `machine` key in `machines.state` (or read
-`machine.state` directly) for the saved path, standing, and live `found_at`
-paths, pass that Machine ID to `repositories.set` with `change.action: "relocate"`
-to reconnect, and use `work.show` for the remote URL.
+Match `data.machine_id` to the `machine` key in `machines.state` and
+`data.repository_id` to a registration on that Machine. To reconnect, send
+that Machine ID and a live `found_at` path to `repositories.set` with
+`change.action: "relocate"`. If `machine_id` is missing or null, show the
+guidance without offering Reconnect. A null target selects the gateway.
+Use `work.show` for the remote URL.
 
 After a refusal, reconnect the checkout and retry with a new `creation_id`.
 If a retry of `run.admit` already has a receipt and the checkout is unusable,

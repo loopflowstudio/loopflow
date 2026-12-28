@@ -236,7 +236,7 @@ public final class MobileTaskCreation: Identifiable {
                     guard saveDraft() else { return }
                     submissions.discard(submission.id)
                 }
-                if refusal.checkoutMissing {
+                if refusal.checkoutRefusal != nil {
                     await reloadContext()
                     guard error == nil, selectedRepository?.path != nil else { return }
                 } else if refusal.needsAgentChoice {

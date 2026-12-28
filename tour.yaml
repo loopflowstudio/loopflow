@@ -1,0 +1,17 @@
+at: a0c154ccba2f90e66f0dfcec82c44584e1c571bc
+first:
+  - path: docs/surfaces.md
+    why: Outcome as users see it
+  - path: rust/loopflow-storage/src/migrations/run_step_page_path.sql
+    why: New run_steps.page_path column
+  - path: rust/loopflow-storage/src/sqlite/runs.rs
+    why: Record and derive checkpoint page
+  - path: rust/loopflow/src/lf/commands/page.rs
+    why: lf page show records the page
+  - path: swift/Loopflow/Views/ReviewContents.swift
+    why: Review resolves page via Run's Workspace
+  - path: rust/loopflow/tests/
+    why: Page and Machine end-to-end tests
+hide:
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Generated schema note

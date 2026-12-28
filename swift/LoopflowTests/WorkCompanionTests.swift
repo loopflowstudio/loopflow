@@ -311,6 +311,47 @@ struct WorkCompanionTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func pageRecoversWithoutARetry(startsAway: Bool) async throws {
+        struct Reader: View {
+            @State var away: Bool
+            @State var page = "First read"
+
+            var body: some View {
+                VStack {
+                    Button("Disconnect") { away = true }
+                    Button("Reconnect") {
+                        page = "New read"
+                        away = false
+                    }
+                    PageReader(path: "review.html", attempt: .constant(0), away: away ? .machine("Mini") : nil, load: {
+                        if away { throw RegistryQueryError("Offline") }
+                        return page
+                    }) { _, html in Text(html) }
+                }
+            }
+        }
+        let (window, host) = Fixture.mount(Reader(away: startsAway))
+        defer { window.contentView = nil }
+        let notice = "Mini is away; showing what was last read"
+        if startsAway {
+            try await host.waitForAX("Mini is away. This page opens when it reconnects.")
+            #expect(host.axElement("Page unavailable") != nil)
+        } else {
+            try await host.waitForAX("First read")
+            try await host.pressAX("Disconnect")
+            try await host.waitForAX(notice)
+            #expect(host.axElement("First read") != nil)
+            #expect(host.axElement("Page unavailable") == nil)
+        }
+        #expect(host.axElement("Retry") != nil)
+        #expect(host.axElement("Offline") == nil)
+        try await host.pressAX("Reconnect")
+        try await host.waitForAX("New read")
+        #expect(host.axElement(notice) == nil)
+        #expect(host.axElement("Page unavailable") == nil)
+    }
+
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
         let primary = RunId(rawValue: "run_00000000000000000000000000000001")
         let earlier = RunId(rawValue: "run_00000000000000000000000000000002")

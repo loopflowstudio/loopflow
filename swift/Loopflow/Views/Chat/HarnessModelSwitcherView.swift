@@ -197,7 +197,7 @@ struct HarnessModelPicker: View {
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var keyboard
     @State private var filter = ""
-    @FocusState private var filtering: Bool
+    @FocusState private var filterFocused: Bool
     @FocusState private var listFocused: Bool
 
     private var harnesses: [HarnessDetail] { catalog.value?.harnesses ?? [] }
@@ -209,7 +209,7 @@ struct HarnessModelPicker: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             header
             if hasFilter {
-                InputField.search("Filter models", text: $filter, focus: $filtering, onSubmit: selectHighlighted)
+                InputField.search("Filter models", text: $filter, focus: $filterFocused, onSubmit: selectHighlighted)
                     .disabled(selection.confirming != nil)
                     .onKeyPress(keys: [.upArrow, .downArrow, .escape], action: key)
                     .onChange(of: filter) { selection.highlighted = rows.first?.id }
@@ -352,7 +352,7 @@ struct HarnessModelPicker: View {
     private func focusPicker() {
         guard keyboard else { return }
         let focusFilter = hasFilter && selection.confirming == nil
-        filtering = focusFilter
+        filterFocused = focusFilter
         listFocused = !focusFilter
     }
 

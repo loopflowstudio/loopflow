@@ -9,7 +9,7 @@ import ViewInspector
 struct HarnessModelSwitcherTests {
     @Test func triggerUsesTheRecordedNameBeforeAndAfterDiscovery() async throws {
         let machine = UUID().uuidString
-        let catalog = try catalog()
+        let catalog = try fixtureHarnessCatalog()
         let agent = HarnessModel(harness: "codex", model: "gpt-6", harnessLabel: "Codex", label: "Codex · gpt-6")
         let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
                                         agent: agent, modelSwitch: .restartRequired)
@@ -28,7 +28,7 @@ struct HarnessModelSwitcherTests {
     }
 
     @Test func clearingTheModelFilterHighlightsTheFirstModel() async throws {
-        let (picker, _) = try setup(.piOpus, capability: .liveModelSwitch, catalog: filterableHarnessCatalog())
+        let (picker, _) = try setup(.piOpus, capability: .liveModelSwitch, withFilter: true)
         let (window, host) = CompanionFixture.mount(picker, width: 360, height: 520)
         defer { window.contentView = nil }
         window.layoutIfNeeded()
@@ -100,7 +100,7 @@ struct HarnessModelSwitcherTests {
 
     @Test func catalogCacheKeepsMachineResultsAndRetriesTheFailedMachine() async throws {
         let cache = HarnessCatalogStore()
-        let catalog = try catalog()
+        let catalog = try fixtureHarnessCatalog()
         var loads: [Bool] = []
         await cache.load("mac") { refresh in loads.append(refresh); return catalog }
         await cache.load("mac") { refresh in loads.append(refresh); return catalog }
@@ -124,21 +124,17 @@ struct HarnessModelSwitcherTests {
     }
 
     private func setup(_ agent: HarnessModel, capability: ModelSwitchCapability?, busy: Bool = false,
-                       catalog: HarnessCatalog? = nil)
+                       withFilter: Bool = false)
         throws -> (HarnessModelPicker, Writes) {
         let writes = Writes()
         let session = TranscriptSession(interactive: true, title: "", skill: nil, endedAt: nil,
                                         agent: agent, modelSwitch: capability)
-        let catalog = try catalog ?? self.catalog()
+        let catalog = try fixtureHarnessCatalog(withFilter: withFilter)
         return (HarnessModelPicker(session: session, busy: busy, catalog: .available(catalog), loading: false,
                                    selection: HarnessModelSelection(), close: { writes.closed += 1 },
                                    retry: { writes.retries += 1 }, pick: { choice, confirmed in
                                        writes.agents.append(choice.id)
                                        writes.confirmations.append(confirmed)
                                    }), writes)
-    }
-
-    private func catalog() throws -> HarnessCatalog {
-        try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
     }
 }

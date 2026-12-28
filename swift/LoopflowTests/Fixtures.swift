@@ -13,7 +13,10 @@ extension HarnessModel {
     static let claudeSonnet = HarnessModel(harness: "claude", model: "sonnet", harnessLabel: "Claude", label: "Claude · sonnet")
 }
 
-func filterableHarnessCatalog() throws -> HarnessCatalog {
+func fixtureHarnessCatalog(withFilter: Bool = false) throws -> HarnessCatalog {
+    guard withFilter else {
+        return try JSONDecoder().decode(HarnessCatalog.self, from: loadFixtureData("harness_models.json"))
+    }
     let models = (1...17).map { ["id": "model-\($0)", "monospace": false, "is_default": false] as [String: Any] }
     let data = try JSONSerialization.data(withJSONObject: [
         "observed_at": 1, "harnesses": [["harness": "pi", "label": "Pi", "installed": true,

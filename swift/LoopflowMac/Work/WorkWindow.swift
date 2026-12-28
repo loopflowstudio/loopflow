@@ -381,24 +381,50 @@ final class WorkWindow {
     }
 
     func openFileLink(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
-                      checkout: Workspace?, reveal: (URL) -> Void) throws {
+                      checkout: Workspace?, reveal: @escaping (URL) -> Void) throws {
         let local = machine == store.localMachineId
         if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
 
+        let paths = checkout.map { checkoutCandidates(file, in: $0.path) } ?? []
+        let first = paths.first ?? file.path
         let address: ViewAddress
         do {
-            address = try store.fileAddress(in: place, machine: machine, checkout: checkout, path: file.path, line: file.line)
+            address = try store.fileAddress(in: place, machine: machine, checkout: checkout, path: first, line: file.line)
         } catch where file.path.hasPrefix("/") {
             guard local else { throw RegistryQueryError("This file is on \(store.machineName(machine)).") }
             reveal(try file.openableURL())
             return
         }
 
-        if local, let checkout, case .file(_, _, let path, _, _) = address.target,
-           let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) {
+        // A directory is a valid Finder target, but the Machine rejects it as a file read.
+        func revealFolder(_ path: String) throws -> Bool {
+            guard local, let checkout,
+                  let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) else { return false }
             reveal(folder)
-        } else {
+            return true
+        }
+        if try revealFolder(first) { return }
+        guard paths.count == 2, let checkout else {
             navigate(to: address)
+            return
+        }
+
+        let generation = navigationGeneration
+        Task {
+            do {
+                let chosen = try await presentCandidate(paths) { path in
+                    try await deck.query.workspaceFile(checkout.id, machine: machine, path: path, maxBytes: 0).state
+                }
+                guard navigationGeneration == generation, let chosen else { return }
+                if chosen == first {
+                    navigate(to: address)
+                } else if try !revealFolder(chosen) {
+                    navigate(to: try store.fileAddress(in: place, machine: machine, checkout: checkout,
+                                                       path: chosen, line: file.line))
+                }
+            } catch {
+                if navigationGeneration == generation { notices.post(Notice(error.localizedDescription)) }
+            }
         }
     }
 

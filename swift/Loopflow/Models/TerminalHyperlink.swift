@@ -5,6 +5,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
         public let path: String
         public let host: String?
         public let line: Int?
+        public internal(set) var directory: String?
     }
 
     case defaultApp(URL)
@@ -12,6 +13,12 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case file(File)
     case externalScheme(URL)
     case refused(String)
+
+    public func printed(in directory: String?) -> Self {
+        guard case .file(var file) = self, !file.path.hasPrefix("/") else { return self }
+        file.directory = directory.flatMap { Self.hasUnsafeCharacters($0) ? nil : $0 }
+        return .file(file)
+    }
 
     /// Only a fragment on the current document stays in WebKit.
     public init?(pageLink url: URL, from path: String, in document: URL) {
@@ -205,6 +212,23 @@ public enum TerminalHyperlink: Equatable, Sendable {
         guard let end = parseNumber(endText), end >= start else { return nil }
         return start
     }
+}
+
+/// A terminal may print paths relative to its prompt or to the checkout (e.g. git diff).
+public func checkoutCandidates(_ file: TerminalHyperlink.File, in checkout: String) -> [String] {
+    guard let direct = checkoutRelativePath(file.path, in: checkout) else { return [] }
+    guard let directory = file.directory, directory.hasPrefix("/"), !file.path.hasPrefix("/"),
+          let subdir = checkoutRelativePath(directory, in: checkout),
+          let nested = checkoutRelativePath(subdir + "/" + direct, in: checkout) else { return [direct] }
+    return [nested, direct]
+}
+
+/// Only a confirmed absence justifies switching to the checkout root.
+public nonisolated(nonsending) func presentCandidate(
+    _ candidates: [String], state: (String) async throws -> TaskFileState
+) async rethrows -> String? {
+    guard let first = candidates.first, candidates.count == 2 else { return candidates.first }
+    return try await state(first) == .missing ? candidates[1] : first
 }
 
 /// Resolve a printed or linked path from the checkout root on its owning Machine.

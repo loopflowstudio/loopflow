@@ -174,6 +174,21 @@ struct TerminalFeedbackTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(opened == .defaultApp(try #require(URL(string: "https://example.com"))))
+
+        // A prompt arriving between mouse-up and delivery cannot move the link.
+        func output(_ text: String) {
+            ghostty_surface_process_output(surface, text, UInt(text.utf8.count))
+            manager.tick()
+        }
+        opened = nil
+        output("\u{1b}]7;file://remote.invalid/checkout/swift/\u{7}\u{1b}[2J\u{1b}[HLoopflow/Foo.swift:42")
+        view.mouseMoved(with: try mouse(.mouseMoved, command))
+        view.mouseDown(with: try mouse(.leftMouseDown, command))
+        view.mouseUp(with: try mouse(.leftMouseUp, command))
+        output("\u{1b}]7;file://remote.invalid/checkout/rust/\u{7}")
+        #expect(view.reportedDirectory == "/checkout/rust/")
+        try await eventually { opened != nil }
+        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42").printed(in: "/checkout/swift/"))
     }
 
     @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)

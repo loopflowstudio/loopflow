@@ -453,6 +453,39 @@ struct GhosttyShellBlockTests {
 struct GhosttyTerminalInputTests {
     // SwiftPM links GhosttyKit; the Xcode compile-check target builds the fallback.
 #if canImport(GhosttyKit)
+    @Test("Local and remote prompts report the directory for relative terminal links")
+    @MainActor
+    func terminalLinkDirectory() throws {
+        _ = NSApplication.shared
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let view = GhosttyMetalView(terminal: .session("pwd", machineId: fixtureMachineId),
+                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = "/bin/cat"
+        view.createSurface(manager: manager)
+        defer {
+            view.destroySurface()
+            #expect(view.reportedDirectory == nil)
+        }
+        let surface = try #require(view.surface)
+        func report(_ uri: String) {
+            let escape = "\u{1b}]7;\(uri)\u{7}"
+            ghostty_surface_process_output(surface, escape, UInt(escape.utf8.count))
+            manager.tick()
+        }
+        report("file://localhost/checkout/swift")
+        #expect(view.reportedDirectory == "/checkout/swift")
+        for uri in ["file://remote.invalid/checkout/My%20App/", "kitty-shell-cwd://remote.invalid/checkout/My App"] {
+            report("")
+            #expect(view.reportedDirectory == nil)
+            report(uri)
+            let link = TerminalHyperlink(target: "./Foo.swift:42").printed(in: view.reportedDirectory)
+            guard case .file(let file) = link else { Issue.record("Expected a file link"); return }
+            #expect(checkoutCandidates(file, in: "/checkout") == ["My App/Foo.swift", "Foo.swift"])
+        }
+    }
+
     @Test("Off-window retained terminals report invisibility and keep their children alive")
     @MainActor
     func retainedTerminalVisibility() async throws {

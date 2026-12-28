@@ -206,6 +206,7 @@ final class GhosttyManager: ObservableObject {
     term = xterm-256color
     macos-login-session = false
     shell-integration = detect
+    osc7-any-host = true
     scrollback-limit = 10000000
     link-previews = true
     mouse-shift-capture = never
@@ -301,10 +302,16 @@ final class GhosttyManager: ObservableObject {
                 return (view, view.terminal)
             }
             switch action.tag {
+            case GHOSTTY_ACTION_PWD:
+                let directory = action.action.pwd.pwd.flatMap { String(validatingCString: $0) }
+                MainActor.assumeIsolated { view.reportedDirectory = directory == "" ? nil : directory }
+                return true
             case GHOSTTY_ACTION_OPEN_URL:
                 let request = action.action.open_url
                 let target = TerminalHyperlink.copyTarget(request.url, count: Int(request.len))
-                let link = TerminalHyperlink(target: target)
+                let link = MainActor.assumeIsolated {
+                    TerminalHyperlink(target: target).printed(in: view.reportedDirectory)
+                }
                 Task { @MainActor [weak view] in await view?.openLink(link) }
                 return true
             case GHOSTTY_ACTION_MOUSE_SHAPE:

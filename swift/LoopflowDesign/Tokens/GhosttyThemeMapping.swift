@@ -41,12 +41,8 @@ enum GhosttyThemeMapping {
         // before trying stronger fills for grounds with too little contrast.
         for percent in (1...18).reversed() + (19...100) {
             candidate.textSelectionFill = stage.mixed(with: end, amount: Double(percent) / 100)
-            let foreground = ink ?? candidate.textSelectionFill.contrastingText
-            if candidate.desktopTextSelections.allSatisfy({
-                $0.selected.contrast($0.ground) >= $0.visibility && foreground.contrast($0.selected) >= 4.5
-            }) && candidate.mobileTextSelectionGrounds.allSatisfy({
-                candidate.mobileTextSelection(on: $0.rgb).contrast($0.rgb) >= PaletteDefinition.textSelectionVisibility
-            }) {
+            candidate.textSelectionInk = ink ?? candidate.textSelectionFill.contrastingText
+            if candidate.textSelectionContrasts.allSatisfy({ $0.ink.contrast($0.base) >= $0.ratio }) {
                 return candidate.textSelectionFill
             }
         }
@@ -125,7 +121,7 @@ enum GhosttyThemeMapping {
             accent: accent, accentHover: accentHover, accentPressed: accentPressed, accentInk: accentInk,
             accentText: accentText, emphasisInk: text,
             textSelectionFill: stage, textSelectionInk: text,
-            shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
+            shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: rowOpacity ?? opacity),
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
             availableTone: tone(indexed[5]),
             failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary),
@@ -144,13 +140,13 @@ enum GhosttyThemeMapping {
         if roles[\.diffRemoved] == nil {
             palette.diffRemoved = diffFill(seed: indexed[1], stage: palette.stage, inks: inks)
         }
-        if let rowOpacity { palette.selectionFill.opacity = rowOpacity }
         if roles[\.textSelectionFill] == nil {
             palette.textSelectionFill = textSelectionFill(for: palette, ink: roles[\.textSelectionInk])
         }
         if roles[\.textSelectionInk] == nil {
-            let selections = palette.desktopTextSelections.map(\.selected)
-            palette.textSelectionInk = palette.text.readable(on: selections, dark: palette.textSelectionFill.prefersLightText)
+            palette.textSelectionInk = palette.text.readable(
+                on: palette.selectedTextBackgrounds, dark: palette.textSelectionFill.prefersLightText
+            )
         }
         return palette
     }

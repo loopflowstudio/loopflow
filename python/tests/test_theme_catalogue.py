@@ -70,9 +70,7 @@ def test_review_page_contrast() -> None:
         selection_fill = tokens["text-selection-fill"]
         selection_ink = tokens["text-selection-ink"]
         assert selection_ink == theme["roles"]["text-selection-ink"]
-        actual = _over(selection_fill, tokens["surface"])
-        expected = theme["roles"]["text-selection-fill"]
-        assert actual == expected
+        assert _over(selection_fill, tokens["surface"]) == theme["roles"]["text-selection-fill"]
 
         def check_selection(ground: str) -> None:
             selected = _over(selection_fill, ground)
@@ -97,7 +95,7 @@ def test_review_page_contrast() -> None:
 
 
 @pytest.mark.parametrize("fill", ["#dce7f2", "#a18a15"])
-def test_page_selection_recreates_a_fill_outside_the_surface_to_ink_line(fill: str) -> None:
+def test_page_selection_reproduces_colored_fills_exactly(fill: str) -> None:
     light = theme_catalogue.read_theme(theme_catalogue.CATALOGUE / "Loopflow Light")
     light["roles"]["text-selection-fill"] = fill
     assert _over(theme_catalogue._page_selection(light), light["roles"]["surface"]) == fill

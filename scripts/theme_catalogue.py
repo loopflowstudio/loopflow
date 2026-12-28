@@ -272,7 +272,8 @@ def generate(spec, dark):
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
     selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
-    insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
+    stage_well = mix(stage, text, 0.05)
+    insets = [stage_well, mix(stage, text, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
@@ -349,7 +350,7 @@ def generate(spec, dark):
     for base in (stage, unfocused):
         tints.extend(mix(base, word, 0.45) for word in words)
         tints.extend([mix(base, ink, 0.24), mix(base, text, opacity)])
-    mobile = [bg, ladder[1], insets[0], mix(bg, text, 0.05)]
+    mobile = [bg, ladder[1], stage_well, mix(bg, text, 0.05)]
     mobile_opacity = 0.35 if dark else 0.20
 
     def readable_selection(selection: str) -> bool:
@@ -468,6 +469,10 @@ def website(light: dict) -> str:
     return header + ":root {\n" + "\n".join(rows) + "\n}\n"
 
 
+def _css_channels(color: str) -> str:
+    return ", ".join(map(str, _rgb_bytes(color)))
+
+
 def _page_selection(theme: dict) -> str:
     roles = theme["roles"]
     ink = roles["text-selection-ink"]
@@ -481,19 +486,14 @@ def _page_selection(theme: dict) -> str:
         selected = mix(roles[ground], paint, alpha)
         if cr(ink, selected) < 4.5 or cr(roles[ground], selected) < 1.2:
             raise ValueError(f"{theme['name']} selection has insufficient contrast on {ground}")
-    channels = ", ".join(map(str, _rgb_bytes(paint)))
-    return f"rgba({channels}, {alpha})"
+    return f"rgba({_css_channels(paint)}, {alpha})"
 
 
 def _page_root(theme: dict) -> str:
     roles = theme["roles"]
     dark = theme["dark"]
-
-    def channels(role: str) -> str:
-        return ", ".join(map(str, _rgb_bytes(roles[role])))
-
-    ink = channels("accent-ink")
-    shadow = channels("shadow")
+    ink = _css_channels(roles["accent-ink"])
+    shadow = _css_channels(roles["shadow"])
     tokens = {
         "bg": roles["background"],
         "text-selection-fill": _page_selection(theme),

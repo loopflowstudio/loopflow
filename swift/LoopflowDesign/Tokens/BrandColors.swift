@@ -144,11 +144,10 @@ extension PaletteDefinition {
     /// Keep as much of the underlying color as possible. Each channel bounds
     /// how far we can extrapolate from the stage through the requested fill.
     public var textSelectionPaint: ThemePaint {
-        let alpha = zip(stage.channels, textSelectionFill.channels).reduce(0.0) { opacity, pair in
-            let (base, fill) = pair
-            if fill < base { return max(opacity, (base - fill) / base) }
-            if fill > base { return max(opacity, (fill - base) / (1 - base)) }
-            return opacity
+        var alpha = 0.0
+        for (base, fill) in zip(stage.channels, textSelectionFill.channels) {
+            if fill < base { alpha = max(alpha, (base - fill) / base) }
+            if fill > base { alpha = max(alpha, (fill - base) / (1 - base)) }
         }
         let rgb = alpha == 0 ? stage : stage.mixed(with: textSelectionFill, amount: 1 / alpha)
         return ThemePaint(rgb: rgb, opacity: alpha)
@@ -162,7 +161,7 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionFill, amount: 1 / mobileSelectionOpacity)
     }
 
-    var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+    private var mobileTextSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
         [("background", background), ("surface", surface),
          ("stage code well", stageWell), ("background code well", well(on: background))]
     }
@@ -171,8 +170,6 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionTint(on: ground), amount: mobileSelectionOpacity)
     }
 
-    static let textSelectionVisibility = 1.25
-
     static func insetGrounds(stage: ThemeRGB, text: ThemeRGB) -> [(name: String, rgb: ThemeRGB)] {
         [
             ("code well", stage.mixed(with: text, amount: wellOpacity)),
@@ -180,7 +177,7 @@ extension PaletteDefinition {
         ]
     }
 
-    var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+    private var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
         [
             ("desk", desk),
             ("stage", stage),
@@ -189,7 +186,7 @@ extension PaletteDefinition {
         ] + Self.insetGrounds(stage: stage, text: text)
     }
 
-    var textSelectionTints: [(name: String, rgb: ThemeRGB)] {
+    private var textSelectionTints: [(name: String, rgb: ThemeRGB)] {
         var tints = [("added word", diffAdded), ("removed word", diffRemoved)]
         for (name, base) in [("stage", stage), ("unfocused stage", stageUnfocused)] {
             tints.append(("added line on \(name)", base.mixed(with: diffAdded, amount: DiffHighlight.lineOpacity)))
@@ -200,10 +197,25 @@ extension PaletteDefinition {
         return tints
     }
 
-    var desktopTextSelections: [(name: String, ground: ThemeRGB, selected: ThemeRGB, visibility: Double)] {
+    var selectedTextBackgrounds: [ThemeRGB] {
         let paint = textSelectionPaint
-        return textSelectionGrounds.map { ($0.name, $0.rgb, paint.over($0.rgb), Self.textSelectionVisibility) }
-            + textSelectionTints.map { ($0.name, $0.rgb, paint.over($0.rgb), 1.2) }
+        return (textSelectionGrounds + textSelectionTints).map { paint.over($0.rgb) }
+    }
+
+    var textSelectionContrasts: [(label: String, ink: ThemeRGB, base: ThemeRGB, ratio: Double)] {
+        var checks: [(String, ThemeRGB, ThemeRGB, Double)] = []
+        let paint = textSelectionPaint
+        for (grounds, visibility) in [(textSelectionGrounds, 1.25), (textSelectionTints, 1.2)] {
+            for (name, ground) in grounds {
+                let selected = paint.over(ground)
+                checks.append(("text selection on \(name)", selected, ground, visibility))
+                checks.append(("selected text on \(name)", textSelectionInk, selected, 4.5))
+            }
+        }
+        for (name, ground) in mobileTextSelectionGrounds {
+            checks.append(("Mobile text selection on \(name)", mobileTextSelection(on: ground), ground, 1.25))
+        }
+        return checks
     }
 
     static let selectedLineOpacity = 0.24
@@ -254,13 +266,8 @@ extension PaletteDefinition {
         for (_, ground) in Self.insetGrounds(stage: stage, text: text) {
             check("inset text", textTertiary, on: ground)
         }
-        for (name, ground, selected, visibility) in desktopTextSelections {
-            check("text selection on \(name)", selected, on: ground, ratio: visibility)
-            check("selected text on \(name)", textSelectionInk, on: selected)
-        }
-        for (name, ground) in mobileTextSelectionGrounds {
-            check("Mobile text selection on \(name)", mobileTextSelection(on: ground), on: ground,
-                  ratio: Self.textSelectionVisibility)
+        for (label, ink, base, ratio) in textSelectionContrasts {
+            check(label, ink, on: base, ratio: ratio)
         }
         check("button text", accentText, on: accent)
         check("hover button text", accentText, on: accentHover)

@@ -18,15 +18,13 @@ public struct DiffSurface: View {
             self.spans = spans
         }
 
-        fileprivate var hasChanges: Bool { spans.contains(where: \.changed) }
-
-        fileprivate var plainCode: Text {
+        public var plainCode: Text {
             let value = text
             return Text(verbatim: value.isEmpty ? " " : value)
         }
 
-        fileprivate func code(wordFill: Color?) -> Text {
-            guard let wordFill, hasChanges else { return plainCode }
+        fileprivate func highlightedCode(wordFill: Color?) -> Text? {
+            guard let wordFill, spans.contains(where: \.changed) else { return nil }
             var value = AttributedString()
             for span in spans {
                 var part = AttributedString(span.text)
@@ -99,9 +97,7 @@ public struct DiffSurface: View {
                 .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
                 .background {
                     // TextKit removes attributed backgrounds inside a selection.
-                    if row.hasChanges {
-                        paint.code.foregroundStyle(.clear).accessibilityHidden(true)
-                    }
+                    paint.highlightedCode?.foregroundStyle(.clear).accessibilityHidden(true)
                 }
         }
         .foregroundStyle(paint.gutter)
@@ -120,7 +116,7 @@ public struct DiffSurface: View {
 
 public extension LoopflowPalette {
     func diffLine(_ row: DiffSurface.Row, selected: Bool, cursor: Bool = false)
-        -> (marker: String, code: Text, fill: Color, gutter: Color) {
+        -> (marker: String, highlightedCode: Text?, fill: Color, gutter: Color) {
         let (marker, highlight): (String, DiffHighlight?) = switch (row.old, row.new) {
         case (nil, .some): ("+", diffAdded)
         case (.some, nil): ("−", diffRemoved)
@@ -130,6 +126,6 @@ public extension LoopflowPalette {
         else if cursor { selectionFill }
         else if row.isHunk { codeWell }
         else { highlight?.line ?? .clear }
-        return (marker, row.code(wordFill: highlight?.word), fill, selected ? text : textSecondary)
+        return (marker, row.highlightedCode(wordFill: highlight?.word), fill, selected ? text : textSecondary)
     }
 }

@@ -7,6 +7,40 @@ import Testing
 
 @MainActor
 struct WorkStoreTests {
+    @Test func releasingWritesOnlyPublishesChanges() throws {
+        var writes = RevisionFencedWrites<String, Bool>()
+        writes.hold("answered", true, at: Revisions(["planning": 2]))
+        _ = writes.begin("sending", false, requestID: "first")
+
+        #expect(writes.releasing { _ in false } == nil)
+        let remaining = try #require(writes.releasing { !$0.isSending })
+        #expect(remaining["answered"] == nil)
+        #expect(remaining["sending"]?.value == false)
+    }
+
+    @Test func supersededRequestsCannotChangeTheLatestWrite() {
+        var writes = RevisionFencedWrites<String, Bool>()
+        _ = writes.begin("work", true, requestID: "first")
+        _ = writes.begin("work", false, requestID: "second")
+        writes.answer("work", requestID: "first", true, at: Revisions(["planning": 2]))
+        writes.markUnconfirmed("work", requestID: "first")
+        writes.restore(nil, for: "work", requestID: "first")
+        #expect(writes["work"]?.phase == .sending("second"))
+        #expect(writes["work"]?.value == false)
+    }
+
+    @Test func unversionedAnswersLeaveNothingToHold() {
+        var writes = RevisionFencedWrites<String, Bool>()
+        for revisions in [nil, Revisions([:])] {
+            writes.hold("work", true, at: Revisions(["planning": 2]))
+            writes.hold("work", false, at: revisions)
+            #expect(writes["work"] == nil)
+            _ = writes.begin("work", true, requestID: "first")
+            writes.answer("work", requestID: "first", true, at: revisions)
+            #expect(writes["work"] == nil)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func retryRestartsBothObservationStreams() async throws {
         let fixture = try WorkFixtureTransport(workListFailure: "Work feed closed.")
@@ -515,6 +549,40 @@ struct WorkStoreTests {
             await fixture.publishState(.live(value: closed), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == closed }
             #expect(!store.attendedWork.contains(work))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func firstAttendRequiresTheAnsweringMachineForUnattend() async throws {
+        let fixture = try WorkFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let laptop = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let peer = try #require(seed.machines.first { $0.key != laptop }?.key)
+        let initial = try #require(seed.machines[laptop]?.state)
+        let peerState = try #require(seed.machines[peer]?.state)
+        let opened = try state(initial, attended: true, at: initial.observedAt)
+        let execution = try #require(opened.works.first)
+        let work = execution.workId
+        let answer = try receipt(execution, on: peer, planning: planning(peerState) + 1)
+        await fixture.handleAttendWrites { _, _, _ in answer }
+        let store = WorkStore(transport: fixture, directory: directory)
+        let window = store.window()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { store.isLive(laptop) && store.isLive(peer) && store.publishedWorkTree }
+            #expect(try #require(store.projection.work(work)).owner?.machineId == nil)
+            #expect(store.canSetAttended(work))
+            try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == true)
+            await fixture.disconnect(peer)
+            try await awaitWorkChange { !store.isLive(peer) }
+            #expect(store.isLive(laptop))
+            #expect(store.isAttended(work))
+            #expect(!store.canSetAttended(work))
+            await fixture.publishState(.live(value: peerState), to: peer)
+            try await awaitWorkChange { store.canSetAttended(work) }
         }
     }
 

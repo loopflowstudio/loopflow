@@ -70,14 +70,7 @@ No new types, fields, wire keys, or commands are introduced. Existing repository
 
 ## Passes
 
-### Pass 1: Rename helpers, callers, tests, and remaining docs
-
-1. Rename `projectCatalog` → `repositoryCatalog`, `projectLabels` → `repositoryLabels`, and `let projects` → `let repositories` in `swift/LoopflowMac/Work/WorkTreeProjection.swift`.
-2. Update the two production call sites in `swift/LoopflowMac/Work/WorkPalette.swift` and `swift/LoopflowMac/SessionChatCompletions.swift`.
-3. Update test names, `repositoryLabels` calls, and `PortfolioFixture.repository(...)` in `swift/LoopflowTests/WorkPortfolioTests.swift`, and update `Scene.disambiguated` in `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift`.
-4. Verify the three repository-as-project phrases in `docs/surfaces.md` (already updated in `write-docs`).
-5. Pin the saved spelling: in `swift/LoopflowTests/WorkDesktopNavigationTests.swift`, beside the existing `"portfolioScope":"allRecords"` decode test, decode a window state with `"portfolioScope":"projects"` and expect `.repositories`, and expect encoding `.repositories` to write `"projects"`.
-6. Run the grep verification and focused Desktop test suite (`./scripts/test_desktop.sh --filter "WorkPortfolioTests"`).
+Pass 1 built in bd6a30ee2 with docs in 67874866b. Acceptance grep and Swift parsing passed. CI needs to run ./scripts/test_desktop.sh --filter "WorkPortfolioTests|WorkDesktopNavigationTests/repositoryScopePreservesSavedProjectsSpelling" because local Swift 6.1 cannot load the Swift 6.2 package.
 
 ## Docs edited
 

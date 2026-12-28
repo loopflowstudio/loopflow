@@ -22,3 +22,5 @@
 8. **Session models at activation.** Passed the existing SessionChatModel to each terminal host and kept a weak reference on the native view/controller. This captures the current transcript alongside OSC 7 on click without refreshing SwiftUI on every transcript push. Chat handles file references once, leaving Task and PR actions to the hosts.
 
 9. **Compression.** Keep the eight-directory lookup cap fixed. Only a test supplied another limit, so exercise the actual cap with repeated directories.
+
+10. **QA (headless, no display, Swift 6.1).** Ran Rust acceptance (transcript:: 43/43, contract:: 21/21, schema 1/1) and the debug `lf session transcript --json` on this live Session: tool items carry `working_directory` (absolute Claude record cwd). Swift package suites and rendered/Simulator checks remain unrun; CI owns them. No bugs found, no code changed.

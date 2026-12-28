@@ -528,11 +528,12 @@ workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, write a note, and choose **Pin note**.
-    Draft and pinned notes tint matching lines in Changes and Chat. Changes
-    also shows the tint for notes the Machine saves from any open Session of
-    this Work. The note text and time stay in Chat. Failed or unconfirmed
-    messages leave no tint. **Dismiss** on the receipt or relaunching Desktop
-    clears the sent tint.
+    Draft and pinned notes tint matching lines in Changes and Chat. **Insert**
+    in **TUI** clears the pinned tint as soon as the terminal accepts the
+    paste. When the Machine saves a **Chat** message from any open Session
+    of this Work, Changes keeps the sent tint. The note text and time stay
+    in Chat. Failed or unconfirmed messages leave no tint. **Dismiss** on the
+    receipt or relaunching Desktop clears the sent tint.
 
     After **Refresh changes**, pinned and sent tints follow lines that moved
     and clear if the lines were rewritten or their new location is ambiguous.
@@ -848,10 +849,13 @@ Checkpoint · ship-review                         Steer instead
   .lf/scratch/attachments/chat-dark-marked-a1b2c3d4.png (1) `.lf/scratch/ship-review.html` #1 [Iterate] `screenshots/chat-dark.png` box x 0.12–0.48 y 0.3–0.55 — gutter too tight (2) `swift/Pane.swift:L42` (after, head) tighten padding
   ```
 
-  Add any follow-up direction and press `Return` to send without leaving
-  **TUI**. While the terminal is waiting on an interactive prompt (`blocked`
-  Program Status), **Insert** is disabled with the tooltip **Answer the
-  terminal prompt first**. If saving a marked screenshot fails, the Machine is
+  Check the pasted line, add any follow-up direction and press `Return` to
+  send without leaving **TUI**. If a Run checkpoint is waiting, click its
+  question below **Insert** in the active pane to answer in **Chat**.
+
+  While the terminal is waiting on an interactive prompt (`blocked` Program
+  Status), **Insert** is disabled with the tooltip **Answer the terminal
+  prompt first**. If saving a marked screenshot fails, the Machine is
   still waking, the queue changes mid-save, or the terminal cannot accept
   input (reconnecting, paused, exited, or mid-IME composition), Desktop shows
   the reason at the top of the Session pane and keeps the queue and marks

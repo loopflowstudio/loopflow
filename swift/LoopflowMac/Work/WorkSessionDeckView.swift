@@ -672,7 +672,7 @@ private struct WorkSessionPane: View {
             retry: transcript.retry,
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openTask: openTask,
-            openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: checkout?.pullRequest?.url)) },
+            openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
             reviewComments: reviewComments,
             readPage: files.map { files in

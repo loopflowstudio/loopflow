@@ -161,7 +161,7 @@ public final class SessionContinuityController {
 
     private func applySavedDraft(_ reply: SessionContinuity, edit: Int, reading: Int) {
         if editRevision == edit {
-            model?.confirmDraft(reply.draft?.revision)
+            model?.confirmDraft(reply.draft != nil)
             dirty = false
         }
         if readingRevision == reading { receive(reply) }
@@ -201,17 +201,18 @@ public final class SessionContinuityController {
 
     private func reconcileTransfer() {
         // The watch can report a claim before the save reply confirms which edit moved.
-        guard isAvailable, saving == nil, !isTransferring, let model, !model.draft.isEmpty else { return }
-        if let revision = model.confirmedDraftRevision, revision == continuity?.claimedDraftRevision {
-            relinquishDraft(model)
-        } else if let remoteDraft, remoteDraft.id == model.draftID {
+        guard isAvailable, saving == nil, !isTransferring, let model, !model.draft.isEmpty,
+              let id = model.draftID, let continuity else { return }
+        // A claim preserves the ID on both seats, including the new holder.
+        if continuity.draft?.id == id && continuity.draft?.holder.id == seat.id { return }
+        if continuity.claimedDraftId == id || remoteDraft?.id == id {
             relinquishDraft(model)
         }
     }
 
     private func draftSent(_ id: String?) {
         guard let id, let model, model.draftID == id else { return }
-        model.continuityNotice = model.confirmedDraftRevision == nil
+        model.continuityNotice = !model.isDraftConfirmed
             ? "An earlier version of this draft was already sent."
             : "This draft was already sent."
         relinquishDraft(model)
@@ -220,8 +221,8 @@ public final class SessionContinuityController {
 
     private func relinquishDraft(_ model: SessionChatModel) {
         var local = model.composerDraft
-        if model.confirmedDraftRevision != nil { local.text = "" }
-        model.restoreDraft(local, id: nil, revision: nil)
+        if model.isDraftConfirmed { local.text = "" }
+        model.restoreDraft(local, id: nil, confirmed: false)
         editRevision += 1
         dirty = !local.text.isEmpty
     }
@@ -259,7 +260,7 @@ public final class SessionContinuityController {
         if model.draft.isEmpty {
             dirty = dirty || shared != nil
         } else {
-            dirty = shared == nil || shared?.id != model.draftID || shared?.revision != model.confirmedDraftRevision
+            dirty = !model.isDraftConfirmed || shared?.id != model.draftID
         }
         scheduleSave()
     }
@@ -289,7 +290,7 @@ public final class SessionContinuityController {
         if editRevision == edit, let model, let draft = reply.continuity.draft,
            continuity?.draft == draft, draft.holder.id == seat.id {
             model.restoreDraft(ChatDraft(text: reply.text, attachments: model.composerDraft.attachments),
-                               id: draft.id, revision: draft.revision)
+                               id: draft.id, confirmed: true)
             dirty = false
         }
     }

@@ -11,6 +11,35 @@ struct ChatDraftFileTests {
         ChatDraftFile(url: url, machineID: nil, sessionID: "session", model: model)
     }
 
+    @Test func revisionFilesLoadUnconfirmedAndSaveOnlyTheBoolean() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(#"{"id":"D1","text":"saved","pending":[],"confirmedRevision":"R1"}"#.utf8).write(to: url)
+        let model = SessionChatModel()
+        let file = open(model)
+        #expect(file.warning == nil && model.draftID == "D1")
+        #expect(model.draft == "saved" && !model.isDraftConfirmed)
+        model.confirmDraft(true)
+        file.flush()
+        let data = try Data(contentsOf: url)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["confirmed"] as? Bool == true)
+        #expect(fields["confirmedRevision"] == nil)
+    }
+
+    @Test func confirmedDraftWithoutIdentityIsProtectedFromOverwrite() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let invalid = Data(#"{"text":"saved","pending":[],"confirmed":true}"#.utf8)
+        try invalid.write(to: url)
+        let model = SessionChatModel()
+        let file = open(model)
+        #expect(file.warning != nil && !file.isLoaded)
+        model.draft = "new"
+        file.flush()
+        #expect(try Data(contentsOf: url) == invalid)
+    }
+
     @Test func relaunchRestoresHeldChipsAndIdentityUntilTheWriteBegins() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = SessionChatModel()

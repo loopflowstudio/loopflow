@@ -260,7 +260,7 @@ struct ChatTurnDiffFile: View {
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: paint.marker)
                 .accessibilityHidden(true)
-            (paint.highlightedCode ?? row.plainCode)
+            HighlightedText(paint.code)
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

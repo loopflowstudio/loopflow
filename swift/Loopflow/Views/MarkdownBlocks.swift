@@ -119,13 +119,13 @@ public struct MarkdownBlocks: View, Equatable {
         private var content: some View {
             switch block.kind {
             case .heading(let level):
-                Text(styled(block.text))
+                HighlightedText(styled(block.text))
                     .font(heading(level))
                     .padding(.top, Spacing.xs)
             case .paragraph:
-                Text(styled(block.text))
+                HighlightedText(styled(block.text))
             case .quote:
-                Text(styled(block.text))
+                HighlightedText(styled(block.text))
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
             case .code:
@@ -135,7 +135,7 @@ public struct MarkdownBlocks: View, Equatable {
             case .row(let header):
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     ForEach(Array(block.cells.enumerated()), id: \.offset) { _, cell in
-                        Text(styled(cell)).frame(maxWidth: .infinity, alignment: .leading)
+                        HighlightedText(styled(cell)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .fontWeight(header ? .semibold : .regular)
@@ -247,9 +247,9 @@ private struct MarkdownCodeWell: View {
 
     private var codeText: some View {
         #if os(macOS)
-        Text(text).codeFont()
+        HighlightedText(text).codeFont()
         #else
-        Text(text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+        HighlightedText(text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
         #endif
     }
 

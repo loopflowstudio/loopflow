@@ -43,11 +43,40 @@ struct HighlightedTextTests {
         #expect(run.inlinePresentationIntent == .code)
     }
 
-    #if os(macOS)
+    @Test func markdownWellsYieldOnlyTheMatchedCharactersToFind() throws {
+        let palette = LoopflowPalette.dark
+        let find = palette.keyboardFocus.opacity(0.45)
+        let source = """
+        # Read `file`
+
+        Try `filename`
+
+        > Open `file`
+
+        | Key | Value |
+        | --- | --- |
+        | path | `file` |
+
+        ~~~sh
+        cat file
+        ~~~
+        """
+        let match = MarkdownBlocks.Highlight(block: 1, cell: 0, range: NSRange(location: 8, length: 4))
+        let view = try MarkdownBlocks(source: source, highlight: match).environment(\.palette, palette).inspect()
+        for label in ["Read file", "Open file", "file"] {
+            try expectHighlights(view.find(text: label), [("file", palette.codeWell)])
+        }
+        try expectHighlights(view.find(text: "Try filename"), [("file", palette.codeWell), ("name", find)])
+
+        let code = MarkdownBlocks.Highlight(block: 5, cell: 0, range: NSRange(location: 4, length: 4))
+        let fenced = try MarkdownBlocks(source: source, highlight: code).environment(\.palette, palette).inspect()
+        try expectHighlights(fenced.find(text: "cat file"), [("file", find)])
+    }
+
     @Test(arguments: [150, 197, 280], [false, true])
     func wrappedHighlightsMatchSingleLayer(width: Int, linked: Bool) throws {
         LoopflowDesign.bootstrapLoopflowApp()
-        let theme = try #require(OffscreenSnapshot.themes().first)
+        let theme = try #require(OffscreenSnapshot.themes("Loopflow Dark").first)
         let scale = TypographyScale()
         // AppKit positions underline and strike strokes differently in linked
         // paragraphs. Include them in the box check below for both backends.
@@ -99,7 +128,23 @@ struct HighlightedTextTests {
         reference.link = nil
         let boxes = try render(HighlightedText(text))
         let expectedBoxes = try render(Text(reference))
+        #expect(!boxes.elementsEqual(actual))
         #expect(boxes.elementsEqual(expectedBoxes))
     }
-    #endif
+}
+
+@MainActor
+func expectHighlights(_ ink: InspectableView<ViewType.Text>, _ expected: [(String, Color)]) throws {
+    let text = try ink.attributedString()
+    #expect(text.runs.allSatisfy { $0.backgroundColor == nil })
+    if expected.isEmpty {
+        #expect(throws: InspectionError.self) { try ink.background() }
+        return
+    }
+    let wash = try ink.background().find(ViewType.Text.self).attributedString()
+    #expect(wash.characters.elementsEqual(text.characters))
+    #expect(wash.runs.allSatisfy { $0.foregroundColor == .clear })
+    let highlights = wash.runs.filter { $0.backgroundColor != nil }
+    #expect(highlights.map { String(wash.characters[$0.range]) } == expected.map(\.0))
+    #expect(highlights.compactMap(\.backgroundColor) == expected.map(\.1))
 }

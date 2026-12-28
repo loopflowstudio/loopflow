@@ -425,7 +425,7 @@ struct ChatTimelineRowView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
             }
-            Text(highlighted(body.text, key: key, field: field))
+            HighlightedText(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
                 .padding(Spacing.xs)

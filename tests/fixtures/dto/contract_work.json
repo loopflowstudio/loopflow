@@ -5,6 +5,7 @@
         "id": "00000000-0000-4000-8000-000000000001",
         "parent_id": null,
         "short_name": null,
+        "kind": "personal_root",
         "title": "My Work",
         "repository": null,
         "tracker": null,
@@ -18,6 +19,7 @@
         "id": "repo_00000000000000000000000000000002",
         "parent_id": "00000000-0000-4000-8000-000000000001",
         "short_name": "studio",
+        "kind": "repository",
         "title": "Studio",
         "repository": {
           "remote_url": "https://example.com/studio.git"
@@ -38,6 +40,7 @@
         "id": "00000000-0000-4000-8000-000000000003",
         "parent_id": "repo_00000000000000000000000000000002",
         "short_name": "delivery",
+        "kind": "area",
         "title": "Delivery",
         "repository": null,
         "tracker": null,
@@ -51,6 +54,7 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "parent_id": "00000000-0000-4000-8000-000000000003",
         "short_name": "record-run",
+        "kind": "task",
         "title": "Record one Run",
         "repository": null,
         "tracker": {
@@ -87,6 +91,7 @@
       "id": "00000000-0000-4000-8000-000000000004",
       "parent_id": "00000000-0000-4000-8000-000000000003",
       "short_name": "record-run",
+      "kind": "task",
       "title": "Record one Run",
       "repository": null,
       "tracker": {
@@ -117,6 +122,7 @@
         "id": "00000000-0000-4000-8000-000000000001",
         "parent_id": null,
         "short_name": null,
+        "kind": "personal_root",
         "title": "My Work",
         "repository": null,
         "tracker": null,
@@ -130,6 +136,7 @@
         "id": "repo_00000000000000000000000000000002",
         "parent_id": "00000000-0000-4000-8000-000000000001",
         "short_name": "studio",
+        "kind": "repository",
         "title": "Studio",
         "repository": {
           "remote_url": "https://example.com/studio.git"
@@ -150,6 +157,7 @@
         "id": "00000000-0000-4000-8000-000000000003",
         "parent_id": "repo_00000000000000000000000000000002",
         "short_name": "delivery",
+        "kind": "area",
         "title": "Delivery",
         "repository": null,
         "tracker": null,
@@ -163,6 +171,7 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "parent_id": "00000000-0000-4000-8000-000000000003",
         "short_name": "record-run",
+        "kind": "task",
         "title": "Record one Run",
         "repository": null,
         "tracker": {

@@ -20,8 +20,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Revision 49 limits workspace.files.find to matching paths and truncation state.
-pub const REVISION: u32 = 49;
-pub const MIN_REVISION: u32 = 49;
+/// Revision 50 requires kind on every Work.
+pub const REVISION: u32 = 50;
+pub const MIN_REVISION: u32 = 50;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

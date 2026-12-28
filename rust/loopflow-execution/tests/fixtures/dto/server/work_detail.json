@@ -6,6 +6,7 @@
       "id": "00000000-0000-4000-8000-000000000004",
       "parent_id": "repo_00000000000000000000000000000002",
       "short_name": "record-run",
+      "kind": "area",
       "title": "Record one Run",
       "repository": null,
       "tracker": null,
@@ -20,6 +21,7 @@
         "id": "repo_00000000000000000000000000000002",
         "parent_id": null,
         "short_name": null,
+        "kind": "repository",
         "title": "Studio",
         "repository": {
           "remote_url": null
@@ -35,6 +37,7 @@
         "id": "00000000-0000-4000-8000-000000000004",
         "parent_id": "repo_00000000000000000000000000000002",
         "short_name": "record-run",
+        "kind": "area",
         "title": "Record one Run",
         "repository": null,
         "tracker": null,

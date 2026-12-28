@@ -149,6 +149,7 @@
                   "kind": "tool",
                   "name": "shell",
                   "status": "completed",
+                  "working_directory": "/repo/swift",
                   "subject": {"kind": "command", "text": "cargo test"},
                   "input": {"text": "{\"command\":\"cargo test\"}", "total_bytes": 24, "more": null},
                   "output": {
@@ -173,6 +174,7 @@
                   "kind": "tool",
                   "name": "WebFetch",
                   "status": "completed",
+                  "working_directory": null,
                   "subject": {"kind": "url", "text": "https://example.com/retry"},
                   "input": {"text": "{\"url\":\"https://example.com/retry\"}", "total_bytes": 35, "more": null},
                   "output": null,

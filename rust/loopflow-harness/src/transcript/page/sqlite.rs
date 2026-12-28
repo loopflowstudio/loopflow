@@ -13,13 +13,14 @@ use super::{
     PREVIEW_BYTES,
 };
 use crate::transcript::{
-    opencode, Calls, Position, Record, Row, Turns, COMMAND_SUBJECT_KEYS, ENTITY_SUBJECT_KEYS,
-    FILE_SUBJECT_KEYS, QUERY_SUBJECT_KEYS, SUBJECT_BYTES, URL_SUBJECT_KEYS,
+    opencode, Calls, Position, Record, Row, Turns, COMMAND_SUBJECT_KEYS, DIRECTORY_BYTES,
+    DIRECTORY_KEYS, ENTITY_SUBJECT_KEYS, FILE_SUBJECT_KEYS, QUERY_SUBJECT_KEYS, SUBJECT_BYTES,
+    URL_SUBJECT_KEYS,
 };
 use crate::HarnessKind;
 
-// Command fields can return a bounded character prefix to Rust, which applies
-// the UTF-8 byte limit. Other subject fields must fit whole.
+// Zero marks commands. Keep a prefix with room for the shell wrapper and
+// cd separator beyond a full directory. Other fields must fit whole.
 static SUBJECT_FIELDS_JSON: LazyLock<String> = LazyLock::new(|| {
     let fields = [
         FILE_SUBJECT_KEYS,
@@ -29,10 +30,11 @@ static SUBJECT_FIELDS_JSON: LazyLock<String> = LazyLock::new(|| {
     ]
     .into_iter()
     .flatten()
-    .map(|key| (*key, false))
-    .chain(COMMAND_SUBJECT_KEYS.iter().map(|key| (*key, true)))
+    .map(|key| (*key, SUBJECT_BYTES))
+    .chain(DIRECTORY_KEYS.iter().map(|key| (*key, DIRECTORY_BYTES)))
+    .chain(COMMAND_SUBJECT_KEYS.iter().map(|key| (*key, 0)))
     .collect::<std::collections::BTreeMap<_, _>>();
-    serde_json::to_string(&fields).expect("subject fields are strings and booleans")
+    serde_json::to_string(&fields).expect("subject fields are strings and limits")
 });
 
 const SMALL_ROW: u64 = 512 * 1024;
@@ -439,13 +441,13 @@ const FIELDS: &str = "
                ) AS timing,
                CASE WHEN ?7=0 AND data->>'$.type'='tool'
                               AND json_type(data,'$.state.input')='object' THEN (
-                   SELECT json_group_object(key, CASE WHEN command THEN
+                   SELECT json_group_object(key, CASE WHEN byte_limit=0 THEN
                        substr(ltrim(value, (SELECT chars FROM whitespace)), 1, ?9)
                        ELSE value END) FROM (
-                       SELECT k.key AS key, k.value AS command, data->>('$.state.input.' || k.key) AS value
+                       SELECT k.key AS key, k.value AS byte_limit, data->>('$.state.input.' || k.key) AS value
                        FROM json_each(?8) AS k
                        WHERE json_type(data, '$.state.input.' || k.key)='text'
-                   ) WHERE CASE WHEN command THEN instr(value, char(0))=0 ELSE length(CAST(value AS BLOB))<=?9 END
+                   ) WHERE CASE WHEN byte_limit=0 THEN instr(value, char(0))=0 ELSE length(CAST(value AS BLOB))<=byte_limit END
                ) END AS subject_input
         FROM part
         UNION ALL
@@ -506,7 +508,7 @@ impl Store<'_> {
             limit as i64,
             selector,
             SUBJECT_FIELDS_JSON.as_str(),
-            SUBJECT_BYTES as i64,
+            (DIRECTORY_BYTES + 64) as i64,
         ])?;
         let mut fields = Vec::new();
         while let Some(row) = rows.next()? {

@@ -616,7 +616,7 @@ public final class SessionChatModel {
         func collect(_ item: ChatItem, inBurst: Bool = false) {
             switch item.content {
             case .thought where !inBurst && activity != .full: items.insert(item.key)
-            case .tool(_, _, let status, _, let input, let output, _)
+            case .tool(_, _, let status, _, let input, let output, _, _)
                 where status != .failed && (input != nil || output != nil):
                 items.insert(item.key)
             default: break

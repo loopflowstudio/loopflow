@@ -80,6 +80,10 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                             block["id"].as_str(),
                             block["name"].as_str(),
                             block["input"].clone(),
+                            super::ToolContext {
+                                cwd: row["cwd"].as_str(),
+                                ..Default::default()
+                            },
                         ),
                         _ => {}
                     }

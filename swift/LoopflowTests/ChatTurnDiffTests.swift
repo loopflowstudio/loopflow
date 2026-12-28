@@ -37,7 +37,7 @@ struct ChatTurnDiffTests {
         var links: [TerminalHyperlink] = []
         let forked = TurnFork(work: "task_2", identifier: "LOO-13", url: "loopflow://loopflow/task/LOO-13")
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-            loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { links.append($0) })
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { links.append($0) })
         let view = SessionChatView(model: SessionChatModel(), actions: actions,
                                    composerHeader: AnyView(ForkOutcomeRow(forked: forked)))
             .environment(\.openURL, OpenURLAction { Issue.record("Fork escaped Chat: \($0)"); return .handled })
@@ -149,7 +149,7 @@ struct ChatTurnDiffTests {
                   provenance: .retried(step: "test", reason: "Timeout")),
         ])))
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
         let view = SessionChatView(model: model, actions: actions)
         let contents = try view.inspect()
         _ = try contents.find(text: "Retried after step failed")

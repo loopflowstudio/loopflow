@@ -24,11 +24,11 @@ struct WorkSidebarView: View {
                 .padding(.horizontal, Spacing.xs)
                 .padding(.bottom, Spacing.xs)
 
-            InputField.trigger("Search", leadingIcon: "magnifyingglass", shortcut: WorkAction.search.key.display) {
+            InputField.trigger("Search", shortcut: WorkAction.search.key.display) {
                 WorkAction.search.perform(window)
             }
-                .padding(.horizontal, Spacing.sm)
-                .padding(.bottom, Spacing.xs)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.bottom, Spacing.xs)
 
             if window.scope != nil {
                 RowChrome(selected: window.canvas == .portfolio, select: { WorkAction.portfolio.perform(window) }) {

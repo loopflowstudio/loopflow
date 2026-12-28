@@ -99,7 +99,7 @@ struct ReviewPage: Decodable {
     /// Recognize a direct invocation from the recorded tool subject. Compound
     /// commands and ambiguous paths still have their ordinary tool row.
     static func path(in item: ChatItem) -> String? {
-        guard case .tool(_, .runs, .completed, let subject?, _, _, _) = item.content,
+        guard case .tool(_, .runs, .completed, let subject?, _, _, _, _) = item.content,
               subject.kind == .command else { return nil }
         let command = subject.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let match = command.wholeMatch(of: #/lf[ \t]+page[ \t]+(build|show|open)[ \t]+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s;&|$<>]+))(?:[ \t]+--(?:base[ \t]+[\w./^~@-]+|host[ \t]+[a-z]+|print))*/#),

@@ -969,6 +969,103 @@ fn jsonl_harnesses_emit_tool_subject_and_measured_duration() {
 }
 
 #[test]
+fn tool_directories_follow_provider_arguments_and_claude_record_cwd() {
+    let check = |harness, rows: Vec<Value>, expected: Option<&str>| {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("transcript.jsonl");
+        append(&path, rows);
+        let page = page(harness, &Source::File(path), 10, None);
+        let actual = items(&page).find_map(|item| match &item.content {
+            TranscriptItemContent::Tool {
+                working_directory, ..
+            } => Some(working_directory.as_deref()),
+            _ => None,
+        });
+        assert_eq!(actual, Some(expected), "{harness:?}");
+    };
+    for (command, expected) in [
+        ("rg main", Some("/repo/swift")),
+        (
+            "cd 'Sources Here' && rg main",
+            Some("/repo/swift/Sources Here"),
+        ),
+        ("cd /repo/rust; rg main", Some("/repo/rust")),
+        ("echo hi; cd elsewhere && rg main", Some("/repo/swift")),
+        ("cd $HOME && rg main", None),
+    ] {
+        check(
+            HarnessKind::Claude,
+            vec![
+                json!({"type":"user","uuid":"u","message":{"content":"go"}}),
+                json!({"type":"assistant","uuid":"a","cwd":"/repo/swift","message":{"content":[{"type":"tool_use","id":"c","name":"Bash","input":{"command":command}}]}}),
+            ],
+            expected,
+        );
+    }
+    check(
+        HarnessKind::Codex,
+        vec![
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":"go"}}),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c","arguments":json!({"cmd":"cd swift && rg main","workdir":"/repo"}).to_string()}}),
+        ],
+        Some("/repo/swift"),
+    );
+    check(
+        HarnessKind::Pi,
+        vec![
+            entry("u", None, json!({"role":"user","content":"go"})),
+            json!({"type":"message","id":"a","parentId":"u","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"cd swift && rg main"}}]}}),
+        ],
+        Some("swift"),
+    );
+    check(
+        HarnessKind::Antigravity,
+        vec![
+            json!({"type":"USER_INPUT","step_index":1,"content":"go"}),
+            json!({"type":"PLANNER_RESPONSE","step_index":2,"tool_calls":[{"name":"run_command","args":{"Cwd":"/repo","CommandLine":"cd swift && rg main"}}]}),
+        ],
+        Some("/repo/swift"),
+    );
+}
+
+#[test]
+fn tool_directories_require_a_bounded_literal_target() {
+    use crate::transcript::tool_working_directory;
+    for target in [
+        "~",
+        "-",
+        "*.rs",
+        "$(pwd)",
+        "`pwd`",
+        "x\u{202e}",
+        "x\0",
+        "x\n",
+        "x\x1b",
+        &"界".repeat(342),
+    ] {
+        let input = json!({"command":format!("cd {target} && rg main")});
+        assert_eq!(
+            tool_working_directory(&input, Some("/repo")),
+            None,
+            "{target:?}"
+        );
+    }
+    for key in ["cwd", "working_directory", "workingDirectory"] {
+        for cmd in [
+            json!(["/bin/bash", "-lc", "cd \"a b\" && ls"]),
+            json!("bash -lc 'cd \"a b\" && ls'"),
+        ] {
+            let input = json!({(key):"/repo","command":cmd});
+            assert_eq!(
+                tool_working_directory(&input, Some("/other")).as_deref(),
+                Some("/repo/a b")
+            );
+        }
+    }
+}
+
+#[test]
 fn opencode_tool_subject_and_duration_survive_sliced_rows() {
     use TranscriptToolEffect::{Reads, Runs};
     use TranscriptToolSubjectKind::{Command, File, Query, Url};
@@ -983,7 +1080,7 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
     opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
     let tool = |name: &str, id: &str, time: Value, state_time: Value, padding: usize| {
         json!({"type":"tool","id":id,"name":name,"time":time,
-               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"url":(name == "webfetch").then_some("https://example.com/retry"),"command":format!("{}\r\n{}\nnext", "\u{2003}".repeat(300), "界".repeat(100)),"padding":"x".repeat(padding)},"output":"ok","time":state_time}})
+               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"url":(name == "webfetch").then_some("https://example.com/retry"),"workdir":"/repo","command":format!("{}\r\ncd {} && rg main\nnext", "\u{2003}".repeat(300), "界".repeat(100)),"padding":"x".repeat(padding)},"output":"ok","time":state_time}})
     };
     let content = |padding| {
         json!({"time":{"created":1000},"finish":"stop","content":[
@@ -1002,8 +1099,17 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
                     effect,
                     duration_ms,
                     subject,
+                    working_directory,
                     ..
-                } => Some((*effect, *duration_ms, subject.as_ref())),
+                } => {
+                    assert_eq!(
+                        working_directory.as_deref(),
+                        (*effect == Runs)
+                            .then(|| format!("/repo/{}", "界".repeat(100)))
+                            .as_deref()
+                    );
+                    Some((*effect, *duration_ms, subject.as_ref()))
+                }
                 _ => None,
             })
             .collect();
@@ -1012,7 +1118,11 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
             [
                 (Reads, Some(320), Some(&subject(File, "src/main.rs"))),
                 (Reads, Some(45), Some(&subject(Query, "TODO"))),
-                (Runs, None, Some(&subject(Command, &"界".repeat(85)))),
+                (
+                    Runs,
+                    None,
+                    Some(&subject(Command, &format!("cd {}", "界".repeat(84))))
+                ),
                 (
                     Reads,
                     None,
@@ -1031,7 +1141,7 @@ fn copied_tools_keep_their_subject_and_chunked_output() {
         HarnessKind::Claude,
         &[
             json!({"type":"user","uuid":"u","message":{"role":"user","content":"go"}}),
-            json!({"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"call","name":"Bash","input":{"command":"cargo test"}}]}}),
+            json!({"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"call","name":"Bash","input":{"command":"cd rust && cargo test"}}]}}),
             json!({"type":"user","uuid":"r","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":output}]}}),
         ],
     );
@@ -1048,6 +1158,7 @@ fn copied_tools_keep_their_subject_and_chunked_output() {
     let TranscriptItemContent::Tool {
         effect,
         subject: Some(subject),
+        working_directory: Some(directory),
         output: Some(body),
         ..
     } = &items(&page).next().unwrap().content
@@ -1055,7 +1166,8 @@ fn copied_tools_keep_their_subject_and_chunked_output() {
         panic!("expected a tool")
     };
     assert_eq!(*effect, TranscriptToolEffect::Runs);
-    assert_eq!(subject.text, "cargo test");
+    assert_eq!(subject.text, "cd rust && cargo test");
+    assert_eq!(directory, "rust");
     let mut text = body.text.clone();
     let mut more = body.more.clone();
     while let Some(token) = more {

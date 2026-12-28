@@ -229,10 +229,10 @@ public struct SessionTranscriptWindow: Sendable {
         case .request(let from, let body): .request(from: from, body: text(body, .body))
         case .message(_, let body): .message(body: text(body, .body))
         case .thought(let body): .thought(body: text(body, .body))
-        case .tool(let name, let effect, let status, let subject, let input, let output, let durationMs, _):
+        case .tool(let name, let effect, let status, let subject, let input, let output, let durationMs, _, let directory):
             .tool(name: name, effect: effect, status: status, subject: subject,
                   input: input.map { text($0, .input) }, output: output.map { text($0, .output) },
-                  duration: durationMs.map { .milliseconds($0) })
+                  duration: durationMs.map { .milliseconds($0) }, workingDirectory: directory)
         case .omittedRecord(let reason, let bytes): .omittedRecord(reason: reason, sourceBytes: bytes)
         }
         return ChatItem(key: key, at: item.at?.rawValue, content: content)
@@ -243,8 +243,8 @@ private extension TranscriptItemContent {
     func text(_ field: SessionTranscriptWindow.ChunkSlot.Field) -> TranscriptText? {
         switch (self, field) {
         case (.request(_, let body), .body), (.message(_, let body), .body), (.thought(let body), .body): body
-        case (.tool(_, _, _, _, let input, _, _, _), .input): input
-        case (.tool(_, _, _, _, _, let output, _, _), .output): output
+        case (.tool(_, _, _, _, let input, _, _, _, _), .input): input
+        case (.tool(_, _, _, _, _, let output, _, _, _), .output): output
         default: nil
         }
     }

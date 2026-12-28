@@ -108,7 +108,7 @@ struct WorkOutlinerView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            InputField(WorkSearchIndex.placeholder, text: $window.portfolioSearch, leadingIcon: "magnifyingglass")
+            InputField.search(WorkSearchIndex.placeholder, text: $window.portfolioSearch)
                 .accessibilityIdentifier("work-tree-filter")
                 .frame(minWidth: 124, maxWidth: 320)
         }

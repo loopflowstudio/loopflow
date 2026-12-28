@@ -105,9 +105,9 @@ struct DesignDisciplineTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
-    @Test("InputField owns SwiftUI text input and selection tint on Mobile")
+    @Test("InputField owns SwiftUI text input with one external Mobile selection tint caller")
     func everyTextInputIsAnInputField() throws {
-        let targets = ["LoopflowDesign", "Loopflow", "LoopflowMobile", "LoopflowiOS"]
+        let targets = ["LoopflowDesign", "Loopflow", "LoopflowMac", "LoopflowMobile", "LoopflowiOS", Self.catalog]
         let calls = try Self.violations(in: targets, [
             (#"(?:\b(?:TextField|TextEditor|SecureField)|\.searchable)\s*\("#, "use InputField", false),
             (#"\.textSelectionTint\s*\("#, "InputField owns selection tint", false),

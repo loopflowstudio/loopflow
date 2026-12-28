@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 51 requires launchable on every repository registration.
-pub const REVISION: u32 = 51;
-pub const MIN_REVISION: u32 = 51;
+/// Revision 52 requires working_directory on every transcript tool.
+pub const REVISION: u32 = 52;
+pub const MIN_REVISION: u32 = 52;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

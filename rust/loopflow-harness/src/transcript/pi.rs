@@ -56,6 +56,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                             part["id"].as_str(),
                             part["name"].as_str(),
                             part["arguments"].clone(),
+                            Default::default(),
                         ),
                         _ => {}
                     }

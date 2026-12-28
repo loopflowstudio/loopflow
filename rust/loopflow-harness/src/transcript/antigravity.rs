@@ -66,7 +66,12 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                 let tools = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
                 for (n, tool) in tools.iter().enumerate() {
                     let call = format!("{id}:{n}");
-                    turns.tool(Some(&call), tool["name"].as_str(), tool["args"].clone());
+                    turns.tool(
+                        Some(&call),
+                        tool["name"].as_str(),
+                        tool["args"].clone(),
+                        Default::default(),
+                    );
                     pending.push_back(call);
                 }
                 let count = |key: &str| row[key].as_u64();

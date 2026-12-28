@@ -20,3 +20,7 @@
 4. **Named issue stays `task`; the glossary gains a clause instead of the rule changing.**
    - Passed over: `area = short_name IS NOT NULL` (matches `nearest_area`, `named_address`, memory `owner_kind`), which would stop the four order-member sites from being `kind='task'`.
    - Live store: 33 named Work, zero with `external_issue_id`. Reversible: `kind` is computed, never stored.
+
+## Rust implementation
+
+5. The server examples in work_detail.json and work_tree_result.json describe a named record-run with no tracker link, so they use area. The separate contract_work.json example has a Linear issue link and uses task.

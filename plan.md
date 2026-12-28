@@ -96,12 +96,7 @@ Every `tasks` row is classified strictly from its own columns (`id`, `sync_chann
 
 ## Passes
 
-### Pass 1: Rust `WorkKind`, unified SQL predicates, protocol rev 50, and DTO fixtures
-
-1. Add `WorkKind` (`PersonalRoot`, `Repository`, `Area`, `Task`) and `pub kind: WorkKind` to `rust/loopflow-model/src/contract/work.rs` (re-exported in `contract/mod.rs`), with `Work::is_repository()` checking `self.kind == WorkKind::Repository`.
-2. In `rust/loopflow-storage/src/sqlite/work_detail.rs`, add `work_kind_sql(alias)` (one `CASE`, arms in the order above), select it in `WORK_FACETS`, parse it in `WorkEntity::read`, and route `planning_order.rs`, `planning_write.rs`, `work_records.rs`, and `usage_rollups.rs` through `work_kind_sql(..)='task'` / `='area'`. Add unit tests verifying all four `WorkKind` values (including Org Areas, childless local Areas, named tracker issues, and dual-linked issue+project Work), that `My Work` (NULL `sync_channel`) is neither an order member nor in the usage ranking, and zero growing scans.
-3. Bump `REVISION` and `MIN_REVISION` from `49` to `50` in `rust/loopflow-execution/src/machine/wire.rs`, update `contract_work.json` and `rust/loopflow-execution/tests/fixtures/dto/server/{hello,status,welcome,work_detail,work_tree_result}.json`, and regenerate `tests/fixtures/dto/server_schema.json`. (Docs and upgrade note already written in `write-docs`; verify alignment after schema generation.)
-4. Run focused Rust tests (`loopflow-model`, `loopflow-storage`, `loopflow` `server::schema` + `dto_fixtures`).
+Pass 1 complete in `a85bafada` — shared SQL classification, Rust DTO and revision 50 fixtures/schema. Model, storage (including query plans), server schema and wire tests passed. Built CLI returned all four kinds across 909 Work and five typed lineage entries for c8fc5e. Swift still needs revision 50 in Pass 2. Cargo exposes dto_fixtures under `--test integration`.
 
 ## Docs updated (`write-docs`)
 

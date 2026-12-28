@@ -105,25 +105,9 @@ In `rust/loopflow-definitions/src/builtins/page/runtime.js` (verified against th
 - No `lf security-review`: no auth, secrets, outbound data, or trust boundary changes. A fragment can only select among panels the author wrote and scroll to an element that exists. Malformed percent-encoding falls back to the raw fragment.
 - **CI scope:** `runtime.js` and `page_tests.rs` trigger `architecture` and `rust` in `scripts/test.py`.
 
-## What goes
-
-- Nothing deleted from production. No Swift, `base.css`, `panels.rs`, or docs changes.
-- Delete `.lf/scratch/spike/` once the test lands.
-
 ## Passes
 
-### Pass 1: anchor addresses edit panel state instead of resetting it
-
-- Edit `runtime.js` as in `## Mechanism`.
-- Add `page_runtime_preserves_active_panels_on_anchor_hashchange` to `rust/loopflow/tests/page_tests.rs`:
-  - Write `PAGE_RUNTIME_JS` and a probe to a temp directory and run `node` (as `session_steers.rs` does). Do not call `lf page build`.
-  - Port the fake DOM from `.lf/scratch/spike/panels.mjs` (about 60 lines; it starts the unmodified runtime today and reproduces the bug). It answers `[attr]` selectors and returns nothing for the rest.
-  - Keep `window.webkit.messageHandlers.loopflow` defined so startup takes the Desktop branch and never opens the loopback socket.
-  - Assert every row of the transition table with `node:assert`, including `scrollIntoView` call counts and that `location.hash` is still `#inside-1` after the reveal.
-- Verify:
-  - `node --check rust/loopflow-definitions/src/builtins/page/runtime.js`
-  - the acceptance command above
-  - Browser spot-check during QA (`.lf/qa/review-pages.md`): real `hashchange`, real scroll, `:target`.
+Pass 1 complete in 275bff064. The focused Cargo test and headless Chromium check (.lf/scratch/check_anchor.py) passed, including hidden nested targets, real scrolling and :target.
 
 ## Deferred findings
 

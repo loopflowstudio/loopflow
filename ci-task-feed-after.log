@@ -900,3 +900,13 @@ Test Suite 'LoopflowiOSTests.xctest' passed at 2026-12-28 00:23:08.831.
 	 Executed 1 test, with 0 failures (0 unexpected) in 3.268 (3.270) seconds
 Test Suite 'Selected tests' passed at 2026-12-28 00:23:08.832.
 	 Executed 1 test, with 0 failures (0 unexpected) in 3.268 (3.270) seconds
+2026-12-28 00:24:07.464 xcodebuild[39037:27655062] [MT] IDETestOperationsObserverDebug: 132.665 elapsed -- Testing started completed.
+2026-12-28 00:24:07.464 xcodebuild[39037:27655062] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-28 00:24:07.464 xcodebuild[39037:27655062] [MT] IDETestOperationsObserverDebug: 132.665 sec, +132.665 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/jack/.lf/workspaces/loopflow-306e2db2/9e6e36-split-terminalhyperlink-defaulta/swift/.build/ios/Logs/Test/Test-LoopflowiOS-2026.12.28_00-21-46--0800.xcresult
+
+** TEST SUCCEEDED **
+
+Testing started

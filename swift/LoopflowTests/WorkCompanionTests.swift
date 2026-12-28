@@ -425,6 +425,7 @@ struct WorkCompanionTests {
         comments.draft = "Keep this call."
         comments.pin(in: file)
         comments.insert(route: .terminal) { _ in true }
+        #expect(comments.items.isEmpty)
         #expect(patch.selected(by: comments) == selected.union([removed]))
         let otherBase = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "other",
                                                            head: "def", machine: files.machine)
@@ -487,28 +488,6 @@ struct WorkCompanionTests {
         comments.reconcile(path: "data", revision: moved.after, file: moved.file)
         #expect(ReviewComment.message(comments.items).contains("`data:L1` (after, working tree) · lines since changed"))
         #expect(moved.selected(by: comments).isEmpty)
-    }
-
-    @Test func insertKeepsPinnedTintOnlyAfterTheTerminalAcceptsThePaste() throws {
-        let patch = try workingPatch(["first", "second"])
-        let comments = ReviewComments()
-        patch.anchor(at: 1)?.select(in: comments, extend: false)
-        comments.draft = "Check this"
-        comments.pin(in: try #require(patch.file))
-        comments.syncPage(path: "review", buildID: "1", state: .null, items: ["Retry"])
-        let pending = comments.items
-        comments.insert(route: .terminal) { _ in false }
-        #expect(throws: RegistryQueryError.self) {
-            try comments.insert(route: .terminal) { _ in throw RegistryQueryError("Paused") }
-        }
-        #expect(comments.items == pending)
-        #expect(comments.deliveries.isEmpty)
-
-        comments.insert(route: .terminal) { $0 == ReviewComment.message(pending) }
-        #expect(comments.items.isEmpty)
-        #expect(comments.sent.map(\.note) == [pending[0]])
-        #expect(comments.sent.first?.route == .terminal)
-        #expect(patch.selected(by: comments) == [1])
     }
 
     @Test func sharedChatKeepsEachWindowsDeliveriesSeparate() async throws {

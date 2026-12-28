@@ -214,37 +214,6 @@ struct DesktopCheckpointSteerTests {
         }
     }
 
-    @Test(arguments: ["unavailable", "outcome_unknown"])
-    func failedSteerPreservesTheNextDropAndOnlyRestoresRefusedNotes(_ code: String) async throws {
-        try await withLiveFixture { window, transport in
-            let work = try #require(window.store.projection.waiting.first?.work)
-            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
-            let composer = window.composer(for: .work(work))
-            let comments = window.deck.reviewQueues[work]
-            comments.items = [lineNote()]
-            composer.edit("Check", to: target)
-            let body = "Check\n\n" + ReviewComment.message(comments.items)
-            await transport.beforeSteerReply {
-                try composer.stage("Next", to: target)
-                throw ServerError(code: code, message: "Unavailable", data: .null)
-            }
-            await composer.submit(to: window, target: target, delivery: .afterTurn, including: comments)
-            #expect(comments.items.isEmpty && comments.deliveries.isEmpty)
-            #expect(composer.draftTarget == target)
-            if code == "unavailable" {
-                #expect(composer.draft == body + "\n\nNext")
-                #expect(composer.receipt == nil)
-            } else {
-                guard case .unconfirmed(let text) = composer.receipt else {
-                    Issue.record("Expected an unconfirmed Steer")
-                    return
-                }
-                #expect(text == body)
-                #expect(composer.draft == "Next")
-            }
-        }
-    }
-
     @Test func workComposerStabilizesHasDraftAndBusyObservationFlags() async throws {
         try await withLiveFixture { workWindow, _ in
             let work = try #require(workWindow.store.projection.waiting.first?.work)

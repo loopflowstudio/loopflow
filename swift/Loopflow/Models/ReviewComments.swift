@@ -166,11 +166,13 @@ public final class ReviewQueues {
 }
 
 @MainActor @Observable
-public final class ReviewComments {
+public final class ReviewComments: Equatable {
+    public nonisolated static func == (lhs: ReviewComments, rhs: ReviewComments) -> Bool { lhs === rhs }
+
     public init() {}
 
     public var items: [ReviewComment] = []
-    public private(set) var deliveries: [ReviewDelivery] = []
+    private(set) var deliveries: [ReviewDelivery] = []
 
     public var sent: [ReviewDelivery.SentNote] {
         deliveries.flatMap { delivery -> [ReviewDelivery.SentNote] in

@@ -135,13 +135,13 @@ final class WorkComposer {
             forgetReview = { [weak comments] in comments?.forget(requestID) }
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            comments?.forget(requestID)
-            receipt = previous
-            window.notices.post(Notice(error.localizedDescription))
-            return
         } catch {
             comments?.forget(requestID)
+            if let error = error as? ServerError, error.isDefiniteRefusal {
+                receipt = previous
+                window.notices.post(Notice(error.localizedDescription))
+                return
+            }
             forgetReview = nil
             receipt = .unconfirmed(text)
         }

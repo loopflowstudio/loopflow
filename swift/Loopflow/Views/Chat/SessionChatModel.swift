@@ -54,6 +54,8 @@ public final class SessionChatModel {
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
+        // The transcript is shared across windows. Each submission belongs to its original queue.
+        fileprivate weak var review: ReviewComments?
 
         fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
@@ -110,8 +112,6 @@ public final class SessionChatModel {
     }
     private(set) var stash: (id: String, draft: ChatDraft)?
     public private(set) var submissions: [Submission] = []
-    // A shared transcript can receive drafts from different windows without retaining their queues.
-    @ObservationIgnored private var reviewQueues: [String: () -> ReviewComments?] = [:]
     private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
 
     /// A held message remains an unsent draft on disk until its write begins.
@@ -787,15 +787,16 @@ public final class SessionChatModel {
             }
         }
         guard canSubmit(including: comments) else { return }
+        var review: ReviewComments?
         comments?.insert(as: id, route: .message) { note in
-            reviewQueues[id] = { [weak comments] in comments }
+            review = comments
             draft.text = ChatDraft.join(draft.text, note)
             return true
         }
         imageError = nil
         let hold = awaitingFirstLive != nil
         let submission = Submission(id: id, delivery: hold || isBusy ? delivery : .immediate,
-                                    draft: draft, state: hold ? .held : .submitting)
+                                    draft: draft, state: hold ? .held : .submitting, review: review)
         composerDraft = ChatDraft()
         submissions.append(submission)
         if hold {
@@ -804,10 +805,6 @@ public final class SessionChatModel {
         } else {
             await send(submission, using: steer)
         }
-    }
-
-    private func forgetReview(_ id: String) {
-        reviewQueues.removeValue(forKey: id)?()?.forget(id)
     }
 
     public func restoreSubmission(id: String, body: String, state: Submission.State, delivery: SteerDeliveryMode = .immediate) {
@@ -825,7 +822,7 @@ public final class SessionChatModel {
         composerDraft = ChatDraft()
         stash = nil
         heldSteer = nil
-        for id in reviewQueues.keys { forgetReview(id) }
+        for submission in submissions { submission.review?.forget(submission.id) }
         submissions.removeAll()
         delivery?.refresh()
     }
@@ -848,7 +845,7 @@ public final class SessionChatModel {
     public func dismiss(_ id: String) {
         guard let index = submissions.firstIndex(where: { $0.id == id }), submissions[index].state != .submitting else { return }
         let removed = submissions.remove(at: index)
-        forgetReview(id)
+        removed.review?.forget(id)
         if removed.state == .held {
             heldSteer = nil
             draftID = removed.id
@@ -863,7 +860,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
-        reviewQueues[requestID]?()?.confirm(requestID)
+        submissions[index].review?.confirm(requestID)
         draftFile?.resolve(requestID)
         delivery?.refresh()
     }
@@ -894,12 +891,12 @@ public final class SessionChatModel {
         submissions[index].state = state
         switch state {
         case .failed(let reason):
-            forgetReview(submission.id)
+            submission.review?.forget(submission.id)
             let restore = composerDraft.isEmpty
             if restore { composerDraft = submission.draft }
             draftFile?.resolve(submission.id, rejection: restore ? nil : reason)
         case .saved:
-            reviewQueues[submission.id]?()?.confirm(submission.id)
+            submission.review?.confirm(submission.id)
             confirmedSubmissionID = submission.id
             draftFile?.resolve(submission.id)
             delivery?.refresh()

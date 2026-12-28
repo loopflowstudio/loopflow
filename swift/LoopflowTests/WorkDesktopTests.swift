@@ -390,8 +390,8 @@ struct WorkDesktopTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unknown_code"])
-    func unconfirmedSteerLeavesTheNextDropInItsDraft(failure: String) async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ["unavailable", "outcome_unknown", "unknown_code"])
+    func failedSteerKeepsTheNextDropAndRestoresNotesOnlyOnRefusal(failure: String) async throws {
         try await withLiveFixture { workWindow, fixture in
             let projection = workWindow.store.projection
             let work = try #require(projection.catalog.first { $0.work.shortName == "delivery" }?.id)
@@ -399,19 +399,29 @@ struct WorkDesktopTests {
             let composer = workWindow.composer(for: .work(work))
             try await workWindow.stageDrop(.text("Check the second case"), onto: work)
             let target = try #require(composer.draftTarget)
+            let comments = workWindow.deck.reviewQueues[work]
+            let range = ReviewSelection(path: "main.swift", side: .new, revision: "head", first: 2, last: 2)
+            comments.items = [ReviewComment(selection: range, text: "Check the retry", anchor: ["retry()"])]
+            let body = composer.draft + "\n\n" + ReviewComment.message(comments.items)
             await fixture.beforeSteerReply {
                 #expect(composer.busy)
                 try await workWindow.stageDrop(.text("Next, check the third case"), onto: work)
                 throw ServerError(code: failure, message: "Unknown outcome", data: .null)
             }
-            await composer.submit(to: workWindow, target: target, delivery: .afterTurn)
-            guard case .unconfirmed(let text) = composer.receipt else {
-                Issue.record("Expected the saved steer to remain unconfirmed")
-                return
-            }
-            #expect(text == "Check the second case")
+            await composer.submit(to: workWindow, target: target, delivery: .afterTurn, including: comments)
             #expect(!composer.busy && composer.draftTarget == target)
-            #expect(composer.draft == "Next, check the third case")
+            #expect(comments.items.isEmpty && comments.deliveries.isEmpty)
+            if failure == "unavailable" {
+                #expect(composer.receipt == nil)
+                #expect(composer.draft == body + "\n\nNext, check the third case")
+            } else {
+                guard case .unconfirmed(let text) = composer.receipt else {
+                    Issue.record("Expected the saved steer to remain unconfirmed")
+                    return
+                }
+                #expect(text == body)
+                #expect(composer.draft == "Next, check the third case")
+            }
         }
     }
 

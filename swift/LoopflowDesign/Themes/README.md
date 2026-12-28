@@ -77,12 +77,45 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-Native text selection uses `loopflow-work-selected-text` on a solid
-`loopflow-work-selected-fill`. The fill targets 3:1 contrast with the focus
-ring and 1.25:1 with the surface.
+Native text selection in text fields and the composer uses
+`loopflow-text-selection-ink` on a solid `loopflow-text-selection-fill`. Set
+them under **Selection → Text selection fill** and **Selected text**, or in
+`~/.lf/themes/<name>`:
 
-Older files with `loopflow-titlebar` still import. Desktop reports the retired
-key and omits it on export.
+```text
+loopflow-text-selection-fill = #dce7f2
+loopflow-text-selection-ink = #171615
+```
+
+`loopflow-text-selection-ink` must reach 4.5:1 contrast on the fill. Derived
+fills target 1.25:1 contrast with the surface and 3:1 with `loopflow-accent-ink`.
+
+### Retired and renamed keys
+
+Files written by older releases still load. On launch, Desktop rewrites renamed
+keys in `~/.lf/themes` in place so custom colors carry forward:
+
+- `loopflow-work-selected-fill` → `loopflow-text-selection-fill`
+- `loopflow-work-selected-text` → `loopflow-text-selection-ink`
+- `loopflow-waiting-ink` → `loopflow-warning-ink`
+- `loopflow-waiting-fill` → `loopflow-warning-fill`
+
+Removed keys (`loopflow-titlebar`, `loopflow-work-selected-secondary-text`) are
+ignored and left on disk until the next **Apply** rewrites the file without them.
+
+Desktop never rewrites files in `~/.config/ghostty/themes` or files previewed
+with **Import file…**. Importing a file with older keys derives the missing
+roles and lists each line under the theme name:
+
+```text
+Line 12: loopflow-work-selected-fill is now loopflow-text-selection-fill; not applied.
+Line 13: loopflow-work-selected-text is now loopflow-text-selection-ink; not applied.
+Line 14: loopflow-work-selected-secondary-text was retired; not applied.
+```
+
+Update renamed keys in the Ghostty file to keep custom colors. Saving through
+**Apply** writes a complete file in `~/.lf/themes` with current keys and without
+removed ones.
 
 ## Diff highlights
 

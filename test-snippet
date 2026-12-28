@@ -1,0 +1,68 @@
+    func testComposerSelectionFollowsTheMachineTheme() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let model = SessionChatModel()
+        model.draft = "Review the changes before merging"
+        let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+        let composer = ChatComposerControls(model: model, actions: actions, canSend: true, modelSwitcher: nil)
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let view = composer.padding().background(theme.palette.surface)
+                .tint(theme.palette.text)
+                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+            let image = try await capture(view, name: "selection-chat-\(theme.name)") { window in
+                let editor = try XCTUnwrap(window.firstView(ChatComposerInputIOS.Editor.self))
+                XCTAssertTrue(editor.becomeFirstResponder())
+                editor.selectedRange = NSRange(location: 7, length: 11)
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            try checkSelection(image, theme: theme)
+        }
+    }
+
+    func testReviewSelectionFollowsThePageAppearance() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let html = """
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        body { padding: 40px 16px; font: 18px -apple-system; background: white }
+        @media (prefers-color-scheme: dark) {
+          body { background: \(LoopflowPalette.dark.definition.background.css); color: white }
+        }
+        </style>
+        <p>Review <span>the changes</span> before merging.</p>
+        """
+        let page = MobileReviewPage(html: html, path: "review.html", client: try HeldServer(machineID: machineID).client(),
+                                    interaction: nil, openLink: { _ in })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let view = page.tint(theme.palette.text)
+                .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+            let image = try await capture(view, name: "selection-page-\(theme.name)") { window in
+                let browser = try await window.reviewPage()
+                _ = try await browser.evaluateJavaScript("""
+                    const range = new Range()
+                    range.selectNodeContents(document.querySelector('span'))
+                    getSelection().addRange(range)
+                    """)
+            }
+            try checkSelection(image, theme: theme.isDark ? .dark : .light)
+        }
+    }
+
+    private func checkSelection(_ image: UIImage, theme: ThemeDefinition) throws {
+        let width = Int(image.size.width), height = Int(image.size.height)
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(try XCTUnwrap(image.cgImage), in: CGRect(origin: .zero, size: image.size))
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        let fill = theme.palette.definition.textSelectionFill
+        let rgb = fill.channels.map { Int(($0 * 255).rounded()) }
+        var count = 0
+        for i in stride(from: 0, to: width * height * 4, by: 4) {
+            if abs(Int(bytes[i]) - rgb[0]) <= 1 && abs(Int(bytes[i+1]) - rgb[1]) <= 1 && abs(Int(bytes[i+2]) - rgb[2]) <= 1 {
+                count += 1
+            }
+        }
+        XCTAssertGreaterThan(count, 300, "Expected a selection in \(fill.css) for \(theme.name)")
+    }
+

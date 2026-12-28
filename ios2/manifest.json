@@ -1,0 +1,68 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "A56973D7-4864-44E0-B9BE-8E8AA74BDB58.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-page-Terracotta_0_D58DEE77-0E31-4D87-B6ED-F9C0AD9C8528.png",
+        "timestamp" : 1798459952.509
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "499968A5-8181-4C4D-96D8-66DF26B9B77F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-page-Loopflow Dark_0_5A5394A6-2D26-4E3E-AE28-F13E06431BD1.png",
+        "timestamp" : 1798459948.817
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "051184E4-6E1E-4DD8-ACD4-1D3350995863.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "selection-page-Loopflow Light_0_C5D5628F-A5E2-48F9-B94D-94B9B328DD6E.png",
+        "timestamp" : 1798459946.34
+      }
+    ],
+    "testIdentifier" : "MachineThemeTests/testReviewSelectionFollowsThePageAppearance()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/MachineThemeTests/testReviewSelectionFollowsThePageAppearance"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "909F04C0-6BAF-40C0-8CB8-67F1E8F2F8C8.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "compiled-page-Terracotta_0_91D7395E-D557-4F90-995D-A222672581F7.png",
+        "timestamp" : 1798459958.255
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "96A0BD02-BE47-41D9-898A-35ED14AB39F7.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "compiled-page-Loopflow Dark_0_CB7E5FA1-9D69-4B0B-9B15-3C87F9B1EDF2.png",
+        "timestamp" : 1798459956.45
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "45017044-9446-4133-855B-400104B6F48A",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "C6A9A9D8-9734-4612-B696-CB93BC280621.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "compiled-page-Loopflow Light_0_F0CDFE45-DB5E-41FE-B7E2-F66E78033471.png",
+        "timestamp" : 1798459954.602
+      }
+    ],
+    "testIdentifier" : "SelectionDemo/testCompiledSelectionDemo()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SelectionDemo/testCompiledSelectionDemo"
+  }
+]

@@ -1,0 +1,38 @@
+Exported 3 attachments for: MachineThemeTests/testComposerSelectionFollowsTheMachineTheme():
+File: 24A051A4-77A8-4BAF-803A-7D0F85C6DC64.png, suggested name: "selection-chat-Terracotta_0_12279A90-DF67-4A72-970C-0DB5B3944066.png"
+File: 3C98365D-DCA5-4B12-AC5C-15C4998053C6.png, suggested name: "selection-chat-Loopflow Dark_0_61E44ACF-171F-413B-935E-9D6952AF1D6C.png"
+File: 905988D6-49DA-4E04-B54C-AA8279D1913B.png, suggested name: "selection-chat-Loopflow Light_0_8CE0ABF2-B27C-4D6F-B6F7-82C20744E352.png"
+
+Skipped export for MachineThemeTests/testCountTypographyUsesEqualDigitWidths(): no matching attachments
+
+Skipped export for MachineThemeTests/testDesignFrameworkOwnsThePhoneThemesAndFonts(): no matching attachments
+
+Skipped export for MachineThemeTests/testMachineMenuAndNoticeFollowThePairing(): no matching attachments
+
+Skipped export for MachineThemeTests/testOfflineNoticeSurvivesFailedChecksAndClearsOnSameNameRepair(): no matching attachments
+
+Skipped export for MachineThemeTests/testOldStringCacheAndUnreadableOrUnknownSidesDrawLoopflow(): no matching attachments
+
+Skipped export for MachineThemeTests/testPersonalAndGhosttyColorsSurviveOfflineLaunch(): no matching attachments
+
+Skipped export for MachineThemeTests/testReplacedConnectionCannotOverwriteTheSameMachinesCache(): no matching attachments
+
+Exported 3 attachments for: MachineThemeTests/testReviewSelectionFollowsThePageAppearance():
+File: 955FFC54-ABEA-496B-9789-33D6EB9818D8.png, suggested name: "selection-page-Terracotta_0_D54AAB54-14C1-4F37-8209-68D189484391.png"
+File: 09FCAFB1-CAA3-4B6B-90E7-FBFF6454C149.png, suggested name: "selection-page-Loopflow Dark_0_ECF0D079-1DAA-4A85-9FED-FF63ECFD31FA.png"
+File: 6FC2A041-7762-42FA-987A-D7D908AD02B9.png, suggested name: "selection-page-Loopflow Light_0_EEA2639A-2642-4C7E-A817-5E8353519261.png"
+
+Exported 6 attachments for: MachineThemeTests/testThemeProblemAcrossAppearances():
+File: 255A16C3-8B43-4D98-938D-2453F6A0E1C9.png, suggested name: "theme-problem-worklist-Terracotta_0_13FF4FB7-A60A-4D96-8564-0DB80069ED02.png"
+File: F70366F2-8802-43CE-9420-9D6036AE095F.png, suggested name: "theme-problem-sheet-Terracotta_0_17FE6B65-D80C-4478-9C88-8725546E703C.png"
+File: D38E2689-7152-448B-86E3-5080BFB0B233.png, suggested name: "theme-problem-worklist-Loopflow Light_0_2F9225C9-8C6F-4BB8-96BE-45F3AD252ECF.png"
+File: 055F7B5E-6125-4A8B-8B2A-3F4B06C74EBC.png, suggested name: "theme-problem-sheet-Loopflow Light_0_747754A2-2807-4789-A13E-BC8B60D3B47D.png"
+File: 8EFE87B6-7470-4E31-84B1-6A924CB4C5C5.png, suggested name: "theme-problem-worklist-Loopflow Dark_0_6534321F-18C1-49B6-8B45-EAAE8371D225.png"
+File: 547955BB-80DB-4280-B2A4-DE3902F645F4.png, suggested name: "theme-problem-sheet-Loopflow Dark_0_67587D91-A9FA-429C-A436-9955C81CED85.png"
+
+Exported 3 attachments for: SelectionDemo/testCompiledSelectionDemo():
+File: 22B41D94-9D80-40AA-9043-CC6E12F43DE9.png, suggested name: "compiled-page-Terracotta_0_8C6BB081-1D9F-4C44-838B-D02AA530F7E8.png"
+File: 8B1E3B65-4F92-499D-906B-541FA2328D71.png, suggested name: "compiled-page-Loopflow Dark_0_08F8CC04-CA8A-438B-A53D-0FA44DF489F9.png"
+File: 404C39D3-3621-4C45-A7E4-7DDC907FA48F.png, suggested name: "compiled-page-Loopflow Light_0_043410EB-89AB-43FF-98BE-166E60382745.png"
+
+Generated manifest file with attachment details: /Users/jack/.lf/workspaces/loopflow-306e2db2/ebdbd0-apply-theme-text/.lf/scratch/ios-final/manifest.json

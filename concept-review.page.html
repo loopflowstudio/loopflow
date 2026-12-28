@@ -1,0 +1,111 @@
+<h1>Concept review: Work kind on the wire</h1>
+<p>Area: how Rust storage, the <code>Work</code> wire object, and Desktop/Mobile decide what a Work item <em>is</em>, for one laptop running Loopflow Desktop against its own Machine store (2,743 Work rows, 16 repositories, 33 named Areas). Reviewed at plan stage: the branch has no code yet, so every excerpt below is the code as it stands and every "after" is proposed.</p>
+
+<section data-region="summary">
+<h2>Where it lands</h2>
+<p>The plan is sound to build after three fixes, all applied to <code>.lf/scratch/plan.md</code>. No question needs an answer before <code>implement</code>.</p>
+<ul>
+<li><strong>The rule was about to be written three times.</strong> Two SQL boolean helpers plus a Rust recompute in <code>WorkEntity::read</code>. Now one SQL <code>CASE</code>.</li>
+<li><strong><code>My Work</code> would have become a Task in ordering and usage ranking.</strong> Its <code>sync_channel</code> is NULL; the old predicate dropped it by NULL accident.</li>
+<li><strong>The premise in the Task brief is gone.</strong> <code>WorkTreeProjection.isScope</code> was deleted by PR #2289. <code>kind</code> now has two Swift readers, neither of them the scope picker. The plan already knew this; the page records what the field is still for.</li>
+</ul>
+</section>
+
+<section data-region="concepts">
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+<tbody>
+<tr><td><strong>Repository</strong></td><td><code>w.id IS w.sync_channel</code> in <code>WORK_FACETS</code>; <code>t.id&lt;&gt;t.repository_id</code> at the predicate sites; <code>repository != nil</code> in Swift</td><td>Matches. The two columns are equal on every live row. <code>repository_id</code> is leaving (LOO-1279).</td></tr>
+<tr><td><strong>My Work</strong> (personal root)</td><td>Fixed ID in Rust. Swift guesses: the only root, not a repository, has children.</td><td>Mismatch in Swift. An empty <code>My Work</code>, or one beside an orphan root, shows as a row.</td></tr>
+<tr><td><strong>Area / Wave</strong> ("Work with a flat <code>short_name</code>", glossary)</td><td>Settings: <code>tracker?.kind == "project" || has children</code>. Rust: <code>short_name IS NOT NULL</code> in ~10 places, <code>short_name IS NOT NULL AND external_issue_id IS NULL</code> in four.</td><td>Mismatch. Settings never sees a childless local Area. Rust has two rules that differ only for a named issue (zero live rows).</td></tr>
+<tr><td><strong>Task</strong></td><td>Everything else, restated inline at four sites as <code>short_name IS NULL OR external_issue_id IS NOT NULL</code></td><td>Matches, four times over.</td></tr>
+<tr><td><strong>Scope / branch</strong> (open Work with open children)</td><td><code>WorkScopes.canScope</code></td><td>Matches, single owner since PR #2289. Not a kind, and the plan rightly leaves it structural.</td></tr>
+</tbody>
+</table>
+<p><code>kind</code> is identity (what a row is). Scope is structure (what a row currently holds). The Task brief asked one field to answer both; the plan keeps them apart, and that is the right cut. Settings wants the union: Work you can address by name, or Work others inherit from.</p>
+</section>
+
+<section data-region="mismatch">
+<h2>Biggest mismatch: one rule, about to have three homes</h2>
+<p>These four sites restate the Task rule today. The plan's first draft replaced them with <code>work_is_task_sql</code> and <code>work_is_area_sql</code>, then computed <code>kind</code> a third way in Rust from row facets.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/planning_order.rs" lines="89-90"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="30-34"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/usage_rollups.rs" lines="884-886"></lf-file>
+<lf-component name="before-after">
+<div slot="before">
+<p>Wire projection today: a repository boolean, nothing else about kind.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_detail.rs" lines="136-146"></lf-file>
+</div>
+<div slot="after">
+<p><em>Proposed, not yet written.</em> One expression; <code>WORK_FACETS</code> selects it, <code>WorkEntity::read</code> parses it, the four sites compare it.</p>
+<pre><code>pub(super) fn work_kind_sql(w: &amp;str) -&gt; String {
+    format!(
+        "CASE WHEN {w}.id='{root}' THEN 'personal_root'
+              WHEN {w}.id IS {w}.sync_channel THEN 'repository'
+              WHEN {w}.short_name IS NOT NULL
+                   AND {w}.external_issue_id IS NULL THEN 'area'
+              ELSE 'task' END",
+        root = WorkId::PERSONAL_ROOT_ID
+    )
+}
+
+// planning_order.rs
+// WHERE t.planning_deleted_at IS NULL AND {kind}='task'</code></pre>
+</div>
+</lf-component>
+<h3>Why arm order matters: the NULL row</h3>
+<pre><code>$ sqlite3 -readonly ~/.lf/loopflow.db   (read-only)
+My Work:  repository_id IS NULL = 1   sync_channel IS NULL = 1   short_name IS NULL = 1
+rows where repository_id IS NOT sync_channel:  0 of 2743</code></pre>
+<p><code>t.id&lt;&gt;t.repository_id</code> is NULL for <code>My Work</code>, so it falls out of order members and usage ranking without anyone having said so. Swapping to <code>NOT (t.id IS t.sync_channel)</code>, as the draft implied, makes that true and admits <code>My Work</code> as an unnamed Task. With the root arm first, <code>='task'</code> excludes it on purpose. The plan now asks for a test of exactly this.</p>
+</section>
+
+<section data-region="swift">
+<h2>Swift: two guesses that the field retires</h2>
+<lf-file path="swift/LoopflowMac/Services/SettingsProjects.swift" lines="25-37"></lf-file>
+<p>Someone with <code>.lf/wave/release/config.yaml</code> and no open Work under <code>release</code> opens Settings &rarr; Project &amp; Wave Config &rarr; Applies to, and <code>release</code> is not there. After: it is, because <code>kind == .area</code>. The plan now also says the rewrite walks <code>scopes.children</code>, stops at ended Work, and keeps slash-joined names, since <code>WorkScopes.Node.descendants</code> is file-private and the existing test expects <code>product/mobile</code>.</p>
+<lf-file path="swift/Loopflow/Models/WorkScopes.swift" lines="69-76"></lf-file>
+<p>After: <code>personalRoot</code> is the root whose kind says so, and <code>topLevel</code> swaps it for its children. The plan's draft said only "check <code>root.kind</code>"; it now pins what happens with an empty root and with a second root.</p>
+</section>
+
+<section data-region="targets">
+<h2>Review targets</h2>
+<p><code>plan.md</code> had none. Five are now recorded for the built review: the rule is written once; <code>My Work</code> is <code>personal_root</code> and not an order member; Swift never infers kind; Settings offers a childless Area and a parent Task with an open child, not a childless Task, nothing under an ended parent; a missing or unknown <code>kind</code> fails to decode in both languages. All unmet, as nothing is built.</p>
+</section>
+
+<section data-region="findings">
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="One SQL CASE instead of two helpers and a Rust recompute" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. Reversible. Cost: none beyond the draft; it removes the "kind iff repository" invariant as something to guard, because storage derives <code>repository</code> from <code>kind</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="My Work must not become a Task when the predicate leaves repository_id" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan as arm order plus a storage test. Without it, <code>My Work</code> enters tracker order writes and the usage ranking.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Glossary says Area is any named Work; kind says named and not an issue" recommendation="Fix here">
+<p><em>This work.</em> The plan now amends the glossary row by one clause. The alternative, <code>area = short_name IS NOT NULL</code>, matches <code>nearest_area</code> and <code>named_address</code> but stops the four order sites from being <code>kind='task'</code>. Live store: 33 named Work, none issue-linked, so either choice shows the same thing today. Reversible: <code>kind</code> is computed, never stored.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="kind and repository are one fact in two wire fields" recommendation="File Task">
+<p><em>Separate outcome.</em> <code>kind: "repository"</code> and <code>repository: {remote_url}</code> must agree. One field could carry it. About 32 non-test call sites and another wire revision. The server cannot disagree with itself after f1; a hand-built fixture still can.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Named issue is a Task in four places and an area in four others" recommendation="Drop">
+<p><em>Note, speculative.</em> <code>ORDER_MEMBER</code> ranks it; <code>TASK_VISIBLE</code> hides it; memory <code>owner_kind</code> calls it <code>"wave"</code>. <code>ops/tracker.rs:334</code> can create one; the live store has none. Revisit when a real row exists.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Three more classifiers stay inline" recommendation="File Task">
+<p><em>Separate outcome, small.</em> <code>work_tree.rs:named_address</code> (still on leaving <code>repository_id</code>), <code>work_records.rs:1456</code>, <code>execution/config.rs:945</code>. Each sorts repository / My Work / named. LOO-1279 has to touch the first two anyway.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Settings lists parent Tasks under the heading Waves" recommendation="Drop">
+<p><em>Challenge to recorded direction, not acted on.</em> The live store has 59 open unnamed parents with open children against 33 named Areas, so the section is mostly parent Tasks named by slash-joined titles. Existing behaviour, consistent with the settled scope rule. A copy and design question for Settings (Desktop flow, with screenshots), not a kind question.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="The wire field has two Swift readers" recommendation="Drop">
+<p><em>Note.</em> After PR #2289, <code>kind</code> is read for <code>personalRoot</code> and for the Settings Area test. Both could be met without it (<code>shortName != nil</code>; a mirrored root ID). It stays because the brief asks for it and the repository rule is that shared predicates travel on the wire. Revision bumps are routine here (49 so far).</p>
+</lf-component>
+</section>

@@ -10,3 +10,13 @@
    - Matches `docs/glossary.md` (*"Area: Work with a flat `short_name` ... (or an Org Area grouping repositories under `My Work`). CLI commands and Settings config also call repository areas Waves."*) and covers both Org Areas above repositories and repository Areas/Waves below repositories.
    - Passed over: `"wave"` (inaccurate for Org Areas above repositories) and omitting `"personal_root"` (would force `My Work` into `"area"` or `"task"`).
    - Passed over: classifying unnamed (`short_name IS NULL`) tracker-project-linked Work as `"area"` (would diverge from `planning_order.rs`'s `ORDER_MEMBER` predicate, which treats `short_name IS NULL` as an ordered Task; once such Work has open children, `scopes.canScope` still includes it in Settings).
+
+# Concept review, plan stage (headless)
+
+3. **One SQL `CASE` (`work_kind_sql`) replaces the planned `work_is_task_sql` / `work_is_area_sql` pair plus a Rust recompute.**
+   - Passed over: two boolean helpers and an `if` chain in `WorkEntity::read` (three statements of one rule).
+   - `My Work` has NULL `repository_id` and `sync_channel` on the live store, so the arm order (personal root first) is what keeps it out of order members once the predicate leaves `repository_id`.
+
+4. **Named issue stays `task`; the glossary gains a clause instead of the rule changing.**
+   - Passed over: `area = short_name IS NOT NULL` (matches `nearest_area`, `named_address`, memory `owner_kind`), which would stop the four order-member sites from being `kind='task'`.
+   - Live store: 33 named Work, zero with `external_issue_id`. Reversible: `kind` is computed, never stored.

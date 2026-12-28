@@ -769,7 +769,7 @@ struct SessionChatViewTests {
     }
 
     @Test(arguments: [false, true])
-    func toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web: Bool) async throws {
+    func toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web: Bool) throws {
         let model = SessionChatModel()
         model.activity = .full
         let target = web ? "https://example.com/retry" : "src/parser.rs"
@@ -784,19 +784,17 @@ struct SessionChatViewTests {
         model.apply(.available(ChatTranscript(source: .read, turns: [turn([run, call])])))
         var links: [TerminalHyperlink] = []
         let chat = SessionChatView(model: model, actions: actions(openLink: { links.append($0) }))
-        let window = host(chat.environment(\.openURL, OpenURLAction {
-            Issue.record("Tool chip escaped Chat: \($0)")
-            return .handled
-        }))
-        defer { window.contentView = nil }
-        try await settle(window, "subject chip beside the tool disclosure") {
-            element(target, in: window) != nil && element(title, in: window) != nil
-        }
+            .environment(\.openURL, OpenURLAction {
+                Issue.record("Tool chip escaped Chat: \($0)")
+                return .handled
+            })
+        let chip = try chat.inspect().find(text: target).find(ViewType.Link.self, relation: .parent)
+        let open = try chip.environment(\.openURL)
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
-        try press(target, in: window)
+        open(try chip.url())
         #expect(links == [TerminalHyperlink(target: target, directories: ["swift"])])
         #expect(!model.isExpanded(call.key))
-        try press(title, in: window)
+        try chat.inspect().find(button: title).tap()
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: name) }
         _ = try chat.inspect().find(text: input)
         _ = try chat.inspect().find(text: "contents")

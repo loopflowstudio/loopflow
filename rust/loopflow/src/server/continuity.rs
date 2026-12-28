@@ -134,24 +134,18 @@ impl SessionContinuityStore {
         let Some(entry) = entries.get_mut(session) else {
             return;
         };
-        let state = entry.state.borrow();
-        let sent_draft = state.draft.as_ref().is_some_and(|draft| draft.id == key);
-        let sent_claim = state.claimed_draft_id.as_deref() == Some(key);
-        drop(state);
-        if !sent_draft && !sent_claim {
+        let changed = entry.state.send_if_modified(|state| {
+            let draft = state.draft.take_if(|draft| draft.id == key);
+            let claim = state.claimed_draft_id.take_if(|id| id == key);
+            if draft.is_some() {
+                entry.text.0.clear();
+            }
+            draft.is_some() || claim.is_some()
+        });
+        if !changed {
             return;
         }
-        if sent_draft {
-            entry.text.0.clear();
-        }
-        entry.publish(SystemTime::now(), |state| {
-            if sent_draft {
-                state.draft = None;
-            }
-            if sent_claim {
-                state.claimed_draft_id = None;
-            }
-        });
+        entry.updated = SystemTime::now();
         if entry.is_empty() && entry.state.receiver_count() == 0 {
             entries.remove(session);
         }
@@ -424,10 +418,7 @@ mod tests {
         validate_draft(None, None).unwrap();
     }
 
-    #[test]
-    fn claimed_id_outlasts_manual_clear_until_idle_prune() {
-        let store = SessionContinuityStore::default();
-        let (_ledger, session) = registered_session();
+    fn seats() -> (ContinuitySeat, ContinuitySeat) {
         let mac = ContinuitySeat {
             id: "mac".into(),
             device: "Mac".into(),
@@ -436,6 +427,14 @@ mod tests {
             id: "phone".into(),
             device: "iPhone".into(),
         };
+        (mac, phone)
+    }
+
+    #[test]
+    fn claimed_id_outlasts_manual_clear_until_idle_prune() {
+        let store = SessionContinuityStore::default();
+        let (_ledger, session) = registered_session();
+        let (mac, phone) = seats();
         let saved = store
             .set(
                 session.clone(),
@@ -476,21 +475,18 @@ mod tests {
 
     #[test]
     fn sending_clears_the_claim_even_after_emptying_or_replacing_the_draft() {
-        let store = SessionContinuityStore::default();
         let (_ledger, session) = registered_session();
-        let mac = ContinuitySeat {
-            id: "mac".into(),
-            device: "Mac".into(),
-        };
-        let phone = ContinuitySeat {
-            id: "phone".into(),
-            device: "iPhone".into(),
-        };
-        for next in [Some("first"), None, Some("next")] {
+        for (next, remaining) in [
+            (Some("first"), None),
+            (None, None),
+            (Some("next"), Some("next")),
+        ] {
+            let store = SessionContinuityStore::default();
+            let (mac, phone) = seats();
             store
                 .set(
                     session.clone(),
-                    mac.clone(),
+                    mac,
                     Some("first".into()),
                     DraftText("private".into()),
                 )
@@ -512,7 +508,6 @@ mod tests {
             assert!(watch.has_changed().unwrap());
             let cleared = watch.borrow();
             assert!(cleared.claimed_draft_id.is_none());
-            let remaining = next.filter(|id| *id != "first");
             assert_eq!(
                 cleared.draft.as_ref().map(|draft| draft.id.as_str()),
                 remaining

@@ -394,15 +394,14 @@ peer reply and stops. Check the Task or Session before sending again.
 #### Draft identity and sent-draft fencing
 
 Generate a stable `SessionDraft.id` (1–128 UTF-8 bytes) for each draft.
-A claim preserves it, assigns a fresh `revision`, and publishes that ID in
-`SessionContinuity.claimed_draft_id` (required-nullable). The marker stays
-after a manual clear (`session.draft.set` with `""`) until idle expiry or
-restart, so an offline previous holder relinquishes a matching draft instead
-of re-saving it—skipping relinquishment only while it is the live
-`draft.holder` for that ID, and clearing text only when its copy was confirmed
-saved (otherwise keeping local edits under a new ID). Include `draft_id` in
-every `session.draft.set` and `session.reading.handoff` request (`null` when
-clearing or omitting the draft).
+Include `draft_id` in every `session.draft.set` and `session.reading.handoff`
+request. Use `null` when clearing or omitting the draft.
+
+A transfer preserves the ID, assigns a fresh `revision`, and records the ID
+in `SessionContinuity.claimed_draft_id`. A manual clear leaves this marker
+in place. On reconnect, keep your draft if you still hold that ID. If another
+seat holds it or the marker matches, clear confirmed text and keep any
+unsaved edits under a new ID.
 
 Send with that ID as the `steer.send` envelope’s `idempotency_key`. The
 Machine clears the matching live draft and `claimed_draft_id` and uses the

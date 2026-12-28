@@ -246,19 +246,15 @@ operations return `not_found` for an unknown Session.
 | `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work (`session.draft.set` and `session.draft.claim` take the same pin). A conflict saves neither change. |
 
 Send `draft_id` on both saves and handoffs. It is a stable 1–128 byte ID
-for nonempty text and null when clearing or omitting the draft. A claim
-preserves the ID. Use it as the `steer.send` idempotency key. A successful
-send clears both the matching live draft and `claimed_draft_id` (even if an
-empty `session.draft.set` already cleared the live draft). Subsequent saves
-under that ID return `conflict` with reason `draft_sent`, whether or not the
-server restarted.
+for nonempty text and null when clearing or omitting the draft. A transfer
+preserves the ID, records it in `claimed_draft_id`, and assigns a fresh
+revision. Clearing the text with `session.draft.set` leaves the marker intact.
 
-On transfer, the Machine publishes the draft’s ID as `claimed_draft_id` and
-assigns the new holder a fresh revision. The marker survives manually clearing
-the draft until idle prune or restart, and clears on `steer.send` for that ID.
-A returning non-holder relinquishes a matching draft silently—clearing text
-only when its local copy is confirmed saved, and otherwise keeping local edits
-under a new ID. A server restart clears the draft, handoff, and claim marker.
+Use the draft ID as the `steer.send` idempotency key. A successful send
+clears the live draft and the marker independently when each matches that ID.
+A restart clears the draft, handoff, and marker. The send receipt survives,
+so later saves under that ID return `conflict` with reason `draft_sent`.
+
 Draft text stays out of broadcasts, logs, SQLite, and the journal.
 [Example claim response](../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json).
 

@@ -2009,7 +2009,6 @@ fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     let key = claimed["continuity"]["draft"]["id"].as_str().unwrap();
     let receipt = phone.request_with_key(&send, key).unwrap().result;
     let cleared = reading(&mut mac, &stream);
-    assert!(cleared["draft"].is_null());
     assert_eq!(cleared, empty);
     let assert_sent = |mac: &mut Connection| {
         let late = handoff(session.clone(), Some("late edit"));

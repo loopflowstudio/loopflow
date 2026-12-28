@@ -88,8 +88,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Tasks in the fleet’s visible repositories, kept current.
-    public func observeTasks() -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings, observe: observe)
+    public func observeTasks(
+        deliver: @escaping @MainActor (Result<Reading<MobileWorkTree>, any Error>) -> Void
+    ) -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: savedReadings, observe: observe, deliver: deliver)
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones
@@ -226,39 +228,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The phone's one shell in a Task, named the same on every Machine.
     static func shellID(task: String) -> String { "mobile-\(task)" }
-
-    public func creationContext() async throws -> MobileCreationContext {
-        let works = try await query.works()
-        var missing: [WorkId: RepositoryRegistration] = [:]
-        if let machines = try? await query.machineStates(),
-           case .live(let state) = machines.first(where: { $0.machine == machineID })?.reading {
-            for registration in state.repositories where registration.standing == .checkoutMissing {
-                missing[registration.repositoryId] = registration
-            }
-        }
-
-        var repositories: [MobileRepository] = []
-        for work in works where work.isRepository && work.ended == nil {
-            let checkout = try await checkout(for: work.id, missing: missing[work.id])
-            repositories.append(MobileRepository(id: work.id, name: work.shortName ?? work.title, checkout: checkout))
-        }
-        return MobileCreationContext(machineID: machineID, name: savedMachine.endpoint.host ?? "Machine",
-                                     repositories: repositories)
-    }
-
-    private func checkout(for id: WorkId, missing: RepositoryRegistration?) async throws -> MobileRepository.Checkout {
-        if let missing, !missing.foundAt.isEmpty {
-            return .unavailable(missing.sentence, foundAt: missing.foundAt)
-        }
-        do {
-            let path = try await query.repositoryPath(id.rawValue)
-            // An existing directory may no longer contain a checkout.
-            if let missing { return .unavailable(missing.sentence, foundAt: []) }
-            return .available(path)
-        } catch let refusal as ServerError where refusal.code != nil {
-            return .unavailable(refusal.message, foundAt: [])
-        }
-    }
 
     public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
         let move = RepositoryChange.relocate(repository: repository, path: path)

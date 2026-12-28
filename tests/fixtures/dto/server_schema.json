@@ -7584,6 +7584,7 @@
             "repositories": [
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000002",
                 "sentence": "Checkout at /src/app.",
@@ -7591,6 +7592,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000003",
                 "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002.",
@@ -7598,6 +7600,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/src/other",
                 "repository_id": "repo_00000000000000000000000000000004",
                 "sentence": "Not in the manual list (/src/other).",
@@ -7607,6 +7610,7 @@
                 "found_at": [
                   "/src/new"
                 ],
+                "launchable": false,
                 "path": "/src/old",
                 "repository_id": "repo_00000000000000000000000000000005",
                 "sentence": "Checkout missing at /src/old. Found at /src/new.",
@@ -7614,6 +7618,7 @@
               },
               {
                 "found_at": [],
+                "launchable": true,
                 "path": "/tmp/demo",
                 "repository_id": "repo_00000000000000000000000000000006",
                 "sentence": "Temporary checkout at /tmp/demo.",
@@ -10390,6 +10395,10 @@
           },
           "type": "array"
         },
+        "launchable": {
+          "description": "Whether launch can use this registration at the time of the reading.",
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         },
@@ -10407,6 +10416,7 @@
         "repository_id",
         "path",
         "standing",
+        "launchable",
         "found_at",
         "sentence"
       ],
@@ -22088,8 +22098,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 50,
-  "x-revision": 50,
+  "x-min-revision": 51,
+  "x-revision": 51,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

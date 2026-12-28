@@ -160,15 +160,19 @@ struct PendingChangesTests {
     }
 
     private typealias Updates = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>
+    private typealias WorkReadings = AsyncThrowingStream<Reading<MobileWorkTree>, any Error>
 
-    private func observeTasks(_ saved: SavedReadings) -> (RemoteTaskObservation, Updates.Continuation, Updates.Continuation) {
+    private func observeTasks(_ saved: SavedReadings) -> (RemoteTaskObservation, WorkReadings, Updates.Continuation, Updates.Continuation) {
         let works = Updates.makeStream()
         let machines = Updates.makeStream()
-        let observation = RemoteTaskObservation(saved: saved) { read in
+        let readings = WorkReadings.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let observation = RemoteTaskObservation(saved: saved, observe: { read in
             let feed = read == .machinesState() ? machines : works
             return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
+        }) { result in
+            readings.continuation.yield(with: result)
         }
-        return (observation, works.continuation, machines.continuation)
+        return (observation, readings.stream, works.continuation, machines.continuation)
     }
 
     private func frame(_ body: Any) throws -> ServerSubscriptionUpdate {
@@ -187,7 +191,7 @@ struct PendingChangesTests {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let saved = SavedReadings(machine: "home_fixture", directory: directory)
-        let (observation, works, machines) = observeTasks(saved)
+        let (observation, joined, works, machines) = observeTasks(saved)
         defer { observation.close() }
         works.yield(.unavailable(ServerLink.disconnected))
         machines.yield(.unavailable(ServerLink.disconnected))
@@ -197,7 +201,7 @@ struct PendingChangesTests {
 
         works.yield(try frame(["works": [], "revisions": ["planning": 5]] as [String: Any]))
         machines.yield(try fleetFrame([]))
-        var readings = observation.readings.makeAsyncIterator()
+        var readings = joined.makeAsyncIterator()
         let resumed = try await readings.next(isolation: MainActor.shared)
         #expect(resumed?.readAt == at(5))
     }
@@ -220,9 +224,9 @@ struct PendingChangesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let paired = "home_00000000000000000000000000000002"
         let saved = SavedReadings(machine: paired, directory: directory)
-        let (observation, works, machines) = observeTasks(saved)
+        let (observation, joined, works, machines) = observeTasks(saved)
         defer { observation.close() }
-        var readings = observation.readings.makeAsyncIterator()
+        var readings = joined.makeAsyncIterator()
         func nextReading() async throws -> Reading<MobileWorkTree> {
             let reading = try #require(try await readings.next(isolation: MainActor.shared))
             changes.read("tasks", reading)

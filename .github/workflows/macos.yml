@@ -274,14 +274,32 @@ jobs:
       - name: Record Xcode source timestamps
         if: github.ref == 'refs/heads/main' && steps.xcode-cache.outputs.cache-hit != 'true'
         run: uv run python scripts/swift_cache.py save --build-system xcode
+      - name: Build the iOS app for testing
+        run: uv run python scripts/test_ios.py --action build-for-testing
+        timeout-minutes: 20
+      - name: Boot the disposable iOS Simulator
+        id: ios-simulator
+        run: |
+          device=$(uv run python scripts/test_ios.py --action prepare-simulator)
+          echo "device=$device" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
       - name: Test the iOS app on Simulator
         # Keep the Review data tests here. WebKit capture
         # needs a responsive compositor and runs from .lf/qa/iphone-simulator.md.
+        env:
+          IOS_SIMULATOR: ${{ steps.ios-simulator.outputs.device }}
         run: |
-          uv run python scripts/test_ios.py \
+          uv run python scripts/test_ios.py --action test-without-building --simulator "$IOS_SIMULATOR" \
             -skip-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
             -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
-        timeout-minutes: 20
+        timeout-minutes: 10
+      - name: Delete the disposable iOS Simulator
+        if: ${{ always() && steps.ios-simulator.outputs.device != '' }}
+        env:
+          IOS_SIMULATOR: ${{ steps.ios-simulator.outputs.device }}
+        run: |
+          xcrun simctl shutdown "$IOS_SIMULATOR" || true
+          xcrun simctl delete "$IOS_SIMULATOR"
       - name: Preserve iOS failure results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

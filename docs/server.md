@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 50 requires an exact match
-(`x-revision: 50`, `x-min-revision: 50`). Older clients receive `incompatible`.
+servers together. Protocol revision 51 requires an exact match
+(`x-revision: 51`, `x-min-revision: 51`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -186,6 +186,7 @@ $ lf ready --json
               "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
               "path": "/src/loopflow",
               "standing": "current",
+              "launchable": true,
               "found_at": [],
               "sentence": "Checkout at /src/loopflow."
             }
@@ -253,7 +254,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
 | `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
-| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
+| `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `launchable`, `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [ownership](#task-held-by-a-teammate), the [checkout](#missing-or-removed-checkout), and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
@@ -907,6 +908,7 @@ paths in sorted order in `found_at` and includes them in `sentence`.
   "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
   "path": "/Users/you/src/payments",
   "standing": "checkout_missing",
+  "launchable": false,
   "found_at": ["/Users/you/src/payments-api"],
   "sentence": "Checkout missing at /Users/you/src/payments. Found at /Users/you/src/payments-api."
 }
@@ -916,14 +918,16 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 To reconnect, send a matching path to `repositories.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
-In `machine.state`, `sentence` explains manual exclusions, forgotten checkouts,
-and deleted temporary checkouts.
+`launchable` reports whether the checkout passes the check used by
+`work.create` and `run.admit`. Read this required boolean directly.
+An unreadable `current` checkout reports `false`. A live checkout can
+report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
 
-| Checkout | `standing` | `sentence` |
-|---|---|---|
-| Excluded in manual mode | `not_selected` | `Not in the manual list (<path>).` |
-| Forgotten | `not_selected` | `Removed from Repositories (<path>).` |
-| Deleted temporary checkout | `temporary` | `Temporary checkout at <path> is gone.` |
+| Checkout | `standing` | `launchable` | `sentence` |
+|---|---|---|---|
+| Excluded in manual mode | `not_selected` | `true` if live on disk, else `false` | `Not in the manual list (<path>).` |
+| Forgotten | `not_selected` | `false` | `Removed from Repositories (<path>).` |
+| Deleted temporary checkout | `temporary` | `false` | `Temporary checkout at <path> is gone.` |
 
 Starting a Run against a removed registration still returns a
 [`checkout_missing` error](#missing-or-removed-checkout).

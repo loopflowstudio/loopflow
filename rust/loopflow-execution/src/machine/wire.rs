@@ -19,10 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 49 limits workspace.files.find to matching paths and truncation state.
-/// Revision 50 requires kind on every Work.
-pub const REVISION: u32 = 50;
-pub const MIN_REVISION: u32 = 50;
+/// Revision 51 requires launchable on every repository registration.
+pub const REVISION: u32 = 51;
+pub const MIN_REVISION: u32 = 51;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

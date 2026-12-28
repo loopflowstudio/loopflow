@@ -27,8 +27,8 @@ struct MobileReviewView: View {
 
     var body: some View {
         let tree = feed.tree
-        let machines = feed.machineLabels.keys
-        let live: Set<String> = feed.pendingChanges.link == .away ? [] : tree?.liveMachines ?? []
+        let machines = feed.machines.keys
+        let live = feed.liveMachines
         let checkpoints = tree?.reviewCheckpoints(in: work) ?? []
         let groups = ReviewGroups(review.landed, ended: { feed.row($0)?.ended }, next: review.next)
         VStack(alignment: .leading, spacing: 0) {

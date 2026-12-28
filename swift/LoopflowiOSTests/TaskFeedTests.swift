@@ -248,8 +248,12 @@ actor HeldServer: ServerCarrier {
         if !archivePaths.isEmpty { sentence += " Found at " + archivePaths.joined(separator: " and ") + "." }
         let state: [String: Any] = [
             "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-            "repositories": [["repository_id": Self.archive, "path": "/src/archive",
-                              "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence]],
+            "repositories": [
+                ["repository_id": Self.repository, "path": "/src/fixture", "launchable": true,
+                 "found_at": [String](), "standing": "temporary", "sentence": "Temporary checkout at /src/fixture."],
+                ["repository_id": Self.archive, "path": "/src/archive", "launchable": false,
+                 "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence],
+            ],
             "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
             "provider_limits": [Any](), "disk": NSNull(),
         ]
@@ -275,8 +279,10 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
+        let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
-                 "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": listBody(kind),
+                 "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
+                           "body": unavailable ? NSNull() : listBody(kind),
                            "read_at": ["planning": 4]] as [String: Any]])
     }
 
@@ -328,7 +334,10 @@ actor HeldServer: ServerCarrier {
             endpoint: endpoint, openTerminal: openTerminal)
     }
 
+    private(set) var messages = 0
+
     func send(_ message: Data) async throws {
+        messages += 1
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]
@@ -509,10 +518,9 @@ actor HeldServer: ServerCarrier {
                 "memory": [Any](), "settings": [Any](),
                 "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
         case "request" where kind == "work.ls" || kind == "machines.state":
-            if kind == "machines.state", archiveSource == .unavailable { notFound(id); return }
             answer(id, result: listBody(kind))
         case "request" where kind == "repo.path":
-            answer(id, result: operation?["id"] as? String == Self.archive ? "/src/archive" : "/src/fixture")
+            answer(id, result: "/src/fixture")
         case "request" where kind == "workspace.ls":
             let work = operation?["work_id"] as? String
             let workspaces = executions.filter { $0["work_id"] as? String == work }
@@ -858,6 +866,32 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
+    func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let machine = feed.client.machineID
+        await feed.start()
+        try await until { feed.liveMachines == [machine] }
+        let report = try XCTUnwrap(feed.machines[machine])
+
+        await server.showArchive(foundAt: [], source: .unavailable)
+        await feed.refresh()
+        try await until { feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines[machine], report.cached)
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .cached)
+        await feed.refresh()
+        try await until { !feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .live)
+        await feed.refresh()
+        try await until { feed.liveMachines == [machine] }
+    }
+
     func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
         await server.showArchive(foundAt: ["/src/moved"], source: .peer)
@@ -874,17 +908,21 @@ final class TaskFeedTests: XCTestCase {
         func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
         let live = try callout().inspect().find(button: "Reconnect")
         XCTAssertFalse(live.isDisabled())
+        let peer = try XCTUnwrap(feed.machines["mini"])
+        XCTAssertEqual(feed.liveMachines, ["mini"])
         feed.pendingChanges.linkLost()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         feed.pendingChanges.linkReturned()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines["mini"], peer.cached)
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         let paths = ["/src/copy", "/src/renamed"]
         let archive = WorkId(HeldServer.archive)
         await server.showArchive(foundAt: paths, source: .peer)
         await feed.refresh()
         try await until {
-            guard let report = feed.checkoutReport("mini"), report.stateReach.isLive else { return false }
-            return report.registration(archive)?.foundAt == paths
+            feed.liveMachines == ["mini"] && feed.machines["mini"]?.registration(archive)?.foundAt == paths
         }
         try live.tap()
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }

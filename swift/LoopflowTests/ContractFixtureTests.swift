@@ -211,6 +211,7 @@ struct ContractFixtureTests {
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
         #expect(overlay.repositories.map(\.standing) == [.current, .earlierId, .notSelected, .checkoutMissing, .temporary])
+        #expect(overlay.repositories.map(\.launchable) == [true, true, true, false, true])
         #expect(overlay.repositories.map(\.foundAt) == [[], [], [], ["/src/new"], []])
         let current = try #require(overlay.repositories.first)
         #expect(current.repositoryId == WorkId("repo_00000000000000000000000000000002"))

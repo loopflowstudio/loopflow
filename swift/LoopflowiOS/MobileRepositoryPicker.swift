@@ -11,12 +11,14 @@ struct MobileRepositoryPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let repositories = model.context?.repositories
+        let destinations = model.destinations
+        let repositories = destinations?.repositories
+        let selected = destinations?.selected?.id
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = (repositories ?? []).filter {
             query.isEmpty || $0.name.localizedStandardContains(query)
-                || $0.path?.localizedStandardContains(query) == true
-                || $0.foundAt.contains { $0.localizedStandardContains(query) }
+                || $0.registration.path.localizedStandardContains(query)
+                || $0.registration.foundAt.contains { $0.localizedStandardContains(query) }
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 
         List {
@@ -26,17 +28,18 @@ struct MobileRepositoryPicker: View {
             }
             ForEach(matches) { repository in
                 Group {
-                    if repository.path == nil {
-                        row(repository)
-                    } else {
+                    let label = row(repository, selected: repository.id == selected, live: destinations?.live == true)
+                    if repository.registration.launchable {
                         Button {
                             model.selectRepository(repository.id)
                             if model.saveDraft() { dismiss() }
                         } label: {
-                            row(repository)
+                            label
                         }
                         .disabled(model.busy)
-                        .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
+                        .accessibilityAddTraits(repository.id == selected ? .isSelected : [])
+                    } else {
+                        label
                     }
                 }
                 .listRowBackground(theme.palette.background)
@@ -47,10 +50,15 @@ struct MobileRepositoryPicker: View {
         .background(theme.palette.background)
         .overlay {
             if matches.isEmpty && model.error == nil {
-                if repositories?.isEmpty == true {
+                if repositories == nil {
+                    StateView("Machine unavailable") {
+                        Button("Retry connection") { Task { await model.refreshDestinations() } }
+                            .buttonStyle(LoopflowButtonStyle(.accent))
+                    }
+                } else if repositories?.isEmpty == true {
                     StateView("No repositories",
                               sentence: "Add a repository in Loopflow on this Machine, then refresh this list.") {
-                        Button("Refresh") { Task { await model.prepare() } }.buttonStyle(LoopflowButtonStyle(.accent))
+                        Button("Refresh") { Task { await model.refreshDestinations() } }.buttonStyle(LoopflowButtonStyle(.accent))
                     }
                 } else {
                     StateView("No results for “\(search)”") {
@@ -62,7 +70,7 @@ struct MobileRepositoryPicker: View {
         .searchable(text: $search, prompt: "Repository name or path")
         .textInputAutocapitalization(.never)
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.prepare() }
+        .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -71,7 +79,7 @@ struct MobileRepositoryPicker: View {
                     ProgressView().accessibilityLabel("Refreshing repositories")
                 } else {
                     Button("Refresh repositories", systemImage: "arrow.clockwise") {
-                        refresh = Task { await model.prepare() }
+                        refresh = Task { await model.refreshDestinations() }
                     }
                 }
             }
@@ -79,22 +87,22 @@ struct MobileRepositoryPicker: View {
         .onDisappear { refresh?.cancel() }
     }
 
-    private func row(_ repository: MobileRepository) -> some View {
+    private func row(_ repository: MobileRepository, selected: Bool, live: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(alignment: .top, spacing: Spacing.md) {
                 Text(repository.name).font(Typography.textStrong)
-                    .foregroundStyle(theme.palette.text)
+                    .foregroundStyle(repository.registration.launchable ? theme.palette.text : theme.palette.textSecondary)
                 Spacer(minLength: 0)
-                if repository.id == model.draft.repository {
+                if selected {
                     Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
                         .accessibilityHidden(true)
                 }
             }
-            if let path = repository.path {
-                Text(path).font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
+            if repository.registration.launchable {
+                Text(verbatim: repository.registration.path)
+                    .metadataStyle(theme.palette)
             } else {
-                MissingCheckoutReconnect(model: model, repository: repository)
+                MissingCheckoutReconnect(model: model, repository: repository, live: live)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

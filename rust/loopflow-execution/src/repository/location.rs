@@ -234,16 +234,35 @@ pub(crate) fn live_checkout(canonical: Option<&Path>) -> io::Result<Option<Canon
         .map(CanonicalRepo::from_canonical_path))
 }
 
-fn saved_checkout(path: &str) -> Option<CanonicalRepo> {
-    let canonical = observe::try_canonicalize(Path::new(path)).ok()?;
-    live_checkout(canonical.as_deref()).ok().flatten()
+pub(crate) struct CheckoutObservation {
+    pub canonical: Option<PathBuf>,
+    pub live: io::Result<Option<CanonicalRepo>>,
+}
+
+/// A removed registration cannot launch even if its directory has returned.
+pub(crate) fn observe_checkout(path: &str, removed: bool) -> CheckoutObservation {
+    let resolved = if removed {
+        Ok(None)
+    } else {
+        observe::try_canonicalize(Path::new(path))
+    };
+    match resolved {
+        Ok(canonical) => CheckoutObservation {
+            live: live_checkout(canonical.as_deref()),
+            canonical,
+        },
+        Err(error) => CheckoutObservation {
+            canonical: None,
+            live: Err(error),
+        },
+    }
 }
 
 pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<CanonicalRepo> {
-    if record.removed {
-        return None;
-    }
-    saved_checkout(record.path.as_deref()?)
+    observe_checkout(record.path.as_deref()?, record.removed)
+        .live
+        .ok()
+        .flatten()
 }
 
 pub fn checkout_refusal(
@@ -346,7 +365,11 @@ pub fn checkout_of(
     let origin = origin
         .filter(|_| record.removed || record.path.is_none())
         .ok_or_else(|| checkout_refusal(Some(store), repository, &record))?;
-    if let Some(repo) = record.path.as_deref().and_then(saved_checkout) {
+    if let Some(repo) = record
+        .path
+        .as_deref()
+        .and_then(|path| observe_checkout(path, false).live.ok().flatten())
+    {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
     }
@@ -730,7 +753,7 @@ mod tests {
 
     #[test]
     fn live_checkout_requires_a_main_checkout_at_the_resolved_path() {
-        use super::{live_checkout, saved_checkout};
+        use super::{live_checkout, observe_checkout};
         use std::{fs, os::unix::fs::symlink};
 
         let repo = TestRepo::new();
@@ -764,7 +787,11 @@ mod tests {
         }
         let alias = base.join("alias");
         assert_eq!(
-            saved_checkout(alias.to_str().unwrap()).unwrap().as_path(),
+            observe_checkout(alias.to_str().unwrap(), false)
+                .live
+                .unwrap()
+                .unwrap()
+                .as_path(),
             root
         );
         assert_eq!(crate::observe::thread_spawns(), before);

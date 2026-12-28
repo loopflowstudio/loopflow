@@ -151,9 +151,6 @@ public struct MobileWorkTree: Equatable, Sendable {
     public let repositories: [WorkId]
     public let machines: [String: MachineReport]
     public var machineLabels: [String: String] { machines.mapValues(\.label) }
-    public var liveMachines: Set<String> {
-        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
-    }
     private let summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState, restored: Bool = false) {
@@ -204,6 +201,16 @@ public struct MobileWorkTree: Equatable, Sendable {
         summary = scopes.summarize(under: repositories) { id in
             rows[id]?.execution.map { .live($0) }
         }
+    }
+
+    /// Set-aside repositories still have checkouts to explain or reconnect.
+    public func destinations(on machine: String, liveMachines: Set<String>) -> MobileDestinations? {
+        guard let report = machines[machine], let state = report.state else { return nil }
+        let repositories = state.repositories.compactMap { registration -> MobileRepository? in
+            guard let work = scopes.works[registration.repositoryId], work.isRepository, work.ended == nil else { return nil }
+            return MobileRepository(name: work.displayName, registration: registration)
+        }
+        return MobileDestinations(machineName: report.label, repositories: repositories, live: liveMachines.contains(machine))
     }
 
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {

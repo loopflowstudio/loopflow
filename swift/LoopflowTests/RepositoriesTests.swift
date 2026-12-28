@@ -471,7 +471,8 @@ extension PortfolioFixture {
             let paths = id == studio && standing == .checkoutMissing ? foundAt : []
             var sentence = standing == .checkoutMissing ? "Checkout missing at \(path)." : "Checkout at \(path)."
             if !paths.isEmpty { sentence += " Found at \(paths.joined(separator: " and "))." }
-            return ["repository_id": id, "path": path, "found_at": paths, "standing": standing.rawValue, "sentence": sentence]
+            return ["repository_id": id, "path": path, "found_at": paths, "standing": standing.rawValue,
+                    "launchable": standing == .current || standing == .temporary, "sentence": sentence]
         }
         func machine(_ name: String, _ records: [Fields]) throws -> MachineReport {
             var fields = try loadFixture("contract_machine_state.json")

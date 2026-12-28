@@ -25,11 +25,16 @@ final class TaskFeed {
     let ready: MobileReadyFeed
     private var readingLink: Int?
 
-    func checkoutReport(_ machine: String) -> MachineReport? {
-        guard let report = tree?.machines[machine] else { return nil }
+    /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
+    var machines: [String: MachineReport] {
+        guard let reports = tree?.machines else { return [:] }
         guard !failed, pendingChanges.link == .connected,
-              readingLink == pendingChanges.linkGeneration else { return report.cached }
-        return report
+              readingLink == pendingChanges.linkGeneration else { return reports.mapValues(\.cached) }
+        return reports
+    }
+
+    var liveMachines: Set<String> {
+        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
     }
 
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
@@ -52,7 +57,6 @@ final class TaskFeed {
     @ObservationIgnored private var waiting: Interaction?
     let client: RemoteMobileClient
     @ObservationIgnored private var observation: RemoteTaskObservation?
-    @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     private enum Lifetime { case active, replaced, forgetting, forgotten }
     @ObservationIgnored private var lifetime = Lifetime.active
@@ -67,6 +71,15 @@ final class TaskFeed {
 
     var tree: MobileWorkTree? { tasks.value }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
+
+    func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
+        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+            self.tree?.destinations(on: self.client.machineID, liveMachines: self.liveMachines)
+        }, refresh: {
+            await self.refresh()
+            if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
+        })
+    }
 
     func workTitle(_ work: WorkId) -> String? {
         ready.titles[work] ?? tree?.rows[work]?.title
@@ -164,23 +177,19 @@ final class TaskFeed {
             tasks = .loading
             receivedAt = nil
         }
-        let observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks()
-        }
-        self.observation = observation
-        submissions.reconcile()
-        reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
-            do {
-                for try await update in observation.readings {
-                    guard let self, current == self.generation else { return }
+        observation = InteractionTrace.$current.withValue(waiting) {
+            client.observeTasks { [weak self] result in
+                guard let self, current == self.generation else { return }
+                switch result {
+                case .success(let update):
                     self.pendingChanges.read("tasks", update)
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
                         self.waiting = nil
                         self.failed(reason)
-                        continue
+                        return
                     }
-                    guard self.tasks.yields(to: update) else { continue }
+                    guard self.tasks.yields(to: update) else { return }
                     self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
@@ -189,15 +198,14 @@ final class TaskFeed {
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
+                case .failure(let error):
+                    self.waiting?.finish(.failed)
+                    self.stop()
+                    self.failed(machineConnectionMessage(error))
                 }
-                throw RegistryQueryError("Work updates ended.")
-            } catch {
-                guard let self, current == self.generation else { return }
-                self.waiting?.finish(.failed)
-                self.stop()
-                self.failed(machineConnectionMessage(error))
             }
-        } }
+        }
+        submissions.reconcile()
     }
 
     func project() { (requested ?? waiting)?.work.project() }
@@ -224,8 +232,6 @@ final class TaskFeed {
         waiting?.finish(.cancelled)
         waiting = nil
         generation += 1
-        reader?.cancel()
-        reader = nil
         observation?.close()
         observation = nil
         readingLink = nil
@@ -466,7 +472,7 @@ struct TaskListView: View {
 
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(submissions: feed.submissions, defaultRepository: current?.repository)
+        creation = feed.creation(defaultRepository: current?.repository)
     }
 
     @ViewBuilder private func emptyState(_ title: String) -> some View {
@@ -492,7 +498,7 @@ struct TaskListView: View {
         let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
-                row.opening { creation = MobileTaskCreation(submissions: feed.submissions, retrying: request) }
+                row.opening { creation = feed.creation(retrying: request) }
                     .swipeActions {
                         Button("Delete", role: .destructive) { feed.submissions.discard(item.id) }
                     }

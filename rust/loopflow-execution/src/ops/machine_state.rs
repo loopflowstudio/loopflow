@@ -97,31 +97,35 @@ pub(crate) fn repository_registrations(
     let manual = config.as_ref().and_then(selection::manual_paths);
     let roots = TemporaryRoots::new(|path| observe::try_canonicalize(path).ok().flatten());
     let mut registered = BTreeSet::new();
+    // Several retained IDs can name the same checkout.
+    let mut checkouts = HashMap::new();
     let mut rows: Vec<_> = plans
-        .into_iter()
+        .iter()
         .map(|plan| {
-            let path = plan.path;
-            let (standing, sentence) = match plan.selected_instead {
+            let path = &plan.path;
+            let removed = plan.removed_at.is_some();
+            let checkout = checkouts
+                .entry((path, removed))
+                .or_insert_with(|| location::observe_checkout(path, removed));
+            let (standing, sentence) = match &plan.selected_instead {
                 Some(id) => (
                     EarlierId,
                     format!("Earlier ID at {path}. Checkout selects {id}."),
                 ),
-                None if plan.removed_at.is_some() => {
-                    (NotSelected, location::removed_sentence(&path))
-                }
+                None if removed => (NotSelected, location::removed_sentence(path)),
                 None => {
-                    let resolved = observe::try_canonicalize(Path::new(&path));
-                    registered.insert(PathBuf::from(&path));
-                    if let Ok(Some(canonical)) = &resolved {
+                    registered.insert(PathBuf::from(path));
+                    if let Some(canonical) = &checkout.canonical {
                         registered.insert(canonical.clone());
                     }
-                    checkout_standing(&path, resolved, manual.as_ref(), &roots)
+                    checkout_standing(path, checkout, manual.as_ref(), &roots)
                 }
             };
             RepositoryRegistration {
-                repository_id: plan.id,
-                path,
+                repository_id: plan.id.clone(),
+                path: path.clone(),
                 standing,
+                launchable: matches!(checkout.live, Ok(Some(_))),
                 found_at: Vec::new(),
                 sentence,
             }
@@ -153,28 +157,28 @@ pub(crate) fn repository_registrations(
 
 fn checkout_standing(
     path: &str,
-    resolved: std::io::Result<Option<PathBuf>>,
+    checkout: &location::CheckoutObservation,
     manual: Option<&BTreeSet<PathBuf>>,
     temp_roots: &TemporaryRoots,
 ) -> (RegistrationStanding, String) {
     use RegistrationStanding::*;
     let raw = Path::new(path);
     if let Some(paths) = manual {
-        let canonical = resolved.as_ref().ok().and_then(Option::as_deref);
+        let canonical = checkout.canonical.as_deref();
         if !paths.contains(raw) && !canonical.is_some_and(|path| paths.contains(path)) {
             return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
-    match &resolved {
-        Ok(None) if temp_roots.contains(raw) => {
+    match &checkout.canonical {
+        None if checkout.live.is_ok() && temp_roots.contains(raw) => {
             return (Temporary, format!("Temporary checkout at {path} is gone."));
         }
-        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
+        Some(canonical) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
             return (Temporary, format!("Temporary checkout at {path}."));
         }
         _ => {}
     }
-    match resolved.and_then(|path| location::live_checkout(path.as_deref())) {
+    match &checkout.live {
         Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
         Ok(None) => (CheckoutMissing, location::missing_sentence(path, &[])),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
@@ -505,6 +509,73 @@ mod tests {
     }
 
     #[test]
+    fn registration_launchability_matches_launch_across_standings() {
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+        use RegistrationStanding::*;
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let Some(root) = persistent_home() else {
+            return;
+        };
+        let store = open(&home.path().join("db")).unwrap();
+        let app = root.path().join("app");
+        let removed = root.path().join("removed");
+        let unlisted = root.path().join("other");
+        let temporary = home.path().join("temporary");
+        let unreadable = root.path().join("loop");
+        let missing = root.path().join("missing");
+        for path in [&app, &removed, &unlisted, &temporary] {
+            main_checkout(path);
+        }
+        std::os::unix::fs::symlink(&unreadable, &unreadable).unwrap();
+        let register = |path: &Path| repository(&store, path.to_str().unwrap());
+        let selected = register(&app);
+        let earlier = RepositoryId::new();
+        assert!(store
+            .locate_repository(app.to_str().unwrap(), &earlier)
+            .unwrap());
+        let cases = [
+            (selected, Current, true),
+            (earlier, EarlierId, true),
+            (register(&unlisted), NotSelected, true),
+            (register(&removed), NotSelected, false),
+            (register(&temporary), Temporary, true),
+            (register(&unreadable), Current, false),
+            (register(&missing), CheckoutMissing, false),
+        ];
+        assert!(store
+            .remove_registration(removed.to_str().unwrap())
+            .unwrap());
+        let paths = [&app, &removed, &temporary, &unreadable, &missing];
+        std::fs::write(
+            home.path().join("config.yaml"),
+            serde_json::json!({"repositories": {"mode": "manual", "paths": paths}}).to_string(),
+        )
+        .unwrap();
+
+        let rows = repository_registrations(&store, home.path()).unwrap();
+        assert_eq!(rows.len(), cases.len());
+        for (id, standing, launchable) in cases {
+            let row = rows
+                .iter()
+                .find(|r| r.repository_id.as_str() == id.as_str())
+                .unwrap();
+            assert_eq!(
+                (row.standing, row.launchable),
+                (standing, launchable),
+                "{row:?}"
+            );
+            assert_eq!(
+                row.launchable,
+                location::require_checkout(&store, &id).is_ok(),
+                "{row:?}"
+            );
+        }
+    }
+
+    #[test]
     fn forgotten_locator_takes_precedence_over_manual_membership_until_restored() {
         use loopflow_model::durable::RepositoryId;
         use RegistrationStanding::*;
@@ -601,6 +672,9 @@ mod tests {
                 let before = observe::thread_spawns();
                 let rows = repository_registrations(&store, &home).unwrap();
                 assert_eq!(observe::thread_spawns(), before);
+                assert!(rows
+                    .iter()
+                    .all(|row| row.found_at.is_empty() || !row.launchable));
                 let row = rows
                     .into_iter()
                     .find(|row| row.standing == CheckoutMissing)
@@ -736,7 +810,12 @@ mod tests {
         let path = alias.to_str().unwrap();
         let canonical = checkout.canonicalize().unwrap();
         let standing = |manual, roots: TemporaryRoots| {
-            checkout_standing(path, observe::try_canonicalize(&alias), manual, &roots)
+            checkout_standing(
+                path,
+                &location::observe_checkout(path, false),
+                manual,
+                &roots,
+            )
         };
         let manual = BTreeSet::from([canonical.clone()]);
         assert_eq!(

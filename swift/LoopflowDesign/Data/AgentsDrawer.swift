@@ -100,6 +100,7 @@ public struct AgentRow: View {
 
     public var body: some View {
         RowChrome(select: select) {
+            let details = MetaLine.plainText([sentence, harness, machine])
             ViewThatFits(in: .horizontal) {
                 if let harness { line(harness: harness) }
                 line(harness: nil)
@@ -107,8 +108,8 @@ public struct AgentRow: View {
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
-            .accessibilityValue(MetaLine.plainText([sentence, harness, machine]))
-            .help(MetaLine.plainText([title, sentence, harness, machine]))
+            .accessibilityValue(details)
+            .help(MetaLine.plainText([title, details]))
         }
     }
 

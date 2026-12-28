@@ -15,31 +15,31 @@ struct RowChromeTests {
         #expect(host.fittingSize.height == density.rowHeight)
     }
 
-    @Test func edgeAndGapClicksSelect() throws {
-        // At 240 pt the disclosure spans 4–20, the dot 24–32, the toggle 152–180,
-        // the disabled button 184–208 and Complete 212–236.
-        func click(_ x: CGFloat, right: Bool = false) throws -> [String] {
-            var actions: [String] = []
-            let row = WorkRow("Release notes", depth: 0, expanded: false, selected: true,
-                              select: { actions.append("select") }, disclose: { actions.append("disclose") }) {
-                StatusDot(.hollow)
-            } facts: {
-                EmptyView()
-            } actions: { _ in
-                Toggle("Mobile access", isOn: Binding(get: { false }, set: { _ in actions.append("toggle") }))
-                    .toggleStyle(LoopflowToggleStyle())
-                    .labelsHidden()
-                RexIconButton("bell", "Muted") { actions.append("muted") }.disabled(true)
-                RexIconButton("checkmark", "Complete") { actions.append("complete") }
-            }
-            let (window, host) = CompanionFixture.mount(row, width: 240, height: 32)
-            defer {
-                window.orderOut(nil)
-                window.contentView = nil
-            }
-            // NSHostingView needs an ordered window even without WindowServer.
-            window.orderBack(nil)
-            window.layoutIfNeeded()
+    @Test func clicksReachOnlyTheirTarget() throws {
+        var actions: [String] = []
+        let row = WorkRow("Release notes", depth: 0, expanded: false, selected: true,
+                          select: { actions.append("select") }, disclose: { actions.append("disclose") }) {
+            StatusDot(.hollow)
+        } facts: {
+            EmptyView()
+        } actions: { _ in
+            Toggle("Mobile access", isOn: Binding(get: { false }, set: { _ in actions.append("toggle") }))
+                .toggleStyle(LoopflowToggleStyle())
+                .labelsHidden()
+            RexIconButton("bell", "Muted") { actions.append("muted") }.disabled(true)
+            RexIconButton("checkmark", "Complete") { actions.append("complete") }
+        }
+        let (window, host) = CompanionFixture.mount(row, width: 240, height: 32)
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        // NSHostingView needs an ordered window even without WindowServer.
+        window.orderBack(nil)
+        window.layoutIfNeeded()
+
+        func checkClick(_ x: CGFloat, _ expected: [String], right: Bool = false) throws {
+            actions.removeAll()
             let point = host.convert(NSPoint(x: x, y: host.bounds.midY), to: nil)
             let events: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
             for type in events {
@@ -49,20 +49,16 @@ struct RowChromeTests {
                 ))
                 window.sendEvent(event)
             }
-            return actions
+            #expect(actions == expected, "x = \(x)")
         }
 
-        for x: CGFloat in [2, 28, 34, 100, 150, 210, 238] {
-            #expect(try click(x) == ["select"], "x = \(x)")
-        }
-        #expect(try click(12) == ["disclose"])
-        #expect(try click(166) == ["toggle"])
-        for x: CGFloat in [185, 196, 207] {
-            let actions = try click(x)
-            #expect(actions.isEmpty, "Disabled button at x = \(x)")
-        }
-        #expect(try click(224) == ["complete"])
-        #expect(try click(2, right: true) == [])
+        // Gutters, status dot, gaps and primary label across the 240 pt row.
+        for x: CGFloat in [2, 28, 34, 100, 150, 210, 238] { try checkClick(x, ["select"]) }
+        for x: CGFloat in [185, 196, 207] { try checkClick(x, []) } // Disabled bell spans 184–208.
+        try checkClick(12, ["disclose"])
+        try checkClick(166, ["toggle"])
+        try checkClick(224, ["complete"])
+        try checkClick(2, [], right: true)
     }
 
     @Test(arguments: [220, 500] as [CGFloat])
@@ -74,11 +70,12 @@ struct RowChromeTests {
         defer { window.contentView = nil }
 
         let button = try await host.waitForAX("Release notes")
+        let details = "Waiting for review. · Claude · Studio Mac"
         #expect(host.accessibilityChildren()?.count == 1)
         #expect(button.value(forKey: "accessibilityRole") as? String == "AXButton")
-        #expect(button.value(forKey: "accessibilityValue") as? String == "Waiting for review. · Claude · Studio Mac")
-        #expect(host.axElement("Waiting for review.") == nil)
-        #expect(host.axElement("Claude") == nil)
+        #expect(button.value(forKey: "accessibilityValue") as? String == details)
+        #expect(button.value(forKey: "accessibilityHelp") as? String == "Release notes · \(details)")
+        #expect((button.value(forKey: "accessibilityChildren") as? [Any] ?? []).isEmpty)
         try await host.pressAX("Release notes")
         #expect(selections == 1)
     }

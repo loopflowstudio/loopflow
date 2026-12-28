@@ -7,9 +7,9 @@ migration or manual cleanup is required.
 
 - `SessionContinuity.claimed_draft_revision` is replaced by the
   required-nullable key `claimed_draft_id`. On `steer.send`, the Machine clears
-  both the live draft and any matching `claimed_draft_id`, so a returning
-  offline device shows the same sent-draft notice whether or not the server
-  restarted.
+  the live draft and claim marker independently when their IDs match the
+  sent draft. A returning device shows the same sent-draft notice whether
+  or not the server restarted.
 - Existing saved local Chat draft files carrying `confirmedRevision` load
   cleanly as unconfirmed without a warning; on the first reconnect after
   upgrade, a draft that was claimed or sent elsewhere keeps its text under a

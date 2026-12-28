@@ -764,7 +764,7 @@ struct OffscreenSnapshotHarnessTests {
                     .shell(command: "git status --short", output: " M TaskRow.swift", exitCode: 0, truncated: false)
                 ])
                 let id = "snapshot-draft"
-                model.restoreDraft(draft, id: id, revision: "confirmed")
+                model.restoreDraft(draft, id: id, confirmed: true)
                 if scene == .restoredDraft {
                     #expect(model.composerDraft == draft)
                     return make([request, message], visible: "Jump to quote: \(quote)",

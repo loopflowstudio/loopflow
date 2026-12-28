@@ -49,7 +49,7 @@ impl Entry {
 
     fn is_empty(&self) -> bool {
         let state = self.state.borrow();
-        state.draft.is_none() && state.handoff.is_none() && state.claimed_draft_revision.is_none()
+        state.draft.is_none() && state.handoff.is_none() && state.claimed_draft_id.is_none()
     }
 
     fn replace_draft(
@@ -134,18 +134,26 @@ impl SessionContinuityStore {
         let Some(entry) = entries.get_mut(session) else {
             return;
         };
-        if entry
-            .state
-            .borrow()
-            .draft
-            .as_ref()
-            .is_some_and(|draft| draft.id == key)
-        {
-            entry.text.0 = String::new();
-            entry.publish(SystemTime::now(), |state| state.draft = None);
-            if entry.is_empty() && entry.state.receiver_count() == 0 {
-                entries.remove(session);
+        let state = entry.state.borrow();
+        let sent_draft = state.draft.as_ref().is_some_and(|draft| draft.id == key);
+        let sent_claim = state.claimed_draft_id.as_deref() == Some(key);
+        drop(state);
+        if !sent_draft && !sent_claim {
+            return;
+        }
+        if sent_draft {
+            entry.text.0.clear();
+        }
+        entry.publish(SystemTime::now(), |state| {
+            if sent_draft {
+                state.draft = None;
             }
+            if sent_claim {
+                state.claimed_draft_id = None;
+            }
+        });
+        if entry.is_empty() && entry.state.receiver_count() == 0 {
+            entries.remove(session);
         }
     }
 
@@ -163,11 +171,10 @@ impl SessionContinuityStore {
             if draft.holder.id != seat.id {
                 draft.holder = seat;
                 draft.updated_at = unix_millis(now);
-                let claimed_revision =
-                    std::mem::replace(&mut draft.revision, Uuid::new_v4().to_string());
+                draft.revision = Uuid::new_v4().to_string();
                 entry.publish(now, |state| {
+                    state.claimed_draft_id = Some(draft.id.clone());
                     state.draft = Some(draft);
-                    state.claimed_draft_revision = Some(claimed_revision);
                 });
             }
             Ok(SessionDraftClaim {
@@ -305,7 +312,7 @@ fn empty(session_id: LfSessionId, machine_id: Option<MachineId>) -> SessionConti
         machine_id,
         draft: None,
         handoff: None,
-        claimed_draft_revision: None,
+        claimed_draft_id: None,
     }
 }
 
@@ -322,7 +329,7 @@ fn prune(entries: &mut HashMap<LfSessionId, Entry>, now: SystemTime) {
             entry.publish(now, |state| {
                 state.draft = None;
                 state.handoff = None;
-                state.claimed_draft_revision = None;
+                state.claimed_draft_id = None;
             });
         }
         true
@@ -418,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn claimed_revision_outlasts_the_cleared_draft_until_idle_prune() {
+    fn claimed_id_outlasts_manual_clear_until_idle_prune() {
         let store = SessionContinuityStore::default();
         let (_ledger, session) = registered_session();
         let mac = ContinuitySeat {
@@ -439,10 +446,10 @@ mod tests {
             .unwrap()
             .draft
             .unwrap();
-        let claimed = store.claim(session.clone(), phone).unwrap();
+        let claimed = store.claim(session.clone(), phone.clone()).unwrap();
         assert_eq!(
-            claimed.continuity.claimed_draft_revision.as_ref(),
-            Some(&saved.revision)
+            claimed.continuity.claimed_draft_id.as_ref(),
+            Some(&saved.id)
         );
         let transferred = claimed.continuity.draft.as_ref().unwrap();
         assert_eq!(transferred.id, saved.id);
@@ -450,19 +457,71 @@ mod tests {
         let mut watch = store.subscribe(session.clone()).unwrap();
         store.clear_sent_draft(&session, "different");
         assert!(!watch.has_changed().unwrap());
-        store.clear_sent_draft(&session, &saved.id);
+        store
+            .set(session.clone(), phone, None, DraftText(String::new()))
+            .unwrap();
         assert!(watch.has_changed().unwrap());
         let cleared = watch.borrow_and_update().clone();
         drop(watch);
         assert!(lock(&store.entries)[&session].text.0.is_empty());
         assert!(cleared.draft.is_none());
-        assert_eq!(cleared.claimed_draft_revision, Some(saved.revision));
+        assert_eq!(cleared.claimed_draft_id, Some(saved.id));
         assert_eq!(*store.subscribe(session.clone()).unwrap().borrow(), cleared);
 
         let mut entries = lock(&store.entries);
         let now = entries[&session].updated + IDLE_TTL;
         prune(&mut entries, now);
         assert!(!entries.contains_key(&session));
+    }
+
+    #[test]
+    fn sending_clears_the_claim_even_after_emptying_or_replacing_the_draft() {
+        let store = SessionContinuityStore::default();
+        let (_ledger, session) = registered_session();
+        let mac = ContinuitySeat {
+            id: "mac".into(),
+            device: "Mac".into(),
+        };
+        let phone = ContinuitySeat {
+            id: "phone".into(),
+            device: "iPhone".into(),
+        };
+        for next in [Some("first"), None, Some("next")] {
+            store
+                .set(
+                    session.clone(),
+                    mac.clone(),
+                    Some("first".into()),
+                    DraftText("private".into()),
+                )
+                .unwrap();
+            store.claim(session.clone(), phone.clone()).unwrap();
+            if next != Some("first") {
+                let text = next.unwrap_or_default();
+                store
+                    .set(
+                        session.clone(),
+                        phone.clone(),
+                        next.map(String::from),
+                        DraftText(text.into()),
+                    )
+                    .unwrap();
+            }
+            let watch = store.subscribe(session.clone()).unwrap();
+            store.clear_sent_draft(&session, "first");
+            assert!(watch.has_changed().unwrap());
+            let cleared = watch.borrow();
+            assert!(cleared.claimed_draft_id.is_none());
+            let remaining = next.filter(|id| *id != "first");
+            assert_eq!(
+                cleared.draft.as_ref().map(|draft| draft.id.as_str()),
+                remaining
+            );
+            assert_eq!(
+                lock(&store.entries)[&session].text.0,
+                remaining.unwrap_or_default()
+            );
+        }
     }
 
     #[test]

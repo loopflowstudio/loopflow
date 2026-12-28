@@ -928,12 +928,12 @@ Switched to Pi · anthropic/claude-sonnet-4-6, same process
 Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
 **Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
 the Session’s owning Machine (cached per Machine so opening stays immediate).
-Picker rows, confirmations, and receipts use the same model ID. Desktop Chat,
-Desktop TUI, iPhone Chat, and the CLI display the same server-written receipt
-sentence (picking the active agent stays silent on Desktop and iPhone). To
-select it from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When
-a catalog
-exceeds 16 models, a filter field appears at the top of the menu. Navigate
+Picker rows, confirmations, and receipts use the same model ID. To select a
+model from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`.
+Desktop Chat, Desktop TUI, iPhone Chat, and the CLI show the same receipt.
+Picking the active agent stays silent on Desktop and iPhone.
+
+When a catalog exceeds 16 models, a filter appears above the list. Navigate
 with `↑`, `↓`, `Return`, and `Escape`. Uninstalled harnesses appear muted as
 **Not installed**, and a discovery failure shows its reason inline with
 **Retry**.

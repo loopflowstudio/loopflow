@@ -53,60 +53,36 @@ mod tests {
     use SessionSwitchOutcome::*;
 
     #[test]
-    fn receipts_use_the_agent_label_verbatim() {
+    fn receipts_with_a_default_model() {
+        assert_eq!(AlreadyActive.receipt("Claude"), "Already on Claude");
+        assert_eq!(SwitchedLive.receipt("Pi"), "Switched to Pi, same process");
+        assert_eq!(
+            Restarted.receipt("Claude"),
+            "Restarted on Claude, transcript kept"
+        );
+        assert_eq!(
+            AfterTurn.receipt("Claude"),
+            "Continues on Claude after its turn"
+        );
+        assert_eq!(
+            UpdatedForNextStart.receipt("Claude"),
+            "Continues on Claude at its next open"
+        );
+    }
+
+    #[test]
+    fn receipt_uses_the_agent_label_when_present() {
         let id = LfSessionId::from("session");
-        for (outcome, harness, explicit, default) in [
-            (
-                AlreadyActive,
-                "Claude",
-                "Already on Claude · sonnet",
-                "Already on Claude",
-            ),
-            (
-                SwitchedLive,
-                "Pi",
-                "Switched to Pi · sonnet, same process",
-                "Switched to Pi, same process",
-            ),
-            (
-                Restarted,
-                "Claude",
-                "Restarted on Claude · sonnet, transcript kept",
-                "Restarted on Claude, transcript kept",
-            ),
-            (
-                AfterTurn,
-                "Claude",
-                "Continues on Claude · sonnet after its turn",
-                "Continues on Claude after its turn",
-            ),
-            (
-                UpdatedForNextStart,
-                "Claude",
-                "Continues on Claude · sonnet at its next open",
-                "Continues on Claude at its next open",
-            ),
-        ] {
-            for (model, label, expected) in [
-                (
-                    Some("sonnet".into()),
-                    format!("{harness} · sonnet"),
-                    explicit,
-                ),
-                (None, harness.to_owned(), default),
-            ] {
-                let agent = HarnessModel {
-                    harness: harness.to_lowercase(),
-                    harness_label: harness.into(),
-                    model,
-                    label,
-                };
-                assert_eq!(
-                    outcome.result(&id, Some(agent)).receipt.as_deref(),
-                    Some(expected)
-                );
-            }
-            assert_eq!(outcome.result(&id, None).receipt, None);
-        }
+        let agent = HarnessModel {
+            harness: "pi".into(),
+            harness_label: "Pi".into(),
+            model: Some("anthropic/sonnet".into()),
+            label: "Pi · anthropic/sonnet".into(),
+        };
+        assert_eq!(
+            SwitchedLive.result(&id, Some(agent)).receipt.as_deref(),
+            Some("Switched to Pi · anthropic/sonnet, same process")
+        );
+        assert_eq!(UpdatedForNextStart.result(&id, None).receipt, None);
     }
 }

@@ -381,23 +381,19 @@ thread.
 
 ## Restart on a fresh thread or switch agents mid-conversation
 
-`lf restart` (`lf session restart`) handles both fresh seeded threads and
-switching an interactive Session's agent or model:
-
-```bash
-lf restart -a claude                                             # fresh Claude thread for this scope, then attach
-lf restart LOO-12 -a codex                                       # fresh Codex thread for LOO-12, seeded from the conversation log
-lf restart --on claude -a codex                                  # switch every open Claude Session in this repository
-```
-
-A single-target restart starts a fresh provider thread seeded from the
-conversation log and attaches to it. Pass `--prepare` to prepare and return
+`lf restart` (`lf session restart`) starts a fresh provider thread seeded from
+the conversation log and attaches to it. Pass `--prepare` to return the
 `SessionRecord` without attaching.
 
-Use `--on <harness[:model]>` to switch matching open Sessions in the background.
-It selects Sessions in this repository by default. Add `--all` to include
-other repositories. The switch report (`MoveReport`) shows what happened to
-each Session.
+```bash
+lf restart -a claude        # current scope
+lf restart LOO-12 -a codex  # Task LOO-12
+```
+
+Use `--on <harness[:model]>` for background switches. For example,
+`lf restart --on claude -a codex` switches every open Claude Session in this
+repository to Codex. Add `--all` to include other repositories.
+The switch report (`MoveReport`) shows what happened to each Session.
 
 ```console
 $ lf restart --on pi -a pi:anthropic/claude-sonnet-4-6

@@ -624,18 +624,9 @@ below, or `null` if the Session has no harness.
 {"harness": "codex", "model": "gpt-6.2-sol", "harness_label": "Codex", "label": "Codex · gpt-6.2-sol"}
 ```
 
-`SessionSwitchResult.receipt` is a ready-to-display sentence built from
-`agent.label`, or `null` when `agent` is `null`. Clauses join with a comma so
-`·` remains reserved for `{Harness} · {model}`. Clients render `receipt`
-verbatim (Desktop and iPhone stay silent on `already_active`).
-
-| `outcome` | `receipt` (`target = agent.label`) |
-|---|---|
-| `already_active` | `Already on {target}` |
-| `switched_live` | `Switched to {target}, same process` |
-| `restarted` | `Restarted on {target}, transcript kept` |
-| `after_turn` | `Continues on {target} after its turn` |
-| `updated_for_next_start` | `Continues on {target} at its next open` |
+`SessionSwitchResult.receipt` is a display sentence built from `agent.label`,
+or `null` when `agent` is `null`. Render it verbatim. Desktop and iPhone
+stay silent on `already_active`. See the [CLI examples](sessions.md#restart-on-a-fresh-thread-or-switch-agents-mid-conversation).
 
 The model ID matches the picker row, `HarnessModelOption.id` in
 `harness.catalog`, and the model in `-a harness:model`.

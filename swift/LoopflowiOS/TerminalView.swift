@@ -54,6 +54,7 @@ struct TerminalView: View {
     @Environment(\.theme) private var theme
     let link: TerminalLink
     let replyTitle: (TerminalAddress) -> MetaText
+    var chatModel: SessionChatModel? = nil
     let openLink: (TerminalHyperlink) -> Void
     let showChanges: () -> Void
     @State private var actions = TerminalActions()
@@ -67,7 +68,7 @@ struct TerminalView: View {
                     Button("Changes", action: showChanges).buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {
-                SessionTerminal(link: link, actions: actions, openLink: openLink)
+                SessionTerminal(link: link, actions: actions, chatModel: chatModel, openLink: openLink)
                     .overlay { notice }
             }
             TerminalRecoveryView(replies: link.replies, title: replyTitle, showAttempts: link.state != .live)

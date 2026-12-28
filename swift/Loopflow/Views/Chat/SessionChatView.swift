@@ -37,7 +37,8 @@ public struct SessionChatActions {
     let openPage: ((String) -> Void)?
     let readTurnDiffs: (() async throws -> [SessionTurnDiff])?
     let readPatch: ChatTurnDiffCard.ReadPatch?
-    let openReference: (MarkdownReference) -> Void
+    let openTask: ((String) -> Void)?
+    let openPullRequest: (UInt64) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
     let completionCheckout: WorkspaceIdentity?
@@ -54,7 +55,8 @@ public struct SessionChatActions {
         loadMore: @escaping (ChatItemKey) -> Void,
         retry: @escaping () -> Void,
         openTerminal: (() -> Void)? = nil,
-        openReference: @escaping (MarkdownReference) -> Void,
+        openTask: ((String) -> Void)? = nil,
+        openPullRequest: @escaping (UInt64) -> Void,
         openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
         readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
@@ -76,7 +78,8 @@ public struct SessionChatActions {
         self.loadMore = loadMore
         self.retry = retry
         self.openTerminal = openTerminal
-        self.openReference = openReference
+        self.openTask = openTask
+        self.openPullRequest = openPullRequest
         self.openLink = openLink
         self.readPage = readPage
         self.openChanges = openChanges
@@ -270,21 +273,31 @@ public struct SessionChatView: View {
             }
         }
         .foregroundStyle(palette.text)
-        .environment(\.openURL, OpenURLAction { url in
-            if url.scheme?.lowercased() == MarkdownReference.scheme {
-                guard let reference = MarkdownReference(url: url) else { return .discarded }
-                actions.openReference(reference)
-            } else {
-                actions.openLink(TerminalHyperlink(url: url))
-            }
-            return .handled
-        })
+        .environment(\.openURL, linkAction(before: nil))
         .environment(\.copyText, copyText ?? copyToPasteboard)
         .transaction {
             if reduceMotion || model.reading.failure != nil {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
+        }
+    }
+
+    private func linkAction(before key: ChatItemKey?) -> OpenURLAction {
+        OpenURLAction { url in
+            let directories = key.flatMap { model.reading.value?.toolWorkingDirectories(before: $0) } ?? []
+            if url.scheme?.lowercased() == MarkdownReference.scheme {
+                guard let reference = MarkdownReference(url: url) else { return .discarded }
+                switch reference {
+                case .file(let path, let line):
+                    actions.openLink(TerminalHyperlink(path: path, line: line, directories: directories))
+                case .task(let id): actions.openTask?(id)
+                case .pullRequest(let number): actions.openPullRequest(number)
+                }
+            } else {
+                actions.openLink(TerminalHyperlink(url: url, directories: directories))
+            }
+            return .handled
         }
     }
 
@@ -410,7 +423,8 @@ public struct SessionChatView: View {
                                                     referencePrefixes: referencePrefixes, loadMore: loadMore,
                                                     willToggleDisclosure: willToggleDisclosure, model: model, hover: turnHover,
                                                     copyShortcut: copyShortcut, citeShortcut: citeShortcut,
-                                                    workItemVisibility: visible.updateWorkItemVisibility)
+                                                    workItemVisibility: visible.updateWorkItemVisibility,
+                                                    linkAction: linkAction)
                             }
                         case .page(let path):
                             pageCard?(path)

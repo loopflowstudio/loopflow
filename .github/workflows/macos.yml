@@ -291,7 +291,16 @@ jobs:
         env:
           IOS_SIMULATOR: ${{ steps.ios-simulator.outputs.device }}
         run: |
-          uv run python scripts/test_ios.py --action test-without-building --simulator "$IOS_SIMULATOR" \
+          # Consume the build-for-testing output without opening the project or resolving packages again.
+          shopt -s nullglob
+          manifests=(swift/.build/ios/Build/Products/*.xctestrun)
+          if (( ${#manifests[@]} != 1 )); then
+            echo "::error::Expected exactly one prebuilt iOS test manifest"
+            exit 1
+          fi
+          xcodebuild test-without-building -xctestrun "${manifests[0]}" \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR" \
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
             -skip-testing:LoopflowiOSTests/SessionChatTests/testMobileReviewScreens \
             -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"

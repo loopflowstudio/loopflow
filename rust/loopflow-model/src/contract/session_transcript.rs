@@ -188,6 +188,8 @@ pub enum TranscriptItemContent {
         #[serde(deserialize_with = "Option::deserialize")]
         subject: Option<TranscriptToolSubject>,
         #[serde(deserialize_with = "Option::deserialize")]
+        working_directory: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         input: Option<TranscriptText>,
         #[serde(deserialize_with = "Option::deserialize")]
         output: Option<TranscriptText>,

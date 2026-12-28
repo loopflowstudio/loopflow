@@ -1097,19 +1097,32 @@ Desktop’s bottom Notice bar.
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
-Chat and Brief resolve relative paths from the checkout root. Review pages
-use the page’s directory.
+**Brief** resolves relative paths from the checkout root. **Review** pages use
+the page’s directory.
 
-Local and remote **TUI** and **Shell** panes use the last working directory
-reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
-`swift/Package.swift` at line 4, or `../AGENTS.md:12` to open `AGENTS.md` at
-line 12. If the directory is unknown or outside the checkout, or the file is
-missing there, Loopflow tries the checkout root. This keeps paths from
-`git diff --stat` working in subdirectories.
+After `cd swift && swift test`, click `./Package.swift:4` in **Chat** or
+⌘-click it in **TUI** to open `swift/Package.swift` at line 4. From the same
+directory, `../AGENTS.md:12` opens `AGENTS.md` at line 12.
 
-Only relative terminal paths with a reported directory can use `..`. From
-either starting point, the path must never step above the checkout root or
-end at the root itself. From `swift/`, both `../../outside.txt` and `..` fail.
+On local and remote Machines, Session links try up to eight distinct
+[tool working directories](telemetry.md#live-bounded-transcripts) from the
+loaded transcript, newest first. Chat uses only tools before the clicked
+message or file chip. Raw tool output in Chat stays plain text.
+
+If a directory is outside the checkout or the file is missing, Loopflow tries
+the next directory, then the terminal’s OSC 7 directory in TUI, then the
+checkout root. A tool recorded at the root takes its place in that order.
+For example, after a command recorded back at the root, `README.md` opens
+the root copy even if `swift/README.md` also exists. A command with no
+recorded directory leaves the order unchanged.
+
+**Shell** panes (**⌘J**) try the OSC 7 directory, then the checkout root.
+External terminals opened with `lf open` keep their own OSC 7 directory.
+
+Only relative paths in a **Session** or **Shell** pane with a recorded
+directory can use `..`. From any starting point, the path must never step above
+the checkout root or end at the root itself. From `swift/`, both
+`../../outside.txt` and `..` fail.
 
 Include a slash in plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown
 links also accept `AGENTS.md:12`. In Markdown, wrap paths with spaces in angle
@@ -1723,14 +1736,12 @@ steering and switching Work preserve the terminal grid on your Machine.
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
-  | File outside the checkout, `..` outside relative terminal paths, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
+  | File outside the checkout, `..` without a recorded Session or Shell directory, `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
-  Chat and Brief resolve relative paths from the checkout root. Review pages
-  use the page’s directory. A raw Session or **Companion → Shell** first tries
-  the working directory reported via OSC 7, then the checkout root if the
-  directory is unknown or outside the checkout, or the file is missing there.
-  Only relative terminal paths with a reported directory can use `..`, and
-  they must stay inside the checkout. See [terminal link examples](#links-in-chat-and-terminal-panes).
+  Session Chat and raw terminals use the same recorded tool directories as
+  Desktop. **Companion → Shell** tries the OSC 7 directory, then the checkout
+  root. **Brief** uses the checkout root and **Review** uses the page’s
+  directory. See [link examples and precedence](#links-in-chat-and-terminal-panes).
 
   Include a slash in plain terminal output (`./AGENTS.md:12`). Markdown and
   OSC 8 links also accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and

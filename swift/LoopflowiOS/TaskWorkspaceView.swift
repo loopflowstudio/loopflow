@@ -482,7 +482,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw, replyTitle: replyTitle, openLink: links.open) {
+                TerminalView(link: raw, replyTitle: replyTitle, chatModel: sessionStream?.model, openLink: links.open) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }

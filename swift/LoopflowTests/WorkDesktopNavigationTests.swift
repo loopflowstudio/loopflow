@@ -383,8 +383,10 @@ struct WorkDesktopNavigationTests {
                 #expect(read == .workspaceFileRead(workspace, machine: machine, path: path, at: nil, maxBytes: 0))
                 let state: TaskFileState
                 switch path {
-                case "swift/Loopflow/Foo.swift": state = .truncated
-                case "swift/rust/loopflow/src/main.rs": state = .missing
+                case "swift/Loopflow/Foo.swift", "swift/README.md", "swift/Package.swift", "rust/Cargo.toml":
+                    state = .truncated
+                case "swift/rust/loopflow/src/main.rs", "rust/rust/loopflow/src/main.rs", "swift/Cargo.toml":
+                    state = .missing
                 case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
                 default: throw RegistryQueryError("Unexpected path \(path)")
                 }
@@ -395,10 +397,14 @@ struct WorkDesktopNavigationTests {
             })
             let window = store.fixtureWindow(for: WorkWindowID(), query: query)
             @MainActor func click(_ target: String) {
-                let link = TerminalHyperlink(target: target, directory: remote.value.path + "/swift")
+                let link = TerminalHyperlink(target: target, transcript: transcriptWithDirectories("rust", "swift"),
+                                             reportedDirectory: remote.value.path)
                 window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
             }
             for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
+                                   ("./README.md:42", "swift/README.md"),
+                                   ("./Package.swift:42", "swift/Package.swift"),
+                                   ("Cargo.toml:42", "rust/Cargo.toml"),
                                    ("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
                                    ("rust/loopflow/src/main.rs:42", "rust/loopflow/src/main.rs")] {
                 click(target)
@@ -446,9 +452,9 @@ struct WorkDesktopNavigationTests {
             try workWindow.openFileLink(file, in: workWindow.canvas, machine: local, checkout: workspace) { revealed.append($0.path) }
         }
         try open(.init(target: "./swift"))
-        try open(TerminalHyperlink(target: "./Loopflow", directory: folder.path))
-        try open(.init(target: "..", directory: nested.path))
-        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directory: folder.path)) }
+        try open(TerminalHyperlink(target: "./Loopflow", directories: [folder.path]))
+        try open(.init(target: "..", directories: [nested.path]))
+        #expect(throws: RegistryQueryError.self) { try open(.init(target: "../../outside.txt", directories: [folder.path])) }
         try open(.init(path: outside.path, line: 7))
         #expect(throws: RegistryQueryError.self) { try open(.init(target: "./escape")) }
         #expect(revealed == [folder, nested, folder, outside].map { $0.resolvingSymlinksInPath().path })

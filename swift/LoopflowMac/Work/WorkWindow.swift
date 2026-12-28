@@ -419,13 +419,15 @@ final class WorkWindow {
             return true
         }
         if try revealFolder(reference.path) { return }
-        guard reference.fallback != nil else { return try open(reference.path) }
+        guard !reference.fallbacks.isEmpty else { return try open(reference.path) }
 
         let generation = navigationGeneration
         Task {
             do {
                 let path = try await reference.resolvedPath {
-                    try await deck.query.workspaceFile(checkout.id, machine: machine, path: $0, maxBytes: 0).state
+                    if local, $0 != reference.path,
+                       try TerminalHyperlink.File.localDirectory($0, in: checkout.path) != nil { return false }
+                    return try await deck.query.workspaceFile(checkout.id, machine: machine, path: $0, maxBytes: 0).state == .missing
                 }
                 guard navigationGeneration == generation else { return }
                 if path != reference.path, try revealFolder(path) { return }

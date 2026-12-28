@@ -566,14 +566,6 @@ actor HeldServer: ServerCarrier {
                 <a href="https://github.com/team/repo/pull/42">Delivery notes</a>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
                 """
-            case "sibling.html": // Linked from a page, absent from work.review.
-                """
-                <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-                <style>body{font:17px/1.5 system-ui;margin:16px}h1{font-size:21px}</style>
-                \(ReviewPageBridge.stamp){}</script>
-                <h1>Delivery checks</h1>
-                \((1...20).map { "<p>Reply \($0) arrived once after the phone reconnected.</p>" }.joined())
-                """
             default: "First line\nRequested line\nThird line"
             }
             let missing = path == "swift/\(Self.changedPath)"

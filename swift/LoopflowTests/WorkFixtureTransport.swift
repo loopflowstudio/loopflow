@@ -58,7 +58,8 @@ actor WorkFixtureTransport: WorkTransport {
         providerLimited: Bool = true,
         workCount: Int = 250,
         nestedTail: Bool = false,
-        branchSize: Int = 0
+        branchSize: Int = 0,
+        studioPullRequestURL: String = "https://example.com/studio/pull/43"
     ) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
@@ -181,7 +182,7 @@ actor WorkFixtureTransport: WorkTransport {
         let head: String = try Self.cast(landing["requested_head_sha"])
         workspace["pull_request"] = [
             "id": "pr_work_fixture", "phase": "open", "number": 43,
-            "url": "https://example.com/studio/pull/43", "head_sha": head,
+            "url": studioPullRequestURL, "head_sha": head,
         ]
         second["unbound_workspaces"] = [workspace]
         let studio: MachineState = try Self.decode(second)

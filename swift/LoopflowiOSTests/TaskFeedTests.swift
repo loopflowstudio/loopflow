@@ -77,7 +77,7 @@ actor HeldServer: ServerCarrier {
     /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
          placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
-         run: String? = nil, attended: Bool = false,
+         run: String? = nil, attended: Bool = false, pullRequest: String? = nil,
          leadingRepository: (name: String, titles: [String])? = nil) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
@@ -94,7 +94,8 @@ actor HeldServer: ServerCarrier {
             executions.append(Self.execution(
                 number, status: paused ? "stopped" : number == 1 ? "working" : "idle",
                 session: number < 3 ? "session_fixture_\(number)" : nil,
-                workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)", sentence: number == 1 ? "review" : "Idle."))
+                workspace: (number == 1 ? placement?.path : nil) ?? "/checkout/loo-\(number)",
+                sentence: number == 1 ? "review" : "Idle.", pullRequest: number == 1 ? pullRequest : nil))
             if number == 1 { executions[0]["attended"] = attended }
             if number == 1, let run {
                 executions[0]["primary_run"] = ["id": Self.run, "state": run, "current_step_id": NSNull()]
@@ -157,14 +158,6 @@ actor HeldServer: ServerCarrier {
         }
     }
 
-    func showPullRequest(_ url: String) throws {
-        var workspaces = try XCTUnwrap(executions[0]["workspaces"] as? [[String: Any]])
-        workspaces[0]["pull_request"] = [
-            "id": "pr_fixture", "phase": "open", "number": 1, "url": url, "head_sha": NSNull(),
-        ] as [String: Any]
-        executions[0]["workspaces"] = workspaces
-    }
-
     func showLocalAndRemoteAgents() {
         executions[0]["agent"] = ["session_id": "session_step_1", "harness": "codex",
                                   "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"]
@@ -224,14 +217,17 @@ actor HeldServer: ServerCarrier {
     }
 
     static func execution(_ number: Int, status: String, session: String?, workspace: String?,
-                          sentence: String) -> [String: Any] {
+                          sentence: String, pullRequest: String? = nil) -> [String: Any] {
         let sessions: [[String: Any]] = session.map {
             [["id": $0, "title": "Chat", "state": "detached", "availability": NSNull()]]
         } ?? []
+        let pr = pullRequest.map { url in
+            ["id": "pr_fixture", "phase": "open", "number": 1, "url": url, "head_sha": NSNull()] as [String: Any]
+        }
         let workspaces: [[String: Any]] = workspace.map {
             [["id": "ws_0000000000000000000000000000000\(number)", "work_id": task(number), "repository": repository,
               "path": $0, "branch": "task-\(number)", "base_commit": String(repeating: "b", count: 40),
-              "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": NSNull(),
+              "stack_parent_work_id": NSNull(), "stack_parent_branch": NSNull(), "pull_request": pr ?? NSNull(),
               "landing": NSNull(), "ci_incident": NSNull(), "primary_run_id": NSNull(), "ended_at": NSNull()]]
         } ?? []
         return ["work_id": task(number), "attended": false, "auto": false, "status": status, "failed": false,

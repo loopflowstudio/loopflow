@@ -1843,8 +1843,7 @@ final class SessionChatTests: XCTestCase {
                         pullRequest: String? = nil) async throws {
             let id = "home_\(UUID().uuidString.lowercased())"
             server = try HeldServer(machineID: id, placement: (remoteMachine ?? id, Self.checkout),
-                                    run: waiting ? "waiting" : nil)
-            if let pullRequest { try await server.showPullRequest(pullRequest) }
+                                    run: waiting ? "waiting" : nil, pullRequest: pullRequest)
             if let route {
                 await route.point(to: server)
                 client = server.client(control: { try await route.open() })

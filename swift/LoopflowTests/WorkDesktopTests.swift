@@ -11,28 +11,13 @@ struct WorkDesktopTests {
 
     @Test(arguments: [("HTTPS://github.com/team/repo/pull/43", true), ("https://user@example.com", false)])
     func workspaceFacetLinksOnlyValidWebAddresses(address: String, valid: Bool) async throws {
-        try await withLiveFixture { window, transport in
-            let store = window.store
-            let work = try #require(store.projection.waiting.first?.work)
-            let remote = try #require(store.projection.unboundWorkspaces.first { $0.value.pullRequest != nil })
-            let data = try JSONEncoder().encode(remote.value)
-            var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            var pr = try #require(fields["pull_request"] as? [String: Any])
-            pr["url"] = address
-            fields["pull_request"] = pr
-            let workspace = try JSONDecoder().decode(Workspace.self, from: JSONSerialization.data(withJSONObject: fields))
-            try await transport.reportWorkspace(workspace, on: remote.machine, for: work)
-            try await awaitWorkChange {
-                store.activeCheckout(machine: remote.machine, workspace: workspace.id)?.workId == work
-            }
-            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: workspace.id)
-            let page = try WorkDetailView(window: window, selection: place).inspect()
-            if valid {
-                #expect(try page.find(ViewType.Link.self).url().absoluteString == address)
-            } else {
-                #expect(page.findAll(ViewType.Link.self).isEmpty)
-                _ = try page.find(text: "PR #43 · open")
-            }
+        try await withFixture(WorkFixtureTransport(studioPullRequestURL: address)) { window, _ in
+            let workspaces = window.store.projection.unboundWorkspaces
+            let studio = try #require(workspaces.first { $0.value.pullRequest != nil })
+            let place = ViewAddress.Place.workspace(machineId: studio.machine, id: studio.value.id)
+            let label = try WorkDetailView(window: window, selection: place).inspect().find(text: "PR #43 · open")
+            let link = try? label.find(ViewType.Link.self, relation: .parent)
+            #expect(try link?.url().absoluteString == (valid ? address : nil))
         }
     }
 
@@ -871,10 +856,11 @@ func withLiveFixture(
 
 @MainActor
 private func withFixture(
+    _ fixture: WorkFixtureTransport? = nil,
     query: RegistryQuery = RegistryQueryLocal.shared,
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
 ) async throws {
-    let fixture = try WorkFixtureTransport()
+    let fixture = try fixture ?? WorkFixtureTransport()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     try seedWorkCache(await fixture.snapshot(), in: directory)

@@ -31,3 +31,4 @@ Each has a default taken in plan.md; all are reversible.
    The disabled field shows the full message while waiting, so a refused send naturally
    leaves the notes and later drops in order. The existing byte limit applies to that draft
    even when a drop arrives mid-send.
+10. **Chat queue ownership.** Keep the weak window link on each submission alongside its request ID. Queue equality is identity, so windows with identical notes remain distinct. The queue still owns all delivery data.

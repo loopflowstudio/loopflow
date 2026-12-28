@@ -83,7 +83,7 @@ public struct ReviewDelivery: Identifiable, Equatable, Sendable {
 }
 
 // on ReviewComments
-public private(set) var deliveries: [ReviewDelivery] = []
+private(set) var deliveries: [ReviewDelivery] = []
 
 public var sent: [(note: ReviewComment, route: ReviewDelivery.Route, at: Date)] {
     deliveries.flatMap { delivery -> [(note: ReviewComment, route: ReviewDelivery.Route, at: Date)] in
@@ -110,15 +110,10 @@ their sent state).
 
 1. **Chat (`SessionChatModel`)**:
    - `submit` calls `comments?.insert(as: id, route: .message) { note in draft.text = ChatDraft.join(draft.text, note); return true }`.
-   - Tracks `@ObservationIgnored private var reviewQueues: [String: () -> ReviewComments?] = [:]`
-     (weak closure per request ID when a `comments` queue had line notes or was passed, so
-     process-wide `SessionTranscriptRegistry.shared` never retains a closed window's
-     `ReviewComments`).
-   - `send` `.saved` and `apply(_ receipt:, forRequest:)` call `reviewQueues[id]?()?.confirm(id)`.
-     Keep the mapping after `.saved` so a later **Dismiss** clears the tint.
-   - `send` `.failed` (first-attempt `SteerRejected`), `dismiss(id)` (including held-on-ended-headless
-     auto-dismiss in `machineAnswered`), and `resetComposer()` remove the mapping and call
-     `forget(id)`.
+   - A submission holds a weak reference to the queue it drained. Its existing request ID
+     identifies the delivery in that window.
+   - Both an immediate save and a later receipt confirm the delivery. Rejection, dismissal
+     (including automatic dismissal of a held message), and reset forget it.
    - Held and `.unconfirmed` submissions (including rejected resends, which remain
      `.unconfirmed`) keep their delivery unstamped (`at == nil`), leaving no tint until
      confirmed or dismissed.
@@ -137,24 +132,11 @@ their sent state).
      - `target` is required: `WorkSteerInputRow` already holds it (`draftTarget ?? defaultTarget`).
        Guard is `!busy, hasDraft || hadNotes`; no fallback to `draftTarget`. Update the eight
        test callers to pass the target rather than keeping an optional parameter for them.
-     - Before touching `receipt` or `comments`, if `hadNotes`:
-       1. `try await comments.savedImages(using: nil)` — refuses queues containing marked
-          screenshots whole with `"Marked images need a Session checkout."`, posting a notice
-          and leaving queue and draft untouched.
-       2. `try comments.insert(as: requestID, route: .message)` joining `sentDraft` and `note`
-          through `Self.stagedText`, so an over-32 KiB body throws `WorkDrop.Failure.tooLarge`
-          before draining the queue.
-     - Sends `body` with `requestID`.
-     - `.saved` → `comments?.confirm(requestID)`.
-     - Definite refusal (`ServerError.isDefiniteRefusal`) → `comments?.forget(requestID)`; if
-       `hadNotes` and `editRevision == revision`, puts the joined `body` (plus any mid-send
-       drop) into `draft` via `edit(..., to: target)` so drained notes survive as text;
-       posts notice.
-     - Unconfirmed error → `comments?.forget(requestID)` (no later reconciliation exists on
-       `WorkComposer`, so unconfirmed leaves no tint; `receipt = .unconfirmed(body)` already
-       displays the body).
-     - Mid-send draft/drop cleanup preserves drops even when `sentDraft` was empty (does not
-       strip `dropSeparator` when `!hadSentDraft`).
+     - Refuse marked screenshots with `savedImages(using: nil)`. Stage the notes inside
+       `insert` so the combined byte limit applies before the queue clears. A definite
+       refusal keeps that draft and any new drops. A save or unconfirmed send removes
+       the submitted portion only if the draft has not been replaced.
+     - Confirm on save and forget on either error. The Steer field cannot reconcile later.
    - **Taken back.** `WorkComposer` keeps `(requestID, weak comments)` for the delivery behind
      its current receipt. When `trackSteer` receives an update with `retractedAt != nil`
      (**Take it back** here, or a retraction from anywhere else), it calls
@@ -202,9 +184,6 @@ their sent state).
 - **Marked screenshots on Steer**: refused whole (`savedImages(using: nil)`) because a Work
   Steer can target Sessions across multiple checkouts/Machines with no single checkout to
   save images in. Nothing is silently dropped from the queue.
-- **Memory lifetime**: `SessionChatModel` stores weak queue closures keyed by request ID,
-  preventing closed Desktop windows from leaking `ReviewComments` through the process-wide
-  `SessionTranscriptRegistry.shared`.
 - **Evidence boundary**: `Sent HH:MM` appears only after a Machine receipt; terminal paste
   explicitly reads `Inserted HH:MM`.
 - **Security & privacy**: pure client-side Swift state/UI refactor; no changes to auth,
@@ -266,6 +245,9 @@ Built all three passes in fe17d8ba4f, 22bd0e7032 and 8761c5c159. Steer stages no
 
 20 distinct focused Swift tests passed including the Ghostty prompt and the notes-only Steer button. Inspected Dark, Light and Terracotta screenshots in `.lf/scratch/screenshots/` for `desktop-stage-4-mid-task-checkpoint-diff`, `desktop-work-area`, and `desktop-pinned-diff` / `mobile-pinned-diff`. Full Swift and iOS suites deferred to CI.
 
+Compression removed the request-to-queue index and consolidated the drop and insertion cases.
+11 focused Swift tests passed. See `.lf/scratch/compress-tests.log`.
+
 ## Deferred findings
 
 For `ship-review`. None blocks the outcome; all are reversible.
@@ -276,11 +258,8 @@ For `ship-review`. None blocks the outcome; all are reversible.
   its Session. Cost: one field, one filter, and `ChatTurnDiffCard` needs its Session ID again.
   Taken: Work-scoped cards, stated under "Absent, error, and scope semantics".
 - **The queue is per window; the Chat draft is process-wide.** "Your next message" is draft
-  plus notes, and the two halves have different scopes: a draft typed in window A appears in
-  window B, a pinned note does not. That mismatch is why `SessionChatModel` needs the
-  request-ID → weak-queue table. Moving `ReviewQueues` beside `SessionTranscriptRegistry`
-  would delete the table and `submit(including:)`. Separate outcome (touches Mobile's
-  `TaskFeed.reviewQueues` and every `reviewQueues` reader); no real two-window case found yet.
+  plus notes. A draft typed in window A appears in window B, a pinned note does not.
+  Sharing the queue would change this behavior on Desktop and touch Mobile’s `TaskFeed`.
 - **A queue with marked screenshots cannot leave through the Steer field** but the count line
   still says the notes go with the next message. Note only; questions.md 2 holds the
   alternative.

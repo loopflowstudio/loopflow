@@ -3,7 +3,7 @@ first:
   - path: docs/orchestration.md
     why: User-facing wording of the hash change
   - path: docs/surfaces.md
-  - path: rust/loopflow-execution/src/builtins/page/runtime.js
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
     why: Hidden nested keys pruned from hash
   - path: rust/loopflow/src/lf/commands/page/panels.rs
     why: Duplicate diagnostic names sharing maps

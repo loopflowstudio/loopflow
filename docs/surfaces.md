@@ -1203,7 +1203,26 @@ failed Run or **Continue** for an interrupted Run.
 #### Fix or remove a missing checkout
 
 Suppose you rename `~/src/payments` to `~/src/payments-api` on this Mac or a
-connected peer. Open **Go → Repositories** and look for the old path.
+connected peer.
+
+If the checkout is missing when you click **Continue** or **Run again** in
+**Repositories → Waiting for you**, Desktop shows the refusal under the
+stopped Run. If you answer a checkpoint in a Work window or Repositories,
+it appears below the answer choices. Look for **Checkout missing on this
+Mac** or the name of the Machine that refused the action.
+
+Choose **Reconnect** for the folder to keep, then try the action again.
+Reconnecting clears the warning for every affected Task in that repository
+on that Machine. **Dismiss** hides it for just this Task and leaves the
+checkout unchanged.
+
+**Reconnect** stays disabled while the Machine’s report is cached. The
+warning disappears when a live report confirms the checkout is current.
+If the Machine found no match or the checkout was removed, read the
+instructions in the refusal. In a Work window, choose **Open Repositories**
+to locate or remove a missing checkout.
+
+You can also fix or remove a missing checkout directly in **Go → Repositories**:
 
 - If the card is visible, open **Setup → Checkouts**. Each Machine that
   reports a checkout has its own row, with this Mac first.
@@ -1230,8 +1249,8 @@ Machine stops reporting it as missing. Files and Work history stay.
 **N set aside** opens **All repositories → All records** with each Machine's
 reason.
 
-If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
-in the error message. Starting a Run never clones a repository.
+Starting a Run never clones a repository. For CLI recovery commands, see
+[Checkout missing or removed](troubleshooting.md#checkout-missing-or-removed).
 
 #### Manage checkouts on this Mac
 
@@ -1480,15 +1499,26 @@ steering and switching Work preserve the terminal grid on your Machine.
   save it as the default for that Machine and start this Work. If saving
   fails, tap again. If no harness is installed or Mobile can’t read the
   list, the sheet shows the Machine’s explanation.
-- **Reconnect a moved checkout.** In **New Work → Repository**, tap
-  **Reconnect** beside the path to keep. The paired Machine updates the
-  saved path and Mobile refreshes the list. If a draft points to the moved
-  checkout or **Create & start** was refused, you can also reconnect in
-  the destination card. Tap **Create & start** when you’re ready to submit.
+- **Reconnect a moved checkout.**
+  - **Existing Tasks.** If a missing checkout blocks **Run**, **Continue**,
+    **Start from…**, or **Turn Auto on** in the **···** menu, look below the
+    panel header. A refused checkpoint answer appears there in **Chat** or
+    below the answer choices in **Waiting**. Tap **Reconnect** for the folder
+    to keep on the named Machine, then try the action again. Reconnecting
+    clears the warning for all affected Tasks in that repository on that
+    Machine. **Dismiss** hides the warning for this Task only.
+  - **New Work.** In **New Work → Repository**, tap **Reconnect** beside the
+    path to keep. The paired Machine updates the saved path and Mobile refreshes
+    the list. If a draft points to the moved checkout or **Create & start** was
+    refused, you can also reconnect in the destination card. Tap **Create &
+    start** when you’re ready to submit.
 
-  **Reconnect** requires a live match from the paired Machine. If the
-  checkout was removed or moved outside `repo_root`, use
-  [Desktop](#fix-or-remove-a-missing-checkout) or
+  **Reconnect** requires a live report from the Machine that refused the
+  action (the paired Machine in **New Work**). On existing Tasks, cached
+  matches stay disabled after launch or reconnection until the Task list
+  receives a fresh report. If the Machine can’t identify itself or find the
+  checkout, follow the instructions in the refusal to fix it in
+  [Desktop](#fix-or-remove-a-missing-checkout) or with
   [`lf repo --relocate`](troubleshooting.md#checkout-missing-or-removed).
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe

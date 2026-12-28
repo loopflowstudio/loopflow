@@ -260,9 +260,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
     }
 
-    public func reconnect(_ repository: WorkId, at path: String) async throws {
+    public func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws {
         let move = RepositoryChange.relocate(repository: repository, path: path)
-        _ = try await change(.repositoriesSet(move, machine: nil), requestID: UUID().uuidString)
+        _ = try await change(.repositoriesSet(move, machine: machine), requestID: UUID().uuidString)
     }
 
     public func installedAgents() async throws -> [HarnessDetail] {

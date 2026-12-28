@@ -312,8 +312,10 @@ checkout at the saved path. An empty folder or linked worktree counts as
 missing.
 
 - If the error lists matching folders under `repo_root` (default `~/src`),
-  choose **Reconnect** beside the copy to keep in Desktop’s
-  [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
+  choose **Reconnect** beside the copy to keep. Look under the refused
+  action on Desktop, below the Task header on Mobile, or under the answer
+  choices in Mobile’s **Waiting** sheet. You can also reconnect in Desktop’s
+  [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or in
   [Mobile’s New Work](surfaces.md#loopflow-mobile).
 - If the moved folder isn’t listed, choose **Locate…** in Desktop. You can
   also run `lf repo --relocate <repo-id>` from any moved checkout.
@@ -325,7 +327,8 @@ missing.
 - To forget the registration instead, choose **Remove** on the missing row.
   Files and folders at the saved path stay in place.
 
-Retry the Run after reconnecting.
+After reconnecting, repeat the action that failed. Loopflow won’t start a
+Run, turn on Auto, or submit a checkpoint answer automatically.
 
 See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
 the server wire error and receipt rules.

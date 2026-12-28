@@ -227,6 +227,9 @@ struct TaskWorkspaceView: View {
                     .padding(.bottom, Spacing.xs)
                     .accessibilityIdentifier("task-machine")
             }
+            if panel == deck.resting, raw == nil, let callout = feed.checkoutCallout(for: work) {
+                callout.padding(.horizontal, Spacing.sm)
+            }
         }
         .tint(theme.palette.text)
         .foregroundStyle(theme.palette.text)

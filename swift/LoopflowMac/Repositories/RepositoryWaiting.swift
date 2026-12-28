@@ -41,6 +41,7 @@ struct RepositoryWaiting: View {
                     }
                 }
                 MetaText(report.value.sentence)
+                work.checkoutCallout(for: id, notices: store.notices)
             }
             if total > limit {
                 Button("Show \(total - limit) more") { showAll = true }
@@ -65,7 +66,7 @@ struct RepositoryWaiting: View {
                 }
             }
             if expanded, case .stop(let stop) = item {
-                WorkCheckpointDock(store: work, notices: store.notices, stop: stop, focusRequest: nil) {
+                WorkCheckpointDock(store: work, notices: store.notices, stop: stop, focusRequest: nil, inRepositories: true) {
                     work.openWaiting(.stop(stop))
                 }
             } else {

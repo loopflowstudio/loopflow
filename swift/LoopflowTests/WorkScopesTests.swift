@@ -129,6 +129,23 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
+    @Test func restoredCheckoutMatchesStayVisibleButCannotAuthorizeReconnect() throws {
+        let sample = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
+        let state = try #require(sample.machines["away"]?.state)
+        let repository = try #require(state.repositories.first?.repositoryId)
+        let fleet = FleetState(machines: [.init(machine: "away", label: "Away", reading: .live(value: state))],
+                               setAside: try #require(sample.setAside))
+        let restored = MobileWorkTree(works: [], fleet: fleet, restored: true)
+        #expect(restored.machineLabels == ["away": "Away"])
+        #expect(restored.liveMachines.isEmpty)
+        #expect(restored.machines["away"]?.stateReach == .cached(at: state.observedAt))
+        #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
+
+        let live = MobileWorkTree(works: [], fleet: fleet)
+        #expect(live.liveMachines == ["away"])
+        #expect(live.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
+    }
+
     @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works

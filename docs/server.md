@@ -518,14 +518,23 @@ before launching a carrier or writing a Workspace, Run, receipt, or Auto mark.
 Admission never clones.
 
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
-has code `not_found`, `data.reason` set to `checkout_missing`, and
-`data.repository_id`. Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
+has code `not_found`, `data.reason` set to `checkout_missing`,
+`data.repository_id`, and `data.machine_id`. The Machine that refused the
+action sends its own ID, or `null` if it cannot read its saved identity.
+Older revision-49 peers may omit `machine_id`.
+
+Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
 When the Machine finds a moved checkout under `repo_root`, the message lists
 each match and suggests **Reconnect** or `lf repo --relocate` instead of cloning.
-Use `machine.state` for the saved path, standing, and any `found_at` paths,
-and `work.show` for the remote URL.
+Match `data.machine_id` to the `machine` key in `machines.state` and
+`data.repository_id` to a registration on that Machine. To reconnect, send
+that Machine ID and a live `found_at` path to `repositories.set` with
+`change.action: "relocate"`. If `machine_id` is missing or null, show the
+guidance without offering Reconnect. A null target selects the gateway.
+Use `work.show` for the remote URL.
 
-After a refusal, reconnect the checkout and retry with a new `creation_id`.
+Reconnect the checkout before retrying the refused action. For `work.create`
+and `run.admit`, retry a definite refusal with a new `creation_id`.
 If a retry of `run.admit` already has a receipt and the checkout is unusable,
 the Machine returns `outcome_unknown`. Inspect the receipt with `creation.get`
 before submitting another request.
@@ -848,8 +857,9 @@ with `explicitly_added` on every checkout.
 {"kind": "repositories.get"}
 ```
 
-`repositories.set` requires `change` and `machine`. Send `"machine": null` for
-this Machine or a Machine ID to target a connected peer over the resident link.
+`repositories.set` requires `change` and `machine`. Send `"machine": null`
+(or this Machine's own ID) for this Machine, or a peer's Machine ID to target
+a connected peer over the resident link.
 Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
 retry. Keep the local repositories cache intact after a peer write and read the
 peer's registrations from `machines.state` as its `planning` revision advances.

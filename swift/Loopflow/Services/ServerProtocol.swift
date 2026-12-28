@@ -126,6 +126,13 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
     }
 }
 
+/// The Machine that refused the action may be a peer of the connected server.
+public struct CheckoutRefusal: Sendable, Equatable {
+    public let machine: String?
+    public let repository: WorkId
+    public let message: String
+}
+
 extension ServerError {
     /// An unfamiliar code cannot establish that the write was refused.
     public var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
@@ -148,8 +155,12 @@ extension ServerError {
         return fields["reason"] == .string("not_started")
     }
 
-    public var checkoutMissing: Bool {
-        code == .notFound && data["reason"] == .string("checkout_missing")
+    public var checkoutRefusal: CheckoutRefusal? {
+        guard code == .notFound, data["reason"] == .string("checkout_missing"),
+              case .string(let repository) = data["repository_id"] else { return nil }
+        // Older revision-49 peers omit machine_id. Keep their guidance without guessing a target.
+        let machine: String? = if case .string(let id) = data["machine_id"] { id } else { nil }
+        return CheckoutRefusal(machine: machine, repository: WorkId(repository), message: message)
     }
 
     public var needsAgentChoice: Bool {

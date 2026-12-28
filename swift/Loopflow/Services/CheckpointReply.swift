@@ -53,7 +53,7 @@ public final class CheckpointReply {
     public private(set) var isChecking = false
 
     private var requestID: String?
-    private var heldNotices: NoticeCenter?
+    private var heldDestination: (notices: NoticeCenter, refusals: LaunchRefusals?)?
     private var stillWaiting = false
 
     /// A waiting read permits a new choice, but the previous write could still commit.
@@ -87,11 +87,12 @@ public final class CheckpointReply {
         if case .sending(let value) = state { state = .unconfirmed(value) }
     }
 
-    public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter, reply: Submit) async {
+    public func submit(_ value: String, connected: Bool = true, notices: NoticeCenter,
+                       inline refusals: LaunchRefusals? = nil, reply: Submit) async {
         guard canSubmit, target.checkpoint.options.contains(where: { $0.value == value }) else { return }
         guard connected else {
             if state == .ready {
-                heldNotices = notices
+                heldDestination = (notices, refusals)
                 state = .held(value)
             }
             return
@@ -109,13 +110,16 @@ public final class CheckpointReply {
                 try validate(answer)
             }
             state = .submitted(result)
+            refusals?.dismiss(target.work)
             notices.clear(key: noticeKey)
         } catch {
             guard isPending, requestID == id else { return }
-            if let refusal = error as? ServerError, refusal.code != nil, !refusal.mayHaveHappened {
+            if let refusal = error as? ServerError, refusal.isDefiniteRefusal {
                 state = previous
                 stillWaiting = needsReadback
-                notices.post(Notice(refusal.message))
+                if refusals?.take(refusal, for: target.work) != true {
+                    notices.post(Notice(refusal.message))
+                }
             } else {
                 lostConfirmation()
             }
@@ -130,7 +134,7 @@ public final class CheckpointReply {
 
     public func invalidate() {
         requestID = nil
-        heldNotices = nil
+        heldDestination = nil
         state = .ready
     }
 
@@ -139,10 +143,10 @@ public final class CheckpointReply {
     }
 
     public func sendHeldAnswer(reply: Submit) async {
-        guard case .held(let value) = state, let notices = heldNotices else { return }
-        heldNotices = nil
+        guard case .held(let value) = state, let heldDestination else { return }
+        self.heldDestination = nil
         state = .ready
-        await submit(value, notices: notices, reply: reply)
+        await submit(value, notices: heldDestination.notices, inline: heldDestination.refusals, reply: reply)
     }
 
     public func checkStatus(notices: NoticeCenter, read: Read) async {

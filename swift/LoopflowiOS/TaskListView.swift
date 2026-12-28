@@ -22,6 +22,15 @@ final class TaskFeed {
     let notices = NoticeCenter()
     let sessionChats: SessionChats
     let ready: MobileReadyFeed
+    private var readingLink: Int?
+
+    func checkoutReport(_ machine: String) -> MachineReport? {
+        guard let report = tree?.machines[machine] else { return nil }
+        guard !failed, pendingChanges.link == .connected,
+              readingLink == pendingChanges.linkGeneration else { return report.cached }
+        return report
+    }
+
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
@@ -132,7 +141,7 @@ final class TaskFeed {
     }
 
     func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
-        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
+        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show, inline: ready.refusals) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }
@@ -180,6 +189,7 @@ final class TaskFeed {
                         continue
                     }
                     guard self.tasks.yields(to: update) else { continue }
+                    self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
                         self.submissions.observed(tree.rows)
@@ -226,6 +236,7 @@ final class TaskFeed {
         reader = nil
         observation?.close()
         observation = nil
+        readingLink = nil
         pendingChanges.ended("tasks")
     }
 

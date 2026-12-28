@@ -19,6 +19,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var membership: Repositories?
     private(set) var repositoryChanges: [(change: RepositoryChange, machine: String?)] = []
     private var repositoryWrite: (@Sendable () throws -> Repositories)?
+    private var continueFailure: ServerError?
     private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
@@ -936,8 +937,14 @@ extension WorkFixtureTransport {
         return try repositories()
     }
 
-    func continueRun(_ work: WorkId, on machine: String) {
+    func failNextContinue(_ error: ServerError) { continueFailure = error }
+
+    func continueRun(_ work: WorkId, on machine: String) throws {
         continuedRuns.append((work, machine))
+        if let failure = continueFailure {
+            continueFailure = nil
+            throw failure
+        }
     }
 
     func harnessCatalog() throws -> HarnessCatalog {

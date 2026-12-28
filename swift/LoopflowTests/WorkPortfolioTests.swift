@@ -390,7 +390,8 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false,
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioStanding: RegistrationStanding = .notSelected,
+         foundAt: [String] = [],
          editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
@@ -424,13 +425,15 @@ struct PortfolioFixture {
             record["repository_id"] = id
             records.append(record)
         }
-        func checkout(_ path: String, _ standing: String = "current") -> Fields {
+        func checkout(_ path: String, _ standing: String = "current", foundAt: [String] = []) -> Fields {
+            let matches = foundAt.isEmpty ? "" : " Found at \(foundAt.joined(separator: " and "))."
             let sentence = switch standing {
-            case "checkout_missing": "Checkout missing at \(path)."
+            case "checkout_missing": "Checkout missing at \(path).\(matches)"
+            case "not_selected": "Excluded."
             case "temporary": "Temporary checkout at \(path)."
             default: "Checkout at \(path)."
             }
-            return ["path": path, "found_at": [], "standing": standing, "sentence": sentence]
+            return ["path": path, "found_at": foundAt, "standing": standing, "sentence": sentence]
         }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
@@ -495,9 +498,9 @@ struct PortfolioFixture {
             report.stateReach = .live
             return report
         }
-        records.append(["repository_id": studio, "path": "/src/app",
-                        "found_at": [], "standing": studioSelected ? "current" : "not_selected",
-                        "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
+        var app = checkout("/src/app", studioStanding.rawValue, foundAt: foundAt)
+        app["repository_id"] = studio
+        records.append(app)
         var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "found_at": [], "standing": "current",
                                         "sentence": "Checkout at /src/test."]], [execution("stale", .working)])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")

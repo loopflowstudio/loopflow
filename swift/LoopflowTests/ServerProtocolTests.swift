@@ -520,12 +520,30 @@ struct ServerProtocolTests {
         #expect(!error.mayHaveHappened)
         #expect(error.localizedDescription == text)
         #expect(error.revisions == nil)
+        let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
         let encoded = try JSONEncoder().encode(error.data)
-        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
-        #expect(fields == [
-            "reason": "checkout_missing",
-            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
-        ])
+        #expect(try JSONDecoder().decode(JSONValue.self, from: encoded) == .object([
+            "reason": .string("checkout_missing"),
+            "repository_id": .string(repository.rawValue),
+            "machine_id": .null
+        ]))
+        #expect(error.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: text))
+    }
+
+    @Test func checkoutRefusalTargetsOnlyTheMachineNamedInTheError() {
+        let repository = WorkId("repo_30115cfb3a8ecb51494082029703a1fa")
+        let machine = "home_00000000000000000000000000000002"
+        var fields: [String: JSONValue] = [
+            "reason": .string("checkout_missing"),
+            "repository_id": .string(repository.rawValue)
+        ]
+        let older = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+        #expect(older.checkoutRefusal == CheckoutRefusal(machine: nil, repository: repository, message: "Moved"))
+        fields["machine_id"] = .string(machine)
+        let peer = ServerError(code: "not_found", message: "Moved", data: .object(fields))
+        #expect(peer.checkoutRefusal == CheckoutRefusal(machine: machine, repository: repository, message: "Moved"))
+        let unknown = ServerError(code: "outcome_unknown", message: "Moved", data: .object(fields))
+        #expect(unknown.checkoutRefusal == nil)
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {

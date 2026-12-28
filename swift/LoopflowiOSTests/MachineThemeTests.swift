@@ -88,17 +88,22 @@ final class MachineThemeTests: XCTestCase {
             TaskListView(feed: feed, machineMenu: .fixture, open: { _ in }, scope: nil, active: nil,
                          agentsExpanded: .constant(false), stepIn: { _ in })
         }
-        for theme in try captureThemes() {
+        let light = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
+        for theme in try captureThemes() + [light] {
             feed.search = ""
             let image = try await capture(themed(work, theme), name: "selection-search-\(theme.name)") { window in
                 let search = try XCTUnwrap(window.firstView(UITextField.self))
+                let prompt = try XCTUnwrap(search.attributedPlaceholder)
+                XCTAssertEqual(prompt.string, "Search Work")
+                XCTAssertEqual(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor,
+                               UIColor(theme.palette.textSecondary))
                 XCTAssertEqual(search.returnKeyType, .search)
                 XCTAssertTrue(search.becomeFirstResponder())
                 search.insertText("Loopflow")
                 try await Self.until { feed.search == "Loopflow" }
                 search.selectAll(nil)
             }
-            try checkSelection(image, theme: theme)
+            try checkSelection(image, theme: theme, expected: theme == light ? ThemeRGB(0xC9B7B2) : nil)
         }
     }
 

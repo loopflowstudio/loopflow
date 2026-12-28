@@ -320,11 +320,12 @@ public struct InputField: View {
     }
 
     @ViewBuilder private var control: some View {
+        let prompt = Text(verbatim: placeholder).foregroundStyle(palette.textSecondary)
         switch lines {
         case .one:
-            TextField(placeholder, text: $text).textFieldStyle(.plain)
+            TextField(placeholder, text: $text, prompt: prompt).textFieldStyle(.plain)
         case .growing(let range):
-            TextField(placeholder, text: $text, axis: .vertical)
+            TextField(placeholder, text: $text, prompt: prompt, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(range)
         case .editor:

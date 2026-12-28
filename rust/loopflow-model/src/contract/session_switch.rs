@@ -27,11 +27,11 @@ impl SessionSwitchOutcome {
 
     fn receipt(self, target: &str) -> String {
         match self {
-            Self::AlreadyActive => format!("already on {target}"),
-            Self::SwitchedLive => format!("switched live to {target}, same process"),
-            Self::AfterTurn => format!("continues on {target} after its turn"),
-            Self::UpdatedForNextStart => format!("continues on {target} at its next open"),
-            Self::Restarted => format!("restarted on {target}"),
+            Self::AlreadyActive => format!("Already on {target}"),
+            Self::SwitchedLive => format!("Switched to {target}, same process"),
+            Self::AfterTurn => format!("Continues on {target} after its turn"),
+            Self::UpdatedForNextStart => format!("Continues on {target} at its next open"),
+            Self::Restarted => format!("Restarted on {target}, transcript kept"),
         }
     }
 }
@@ -45,4 +45,44 @@ pub struct SessionSwitchResult {
     pub agent: Option<HarnessModel>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub receipt: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use SessionSwitchOutcome::*;
+
+    #[test]
+    fn receipts_with_a_default_model() {
+        assert_eq!(AlreadyActive.receipt("Claude"), "Already on Claude");
+        assert_eq!(SwitchedLive.receipt("Pi"), "Switched to Pi, same process");
+        assert_eq!(
+            Restarted.receipt("Claude"),
+            "Restarted on Claude, transcript kept"
+        );
+        assert_eq!(
+            AfterTurn.receipt("Claude"),
+            "Continues on Claude after its turn"
+        );
+        assert_eq!(
+            UpdatedForNextStart.receipt("Claude"),
+            "Continues on Claude at its next open"
+        );
+    }
+
+    #[test]
+    fn receipt_uses_the_agent_label_when_present() {
+        let id = LfSessionId::from("session");
+        let agent = HarnessModel {
+            harness: "pi".into(),
+            harness_label: "Pi".into(),
+            model: Some("anthropic/sonnet".into()),
+            label: "Pi · anthropic/sonnet".into(),
+        };
+        assert_eq!(
+            SwitchedLive.result(&id, Some(agent)).receipt.as_deref(),
+            Some("Switched to Pi · anthropic/sonnet, same process")
+        );
+        assert_eq!(UpdatedForNextStart.result(&id, None).receipt, None);
+    }
 }

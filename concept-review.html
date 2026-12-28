@@ -1153,171 +1153,209 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: run backgrounds under a text selection</h1>
 
-<p>Area: every place Desktop and Mobile draw text with a coloured run behind it (inline code, the current find match, changed diff words), for one person reading Chat and Changes on a Mac and on an iPhone. This is a plan review. The branch has no code yet, so the excerpts below are <code>main</code> as it stands and the "after" side is the plan's proposal.</p>
+<p>Area: every place Desktop and Mobile draw text with a coloured run behind it (inline code, the current find match, changed diff words), for one person reading Chat and Changes on a Mac and on an iPhone. This is a built review of <code>512f8d2edc</code>, three commits after the plan review.</p>
 
-<p><strong>Verdict:</strong> the plan's model holds. One view owns the layering, callers keep declaring backgrounds the way they do now, and the older diff-only version of the trick is deleted in the same change. I fixed one contradiction in the proof and corrected one cost claim directly in <code>.lf/scratch/plan.md</code>. Nothing here needs a decision before building.</p>
+<p><strong>Verdict: advance.</strong> The code matches the model the plan settled on. One view owns the layering, callers still declare a background the way they always did, and the diff-only version of the trick from #2357 is gone. Nothing found blocks the outcome or contradicts recorded direction. One thing is still unproven here and stays with review: a drag in an active Dev app window.</p>
 
 <h2>Domain concepts against code concepts</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>In code</th><th>Match</th></tr>
+    <tr><th>Domain concept</th><th>In code at HEAD</th><th>Match</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A run of text has a coloured background</td>
-      <td><code>AttributedString.backgroundColor</code>, set at four sites (<code>MarkdownBlocks.swift:149</code> and <code>:297</code>, <code>ChatTimelineRowViews.swift:442</code>, <code>DiffSurface.swift:31</code>)</td>
-      <td>Matches. I grepped <code>swift/</code>; these are the only four.</td>
+      <td><code>AttributedString.backgroundColor</code>, set at four sites: <code>MarkdownBlocks.swift:148</code> and <code>:293</code>, <code>ChatTimelineRowViews.swift:442</code>, <code>DiffSurface.swift:25</code></td>
+      <td>Matches. A grep of <code>swift/</code> finds no fifth site; every other <code>backgroundColor</code> is an AppKit or UIKit view property.</td>
     </tr>
     <tr>
-      <td>That background must survive a Desktop selection</td>
-      <td>Today only <code>DiffSurface.line</code> does it, with two parallel values (<code>plainCode</code> and <code>highlightedCode</code>). The plan replaces both with one <code>HighlightedText</code> view.</td>
-      <td>Matches after the plan. Today it is split: one site layered, three not.</td>
+      <td>That background survives a Desktop selection</td>
+      <td><code>HighlightedText</code>, 35 lines, the only view that receives those four strings (<code>MarkdownBlocks.swift:159</code> and <code>:248</code>, <code>ChatTimelineRowViews.swift:444</code>, <code>DiffSurface.swift:89</code>, <code>ChatTurnDiffCard.swift:262</code>)</td>
+      <td>Matches. One owner. No attributed <code>Text(…)</code> with a run background remains outside it.</td>
     </tr>
     <tr>
-      <td>The problem exists only where text can be range-selected</td>
-      <td>The plan applies the view everywhere a run background can appear, including Chat turn diff rows (not selectable) and Mobile (no range selection).</td>
-      <td><strong>Mismatch, kept on purpose.</strong> See below.</td>
+      <td>A diff row's code</td>
+      <td><code>Row.code(wordFill:)</code> returns one <code>AttributedString</code>; <code>plainCode</code> and <code>highlightedCode</code> are deleted</td>
+      <td>Matches. Two parallel values became one.</td>
     </tr>
     <tr>
       <td>The current find match has one colour</td>
-      <td><code>keyboardFocus.opacity(0.45)</code> spelled twice (<code>MarkdownBlocks.swift:72</code>, <code>ChatTimelineRowViews.swift:442</code>)</td>
-      <td>Two owners. Not touched by this work.</td>
+      <td><code>LoopflowPalette.findMatch</code> (<code>BrandColors.swift:111</code>), used by Markdown and tool bodies</td>
+      <td>Matches. The plan review listed this as a separate outcome; the compress pass did it here.</td>
+    </tr>
+    <tr>
+      <td>The problem exists only where text can be range-selected</td>
+      <td>The view takes effect on any string with a run background, including Chat turn diff rows (not selectable) and Mobile</td>
+      <td><strong>Mismatch, kept on purpose.</strong> See below.</td>
     </tr>
     <tr>
       <td>"Highlight"</td>
-      <td><code>MarkdownBlocks.Highlight</code> (where a find match is), <code>DiffHighlight</code> (a colour pair), <code>CodeSyntaxHighlighter</code> (foreground colour only), and now <code>HighlightedText</code></td>
-      <td>Overloaded name. Kept; the doc entry has to carry the distinction.</td>
+      <td><code>MarkdownBlocks.Highlight</code> (where a find match is), <code>DiffHighlight</code> (a colour pair), <code>CodeSyntaxHighlighter</code> (foreground only), <code>HighlightedText</code></td>
+      <td>Overloaded name, kept. The <code>DESIGN.md</code> entry defines the view by run backgrounds and says foreground-only syntax colour uses <code>Text</code> directly.</td>
     </tr>
   </tbody>
 </table>
 
-<p>The plan has no <code>## Review targets</code> section, so there are none to mark.</p>
+<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there are none to mark. The plan review's three fixes all landed in code: the pixel test compares against the unlinked single-layer render, the rule is applied unconditionally, and the cost is stated in <code>DESIGN.md</code> terms ("strings without backgrounds render once").</p>
 
-<h2>Biggest mismatch: the fix is Desktop-only, the concept is not</h2>
+<h2>Biggest mismatch: the fix is Desktop-only, the rule is not</h2>
 
-<p>TextKit strips run backgrounds only inside a Desktop range selection. The plan's view takes effect on every text that has any run background, on both platforms. Two consequences the plan had understated:</p>
+<p>TextKit strips run backgrounds only inside a Desktop range selection. <code>HighlightedText</code> lays out a second copy for every string that has any run background, on both platforms. Inline code alone triggers it, so in Chat the second layout is the usual case, and Mobile pays it with no selection to protect.</p>
 
-<ul>
-  <li><strong>The second layout is the common case in Chat.</strong> The plan said plain paragraphs pay nothing, which is true, but inline code alone triggers the second layer and agent replies use inline code in most paragraphs.</li>
-  <li><strong>Two callers get nothing for it.</strong> <code>ChatTurnDiffFile.lineLabel</code> has no <code>.textSelection(.enabled)</code>, and Mobile text has no range selection to strip anything.</li>
-</ul>
-
-<p><strong>Recommendation: keep the rule unconditional.</strong> "Any text that may carry a run background goes through <code>HighlightedText</code>" is a rule with no precondition to get wrong, one render path, and one resting look to verify. The alternative is a <code>#if os(macOS)</code> around the split, about six lines, which gives Mobile the single layer back and adds a second look to check. Take that only if scrolling measurably suffers. I rewrote the plan's performance paragraph and assumption 5 to say this plainly.</p>
+<p><strong>Recommendation: keep it.</strong> "Any text that may carry a run background goes through <code>HighlightedText</code>" has no precondition to get wrong, and there is one resting look to check. The exit is about six lines of <code>#if os(macOS)</code> inside <code>HighlightedText.init</code>. Take it only if scrolling measurably suffers.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><code>main</code>: the diff surface keeps two values per row and layers them by hand. Markdown and tool bodies paint the background straight onto the selectable text and lose it.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:21-35</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        public var plainCode: Text {</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            let value = text</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            return Text(verbatim: value.isEmpty ? &quot; &quot; : value)</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        fileprivate func highlightedCode(wordFill: Color?) -&gt; Text? {</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            guard let wordFill, spans.contains(where: \.changed) else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            var value = AttributedString()</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            for span in spans {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                var part = AttributedString(span.text)</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                if span.changed { part.backgroundColor = wordFill }</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                value.append(part)</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>            return Text(value)</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        }</td></tr>
+    <p><code>main</code>: the diff surface keeps two values per row and layers them by hand. Markdown and tool bodies paint the background straight onto the selectable text and lose it under a drag.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:21-35 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>        public var plainCode: Text {</td></tr>
+<tr class="lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-single">22</td><td>            let value = text</td></tr>
+<tr class="lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-single">23</td><td>            return Text(verbatim: value.isEmpty ? &quot; &quot; : value)</td></tr>
+<tr class="lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-single">24</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-single">26</td><td>        fileprivate func highlightedCode(wordFill: Color?) -&gt; Text? {</td></tr>
+<tr class="lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-single">27</td><td>            guard let wordFill, spans.contains(where: \.changed) else { return nil }</td></tr>
+<tr class="lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-single">28</td><td>            var value = AttributedString()</td></tr>
+<tr class="lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-single">29</td><td>            for span in spans {</td></tr>
+<tr class="lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-single">30</td><td>                var part = AttributedString(span.text)</td></tr>
+<tr class="lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-single">31</td><td>                if span.changed { part.backgroundColor = wordFill }</td></tr>
+<tr class="lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-single">32</td><td>                value.append(part)</td></tr>
+<tr class="lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-single">33</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="34"><td class="lf-ln lf-ln-single">34</td><td>            return Text(value)</td></tr>
+<tr class="lf-code-row" data-old-line="35"><td class="lf-ln lf-ln-single">35</td><td>        }</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:95-101</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            row.plainCode</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>                .textSelection(.enabled)</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                .background {</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    // TextKit removes attributed backgrounds inside a selection.</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>                    paint.highlightedCode?.foregroundStyle(.clear).accessibilityHidden(true)</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>                }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift</span><span class="lf-codeblock-range">:428-432</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="428"><td class="lf-ln lf-ln-single">428</td><td>            Text(highlighted(body.text, key: key, field: field))</td></tr>
-<tr class="lf-code-row" data-line="429"><td class="lf-ln lf-ln-single">429</td><td>                .font(Typography.mono)</td></tr>
-<tr class="lf-code-row" data-line="430"><td class="lf-ln lf-ln-single">430</td><td>                .textSelection(.enabled)</td></tr>
-<tr class="lf-code-row" data-line="431"><td class="lf-ln lf-ln-single">431</td><td>                .padding(Spacing.xs)</td></tr>
-<tr class="lf-code-row" data-line="432"><td class="lf-ln lf-ln-single">432</td><td>                .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:95-101 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-single">95</td><td>            row.plainCode</td></tr>
+<tr class="lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-single">96</td><td>                .textSelection(.enabled)</td></tr>
+<tr class="lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-single">97</td><td>                .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)</td></tr>
+<tr class="lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-single">98</td><td>                .background {</td></tr>
+<tr class="lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    // TextKit removes attributed backgrounds inside a selection.</td></tr>
+<tr class="lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-single">100</td><td>                    paint.highlightedCode?.foregroundStyle(.clear).accessibilityHidden(true)</td></tr>
+<tr class="lf-code-row" data-old-line="101"><td class="lf-ln lf-ln-single">101</td><td>                }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><em>Proposed, not yet written.</em> One view splits any attributed string into ink and an inkless copy behind it. Every caller becomes a one-word change.</p>
-<pre><code>public struct HighlightedText: View {
-    private let ink: AttributedString
-    private let wash: AttributedString?
-
-    public init(_ text: AttributedString) {
-        if text.runs.contains(where: { $0.backgroundColor != nil }) {
-            var foreground = text
-            foreground.backgroundColor = nil
-            var background = text
-            background.foregroundColor = .clear
-            background.link = nil
-            background.underlineStyle = nil
-            background.strikethroughStyle = nil
-            ink = foreground
-            wash = background
-        } else {
-            ink = text
-            wash = nil
-        }
-    }
-    …
-}
-
-// DiffSurface.line
-HighlightedText(paint.code).textSelection(.enabled)
-
-// ChatTimelineRowViews.payload
-HighlightedText(highlighted(body.text, key: key, field: field))
-    .font(Typography.mono)
-    .textSelection(.enabled)</code></pre>
+    <p>HEAD: one view splits any attributed string into ink and an inkless copy behind it. A diff row hands over one string.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/HighlightedText.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/HighlightedText.swift</span><span class="lf-codeblock-range">:5-35</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>public struct HighlightedText: View {</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    private var ink: AttributedString</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    private var wash: AttributedString?</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td></td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    public init(_ text: AttributedString) {</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        ink = text</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        guard text.runs.contains(where: { $0.backgroundColor != nil }) else { return }</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td></td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        ink.backgroundColor = nil</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td></td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        var background = text</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        background.foregroundColor = .clear</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        // Linked text extends its backgrounds into the line spacing.</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        background.link = nil</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        background.underlineStyle = nil</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        background.strikethroughStyle = nil</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        wash = background</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td></td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    public var body: some View {</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        Text(ink)</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            .background(alignment: .topLeading) {</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>                if let wash {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>                    Text(wash)</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>                        .textSelection(.disabled)</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                        .allowsHitTesting(false)</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                        .accessibilityHidden(true)</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>}</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Data/DiffSurface.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Data/DiffSurface.swift</span><span class="lf-codeblock-range">:21-29</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>        fileprivate func code(wordFill: Color?) -&gt; AttributedString {</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            var value = AttributedString()</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            for span in spans {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>                var part = AttributedString(span.text)</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>                if span.changed { part.backgroundColor = wordFill }</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                value.append(part)</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            return value.characters.isEmpty ? AttributedString(&quot; &quot;) : value</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>Fixed in the plan</h2>
+<p>The callers changed by a word each:</p>
 
-<ol>
-  <li><strong>The pixel proof contradicted the probe facts for links.</strong> The plan asserted a zero-difference match against single-layer text, and listed links among the cases. Its own probe notes say single-layer linked text draws taller wells than the layered version does, so that assertion could not pass. The plan now compares every case against single-layer text with the link removed, and says a linked paragraph is expected to differ from its own single-layer render. <em>This work.</em></li>
-  <li><strong>The cost claim.</strong> Rewritten as above, with the exit named. <em>This work.</em></li>
-  <li><strong>The rule's scope.</strong> The plan now states that the rule is unconditional and why, so the Chat turn diff and Mobile call sites do not read as oversights later. <em>This work.</em></li>
-</ol>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -425,7 +425,7 @@ struct ChatTimelineRowView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="425" data-line="425"><td class="lf-ln lf-ln-old">425</td><td class="lf-ln lf-ln-new">425</td><td class="lf-sign"> </td><td>                    .font(Typography.meta)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="426" data-line="426"><td class="lf-ln lf-ln-old">426</td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign"> </td><td>                    .foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="427" data-line="427"><td class="lf-ln lf-ln-old">427</td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="428"><td class="lf-ln lf-ln-old">428</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Text(highlighted(body.text, key: key, field: field))</td></tr>
+<tr class="lf-add lf-code-row" data-line="428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign">+</td><td>            payloadText(body.text, key: key, field: field)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="429" data-line="429"><td class="lf-ln lf-ln-old">429</td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign"> </td><td>                .font(Typography.mono)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="430" data-line="430"><td class="lf-ln lf-ln-old">430</td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign"> </td><td>                .textSelection(.enabled)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="431" data-line="431"><td class="lf-ln lf-ln-old">431</td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign"> </td><td>                .padding(Spacing.xs)</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -435,13 +435,13 @@ struct ChatTimelineRowView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="435" data-line="435"><td class="lf-ln lf-ln-old">435</td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="436" data-line="436"><td class="lf-ln lf-ln-old">436</td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="437" data-line="437"><td class="lf-ln lf-ln-old">437</td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="438"><td class="lf-ln lf-ln-old">438</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func highlighted(_ text: String, key: ChatItemKey, field: ChatFindState.Field) -&gt; AttributedString {</td></tr>
+<tr class="lf-add lf-code-row" data-line="438"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign">+</td><td>    private func payloadText(_ text: String, key: ChatItemKey, field: ChatFindState.Field) -&gt; HighlightedText {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="439" data-line="439"><td class="lf-ln lf-ln-old">439</td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign"> </td><td>        var result = AttributedString(text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="440" data-line="440"><td class="lf-ln lf-ln-old">440</td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign"> </td><td>        if let match = model.find?.current, match.key == key, match.field == field,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="441" data-line="441"><td class="lf-ln lf-ln-old">441</td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign"> </td><td>           let range = Range(match.range, in: result) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="442"><td class="lf-ln lf-ln-old">442</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            result[range].backgroundColor = palette.keyboardFocus.opacity(0.45)</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>            result[range].backgroundColor = palette.findMatch</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="443" data-line="443"><td class="lf-ln lf-ln-old">443</td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="444"><td class="lf-ln lf-ln-old">444</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return result</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>        return HighlightedText(result)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="445" data-line="445"><td class="lf-ln lf-ln-old">445</td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="446" data-line="446"><td class="lf-ln lf-ln-old">446</td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="447" data-line="447"><td class="lf-ln lf-ln-old">447</td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign"> </td><td>    private func previewFooter(_ body: ChatText, key: ChatItemKey, canLoadMore: Bool = true) -&gt; some View {</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -253,14 +253,13 @@ struct ChatTurnDiffFile: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="253" data-line="253"><td class="lf-ln lf-ln-old">253</td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="254" data-line="254"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="255" data-line="255"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>    private func lineLabel(_ line: DiffSurface.Row, selected: Bool) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="256"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let row = cut(line)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="257"><td class="lf-ln lf-ln-old">257</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let paint = palette.diffLine(row, selected: selected)</td></tr>
+<tr class="lf-add lf-code-row" data-line="256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign">+</td><td>        let paint = palette.diffLine(cut(line), selected: selected)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="258" data-line="257"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign"> </td><td>        return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="259" data-line="258"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign"> </td><td>            Text(verbatim: line.old.map(String.init) ?? &quot;&quot;).frame(minWidth: 28, alignment: .trailing)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="260" data-line="259"><td class="lf-ln lf-ln-old">260</td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign"> </td><td>            Text(verbatim: line.new.map(String.init) ?? &quot;&quot;).frame(minWidth: 28, alignment: .trailing)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="260"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign"> </td><td>            Text(verbatim: paint.marker)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="261"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>                .accessibilityHidden(true)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="263"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (paint.highlightedCode ?? row.plainCode)</td></tr>
+<tr class="lf-add lf-code-row" data-line="262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign">+</td><td>            HighlightedText(paint.code)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="263"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign"> </td><td>                .foregroundStyle(palette.text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="264"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign"> </td><td>                .frame(maxWidth: .infinity, alignment: .leading)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="265"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign"> </td><td>        }</td></tr>
+</tbody></table></div></div>
 
-<h2>Checked and found sound</h2>
+<h2>Checked at HEAD</h2>
 
 <ul>
-  <li><strong>Selection citation in Chat.</strong> <code>ChatSelectionCiteMac.swift:81</code> listens for the field editor of the selected text. The inkless copy has selection disabled and never gets an editor, so citations read the same text as today.</li>
-  <li><strong>Find match inside inline code.</strong> <code>styled</code> only adds the code well when a run has no background yet, so the find colour wins and travels through the same layer.</li>
-  <li><strong>No discipline regex.</strong> The only candidate pattern also matches AppKit and UIKit <code>backgroundColor</code> assignments. Caller tests are the better guard.</li>
-  <li><strong>Platform split.</strong> The view needs no <code>#if</code>; <code>scripts/check_swift_multiplatform_boundaries.py</code> would accept one with a fallback branch if the Mobile exit is ever taken.</li>
+  <li><strong>Headless acceptance.</strong> The plan's <code>swift test --filter</code> command passes: 50 tests in 6 suites (<code>.lf/scratch/concept-review-tests.log</code>), including all six wrapped pixel comparisons at 150, 197 and 280 pt.</li>
+  <li><strong>Platform split.</strong> <code>uv run python scripts/check_swift_multiplatform_boundaries.py</code> passes. <code>HighlightedText</code> has no <code>#if</code>; the one in <code>MarkdownCodeWell</code> was already there and only moved.</li>
+  <li><strong>Find match inside inline code.</strong> <code>inlineText</code> adds the code well only where a run has no background yet, so the find colour wins on the matched characters. <code>markdownWellsYieldOnlyTheMatchedCharactersToFind</code> pins that on a heading, paragraph, quote, table cell and fenced block.</li>
+  <li><strong>The copy stays out of the way.</strong> It has selection and hit testing off and is hidden from accessibility, so Chat selection citation and VoiceOver read one text.</li>
+  <li><strong>The mechanism is already in use.</strong> #2357 shipped the same background-layer trick for diff words in Changes. This branch moves it into a view and widens what goes through it; it does not rest on a new TextKit assumption.</li>
 </ul>
 
+<h2>Not proven here</h2>
+
+<p><strong>An active-window drag.</strong> Offscreen windows paint macOS inactive grey, which is opaque, so no headless capture shows the real tint over a well. The probe captures in <code>.lf/scratch/probe/</code> substitute each theme's tint on the selection layer and show wells and find matches aligned underneath in Loopflow Dark, Loopflow Light and Terracotta. That isolates the compositing but not the delivery of the tint. The check is the plan's interactive demo: open a reply with wrapped inline code and a tool call in the Dev app, press ⌘F, and drag across both. This stays with review.</p>
+
 <h2>Deferred, recorded in the plan for ship-review</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">One palette member for the find-match fill</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome, about 10 lines.</em> <code>keyboardFocus.opacity(0.45)</code> is written twice. One <code>LoopflowPalette</code> member would give the colour a single owner. Nothing breaks today; the two spellings agree.</p>
-</div>
-  <div data-choice="f1" data-label="One palette member for the find-match fill">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
@@ -1325,7 +1363,7 @@ HighlightedText(highlighted(body.text, key: key, field: field))
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Reversible, four call sites.</em> The view also draws inline code wells, which are not highlights, and <code>CodeSyntaxHighlighter</code> output does not use it. I kept the name because nothing clearer came up; the <code>DESIGN.md</code> entry must define it by "run backgrounds" and say syntax colour does not need it.</p>
+  <p><em>Reversible, five call sites.</em> The view also draws inline code wells, which are not highlights, and syntax colour does not use it. Nothing clearer came up, and the <code>DESIGN.md</code> entry now carries the distinction.</p>
 </div>
   <div data-choice="f2" data-label="Rename HighlightedText">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1351,15 +1389,31 @@ HighlightedText(highlighted(body.text, key: key, field: field))
 </div>
 
 
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Two tests spell the find fill by hand</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>This work, 2 lines, if wanted.</em> <code>SessionChatViewTests.swift:1043</code> and <code>HighlightedTextTests.swift:42</code> expect <code>keyboardFocus.opacity(0.45)</code> rather than <code>palette.findMatch</code>. As written they pin the value, so a change to the fill fails a test. Switching them to <code>findMatch</code> would stop pinning it. Leave them.</p>
+</div>
+  <div data-choice="f4" data-label="Two tests spell the find fill by hand">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <p><strong>Notes, not fixes:</strong></p>
 <ul>
-  <li>The blank diff-row <code>" "</code> fallback may be dead: both callers put a non-empty marker in the same row, which probably holds the height. Worth trying a deletion while the diff surface is open; keep it if row height and baseline hold.</li>
-  <li>The <code>&lt;= 0.05</code> composited tolerance tests CoreGraphics as much as the view. If it ever flakes across macOS versions, drop that assertion before widening it; the zero-difference comparison and the attribute checks carry the proof.</li>
+  <li>The blank diff-row <code>" "</code> fallback in <code>Row.code(wordFill:)</code> may be dead: both callers put a non-empty marker in the same row. Try deleting it next time the diff surface is open, and keep the deletion if row height and baseline hold.</li>
+  <li>The <code>&lt;= 0.05</code> composited tolerance tests CoreGraphics as much as the view. If it ever flakes across macOS versions, drop that assertion before widening it; the exact background comparison and the attribute checks carry the proof.</li>
 </ul>
 
 <p>No irreversible choices in this area: no schema, wire shape, or stored data.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code","work":{"kind":"task","issue":"e1f2ac"},"steer":{"kind":"work","work_id":"e1f2ac2e-c428-8204-845e-67cb6c667700"},"operations":[],"images":[],"base":"6f30f1338f0905bd3ba64f57e2e9ef20dd4ccec2","head":"6f30f1338f","path":".lf/scratch/concept-review.html","build_id":"e56365e283355cb3","controls":[{"kind":"choice","id":"f1","label":"One palette member for the find-match fill","reference":"`.lf/scratch/concept-review.html` § One palette member for the find-match fill: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Rename HighlightedText","reference":"`.lf/scratch/concept-review.html` § Rename HighlightedText: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Gate the second layer to macOS","reference":"`.lf/scratch/concept-review.html` § Gate the second layer to macOS: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code","work":{"kind":"task","issue":"e1f2ac"},"steer":{"kind":"work","work_id":"e1f2ac2e-c428-8204-845e-67cb6c667700"},"operations":[],"images":[],"base":"275ead6db812a44eb1e4f2c9f5cd1f95ee74b8a1","head":"512f8d2edc","path":".lf/scratch/concept-review.html","build_id":"97f1cb22b99325ff","controls":[{"kind":"choice","id":"f2","label":"Rename HighlightedText","reference":"`.lf/scratch/concept-review.html` § Rename HighlightedText: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Gate the second layer to macOS","reference":"`.lf/scratch/concept-review.html` § Gate the second layer to macOS: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Two tests spell the find fill by hand","reference":"`.lf/scratch/concept-review.html` § Two tests spell the find fill by hand: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";
@@ -1565,6 +1619,7 @@ HighlightedText(highlighted(body.text, key: key, field: field))
     }));
     const active = new Map(defaults);
     const isActive = (key) => active.get(groupOf(key)) === key;
+    const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);
 
     function apply(keys) {
       for (const key of keys) {
@@ -1578,7 +1633,9 @@ HighlightedText(highlighted(body.text, key: key, field: field))
 
     function select(keys) {
       apply(keys);
-      const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
+      const hash = Array.from(active.values())
+        .filter((key) => key !== defaults.get(groupOf(key)) && isVisible(key))
+        .join("&");
       try {
         if (window.location.hash.slice(1) !== hash) {
           window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);

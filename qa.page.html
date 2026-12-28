@@ -1,0 +1,13 @@
+<h1>QA — preserve inline code and find highlights under selection</h1>
+<h2>What ran</h2>
+<ul>
+<li>Focused Swift suites (HighlightedText, MarkdownReference, ChatTurnDiff, WorkCompanion, DesignDiscipline, DesignRatchet): 50 tests, all passed.</li>
+<li><code>check_swift_multiplatform_boundaries.py</code>: passed.</li>
+<li>Resting screenshots (Dark, Light, Terracotta) inspected; chat prose, inline code wells, tool bodies match intent. Linked/code paragraphs show no leaking ink.</li>
+<li>Offscreen drag captures in <code>.lf/scratch/probe/*-simulated-tint.png</code> show wells and find matches visible under tint in all three themes.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed in this pass.</p>
+<h2>Not reached</h2>
+<ul><li>Active-window selection in the real Dev app: offscreen windows paint inactive gray, so the true tint was simulated. Needs a person to run the plan's interactive demo.</li></ul>
+<h2>Still rough</h2>
+<ul><li>Two text layouts per block with inline code (also on Mobile); not measured while scrolling.</li></ul>

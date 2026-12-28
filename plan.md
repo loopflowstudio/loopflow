@@ -32,7 +32,7 @@ uv run python scripts/check_swift_multiplatform_boundaries.py
 | `DiffSurface.Row.highlightedCode(wordFill:)` | **deleted** | Collapsed into `DiffSurface.Row.code(wordFill:) -> AttributedString`. |
 | `LoopflowPalette.diffLine(_:selected:cursor:)` | **survives** (reshaped) | Returns `(marker: String, code: AttributedString, fill: Color, gutter: Color)` instead of `highlightedCode: Text?`. |
 | `DiffSurface.Row` blank-line `" "` fallback | **survives, unproven** | Stays inside `DiffSurface.Row.code(wordFill:)` (not in `HighlightedText`, so empty Markdown table cells and tool payloads stay genuinely empty). Both callers put a non-empty marker `Text` in the same `HStack`, so the row may hold its height without it; deletion test is under `## Deferred findings`. |
-| Find-match fill `keyboardFocus.opacity(0.45)` | **shared** | `LoopflowPalette.findMatch` supplies Markdown and Chat tool bodies. |
+| `LoopflowPalette.findMatch` | **survives** (new) | `LoopflowPalette.findMatch` supplies Markdown and Chat tool bodies. |
 | `MarkdownBlocks.Highlight` / `Block.highlighted` / `Row.inlineText` | **survives** | `inlineText` styles spans and returns `HighlightedText` for headings, paragraphs, quotes and table cells. |
 | `MarkdownCodeWell` | **survives** | Renders `HighlightedText(text)` directly with the platform code font. |
 | `ChatTimelineRowView.payloadText` | **survives** | Returns `HighlightedText` with the current tool find match. |
@@ -97,6 +97,8 @@ Probed on macOS 26.7 (`.lf/scratch/probe/probe.swift` + attribute/pixel parity p
 3. Verified `39b64ab194` — focused Swift, design and boundary checks passed. Inspected Chat, pinned diffs and Changes in all three themes under `.lf/scratch/screenshots/` and `catalog/`. Active-window demo remains for review.
 4. Compression — one palette property owns the find fill. Markdown and tool helpers return `HighlightedText` directly. Nine focused tests passed, including all six wrapped pixel comparisons. See `.lf/scratch/compress.log`.
 
+5. Built concept review at `512f8d2edc` — code matches the model; no review targets raised. Acceptance filter passed (50 tests, 6 suites, `.lf/scratch/concept-review-tests.log`) and the boundary check passed. Page: `.lf/scratch/concept-review.html`.
+
 ## Visual Intent
 
 - **Chrome budget.** None added, none removed. Zero changes to `WindowHeader`, `PaneHeader`, `Composer`, or controls.
@@ -110,6 +112,8 @@ For `ship-review`. None blocks the outcome.
 
 - **Second layout is the common case in Chat, and Mobile pays it for a Desktop-only problem.** Kept: one unconditional rule, one render path. Alternative: gate the split to macOS inside `HighlightedText.init` (about 6 lines, plus Mobile resting screenshots become a second look to verify). Take it only on a measured scroll regression.
 - **`HighlightedText` joins three other "highlight" nouns** (`MarkdownBlocks.Highlight` is a find-match location, `DiffHighlight` is a palette color pair, `CodeSyntaxHighlighter` sets foreground only and does not use this view). Inline code wells are not highlights either. Kept the name; the `DESIGN.md` entry must define the view by "run backgrounds" and say syntax color does not need it. A rename touches four call sites and stays cheap.
+- **Active-window drag is unproven headlessly.** Offscreen windows paint opaque inactive gray, so only the Dev app demo shows the real tint over a well. #2357 already ships the same layering for diff words. Run the demo in review.
+- **Two tests spell `keyboardFocus.opacity(0.45)` by hand** (`SessionChatViewTests.swift:1043`, `HighlightedTextTests.swift:42`). Kept: they pin the value of `findMatch`.
 - **Blank diff-row `" "` fallback may be dead.** Note, not a fix: delete it in `Row.code(wordFill:)`, render Changes and a Chat turn diff with an empty context line, and keep the deletion if row height and baseline hold.
 - **`<= 0.05` composited tolerance tests CoreGraphics as much as the view.** Note: the 0-diff highlight-box comparison and the attribute invariants carry the proof; if the tolerance ever flakes across macOS versions, drop that assertion before widening it.
 

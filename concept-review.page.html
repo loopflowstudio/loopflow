@@ -1,134 +1,107 @@
 <h1>Concept review: run backgrounds under a text selection</h1>
 
-<p>Area: every place Desktop and Mobile draw text with a coloured run behind it (inline code, the current find match, changed diff words), for one person reading Chat and Changes on a Mac and on an iPhone. This is a plan review. The branch has no code yet, so the excerpts below are <code>main</code> as it stands and the "after" side is the plan's proposal.</p>
+<p>Area: every place Desktop and Mobile draw text with a coloured run behind it (inline code, the current find match, changed diff words), for one person reading Chat and Changes on a Mac and on an iPhone. This is a built review of <code>512f8d2edc</code>, three commits after the plan review.</p>
 
-<p><strong>Verdict:</strong> the plan's model holds. One view owns the layering, callers keep declaring backgrounds the way they do now, and the older diff-only version of the trick is deleted in the same change. I fixed one contradiction in the proof and corrected one cost claim directly in <code>.lf/scratch/plan.md</code>. Nothing here needs a decision before building.</p>
+<p><strong>Verdict: advance.</strong> The code matches the model the plan settled on. One view owns the layering, callers still declare a background the way they always did, and the diff-only version of the trick from #2357 is gone. Nothing found blocks the outcome or contradicts recorded direction. One thing is still unproven here and stays with review: a drag in an active Dev app window.</p>
 
 <h2>Domain concepts against code concepts</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>In code</th><th>Match</th></tr>
+    <tr><th>Domain concept</th><th>In code at HEAD</th><th>Match</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>A run of text has a coloured background</td>
-      <td><code>AttributedString.backgroundColor</code>, set at four sites (<code>MarkdownBlocks.swift:149</code> and <code>:297</code>, <code>ChatTimelineRowViews.swift:442</code>, <code>DiffSurface.swift:31</code>)</td>
-      <td>Matches. I grepped <code>swift/</code>; these are the only four.</td>
+      <td><code>AttributedString.backgroundColor</code>, set at four sites: <code>MarkdownBlocks.swift:148</code> and <code>:293</code>, <code>ChatTimelineRowViews.swift:442</code>, <code>DiffSurface.swift:25</code></td>
+      <td>Matches. A grep of <code>swift/</code> finds no fifth site; every other <code>backgroundColor</code> is an AppKit or UIKit view property.</td>
     </tr>
     <tr>
-      <td>That background must survive a Desktop selection</td>
-      <td>Today only <code>DiffSurface.line</code> does it, with two parallel values (<code>plainCode</code> and <code>highlightedCode</code>). The plan replaces both with one <code>HighlightedText</code> view.</td>
-      <td>Matches after the plan. Today it is split: one site layered, three not.</td>
+      <td>That background survives a Desktop selection</td>
+      <td><code>HighlightedText</code>, 35 lines, the only view that receives those four strings (<code>MarkdownBlocks.swift:159</code> and <code>:248</code>, <code>ChatTimelineRowViews.swift:444</code>, <code>DiffSurface.swift:89</code>, <code>ChatTurnDiffCard.swift:262</code>)</td>
+      <td>Matches. One owner. No attributed <code>Text(…)</code> with a run background remains outside it.</td>
     </tr>
     <tr>
-      <td>The problem exists only where text can be range-selected</td>
-      <td>The plan applies the view everywhere a run background can appear, including Chat turn diff rows (not selectable) and Mobile (no range selection).</td>
-      <td><strong>Mismatch, kept on purpose.</strong> See below.</td>
+      <td>A diff row's code</td>
+      <td><code>Row.code(wordFill:)</code> returns one <code>AttributedString</code>; <code>plainCode</code> and <code>highlightedCode</code> are deleted</td>
+      <td>Matches. Two parallel values became one.</td>
     </tr>
     <tr>
       <td>The current find match has one colour</td>
-      <td><code>keyboardFocus.opacity(0.45)</code> spelled twice (<code>MarkdownBlocks.swift:72</code>, <code>ChatTimelineRowViews.swift:442</code>)</td>
-      <td>Two owners. Not touched by this work.</td>
+      <td><code>LoopflowPalette.findMatch</code> (<code>BrandColors.swift:111</code>), used by Markdown and tool bodies</td>
+      <td>Matches. The plan review listed this as a separate outcome; the compress pass did it here.</td>
+    </tr>
+    <tr>
+      <td>The problem exists only where text can be range-selected</td>
+      <td>The view takes effect on any string with a run background, including Chat turn diff rows (not selectable) and Mobile</td>
+      <td><strong>Mismatch, kept on purpose.</strong> See below.</td>
     </tr>
     <tr>
       <td>"Highlight"</td>
-      <td><code>MarkdownBlocks.Highlight</code> (where a find match is), <code>DiffHighlight</code> (a colour pair), <code>CodeSyntaxHighlighter</code> (foreground colour only), and now <code>HighlightedText</code></td>
-      <td>Overloaded name. Kept; the doc entry has to carry the distinction.</td>
+      <td><code>MarkdownBlocks.Highlight</code> (where a find match is), <code>DiffHighlight</code> (a colour pair), <code>CodeSyntaxHighlighter</code> (foreground only), <code>HighlightedText</code></td>
+      <td>Overloaded name, kept. The <code>DESIGN.md</code> entry defines the view by run backgrounds and says foreground-only syntax colour uses <code>Text</code> directly.</td>
     </tr>
   </tbody>
 </table>
 
-<p>The plan has no <code>## Review targets</code> section, so there are none to mark.</p>
+<p><code>.lf/scratch/plan.md</code> has no <code>## Review targets</code> section, so there are none to mark. The plan review's three fixes all landed in code: the pixel test compares against the unlinked single-layer render, the rule is applied unconditionally, and the cost is stated in <code>DESIGN.md</code> terms ("strings without backgrounds render once").</p>
 
-<h2>Biggest mismatch: the fix is Desktop-only, the concept is not</h2>
+<h2>Biggest mismatch: the fix is Desktop-only, the rule is not</h2>
 
-<p>TextKit strips run backgrounds only inside a Desktop range selection. The plan's view takes effect on every text that has any run background, on both platforms. Two consequences the plan had understated:</p>
+<p>TextKit strips run backgrounds only inside a Desktop range selection. <code>HighlightedText</code> lays out a second copy for every string that has any run background, on both platforms. Inline code alone triggers it, so in Chat the second layout is the usual case, and Mobile pays it with no selection to protect.</p>
 
-<ul>
-  <li><strong>The second layout is the common case in Chat.</strong> The plan said plain paragraphs pay nothing, which is true, but inline code alone triggers the second layer and agent replies use inline code in most paragraphs.</li>
-  <li><strong>Two callers get nothing for it.</strong> <code>ChatTurnDiffFile.lineLabel</code> has no <code>.textSelection(.enabled)</code>, and Mobile text has no range selection to strip anything.</li>
-</ul>
-
-<p><strong>Recommendation: keep the rule unconditional.</strong> "Any text that may carry a run background goes through <code>HighlightedText</code>" is a rule with no precondition to get wrong, one render path, and one resting look to verify. The alternative is a <code>#if os(macOS)</code> around the split, about six lines, which gives Mobile the single layer back and adds a second look to check. Take that only if scrolling measurably suffers. I rewrote the plan's performance paragraph and assumption 5 to say this plainly.</p>
+<p><strong>Recommendation: keep it.</strong> "Any text that may carry a run background goes through <code>HighlightedText</code>" has no precondition to get wrong, and there is one resting look to check. The exit is about six lines of <code>#if os(macOS)</code> inside <code>HighlightedText.init</code>. Take it only if scrolling measurably suffers.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><code>main</code>: the diff surface keeps two values per row and layers them by hand. Markdown and tool bodies paint the background straight onto the selectable text and lose it.</p>
-    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="21-35"></lf-file>
-    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="95-101"></lf-file>
-    <lf-file path="swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift" lines="428-432"></lf-file>
+    <p><code>main</code>: the diff surface keeps two values per row and layers them by hand. Markdown and tool bodies paint the background straight onto the selectable text and lose it under a drag.</p>
+    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="21-35" rev="base"></lf-file>
+    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="95-101" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p><em>Proposed, not yet written.</em> One view splits any attributed string into ink and an inkless copy behind it. Every caller becomes a one-word change.</p>
-<pre><code>public struct HighlightedText: View {
-    private let ink: AttributedString
-    private let wash: AttributedString?
-
-    public init(_ text: AttributedString) {
-        if text.runs.contains(where: { $0.backgroundColor != nil }) {
-            var foreground = text
-            foreground.backgroundColor = nil
-            var background = text
-            background.foregroundColor = .clear
-            background.link = nil
-            background.underlineStyle = nil
-            background.strikethroughStyle = nil
-            ink = foreground
-            wash = background
-        } else {
-            ink = text
-            wash = nil
-        }
-    }
-    …
-}
-
-// DiffSurface.line
-HighlightedText(paint.code).textSelection(.enabled)
-
-// ChatTimelineRowViews.payload
-HighlightedText(highlighted(body.text, key: key, field: field))
-    .font(Typography.mono)
-    .textSelection(.enabled)</code></pre>
+    <p>HEAD: one view splits any attributed string into ink and an inkless copy behind it. A diff row hands over one string.</p>
+    <lf-file path="swift/LoopflowDesign/Data/HighlightedText.swift" lines="5-35"></lf-file>
+    <lf-file path="swift/LoopflowDesign/Data/DiffSurface.swift" lines="21-29"></lf-file>
   </div>
 </lf-component>
 
-<h2>Fixed in the plan</h2>
+<p>The callers changed by a word each:</p>
 
-<ol>
-  <li><strong>The pixel proof contradicted the probe facts for links.</strong> The plan asserted a zero-difference match against single-layer text, and listed links among the cases. Its own probe notes say single-layer linked text draws taller wells than the layered version does, so that assertion could not pass. The plan now compares every case against single-layer text with the link removed, and says a linked paragraph is expected to differ from its own single-layer render. <em>This work.</em></li>
-  <li><strong>The cost claim.</strong> Rewritten as above, with the exit named. <em>This work.</em></li>
-  <li><strong>The rule's scope.</strong> The plan now states that the rule is unconditional and why, so the Chat turn diff and Mobile call sites do not read as oversights later. <em>This work.</em></li>
-</ol>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTimelineRowViews.swift"></lf-diff>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift"></lf-diff>
 
-<h2>Checked and found sound</h2>
+<h2>Checked at HEAD</h2>
 
 <ul>
-  <li><strong>Selection citation in Chat.</strong> <code>ChatSelectionCiteMac.swift:81</code> listens for the field editor of the selected text. The inkless copy has selection disabled and never gets an editor, so citations read the same text as today.</li>
-  <li><strong>Find match inside inline code.</strong> <code>styled</code> only adds the code well when a run has no background yet, so the find colour wins and travels through the same layer.</li>
-  <li><strong>No discipline regex.</strong> The only candidate pattern also matches AppKit and UIKit <code>backgroundColor</code> assignments. Caller tests are the better guard.</li>
-  <li><strong>Platform split.</strong> The view needs no <code>#if</code>; <code>scripts/check_swift_multiplatform_boundaries.py</code> would accept one with a fallback branch if the Mobile exit is ever taken.</li>
+  <li><strong>Headless acceptance.</strong> The plan's <code>swift test --filter</code> command passes: 50 tests in 6 suites (<code>.lf/scratch/concept-review-tests.log</code>), including all six wrapped pixel comparisons at 150, 197 and 280 pt.</li>
+  <li><strong>Platform split.</strong> <code>uv run python scripts/check_swift_multiplatform_boundaries.py</code> passes. <code>HighlightedText</code> has no <code>#if</code>; the one in <code>MarkdownCodeWell</code> was already there and only moved.</li>
+  <li><strong>Find match inside inline code.</strong> <code>inlineText</code> adds the code well only where a run has no background yet, so the find colour wins on the matched characters. <code>markdownWellsYieldOnlyTheMatchedCharactersToFind</code> pins that on a heading, paragraph, quote, table cell and fenced block.</li>
+  <li><strong>The copy stays out of the way.</strong> It has selection and hit testing off and is hidden from accessibility, so Chat selection citation and VoiceOver read one text.</li>
+  <li><strong>The mechanism is already in use.</strong> #2357 shipped the same background-layer trick for diff words in Changes. This branch moves it into a view and widens what goes through it; it does not rest on a new TextKit assumption.</li>
 </ul>
+
+<h2>Not proven here</h2>
+
+<p><strong>An active-window drag.</strong> Offscreen windows paint macOS inactive grey, which is opaque, so no headless capture shows the real tint over a well. The probe captures in <code>.lf/scratch/probe/</code> substitute each theme's tint on the selection layer and show wells and find matches aligned underneath in Loopflow Dark, Loopflow Light and Terracotta. That isolates the compositing but not the delivery of the tint. The check is the plan's interactive demo: open a reply with wrapped inline code and a tool call in the Dev app, press ⌘F, and drag across both. This stays with review.</p>
 
 <h2>Deferred, recorded in the plan for ship-review</h2>
 
-<lf-component name="decision" id="f1" title="One palette member for the find-match fill" recommendation="File Task">
-  <p><em>Separate outcome, about 10 lines.</em> <code>keyboardFocus.opacity(0.45)</code> is written twice. One <code>LoopflowPalette</code> member would give the colour a single owner. Nothing breaks today; the two spellings agree.</p>
-</lf-component>
-
 <lf-component name="decision" id="f2" title="Rename HighlightedText" recommendation="Drop">
-  <p><em>Reversible, four call sites.</em> The view also draws inline code wells, which are not highlights, and <code>CodeSyntaxHighlighter</code> output does not use it. I kept the name because nothing clearer came up; the <code>DESIGN.md</code> entry must define it by "run backgrounds" and say syntax colour does not need it.</p>
+  <p><em>Reversible, five call sites.</em> The view also draws inline code wells, which are not highlights, and syntax colour does not use it. Nothing clearer came up, and the <code>DESIGN.md</code> entry now carries the distinction.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="Gate the second layer to macOS" recommendation="Drop">
   <p><em>Reversible, about 6 lines.</em> Described above. Only on a measured scroll regression.</p>
 </lf-component>
 
+<lf-component name="decision" id="f4" title="Two tests spell the find fill by hand" recommendation="Drop">
+  <p><em>This work, 2 lines, if wanted.</em> <code>SessionChatViewTests.swift:1043</code> and <code>HighlightedTextTests.swift:42</code> expect <code>keyboardFocus.opacity(0.45)</code> rather than <code>palette.findMatch</code>. As written they pin the value, so a change to the fill fails a test. Switching them to <code>findMatch</code> would stop pinning it. Leave them.</p>
+</lf-component>
+
 <p><strong>Notes, not fixes:</strong></p>
 <ul>
-  <li>The blank diff-row <code>" "</code> fallback may be dead: both callers put a non-empty marker in the same row, which probably holds the height. Worth trying a deletion while the diff surface is open; keep it if row height and baseline hold.</li>
-  <li>The <code>&lt;= 0.05</code> composited tolerance tests CoreGraphics as much as the view. If it ever flakes across macOS versions, drop that assertion before widening it; the zero-difference comparison and the attribute checks carry the proof.</li>
+  <li>The blank diff-row <code>" "</code> fallback in <code>Row.code(wordFill:)</code> may be dead: both callers put a non-empty marker in the same row. Try deleting it next time the diff surface is open, and keep the deletion if row height and baseline hold.</li>
+  <li>The <code>&lt;= 0.05</code> composited tolerance tests CoreGraphics as much as the view. If it ever flakes across macOS versions, drop that assertion before widening it; the exact background comparison and the attribute checks carry the proof.</li>
 </ul>
 
 <p>No irreversible choices in this area: no schema, wire shape, or stored data.</p>

@@ -42,3 +42,8 @@ Undecided, left open: whether Chat links to compiled HTML should also render
   that a nonexistent file URL silently ignores location.hash changes even
   after loadHTMLString succeeds. The repository navigation fixture uses
   its peer Machine because its local /checkout paths are fictitious.
+
+- Compression keeps the file fallback for callers without a live Review.
+  Only live readers use `MobileLinks.reviewHandler(openPage:)`. The iOS
+  navigation delegate uses the page parser's existing nil result for safe
+  in-document anchors, including WebKit's encoded separator.

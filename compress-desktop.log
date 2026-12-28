@@ -1,0 +1,80 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-27 17:55:02.362.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:55:02.365.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:55:02.365.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:55:02.365.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.003) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionLinksTests started.
+◇ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() started.
+✔ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() passed after 0.001 seconds.
+◇ Test retainedPagesOnlyChangeFileHandling() started.
+✔ Test retainedPagesOnlyChangeFileHandling() passed after 0.001 seconds.
+✔ Suite SessionLinksTests passed after 0.002 seconds.
+◇ Suite "Terminal links" started.
+◇ Test onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank%23end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/page.html", target → "file:///co/page.html#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+✔ Test onlyPageAnchorsStayInWebKit(_:_:) with 3 test cases passed after 0.001 seconds.
+◇ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/.lf/scratch/tech-map.html", target → "file:///co/.lf/scratch/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+✔ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) with 3 test cases passed after 0.001 seconds.
+◇ Test pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "./tech-topics.html#topic%3A7", path → "tech-topics.html", fragment → "topic:7" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#Links", path → "map.html", fragment → "Links" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#L12", path → "map.html", fragment → "L12" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#", path → "map.html", fragment → nil to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "sub/other.html", path → "sub/other.html", fragment → nil to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+✔ Test pageFragmentsBelongToTheRenderedDocument(_:_:_:) with 5 test cases passed after 0.001 seconds.
+◇ Test sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "notes.txt#topic:7" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#x" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#L12" to sourceLinksKeepOnlyLineNumbers(_:) started.
+✔ Test sourceLinksKeepOnlyLineNumbers(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+✔ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) with 2 test cases passed after 0.001 seconds.
+◇ Test pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://user@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/#end" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "mailto:team@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "loopflow://open/task/LOO-1" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "slack://x" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "data:text/plain,hello" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/other.rs#L3" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "../outside.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "sub/%2e%2e/file.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "notes.txt#L0" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "about:blanket%23end" to pageLinksKeepTheSharedChecks(_:) started.
+✔ Test pageLinksKeepTheSharedChecks(_:) with 11 test cases passed after 0.001 seconds.
+◇ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/https://example.com" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/file.md#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/file.md?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "../other.html#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:blank%23%0a" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "map.html?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/map.html" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "page.html#%E2%80%AE" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/%2e%2e/file.rs" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "//host/file.md" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+✔ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) with 10 test cases passed after 0.001 seconds.
+✔ Suite "Terminal links" passed after 0.006 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.591 seconds.
+◇ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.508 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 1.048 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 1.155 seconds.
+✔ Suite WorkReviewTests passed after 3.305 seconds.
+✔ Test run with 13 tests in 3 suites passed after 3.315 seconds.

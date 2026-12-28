@@ -140,14 +140,9 @@ Built in 8b0187f82. The three isolated fence tests and both repo checks passed. 
 
 ## Review targets
 
-Checkable at built review:
+All six targets from plan review held at built review of 8b0187f82 (evidence in `.lf/scratch/concept-review.page.html`): helper shape, every operation called, `completedWork` written only in `confirm`, pinned `WorkReviewTests` unedited, deleted names gone, 46 net production lines. No open targets.
 
-- `RevisionFencedWrites` has two type parameters and no `Token`, `Scope`, or `Void` extension; `git grep -n 'Scope\|Token' swift/LoopflowMac/Work/RevisionFencedWrites.swift` prints nothing.
-- No helper operation is unused: each of `begin`, `hold`, `answer`, `markUnconfirmed`, `restore`, `release` has a production caller in `WorkStore.swift`.
-- `completedWork` is written only in `WorkStore.confirm`; `rebuildProjection` does not mention it.
-- `WorkReviewTests.confirmedChangesStandUntilTheWorkListCatchesUp` and `inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup` are unedited and green.
-- `git grep -n 'AttendanceChange\|confirmedEnded\|finishAttendance\|releaseAnswered\|reconcileAttendance' swift/` prints nothing.
-- `WorkStore.swift` plus `RevisionFencedWrites.swift` add no more than about 40 net production lines over base. More than that means the helper grew past what the two callers share.
+Deferred to CI: the Desktop filter above on Swift 6.2, including the two pinned `WorkReviewTests`, the new `firstAttendRequiresTheAnsweringMachineForUnattend`, and the `-O` CopyPropagation risk in `releaseAttendance`.
 
 ## Deferred findings
 
@@ -157,3 +152,5 @@ For `ship-review`. None blocks this work.
 - **d2 — `completedWork` and PR #2335's known limit share one root.** The open-only `work.ls` cannot say "ended" as distinct from "not here", so Desktop remembers its own completions and has no answer for completions made elsewhere while Done is off. A reading that names Work ended since it was last listed (or Desktop always reading ended Work and filtering in the projection) deletes `completedWork` and the limit together. Separate outcome: a wire shape in Rust and Swift with DTO fixtures, or a measured list-size cost.
 - **d3 — note.** `completedWork` grows by one ID per completion for the life of the process. Not worth a rule until someone measures a problem.
 - **d4 — note.** After this work "no revisions, nothing to hold" is written in two places (`RevisionFencedWrites.hold`, `PendingChanges.recordAnswer`). d1 or moving the helper into `Loopflow` would make it one.
+- **d5 — note.** A `work.attend` answer with empty revisions is now dropped at once; base held it until the answering Machine was live. The two agree whenever that Machine is live.
+- **d6 — note.** A released completion fence does not stand again if the Work list is later lost; base re-evaluated coverage on each read. Nothing is drawn without a list, and `completedWork` still answers for completions.

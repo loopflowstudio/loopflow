@@ -1146,155 +1146,229 @@ button.lf-mark-number {
 
 <p><strong>Area:</strong> how Loopflow Desktop keeps showing a change it just made (Attend, Unattend, Complete, ⌘Z reopen) while the readings behind its windows catch up. <strong>Setup:</strong> one Mac running Desktop with several windows, watching a laptop and an always-on Machine, with the CLI changing Work from outside.</p>
 
-<p><strong>State:</strong> plan review. The branch has no code yet. The plan in <code>.lf/scratch/plan.md</code> has been rewritten with the fixes below, so the next <code>implement</code> pass can build from it directly. Nothing here is irreversible: this is in-memory Desktop state with no storage or wire shape.</p>
+<p><strong>State:</strong> built review of <code>8b0187f82</code>. The code matches the concept settled in plan review. All six review targets hold on inspection. The Desktop test filter cannot run on this host (Swift 6.1.2; the package needs 6.2), so green tests are deferred to CI. Nothing here is irreversible: in-memory Desktop state, no storage or wire shape.</p>
 
 <section data-region="concepts">
 <h2>Domain and code concepts</h2>
 
-<p>The domain has one rule: <em>a value Desktop wrote stands in front of a reading until that reading covers the answer's revisions</em>. The code has it three times.</p>
+<p>The domain rule: <em>a value Desktop wrote stands in front of a reading until that reading covers the answer's revisions</em>.</p>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>Reading covers an answer</td><td><code>Revisions.covers</code></td><td>Matches. One function, used by all three.</td></tr>
-<tr><td>Fence on one Machine's writes, single reading</td><td><code>PendingChanges</code> (Mobile, Desktop Memory)</td><td>Matches.</td></tr>
-<tr><td>Fence on attendance, per-Machine reading</td><td><code>WorkStore.pendingAttendance</code> / <code>AttendanceChange</code></td><td>Matches, but private to attendance.</td></tr>
-<tr><td>Fence on complete and reopen, Work list reading</td><td><code>WorkStore.confirmedEnded</code></td><td><strong>Mismatch.</strong> One dictionary holds two rules: the fence, and "Work I completed that the open-only list omits is ended". The second is not a fence. It outlives coverage.</td></tr>
-<tr><td>Whether a Work has ended</td><td><code>work.ls</code> with ended Work filtered out</td><td><strong>Mismatch.</strong> With Done off the list cannot tell "ended" from "not here", so Desktop keeps its own memory. See finding f4.</td></tr>
+<tr><td>Reading covers an answer</td><td><code>Revisions.covers</code></td><td>Matches.</td></tr>
+<tr><td>A written value held in front of a reading</td><td><code>RevisionFencedWrites&lt;Key, Value&gt;</code></td><td>Matches. Owns phases, supersession by request ID, "no revisions, nothing to hold", and release. Knows nothing about Machines or the Work list.</td></tr>
+<tr><td>Attendance: which reading, what "caught up" means</td><td><code>WorkStore.releaseAttendance(in:)</code>, one closure</td><td>Matches. The Machines an entry waits on are part of its value (<code>Attendance.machines</code>).</td></tr>
+<tr><td>Complete and reopen: fenced on the Work list</td><td><code>WorkStore.pendingEnded</code>, <code>releaseEnded(at:)</code></td><td>Matches.</td></tr>
+<tr><td>Work this Desktop completed that the open-only list omits is ended</td><td><code>WorkStore.completedWork</code></td><td>Matches, and now has its own name. It is a memory, not a fence, and exists only because of the next row.</td></tr>
+<tr><td>Whether a Work has ended</td><td><code>work.ls</code> with ended Work filtered out</td><td><strong>Mismatch, unchanged.</strong> The list cannot tell "ended" from "not here". Finding f2.</td></tr>
+<tr><td>The same fence for one Machine's single reading</td><td><code>PendingChanges</code> (Mobile, Desktop Memory)</td><td><strong>Second copy of the rule, by recorded direction.</strong> Finding f1.</td></tr>
 </tbody>
 </table>
 
-<p>Completion today, all of it:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:288-298</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        confirmedEnded[id] = (ended, revisions)</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td></td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>    func ended(_ id: WorkId) -&gt; Bool? {</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        let listed = projection.work(id).map { $0.ended != nil }</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>        guard let write = confirmedEnded[id] else { return listed }</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>        if let at = write.at, projectionRevisions?.covers(at) != true { return write.ended }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The fence: the written value stands until the list's revisions cover the write.</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        // The open-only tree also omits open children of ended parents.</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        return listed ?? (write.ended ? true : nil)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The second rule. After coverage, an absent Work that Desktop completed still reads as ended.</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>Attendance's fence, which shows the value before the answer and has an "outcome unknown" state completion never enters:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:52-67</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    private struct AttendanceChange {</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        let requestID = UUID().uuidString</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        let owners: Set&lt;String&gt;</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        let attended: Bool</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        var phase = Phase.sending</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td></td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        enum Phase {</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            case sending</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            /// Shown until that Machine&#39;s live reading reaches these revisions.</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            case answered(machine: String, revisions: Revisions)</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>            /// No answer to fence on: shown until an owner reports again.</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            case unconfirmed</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td></td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        var isSending: Bool { if case .sending = phase { true } else { false } }</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    }</td></tr>
+<p>The whole helper:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/RevisionFencedWrites.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/RevisionFencedWrites.swift</span><span class="lf-codeblock-range">:4-52</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>struct RevisionFencedWrites&lt;Key: Hashable, Value&gt; {</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    enum Phase: Equatable {</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>        case sending(String)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Only a sending entry needs a request ID, so the phase carries it and a confirmed completion needs no made-up one.</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>        case answered(Revisions)</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        case unconfirmed</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td></td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    struct Entry {</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        let value: Value</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        var phase: Phase</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        var isSending: Bool { if case .sending = phase { true } else { false } }</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td></td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    private(set) var entries: [Key: Entry] = [:]</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    var isEmpty: Bool { entries.isEmpty }</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    subscript(key: Key) -&gt; Entry? { entries[key] }</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td></td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    mutating func begin(_ key: Key, _ value: Value, requestID: String) -&gt; Entry? {</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        entries.updateValue(Entry(value: value, phase: .sending(requestID)), forKey: key)</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td></td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    mutating func hold(_ key: Key, _ value: Value, at revisions: Revisions?) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The unconditional answer. Completion uses only this, the subscript and <code>release</code>.</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        guard let revisions, !revisions.domains.isEmpty else {</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            entries[key] = nil</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            return</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        entries[key] = Entry(value: value, phase: .answered(revisions))</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td></td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    mutating func answer(_ key: Key, requestID: String, _ value: Value, at revisions: Revisions?) {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        guard entries[key]?.phase == .sending(requestID) else { return }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        hold(key, value, at: revisions)</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td></td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    mutating func markUnconfirmed(_ key: Key, requestID: String) {</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        guard entries[key]?.phase == .sending(requestID) else { return }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        entries[key]?.phase = .unconfirmed</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td></td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    mutating func restore(_ previous: Entry?, for key: Key, requestID: String) {</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        guard entries[key]?.phase == .sending(requestID) else { return }</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        entries[key] = previous</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td></td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    mutating func release(where caughtUp: (Entry) -&gt; Bool) -&gt; Bool {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Every caller-specific rule arrives here as one closure.</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        let count = entries.count</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        for (key, entry) in entries where caughtUp(entry) { entries[key] = nil }</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        return entries.count != count</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    }</td></tr>
 </tbody></table></div></div>
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p>The plan had none before this pass. It now carries six checkable targets for the built review: two type parameters and no <code>Token</code> or <code>Scope</code>; every helper operation has a production caller; <code>completedWork</code> is written only in <code>confirm</code>; the two pinned <code>WorkReviewTests</code> pass unedited; the five deleted names are gone; and the two files add about 40 net production lines at most.</p>
+<table>
+<thead><tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Two type parameters; no <code>Token</code>, <code>Scope</code> or <code>Void</code> extension</td><td>Met</td><td><code>git grep -n 'Scope\|Token' swift/LoopflowMac/Work/RevisionFencedWrites.swift</code> prints nothing.</td></tr>
+<tr><td>Every helper operation has a production caller</td><td>Met</td><td><code>WorkStore.swift</code>: <code>begin</code> :464, <code>hold</code> :278, <code>answer</code> :469, <code>markUnconfirmed</code> :476, <code>restore</code> :475 and :478, <code>release</code> :294 and :670.</td></tr>
+<tr><td><code>completedWork</code> written only in <code>confirm</code></td><td>Met</td><td>Writes at :280–281; the only other mention is the read in <code>ended</code> :288. <code>rebuildProjection</code> does not name it.</td></tr>
+<tr><td>Two pinned <code>WorkReviewTests</code> unedited and green</td><td>Unedited: met. Green: deferred to CI</td><td>The commit touches no file but the helper, <code>WorkStore.swift</code> and <code>WorkStoreTests.swift</code>.</td></tr>
+<tr><td>Deleted names are gone</td><td>Met</td><td>The grep for <code>AttendanceChange</code>, <code>confirmedEnded</code>, <code>finishAttendance</code>, <code>releaseAnswered</code>, <code>reconcileAttendance</code> under <code>swift/</code> prints nothing.</td></tr>
+<tr><td>About 40 net production lines at most</td><td>Met</td><td>+53 helper, +58 −65 in <code>WorkStore.swift</code>: 46 net, with no operation or parameter lacking a caller.</td></tr>
+</tbody>
+</table>
+<p><code>scripts/check_repo_rules.py</code> and <code>scripts/check_architecture.py</code> pass.</p>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: the planned helper was attendance's state machine with type parameters</h2>
-
-<p>The earlier plan proposed <code>RevisionFencedWrites&lt;Key, Value, Scope&gt;</code> with an <code>Entry</code>, a <code>Phase</code>, a <code>Token</code>, seven operations each taking coverage closures, and a <code>where Scope == Void</code> extension. Completion would have used one of its three phases and none of <code>Token</code>, rollback, sending, unconfirmed or scope. The scope was also stored twice, once on <code>Entry</code> and again inside every <code>Phase</code> case. Roughly sixty lines of attendance and nine of completion would have become well over a hundred, in order to share one <code>covers</code> check.</p>
-
-<p>What the two callers share is smaller: the phase names, supersession by request ID, "no revisions means nothing to hold", and dropping entries a reading has caught up with. Which reading, and what "caught up" means, differ by caller, so they stay with the caller as one closure.</p>
+<h2>Biggest mismatch, now closed: one dictionary held two rules</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan before this review</strong></p>
-<pre><code>struct RevisionFencedWrites&lt;Key: Hashable, Value, Scope&gt; {
-    struct Entry { requestID; value; phase; isSending; scope }
-    enum Phase {
-        case sending(Scope)
-        case answered(scope: Scope, revisions: Revisions)
-        case unconfirmed(Scope)
+<p><strong>Base</strong></p>
+<pre><code>confirmedEnded: [WorkId: (ended: Bool, at: Revisions?)]
+
+func ended(_ id: WorkId) -&gt; Bool? {
+    let listed = projection.work(id).map { $0.ended != nil }
+    guard let write = confirmedEnded[id] else { return listed }
+    if let at = write.at, projectionRevisions?.covers(at) != true {
+        return write.ended                      // the fence
     }
-    struct Token { key; requestID; fileprivate previous: Entry? }
-
-    func value(for:), isSending(_:), subscript, isEmpty, entries
-    mutating func begin(_:value:scope:requestID:) -&gt; Token
-    mutating func confirm(_:value:scope:at:isCovered:)
-    mutating func answer(_:scope:revisions:isCovered:)
-    mutating func markUnconfirmed(_:keep:)
-    mutating func rollback(_:isCovered:)
-    mutating func reconcile(isCovered:hasReported:) -&gt; Bool
-}
-extension RevisionFencedWrites where Scope == Void {
-    mutating func confirm(_:value:at:isCovered:)
-    mutating func reconcile(isCovered:) -&gt; Bool
-}
-
-// WorkStore
-pendingAttendance: RevisionFencedWrites&lt;WorkId, Bool, Set&lt;String&gt;&gt;
-pendingEnded:      RevisionFencedWrites&lt;WorkId, Bool, Void&gt;
-completedWork:     Set&lt;WorkId&gt;   // plus two pruning rules</code></pre>
+    return listed ?? (write.ended ? true : nil) // the memory
+}</code></pre>
+<p>Entries never left, so the fence and the memory could not be told apart. Attendance had its own private copy of the fence.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now</strong></p>
-<pre><code>struct RevisionFencedWrites&lt;Key: Hashable, Value&gt; {
-    enum Phase { case sending, answered(Revisions), unconfirmed }
-    struct Entry {
-        let requestID: String
-        var value: Value
-        var phase: Phase
-        var isSending: Bool { … }   // derived
-    }
+<p><strong>HEAD</strong></p>
+<pre><code>pendingEnded:  RevisionFencedWrites&lt;WorkId, Bool&gt;
+completedWork: Set&lt;WorkId&gt;
 
-    subscript(key: Key) -&gt; Entry?
-    var isEmpty: Bool
-    mutating func begin(_:_:requestID:) -&gt; Entry?       // returns what it replaced
-    mutating func hold(_:_:at:)                          // nil or empty revisions hold nothing
-    mutating func answer(_:requestID:_:at:)              // hold, unless superseded
-    mutating func markUnconfirmed(_:requestID:)
-    mutating func restore(_:for:requestID:)
-    mutating func release(where: (Entry) -&gt; Bool) -&gt; Bool
-}
-
-// WorkStore
-struct Attendance { attended: Bool; machines: Set&lt;String&gt; }
-pendingAttendance: RevisionFencedWrites&lt;WorkId, Attendance&gt;
-pendingEnded:      RevisionFencedWrites&lt;WorkId, Bool&gt;
-completedWork:     Set&lt;WorkId&gt;   // insert on complete, remove on reopen</code></pre>
+func ended(_ id: WorkId) -&gt; Bool? {
+    if let write = pendingEnded[id] { return write.value }      // fence
+    if let work = projection.work(id) { return work.ended != nil } // list
+    return completedWork.contains(id) ? true : nil               // memory
+}</code></pre>
+<p>The fence releases when the list covers it. The memory changes only on Complete and reopen.</p>
 
   </div>
 </div>
 
 
-<p><strong>Recommendation, applied to the plan:</strong> build the right-hand shape. Completion calls <code>hold</code>, the subscript and <code>release</code>. Attendance calls everything. An operation that ends up with no caller gets deleted.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:275-300</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -286,15 +275,27 @@ final class WorkStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="286" data-line="275"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new">275</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="287" data-line="276"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new">276</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="288" data-line="277"><td class="lf-ln lf-ln-old">288</td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign"> </td><td>    func confirm(_ id: WorkId, ended: Bool, at revisions: Revisions?) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="289"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        confirmedEnded[id] = (ended, revisions)</td></tr>
+<tr class="lf-add lf-code-row" data-line="278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign">+</td><td>        pendingEnded.hold(id, ended, at: revisions)</td></tr>
+<tr class="lf-add lf-code-row" data-line="279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign">+</td><td>        releaseEnded(at: projectionRevisions)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Drops the entry at once if the list already covers the answer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>        if ended { completedWork.insert(id) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign">+</td><td>        else { completedWork.remove(id) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="290" data-line="282"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="291" data-line="283"><td class="lf-ln lf-ln-old">291</td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="292" data-line="284"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign"> </td><td>    func ended(_ id: WorkId) -&gt; Bool? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="293"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let listed = projection.work(id).map { $0.ended != nil }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="294"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard let write = confirmedEnded[id] else { return listed }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="295"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let at = write.at, projectionRevisions?.covers(at) != true { return write.ended }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="296"><td class="lf-ln lf-ln-old">296</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // The open-only tree also omits open children of ended parents.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="297"><td class="lf-ln lf-ln-old">297</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return listed ?? (write.ended ? true : nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>        if let write = pendingEnded[id] { return write.value }</td></tr>
+<tr class="lf-add lf-code-row" data-line="286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign">+</td><td>        if let work = projection.work(id) { return work.ended != nil }</td></tr>
+<tr class="lf-add lf-code-row" data-line="287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign">+</td><td>        // The open-only list also omits open children of ended parents.</td></tr>
+<tr class="lf-add lf-code-row" data-line="288"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign">+</td><td>        return completedWork.contains(id) ? true : nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="290"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign">+</td><td>    private func releaseEnded(at revisions: Revisions?) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>        guard let revisions, !pendingEnded.isEmpty else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        var pending = pendingEnded</td></tr>
+<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        let changed = pending.release { entry in</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>            guard case .answered(let answer) = entry.phase else { return false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>            return revisions.covers(answer)</td></tr>
+<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>        if changed { pendingEnded = pending }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="298" data-line="299"><td class="lf-ln lf-ln-old">298</td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="299" data-line="300"><td class="lf-ln lf-ln-old">299</td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="300" data-line="301"><td class="lf-ln lf-ln-old">300</td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign"> </td><td>    func canApply(_ action: WorkTriageAction, to id: WorkId) -&gt; Bool {</td></tr>
+</tbody></table></div></div>
+
+<p>Attendance's three functions became one closure over the same helper:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:664-686</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -675,20 +664,23 @@ final class WorkStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="675" data-line="664"><td class="lf-ln lf-ln-old">675</td><td class="lf-ln lf-ln-new">664</td><td class="lf-sign"> </td><td>        await rebuildProjection()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="676" data-line="665"><td class="lf-ln lf-ln-old">676</td><td class="lf-ln lf-ln-new">665</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="677" data-line="666"><td class="lf-ln lf-ln-old">677</td><td class="lf-ln lf-ln-new">666</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="678"><td class="lf-ln lf-ln-old">678</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func reconcileAttendance(with next: WorkTreeProjection) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="679"><td class="lf-ln lf-ln-old">679</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        for (work, change) in pendingAttendance {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="680"><td class="lf-ln lf-ln-old">680</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            switch change.phase {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="681"><td class="lf-ln lf-ln-old">681</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            case .sending: continue</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="682"><td class="lf-ln lf-ln-old">682</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            case .answered: releaseAnswered(work, in: next)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="683"><td class="lf-ln lf-ln-old">683</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            case .unconfirmed:</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="684"><td class="lf-ln lf-ln-old">684</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let reported = change.owners.contains { id in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="685"><td class="lf-ln lf-ln-old">685</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    // Binding MachineReport across the state read crashes Swift 6.2.3&#39;s -O CopyPropagation pass.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="686"><td class="lf-ln lf-ln-old">686</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    guard next.machines[id]?.stateReach.isLive == true else { return false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="667"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">667</td><td class="lf-sign">+</td><td>    private func releaseAttendance(in reading: WorkTreeProjection) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="668"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">668</td><td class="lf-sign">+</td><td>        guard !pendingAttendance.isEmpty else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="669"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">669</td><td class="lf-sign">+</td><td>        var pending = pendingAttendance</td></tr>
+<tr class="lf-add lf-code-row" data-line="670"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">670</td><td class="lf-sign">+</td><td>        let changed = pending.release { entry in</td></tr>
+<tr class="lf-add lf-code-row" data-line="671"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">671</td><td class="lf-sign">+</td><td>            entry.value.machines.contains { id in</td></tr>
+<tr class="lf-add lf-code-row" data-line="672"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign">+</td><td>                // Binding MachineReport across the state read crashes Swift 6.2.3&#39;s -O CopyPropagation pass.</td></tr>
+<tr class="lf-add lf-code-row" data-line="673"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">673</td><td class="lf-sign">+</td><td>                guard reading.machines[id]?.stateReach.isLive == true else { return false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="674"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">674</td><td class="lf-sign">+</td><td>                switch entry.phase {</td></tr>
+<tr class="lf-add lf-code-row" data-line="675"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">675</td><td class="lf-sign">+</td><td>                case .sending: return false</td></tr>
+<tr class="lf-add lf-code-row" data-line="676"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">676</td><td class="lf-sign">+</td><td>                case .answered(let revisions):</td></tr>
+<tr class="lf-add lf-code-row" data-line="677"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">677</td><td class="lf-sign">+</td><td>                    return reading.machines[id]?.state?.readAt.covers(revisions) == true</td></tr>
+<tr class="lf-add lf-code-row" data-line="678"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">678</td><td class="lf-sign">+</td><td>                case .unconfirmed:</td></tr>
+<tr class="lf-add lf-code-row" data-line="679"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">679</td><td class="lf-sign">+</td><td>                    return !isLive(id) || reading.machines[id]?.state?.observedAt != machines[id]?.state?.observedAt</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="688" data-line="680"><td class="lf-ln lf-ln-old">688</td><td class="lf-ln lf-ln-new">680</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="690" data-line="681"><td class="lf-ln lf-ln-old">690</td><td class="lf-ln lf-ln-new">681</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="691" data-line="682"><td class="lf-ln lf-ln-old">691</td><td class="lf-ln lf-ln-new">682</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="683"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">683</td><td class="lf-sign">+</td><td>        if changed { pendingAttendance = pending }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="692" data-line="684"><td class="lf-ln lf-ln-old">692</td><td class="lf-ln lf-ln-new">684</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="693" data-line="685"><td class="lf-ln lf-ln-old">693</td><td class="lf-ln lf-ln-new">685</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="694" data-line="686"><td class="lf-ln lf-ln-old">694</td><td class="lf-ln lf-ln-new">686</td><td class="lf-sign"> </td><td>    private func rebuildProjection() async {</td></tr>
+</tbody></table></div></div>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another pass. Both decisions below are separate outcomes carried to ship review.</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Shrink the helper to what both callers share</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Send Desktop Complete through PendingChanges, as Mobile does</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> Drops the <code>Scope</code> parameter, <code>Token</code>, the <code>Void</code> extension, the doubled scope, the stored <code>isSending</code>, and coverage closures on every operation. Attendance's Machines become part of its value.</p>
+<p><em>Separate outcome, and a challenge to the recorded scope. Cost: medium (<code>WorkWindow.triage</code>, <code>WorkStore</code>, two mounted tests, <code>docs/surfaces.md</code>).</em> Desktop Complete sends the same <code>work.complete</code> write Mobile sends through <code>PendingChanges</code>, and reads one list from the local server, which is the shape <code>PendingChanges</code> serves.</p>
+<p>What a person would see: Complete on Desktop would move the row at once instead of after the answer, and a quick Complete then ⌘Z would be delivered in order. What it costs: a test pins the button staying mounted and disabled while the write is out, and <code>PendingChanges</code> brings its link state and day-long retry. It would leave attendance as the helper's only caller.</p>
+<p>The direction recorded at PR #2335's ship review pairs attendance with <code>confirmedEnded</code>, so this work followed it. The rule now lives in two places, down from three.</p>
 </div>
-  <div data-choice="f1" data-label="Shrink the helper to what both callers share">
+  <div data-choice="f1" data-label="Send Desktop Complete through PendingChanges, as Mobile does">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1304,47 +1378,13 @@ completedWork:     Set&lt;WorkId&gt;   // insert on complete, remove on reopen</
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Do not prune completedWork from readings</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The earlier plan cleared the memory when a newer list showed the Work open, and skipped remembering a late confirmation. That is new behavior inside a refactor, and the plan's outcome line advertised it next to "all behavior stays identical".</p>
-<p>It also makes one case worse. Complete a Work in Desktop, reopen it from the CLI, then complete it from the CLI with Done off. Today Review shows it under Landed. With pruning the store answers "unknown", Review falls back to its stale snapshot row, and the Work sits under Open merged with a disabled checkmark until Review reloads. That is the known limit from PR #2335, reached in one more way.</p>
-<p>Reading in the order fence, then list, then memory already makes a stale entry harmless whenever the list names the Work. Today's <code>confirmedEnded</code> is never pruned either.</p>
-</div>
-  <div data-choice="f2" data-label="Do not prune completedWork from readings">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Name the one behavior change in attendance</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work. Applied to the plan, with a fallback.</em> Today an answered attendance keeps the owners captured at tap time, which is empty for Work attended nowhere. The plan has it carry the Machine that answered. Between the answer and that Machine's next reading, the Attend tooltip names that Machine in place of "this Mac", and Unattend is enabled only while that Machine is live. This is more accurate, but it is a change, so the plan now says so and asks for a test. If an existing test objects, keep the tap-time owners and carry the answering Machine as a separate field.</p>
-</div>
-  <div data-choice="f3" data-label="Name the one behavior change in attendance">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Let the Work list say which Work ended</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome. Cost: a wire shape in Rust and Swift with DTO fixtures, or a measured list-size cost.</em> <code>completedWork</code> exists because the open-only list cannot tell "ended" from "not here". The same gap is why a Work completed elsewhere with Done off stays under Open merged until Review reloads. Either a reading that names Work ended since it was last listed, or Desktop always reading ended Work and filtering in the projection, removes the memory and the limit together. Mobile has neither problem because its feed applies changes onto rows it already holds.</p>
+<p><em>Separate outcome. Cost: a wire shape in Rust and Swift with DTO fixtures, or a measured list-size cost.</em> <code>completedWork</code> exists because the open-only list cannot tell "ended" from "not here". The same gap is why a Work completed elsewhere with Done off stays under Open merged until Review reloads. A reading that names Work ended since it was last listed, or Desktop always reading ended Work and filtering in the projection, removes the memory and the limit together.</p>
 </div>
-  <div data-choice="f4" data-label="Let the Work list say which Work ended">
+  <div data-choice="f2" data-label="Let the Work list say which Work ended">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1352,38 +1392,27 @@ completedWork:     Set&lt;WorkId&gt;   // insert on complete, remove on reopen</
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Send Desktop Complete through PendingChanges, as Mobile does</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, and a challenge to the recorded scope. Cost: medium (<code>WorkWindow.triage</code>, <code>WorkStore</code>, two mounted tests, <code>docs/surfaces.md</code>).</em> Desktop Complete sends the same <code>work.complete</code> write Mobile sends through <code>PendingChanges</code>, and reads one list from the local server. That is the single-reading shape <code>PendingChanges</code> serves. The earlier plan passed it over because <code>WorkStore</code> watches many Machines, which is true of attendance and not of completion.</p>
-<p>What a person would see: Complete on Desktop would move the row at once instead of after the answer, and a quick Complete then ⌘Z would be delivered in order. What it costs: a test pins the button staying mounted and disabled while the write is out, and <code>PendingChanges</code> brings its link state and day-long retry.</p>
-<p>The direction recorded at PR #2335's ship review (f2, choice 2a) pairs attendance with <code>confirmedEnded</code>, so this work follows it. After it, the rule lives in two places, down from three.</p>
-</div>
-  <div data-choice="f5" data-label="Send Desktop Complete through PendingChanges, as Mobile does">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
+<h3>Behavior differences from base</h3>
+<ul>
+<li><strong>Named and tested.</strong> An answered attendance carries the Machine that answered in place of the owners captured at tap time. For Work attended nowhere, between the answer and that Machine's next reading the tooltip names that Machine and Unattend needs it live. <code>WorkStoreTests.firstAttendRequiresTheAnsweringMachineForUnattend</code> pins it.</li>
+<li><strong>Note.</strong> A <code>work.attend</code> answer with empty revisions is dropped at once. Base held it until the answering Machine was live. With that Machine live, which is how the answer arrived, the two agree.</li>
+<li><strong>Note.</strong> A completion fence is released when a list covers it and does not come back if the Work list is later lost. Base re-evaluated coverage on every read. With no list there is no tree to show the difference in; a completed Work still reads as ended through <code>completedWork</code>.</li>
+</ul>
 
 <h3>Notes</h3>
 <ul>
-<li><strong>Unbounded memory.</strong> <code>completedWork</code> grows by one ID per completion for the life of the process. No rule until someone measures a problem.</li>
-<li><strong>"No revisions, nothing to hold" is written twice</strong> after this work, in the new helper and in <code>PendingChanges.recordAnswer</code>. f5, or moving the helper into the shared <code>Loopflow</code> target, would make it one.</li>
-<li><strong>The acceptance check cannot run on this host.</strong> It has Swift 6.1.2 and the package needs 6.2. The compiler crash the plan warns about (binding <code>MachineReport</code> across a <code>state</code> read under <code>-O</code>) will first show in CI. The release closure moves into a generic call, so keep the chained optional access exactly as it is.</li>
+<li><code>completedWork</code> grows by one ID per completion for the life of the process. No rule until someone measures a problem.</li>
+<li>"No revisions, nothing to hold" is written twice: in <code>RevisionFencedWrites.hold</code> and <code>PendingChanges.recordAnswer</code>. f1, or moving the helper into the shared <code>Loopflow</code> target, would make it one.</li>
+<li>The catch path in <code>setAttended</code> checks supersession itself (<code>phase == .sending(requestID)</code>) before calling <code>restore</code> or <code>markUnconfirmed</code>, which check again. The outer check also suppresses the failure notice for a superseded request, so it stays.</li>
 </ul>
 </section>
 
 <section data-region="questions">
 <h2>Open questions</h2>
-<p>None blocks the build. Two are worth an answer at ship review, and both are recorded in <code>.lf/scratch/questions.md</code>: whether to file f4, and whether to file f5.</p>
+<p>None blocks. For ship review: whether to file f1 and f2. Deferred to CI: <code>./scripts/test_desktop.sh --filter 'WorkStoreTests|WorkReviewTests|WorkDesktopNavigationTests'</code> on Swift 6.2, which is also the first place the <code>-O</code> CopyPropagation crash could show, since the release closure now runs inside a generic call.</p>
 </section>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/5ee62e-unify-revision-fences","work":{"kind":"task","issue":"5ee62e"},"steer":{"kind":"work","work_id":"5ee62e67-44f7-89d3-871e-e96a6c667700"},"operations":[],"images":[],"base":"2f089cfbebd54734d4d0586a904c6ffec03936b4","head":"2f089cfbe","path":".lf/scratch/concept-review.html","build_id":"59127901971179f4","controls":[{"kind":"choice","id":"f1","label":"Shrink the helper to what both callers share","reference":"`.lf/scratch/concept-review.html` § Shrink the helper to what both callers share: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Do not prune completedWork from readings","reference":"`.lf/scratch/concept-review.html` § Do not prune completedWork from readings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Name the one behavior change in attendance","reference":"`.lf/scratch/concept-review.html` § Name the one behavior change in attendance: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Let the Work list say which Work ended","reference":"`.lf/scratch/concept-review.html` § Let the Work list say which Work ended: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Send Desktop Complete through PendingChanges, as Mobile does","reference":"`.lf/scratch/concept-review.html` § Send Desktop Complete through PendingChanges, as Mobile does: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/5ee62e-unify-revision-fences","work":{"kind":"task","issue":"5ee62e"},"steer":{"kind":"work","work_id":"5ee62e67-44f7-89d3-871e-e96a6c667700"},"operations":[],"images":[],"base":"2f089cfbebd54734d4d0586a904c6ffec03936b4","head":"8b0187f82","path":".lf/scratch/concept-review.html","build_id":"b276e6f642d4411c","controls":[{"kind":"choice","id":"f1","label":"Send Desktop Complete through PendingChanges, as Mobile does","reference":"`.lf/scratch/concept-review.html` § Send Desktop Complete through PendingChanges, as Mobile does: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Let the Work list say which Work ended","reference":"`.lf/scratch/concept-review.html` § Let the Work list say which Work ended: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
 <script>
 (function () {
   "use strict";

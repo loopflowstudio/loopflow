@@ -2,144 +2,120 @@
 
 <p><strong>Area:</strong> how Loopflow Desktop keeps showing a change it just made (Attend, Unattend, Complete, ⌘Z reopen) while the readings behind its windows catch up. <strong>Setup:</strong> one Mac running Desktop with several windows, watching a laptop and an always-on Machine, with the CLI changing Work from outside.</p>
 
-<p><strong>State:</strong> plan review. The branch has no code yet. The plan in <code>.lf/scratch/plan.md</code> has been rewritten with the fixes below, so the next <code>implement</code> pass can build from it directly. Nothing here is irreversible: this is in-memory Desktop state with no storage or wire shape.</p>
+<p><strong>State:</strong> built review of <code>8b0187f82</code>. The code matches the concept settled in plan review. All six review targets hold on inspection. The Desktop test filter cannot run on this host (Swift 6.1.2; the package needs 6.2), so green tests are deferred to CI. Nothing here is irreversible: in-memory Desktop state, no storage or wire shape.</p>
 
 <section data-region="concepts">
 <h2>Domain and code concepts</h2>
 
-<p>The domain has one rule: <em>a value Desktop wrote stands in front of a reading until that reading covers the answer's revisions</em>. The code has it three times.</p>
+<p>The domain rule: <em>a value Desktop wrote stands in front of a reading until that reading covers the answer's revisions</em>.</p>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
-<tr><td>Reading covers an answer</td><td><code>Revisions.covers</code></td><td>Matches. One function, used by all three.</td></tr>
-<tr><td>Fence on one Machine's writes, single reading</td><td><code>PendingChanges</code> (Mobile, Desktop Memory)</td><td>Matches.</td></tr>
-<tr><td>Fence on attendance, per-Machine reading</td><td><code>WorkStore.pendingAttendance</code> / <code>AttendanceChange</code></td><td>Matches, but private to attendance.</td></tr>
-<tr><td>Fence on complete and reopen, Work list reading</td><td><code>WorkStore.confirmedEnded</code></td><td><strong>Mismatch.</strong> One dictionary holds two rules: the fence, and "Work I completed that the open-only list omits is ended". The second is not a fence. It outlives coverage.</td></tr>
-<tr><td>Whether a Work has ended</td><td><code>work.ls</code> with ended Work filtered out</td><td><strong>Mismatch.</strong> With Done off the list cannot tell "ended" from "not here", so Desktop keeps its own memory. See finding f4.</td></tr>
+<tr><td>Reading covers an answer</td><td><code>Revisions.covers</code></td><td>Matches.</td></tr>
+<tr><td>A written value held in front of a reading</td><td><code>RevisionFencedWrites&lt;Key, Value&gt;</code></td><td>Matches. Owns phases, supersession by request ID, "no revisions, nothing to hold", and release. Knows nothing about Machines or the Work list.</td></tr>
+<tr><td>Attendance: which reading, what "caught up" means</td><td><code>WorkStore.releaseAttendance(in:)</code>, one closure</td><td>Matches. The Machines an entry waits on are part of its value (<code>Attendance.machines</code>).</td></tr>
+<tr><td>Complete and reopen: fenced on the Work list</td><td><code>WorkStore.pendingEnded</code>, <code>releaseEnded(at:)</code></td><td>Matches.</td></tr>
+<tr><td>Work this Desktop completed that the open-only list omits is ended</td><td><code>WorkStore.completedWork</code></td><td>Matches, and now has its own name. It is a memory, not a fence, and exists only because of the next row.</td></tr>
+<tr><td>Whether a Work has ended</td><td><code>work.ls</code> with ended Work filtered out</td><td><strong>Mismatch, unchanged.</strong> The list cannot tell "ended" from "not here". Finding f2.</td></tr>
+<tr><td>The same fence for one Machine's single reading</td><td><code>PendingChanges</code> (Mobile, Desktop Memory)</td><td><strong>Second copy of the rule, by recorded direction.</strong> Finding f1.</td></tr>
 </tbody>
 </table>
 
-<p>Completion today, all of it:</p>
-<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="288-298">
-  <lf-note line="295">The fence: the written value stands until the list's revisions cover the write.</lf-note>
-  <lf-note line="297">The second rule. After coverage, an absent Work that Desktop completed still reads as ended.</lf-note>
+<p>The whole helper:</p>
+<lf-file path="swift/LoopflowMac/Work/RevisionFencedWrites.swift" lines="4-52">
+  <lf-note line="6">Only a sending entry needs a request ID, so the phase carries it and a confirmed completion needs no made-up one.</lf-note>
+  <lf-note line="25">The unconditional answer. Completion uses only this, the subscript and <code>release</code>.</lf-note>
+  <lf-note line="48">Every caller-specific rule arrives here as one closure.</lf-note>
 </lf-file>
-
-<p>Attendance's fence, which shows the value before the answer and has an "outcome unknown" state completion never enters:</p>
-<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="52-67"></lf-file>
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
-<p>The plan had none before this pass. It now carries six checkable targets for the built review: two type parameters and no <code>Token</code> or <code>Scope</code>; every helper operation has a production caller; <code>completedWork</code> is written only in <code>confirm</code>; the two pinned <code>WorkReviewTests</code> pass unedited; the five deleted names are gone; and the two files add about 40 net production lines at most.</p>
+<table>
+<thead><tr><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Two type parameters; no <code>Token</code>, <code>Scope</code> or <code>Void</code> extension</td><td>Met</td><td><code>git grep -n 'Scope\|Token' swift/LoopflowMac/Work/RevisionFencedWrites.swift</code> prints nothing.</td></tr>
+<tr><td>Every helper operation has a production caller</td><td>Met</td><td><code>WorkStore.swift</code>: <code>begin</code> :464, <code>hold</code> :278, <code>answer</code> :469, <code>markUnconfirmed</code> :476, <code>restore</code> :475 and :478, <code>release</code> :294 and :670.</td></tr>
+<tr><td><code>completedWork</code> written only in <code>confirm</code></td><td>Met</td><td>Writes at :280–281; the only other mention is the read in <code>ended</code> :288. <code>rebuildProjection</code> does not name it.</td></tr>
+<tr><td>Two pinned <code>WorkReviewTests</code> unedited and green</td><td>Unedited: met. Green: deferred to CI</td><td>The commit touches no file but the helper, <code>WorkStore.swift</code> and <code>WorkStoreTests.swift</code>.</td></tr>
+<tr><td>Deleted names are gone</td><td>Met</td><td>The grep for <code>AttendanceChange</code>, <code>confirmedEnded</code>, <code>finishAttendance</code>, <code>releaseAnswered</code>, <code>reconcileAttendance</code> under <code>swift/</code> prints nothing.</td></tr>
+<tr><td>About 40 net production lines at most</td><td>Met</td><td>+53 helper, +58 −65 in <code>WorkStore.swift</code>: 46 net, with no operation or parameter lacking a caller.</td></tr>
+</tbody>
+</table>
+<p><code>scripts/check_repo_rules.py</code> and <code>scripts/check_architecture.py</code> pass.</p>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: the planned helper was attendance's state machine with type parameters</h2>
-
-<p>The earlier plan proposed <code>RevisionFencedWrites&lt;Key, Value, Scope&gt;</code> with an <code>Entry</code>, a <code>Phase</code>, a <code>Token</code>, seven operations each taking coverage closures, and a <code>where Scope == Void</code> extension. Completion would have used one of its three phases and none of <code>Token</code>, rollback, sending, unconfirmed or scope. The scope was also stored twice, once on <code>Entry</code> and again inside every <code>Phase</code> case. Roughly sixty lines of attendance and nine of completion would have become well over a hundred, in order to share one <code>covers</code> check.</p>
-
-<p>What the two callers share is smaller: the phase names, supersession by request ID, "no revisions means nothing to hold", and dropping entries a reading has caught up with. Which reading, and what "caught up" means, differ by caller, so they stay with the caller as one closure.</p>
+<h2>Biggest mismatch, now closed: one dictionary held two rules</h2>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan before this review</strong></p>
-<pre><code>struct RevisionFencedWrites&lt;Key: Hashable, Value, Scope&gt; {
-    struct Entry { requestID; value; phase; isSending; scope }
-    enum Phase {
-        case sending(Scope)
-        case answered(scope: Scope, revisions: Revisions)
-        case unconfirmed(Scope)
+<p><strong>Base</strong></p>
+<pre><code>confirmedEnded: [WorkId: (ended: Bool, at: Revisions?)]
+
+func ended(_ id: WorkId) -&gt; Bool? {
+    let listed = projection.work(id).map { $0.ended != nil }
+    guard let write = confirmedEnded[id] else { return listed }
+    if let at = write.at, projectionRevisions?.covers(at) != true {
+        return write.ended                      // the fence
     }
-    struct Token { key; requestID; fileprivate previous: Entry? }
-
-    func value(for:), isSending(_:), subscript, isEmpty, entries
-    mutating func begin(_:value:scope:requestID:) -&gt; Token
-    mutating func confirm(_:value:scope:at:isCovered:)
-    mutating func answer(_:scope:revisions:isCovered:)
-    mutating func markUnconfirmed(_:keep:)
-    mutating func rollback(_:isCovered:)
-    mutating func reconcile(isCovered:hasReported:) -&gt; Bool
-}
-extension RevisionFencedWrites where Scope == Void {
-    mutating func confirm(_:value:at:isCovered:)
-    mutating func reconcile(isCovered:) -&gt; Bool
-}
-
-// WorkStore
-pendingAttendance: RevisionFencedWrites&lt;WorkId, Bool, Set&lt;String&gt;&gt;
-pendingEnded:      RevisionFencedWrites&lt;WorkId, Bool, Void&gt;
-completedWork:     Set&lt;WorkId&gt;   // plus two pruning rules</code></pre>
+    return listed ?? (write.ended ? true : nil) // the memory
+}</code></pre>
+<p>Entries never left, so the fence and the memory could not be told apart. Attendance had its own private copy of the fence.</p>
 </div>
 <div slot="after">
-<p><strong>Plan now</strong></p>
-<pre><code>struct RevisionFencedWrites&lt;Key: Hashable, Value&gt; {
-    enum Phase { case sending, answered(Revisions), unconfirmed }
-    struct Entry {
-        let requestID: String
-        var value: Value
-        var phase: Phase
-        var isSending: Bool { … }   // derived
-    }
+<p><strong>HEAD</strong></p>
+<pre><code>pendingEnded:  RevisionFencedWrites&lt;WorkId, Bool&gt;
+completedWork: Set&lt;WorkId&gt;
 
-    subscript(key: Key) -&gt; Entry?
-    var isEmpty: Bool
-    mutating func begin(_:_:requestID:) -&gt; Entry?       // returns what it replaced
-    mutating func hold(_:_:at:)                          // nil or empty revisions hold nothing
-    mutating func answer(_:requestID:_:at:)              // hold, unless superseded
-    mutating func markUnconfirmed(_:requestID:)
-    mutating func restore(_:for:requestID:)
-    mutating func release(where: (Entry) -&gt; Bool) -&gt; Bool
-}
-
-// WorkStore
-struct Attendance { attended: Bool; machines: Set&lt;String&gt; }
-pendingAttendance: RevisionFencedWrites&lt;WorkId, Attendance&gt;
-pendingEnded:      RevisionFencedWrites&lt;WorkId, Bool&gt;
-completedWork:     Set&lt;WorkId&gt;   // insert on complete, remove on reopen</code></pre>
+func ended(_ id: WorkId) -&gt; Bool? {
+    if let write = pendingEnded[id] { return write.value }      // fence
+    if let work = projection.work(id) { return work.ended != nil } // list
+    return completedWork.contains(id) ? true : nil               // memory
+}</code></pre>
+<p>The fence releases when the list covers it. The memory changes only on Complete and reopen.</p>
 </div>
 </lf-component>
 
-<p><strong>Recommendation, applied to the plan:</strong> build the right-hand shape. Completion calls <code>hold</code>, the subscript and <code>release</code>. Attendance calls everything. An operation that ends up with no caller gets deleted.</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="275-300">
+  <lf-note line="279">Drops the entry at once if the list already covers the answer.</lf-note>
+</lf-diff>
+
+<p>Attendance's three functions became one closure over the same helper:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="664-686"></lf-diff>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
+<p>None meets the bar for another pass. Both decisions below are separate outcomes carried to ship review.</p>
 
-<lf-component name="decision" id="f1" title="Shrink the helper to what both callers share" recommendation="Fix here">
-<p><em>This work. Applied to the plan.</em> Drops the <code>Scope</code> parameter, <code>Token</code>, the <code>Void</code> extension, the doubled scope, the stored <code>isSending</code>, and coverage closures on every operation. Attendance's Machines become part of its value.</p>
+<lf-component name="decision" id="f1" title="Send Desktop Complete through PendingChanges, as Mobile does" recommendation="File Task">
+<p><em>Separate outcome, and a challenge to the recorded scope. Cost: medium (<code>WorkWindow.triage</code>, <code>WorkStore</code>, two mounted tests, <code>docs/surfaces.md</code>).</em> Desktop Complete sends the same <code>work.complete</code> write Mobile sends through <code>PendingChanges</code>, and reads one list from the local server, which is the shape <code>PendingChanges</code> serves.</p>
+<p>What a person would see: Complete on Desktop would move the row at once instead of after the answer, and a quick Complete then ⌘Z would be delivered in order. What it costs: a test pins the button staying mounted and disabled while the write is out, and <code>PendingChanges</code> brings its link state and day-long retry. It would leave attendance as the helper's only caller.</p>
+<p>The direction recorded at PR #2335's ship review pairs attendance with <code>confirmedEnded</code>, so this work followed it. The rule now lives in two places, down from three.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Do not prune completedWork from readings" recommendation="Fix here">
-<p><em>This work. Applied to the plan.</em> The earlier plan cleared the memory when a newer list showed the Work open, and skipped remembering a late confirmation. That is new behavior inside a refactor, and the plan's outcome line advertised it next to "all behavior stays identical".</p>
-<p>It also makes one case worse. Complete a Work in Desktop, reopen it from the CLI, then complete it from the CLI with Done off. Today Review shows it under Landed. With pruning the store answers "unknown", Review falls back to its stale snapshot row, and the Work sits under Open merged with a disabled checkmark until Review reloads. That is the known limit from PR #2335, reached in one more way.</p>
-<p>Reading in the order fence, then list, then memory already makes a stale entry harmless whenever the list names the Work. Today's <code>confirmedEnded</code> is never pruned either.</p>
+<lf-component name="decision" id="f2" title="Let the Work list say which Work ended" recommendation="File Task">
+<p><em>Separate outcome. Cost: a wire shape in Rust and Swift with DTO fixtures, or a measured list-size cost.</em> <code>completedWork</code> exists because the open-only list cannot tell "ended" from "not here". The same gap is why a Work completed elsewhere with Done off stays under Open merged until Review reloads. A reading that names Work ended since it was last listed, or Desktop always reading ended Work and filtering in the projection, removes the memory and the limit together.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Name the one behavior change in attendance" recommendation="Fix here">
-<p><em>This work. Applied to the plan, with a fallback.</em> Today an answered attendance keeps the owners captured at tap time, which is empty for Work attended nowhere. The plan has it carry the Machine that answered. Between the answer and that Machine's next reading, the Attend tooltip names that Machine in place of "this Mac", and Unattend is enabled only while that Machine is live. This is more accurate, but it is a change, so the plan now says so and asks for a test. If an existing test objects, keep the tap-time owners and carry the answering Machine as a separate field.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="Let the Work list say which Work ended" recommendation="File Task">
-<p><em>Separate outcome. Cost: a wire shape in Rust and Swift with DTO fixtures, or a measured list-size cost.</em> <code>completedWork</code> exists because the open-only list cannot tell "ended" from "not here". The same gap is why a Work completed elsewhere with Done off stays under Open merged until Review reloads. Either a reading that names Work ended since it was last listed, or Desktop always reading ended Work and filtering in the projection, removes the memory and the limit together. Mobile has neither problem because its feed applies changes onto rows it already holds.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Send Desktop Complete through PendingChanges, as Mobile does" recommendation="File Task">
-<p><em>Separate outcome, and a challenge to the recorded scope. Cost: medium (<code>WorkWindow.triage</code>, <code>WorkStore</code>, two mounted tests, <code>docs/surfaces.md</code>).</em> Desktop Complete sends the same <code>work.complete</code> write Mobile sends through <code>PendingChanges</code>, and reads one list from the local server. That is the single-reading shape <code>PendingChanges</code> serves. The earlier plan passed it over because <code>WorkStore</code> watches many Machines, which is true of attendance and not of completion.</p>
-<p>What a person would see: Complete on Desktop would move the row at once instead of after the answer, and a quick Complete then ⌘Z would be delivered in order. What it costs: a test pins the button staying mounted and disabled while the write is out, and <code>PendingChanges</code> brings its link state and day-long retry.</p>
-<p>The direction recorded at PR #2335's ship review (f2, choice 2a) pairs attendance with <code>confirmedEnded</code>, so this work follows it. After it, the rule lives in two places, down from three.</p>
-</lf-component>
+<h3>Behavior differences from base</h3>
+<ul>
+<li><strong>Named and tested.</strong> An answered attendance carries the Machine that answered in place of the owners captured at tap time. For Work attended nowhere, between the answer and that Machine's next reading the tooltip names that Machine and Unattend needs it live. <code>WorkStoreTests.firstAttendRequiresTheAnsweringMachineForUnattend</code> pins it.</li>
+<li><strong>Note.</strong> A <code>work.attend</code> answer with empty revisions is dropped at once. Base held it until the answering Machine was live. With that Machine live, which is how the answer arrived, the two agree.</li>
+<li><strong>Note.</strong> A completion fence is released when a list covers it and does not come back if the Work list is later lost. Base re-evaluated coverage on every read. With no list there is no tree to show the difference in; a completed Work still reads as ended through <code>completedWork</code>.</li>
+</ul>
 
 <h3>Notes</h3>
 <ul>
-<li><strong>Unbounded memory.</strong> <code>completedWork</code> grows by one ID per completion for the life of the process. No rule until someone measures a problem.</li>
-<li><strong>"No revisions, nothing to hold" is written twice</strong> after this work, in the new helper and in <code>PendingChanges.recordAnswer</code>. f5, or moving the helper into the shared <code>Loopflow</code> target, would make it one.</li>
-<li><strong>The acceptance check cannot run on this host.</strong> It has Swift 6.1.2 and the package needs 6.2. The compiler crash the plan warns about (binding <code>MachineReport</code> across a <code>state</code> read under <code>-O</code>) will first show in CI. The release closure moves into a generic call, so keep the chained optional access exactly as it is.</li>
+<li><code>completedWork</code> grows by one ID per completion for the life of the process. No rule until someone measures a problem.</li>
+<li>"No revisions, nothing to hold" is written twice: in <code>RevisionFencedWrites.hold</code> and <code>PendingChanges.recordAnswer</code>. f1, or moving the helper into the shared <code>Loopflow</code> target, would make it one.</li>
+<li>The catch path in <code>setAttended</code> checks supersession itself (<code>phase == .sending(requestID)</code>) before calling <code>restore</code> or <code>markUnconfirmed</code>, which check again. The outer check also suppresses the failure notice for a superseded request, so it stays.</li>
 </ul>
 </section>
 
 <section data-region="questions">
 <h2>Open questions</h2>
-<p>None blocks the build. Two are worth an answer at ship review, and both are recorded in <code>.lf/scratch/questions.md</code>: whether to file f4, and whether to file f5.</p>
+<p>None blocks. For ship review: whether to file f1 and f2. Deferred to CI: <code>./scripts/test_desktop.sh --filter 'WorkStoreTests|WorkReviewTests|WorkDesktopNavigationTests'</code> on Swift 6.2, which is also the first place the <code>-O</code> CopyPropagation crash could show, since the release closure now runs inside a generic call.</p>
 </section>

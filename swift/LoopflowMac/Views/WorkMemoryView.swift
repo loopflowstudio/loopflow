@@ -65,7 +65,8 @@ private struct WorkMemorySheet: View {
 }
 
 struct WorkMemoryView: View {
-    private struct Draft {
+    @MainActor @Observable
+    fileprivate final class Draft {
         let entryID: String?
         var body: String
 
@@ -125,7 +126,7 @@ struct WorkMemoryView: View {
             }
             if let value = reading.value {
                 deliveryStatus(value)
-                if let editing = Binding($draft) { editor(editing, reading: value) }
+                if let draft { editor(draft, reading: value) }
                 InputField.search("Search notes", text: $filter)
                     .accessibilityIdentifier("work-memory-search")
                 ScrollView {
@@ -198,9 +199,10 @@ struct WorkMemoryView: View {
         return "Notes stay on this Machine and enter descendant agents’ prompts."
     }
 
-    private func editor(_ editing: Binding<Draft>, reading: WorkMemoryReading) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            InputField("Note", text: editing.body, lines: .editor)
+    private func editor(_ editing: Draft, reading: WorkMemoryReading) -> some View {
+        @Bindable var editing = editing
+        return VStack(alignment: .leading, spacing: Spacing.sm) {
+            InputField("Note", text: $editing.body, lines: .editor)
                 .frame(height: 100)
             Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)
@@ -208,9 +210,9 @@ struct WorkMemoryView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { draft = nil }.buttonStyle(LoopflowButtonStyle())
-                Button("Save note") { submit(editing.wrappedValue) }
+                Button("Save note") { submit(editing) }
                     .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!canWrite || editing.wrappedValue.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!canWrite || editing.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }

@@ -11,6 +11,7 @@ struct MobileReviewPage: View {
     let client: RemoteMobileClient
     let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
+    var fragmentChanged: @MainActor (String?) -> Void = { _ in }
 
     @State private var rules: WKContentRuleList?
     @State private var unavailable = false
@@ -26,7 +27,8 @@ struct MobileReviewPage: View {
         Group {
             if let rules {
                 Browser(html: html, rules: rules, path: path, fragment: fragment, interaction: interaction, openLink: openLink,
-                        state: interaction?.comments.savedPageState(path: path), operation: runOperation)
+                        fragmentChanged: fragmentChanged, state: interaction?.comments.savedPageState(path: path),
+                        operation: runOperation)
                     .id(html)
             } else if unavailable {
                 StateView("Page unavailable", sentence: "Network blocking could not be set up.")
@@ -81,6 +83,7 @@ struct MobileReviewPage: View {
         let fragment: String?
         let interaction: (comments: ReviewComments, readImage: ReviewPageBridge.ReadImage)?
         let openLink: @MainActor (TerminalHyperlink) -> Void
+        let fragmentChanged: @MainActor (String?) -> Void
         let state: JSONValue?
         let operation: @MainActor ([String: Any]) async -> [String: Any]
 
@@ -89,7 +92,7 @@ struct MobileReviewPage: View {
                 ReviewPageBridge(comments: $0.comments, path: path, html: html, readImage: $0.readImage)
             }
             let links = ReviewPageLinks(path: path, baseURL: nil, fragment: fragment, openLink: openLink)
-            return Coordinator(bridge: bridge, links: links, operation: operation)
+            return Coordinator(bridge: bridge, links: links, fragmentChanged: fragmentChanged, operation: operation)
         }
 
         func makeUIView(context: Context) -> WKWebView {
@@ -102,8 +105,17 @@ struct MobileReviewPage: View {
                                                                             name: ReviewPageBridge.handlerName)
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = context.coordinator.links
-            context.coordinator.state = state
+            let coordinator = context.coordinator
+            view.navigationDelegate = coordinator.links
+            coordinator.state = state
+            if interaction != nil {
+                coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
+                    MainActor.assumeIsolated {
+                        guard let coordinator else { return }
+                        coordinator.links.observe(view.url, report: coordinator.fragmentChanged)
+                    }
+                }
+            }
             view.loadHTMLString(html, baseURL: nil)
             return view
         }
@@ -111,6 +123,7 @@ struct MobileReviewPage: View {
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
             coordinator.links.openLink = openLink
+            coordinator.fragmentChanged = fragmentChanged
             if coordinator.links.show(fragment) {
                 Task { await coordinator.links.applyFragment(in: view) }
             }
@@ -123,16 +136,20 @@ struct MobileReviewPage: View {
         }
     }
 
-    private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
+    @MainActor private final class Coordinator: NSObject, WKScriptMessageHandlerWithReply {
         let bridge: ReviewPageBridge?
         let links: ReviewPageLinks
+        var urlObservation: NSKeyValueObservation?
+        var fragmentChanged: @MainActor (String?) -> Void
         let operation: @MainActor ([String: Any]) async -> [String: Any]
         var state: JSONValue?
 
         init(bridge: ReviewPageBridge?, links: ReviewPageLinks,
+             fragmentChanged: @escaping @MainActor (String?) -> Void,
              operation: @escaping @MainActor ([String: Any]) async -> [String: Any]) {
             self.bridge = bridge
             self.links = links
+            self.fragmentChanged = fragmentChanged
             self.operation = operation
         }
 

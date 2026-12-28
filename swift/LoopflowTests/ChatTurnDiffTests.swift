@@ -65,11 +65,8 @@ struct ChatTurnDiffTests {
         let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: false)
             .environment(\.palette, palette).inspect()
         for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
-            let text = try view.find(text: "let scope = \"\(word) scope\"").attributedString()
-            let highlights = text.runs.filter { $0.backgroundColor != nil }
-            #expect(highlights.map { String(text.characters[$0.range]) } == [word])
-            #expect(highlights.first?.backgroundColor == fill)
-            #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
+            let code = try view.find(text: "let scope = \"\(word) scope\"")
+            try expectHighlights(code, [(word, fill)])
         }
         comments.select(path: file.path, side: .new, revision: "head", line: 8, extend: true)
         let selection = try #require(comments.selection)
@@ -131,7 +128,7 @@ struct ChatTurnDiffTests {
             .inspect()
         for line in ["old \(tail)", "new \(tail)"] {
             let code = try view.find(text: line.prefix(1_000) + " …")
-            #expect(throws: InspectionError.self) { try code.attributedString() }
+            try expectHighlights(code, [])
         }
         _ = try view.find(text: "\(prefix) …")
         _ = try view.find(text: "\(prefix)!")

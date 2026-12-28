@@ -18,20 +18,14 @@ public struct DiffSurface: View {
             self.spans = spans
         }
 
-        public var plainCode: Text {
-            let value = text
-            return Text(verbatim: value.isEmpty ? " " : value)
-        }
-
-        fileprivate func highlightedCode(wordFill: Color?) -> Text? {
-            guard let wordFill, spans.contains(where: \.changed) else { return nil }
+        fileprivate func code(wordFill: Color?) -> AttributedString {
             var value = AttributedString()
             for span in spans {
                 var part = AttributedString(span.text)
                 if span.changed { part.backgroundColor = wordFill }
                 value.append(part)
             }
-            return Text(value)
+            return value.characters.isEmpty ? AttributedString(" ") : value
         }
     }
 
@@ -92,13 +86,9 @@ public struct DiffSurface: View {
                 metrics.number(row.new)
                 Text(verbatim: paint.marker + " ")
             }
-            row.plainCode
+            HighlightedText(paint.code)
                 .textSelection(.enabled)
                 .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
-                .background {
-                    // TextKit removes attributed backgrounds inside a selection.
-                    paint.highlightedCode?.foregroundStyle(.clear).accessibilityHidden(true)
-                }
         }
         .foregroundStyle(paint.gutter)
         .fixedSize()
@@ -116,7 +106,7 @@ public struct DiffSurface: View {
 
 public extension LoopflowPalette {
     func diffLine(_ row: DiffSurface.Row, selected: Bool, cursor: Bool = false)
-        -> (marker: String, highlightedCode: Text?, fill: Color, gutter: Color) {
+        -> (marker: String, code: AttributedString, fill: Color, gutter: Color) {
         let (marker, highlight): (String, DiffHighlight?) = switch (row.old, row.new) {
         case (nil, .some): ("+", diffAdded)
         case (.some, nil): ("−", diffRemoved)
@@ -126,6 +116,6 @@ public extension LoopflowPalette {
         else if cursor { selectionFill }
         else if row.isHunk { codeWell }
         else { highlight?.line ?? .clear }
-        return (marker, row.highlightedCode(wordFill: highlight?.word), fill, selected ? text : textSecondary)
+        return (marker, row.code(wordFill: highlight?.word), fill, selected ? text : textSecondary)
     }
 }

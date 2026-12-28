@@ -202,6 +202,7 @@ struct MachineAddressView: View {
                         }
                         if enteringAddress {
                             TextField("machine.tailnet.ts.net", text: $address)
+                                .textSelectionTint()
                                 .textContentType(.URL)
                                 .keyboardType(.URL)
                                 .textInputAutocapitalization(.never)

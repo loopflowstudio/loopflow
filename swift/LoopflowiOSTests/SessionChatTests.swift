@@ -192,14 +192,6 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(review.next?.workId, landing.id)
     }
 
-    private static func reviewPage(in window: UIWindow) async throws -> WKWebView {
-        func loaded() -> WKWebView? {
-            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
-        }
-        try await until { loaded() != nil }
-        return try XCTUnwrap(loaded())
-    }
-
     private static func clickLink(_ href: String, in page: WKWebView) async throws {
         _ = try await page.callAsyncJavaScript("""
             const link = document.createElement("a");
@@ -350,7 +342,7 @@ final class SessionChatTests: XCTestCase {
                         return
                     }
                     guard target == live || target == retained else { return }
-                    let page = try await Self.reviewPage(in: window)
+                    let page = try await window.reviewPage()
                     let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
                     XCTAssertEqual(heading as? String, target == live ? "Draft recovery" : "Retained QA")
                     let bridge = "window.webkit?.messageHandlers?.loopflow"

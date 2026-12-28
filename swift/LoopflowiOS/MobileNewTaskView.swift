@@ -25,6 +25,7 @@ struct MobileNewTaskView: View {
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
                         TextEditor(text: Binding(get: { model.instructions }, set: { model.editText($0) }))
+                            .textSelectionTint()
                             .font(Typography.lede)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 170)

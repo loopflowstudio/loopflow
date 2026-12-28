@@ -211,6 +211,7 @@ struct HarnessModelPicker: View {
             header
             if hasFilter {
                 TextField("Filter models", text: $filter)
+                    .textSelectionTint(on: \.stage)
                     .textFieldStyle(.plain)
                     .padding(Spacing.sm)
                     .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))

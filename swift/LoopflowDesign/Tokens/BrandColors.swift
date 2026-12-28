@@ -107,6 +107,13 @@ public struct LoopflowPalette: Sendable {
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }
     public var actionHover: Color { surfaceElement }
+    /// iOS WebKit overlays the tint at 20% in both appearances. Keep extended
+    /// sRGB here: the dark page needs components just above white before blending.
+    public var reviewPageSelectionTint: Color {
+        let channels = definition.background.mixedChannels(with: definition.textSelectionFill, amount: 1 / 0.20)
+        return Color(.sRGB, red: channels[0], green: channels[1], blue: channels[2])
+    }
+
     public static var light: Self { ThemeDefinition.light.palette }
     public static var dark: Self { ThemeDefinition.dark.palette }
 }
@@ -125,6 +132,13 @@ public extension EnvironmentValues {
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
+
+    /// UIKit overlays its tint at 35% in dark appearance and 20% in light.
+    /// Extrapolate from the ground through the desired fill, clipping unreachable channels.
+    func textSelectionTint(on ground: ThemeRGB) -> ThemeRGB {
+        ground.mixed(with: textSelectionFill, amount: 1 / (isDark ? 0.35 : 0.20))
+    }
+
     static let selectedLineOpacity = 0.24
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085

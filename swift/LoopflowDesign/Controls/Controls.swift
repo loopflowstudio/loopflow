@@ -216,6 +216,27 @@ public struct SegmentedSwitch<Option: Hashable>: View {
 extension SegmentedSwitch.Item: Equatable {}
 extension SegmentedSwitch.Item: Sendable where Option: Sendable {}
 
+public extension View {
+    /// Scope the tint to the input so nearby buttons keep their action color.
+    func textSelectionTint(on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.surface) -> some View {
+        #if os(iOS)
+        modifier(TextSelectionTint(ground: ground))
+        #else
+        self
+        #endif
+    }
+}
+
+private struct TextSelectionTint: ViewModifier {
+    let ground: KeyPath<PaletteDefinition, ThemeRGB>
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        let colors = palette.definition
+        content.tint(colors.textSelectionTint(on: colors[keyPath: ground]).color)
+    }
+}
+
 /// Single-line input styled with the design system's well and hairline border (never a stock bezel).
 public struct InputField: View {
     let placeholder: String
@@ -247,6 +268,7 @@ public struct InputField: View {
                     .accessibilityHidden(true)
             }
             TextField(placeholder, text: $text)
+                .textSelectionTint()
                 .textFieldStyle(.plain)
                 .font(Typography.text)
                 .foregroundStyle(palette.text)

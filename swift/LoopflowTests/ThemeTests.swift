@@ -133,6 +133,26 @@ struct ThemeTests {
                                                     indexed: darkTerminal.indexed, dark: true))
     }
 
+    @Test func mobileSelectionRecreatesReachableFillsAndClipsAtBlack() throws {
+        let terracotta = try #require(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let personal = try imported("""
+            background = #ffffff
+            foreground = #171615
+            loopflow-surface = #ffffff
+            loopflow-text-selection-fill = #dce7f2
+            """).theme
+        for theme in [ThemeDefinition.light, .dark, terracotta, personal] {
+            let colors = theme.palette.definition
+            for ground in [colors.surface, colors.stage] {
+                let tint = colors.textSelectionTint(on: ground)
+                #expect(ground.mixed(with: tint, amount: theme.isDark ? 0.35 : 0.20) == colors.textSelectionFill,
+                        "\(theme.name) on \(ground.css)")
+            }
+        }
+        let contrast = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast Light" }).palette.definition
+        #expect(contrast.textSelectionTint(on: contrast.surface) == ThemeRGB(0))
+    }
+
     private func checkCatalogueContrast(_ theme: ThemeDefinition) {
         let palette = theme.palette.definition
         #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")

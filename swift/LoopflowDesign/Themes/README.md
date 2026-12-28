@@ -77,9 +77,9 @@ over `loopflow-selection-fill` at `loopflow-selection-opacity`. The tint default
 to `loopflow-text` at 12% opacity in dark themes and 13% in light themes.
 Edit both under **Selection → Row selection tint** and **Row selection opacity**.
 
-For text selection in Desktop fields, editors, and selectable text, and in
-Loopflow Mobile inputs, set **Selection → Text selection fill** and
-**Selected text** or edit `~/.lf/themes/<name>`:
+Set **Selection → Text selection fill** for Desktop and Loopflow Mobile
+inputs. **Selected text** controls the glyph color on Desktop. You can
+also edit `~/.lf/themes/<name>` directly.
 
 ```text
 loopflow-text-selection-fill = #dce7f2
@@ -95,21 +95,24 @@ A selection takes the theme of the ground the text sits on:
   gray, and terminal cells use `selection-background` and
   `selection-foreground`.
 - **Loopflow Mobile** solves an opaque UIKit tint (`textSelectionTint`) from
-  `loopflow-text-selection-fill` over `loopflow-surface` at UIKit’s highlight
-  opacity (20% in light themes, 35% in dark themes), so `#dce7f2` on `#ffffff`
-  tints at `#5087be` and composites back to `#dce7f2`. Fills outside UIKit’s
+  `loopflow-text-selection-fill` over the input’s base color (usually
+  `loopflow-surface`, the stage for the Chat composer). UIKit draws highlights
+  at 20% opacity in light appearance and 35% in dark. For example, `#5087be`
+  at 20% over `#ffffff` gives the requested `#dce7f2`. Fills outside UIKit’s
   reachable highlight range clamp per channel to the nearest reachable color.
   Because UIKit draws highlights, carets, and drag handles from one tint and
   does not repaint selected glyphs, the caret and handles share the solved
   tint while selected text keeps its own color.
-- **Review pages** follow Loopflow Light and Loopflow Dark rather than the
-  Machine theme. `scripts/theme_catalogue.py` emits `--lf-text-selection-fill`
+- **Review pages** use Loopflow Light or Loopflow Dark according to the
+  document’s appearance. `scripts/theme_catalogue.py` emits `--lf-text-selection-fill`
   (a translucent `rgba` of `loopflow-text-selection-ink` solved over
   `loopflow-surface` so selections remain visible over code wells, diff rows,
   and note highlights) and `--lf-text-selection-ink` for `::selection` in
   browsers and Desktop. Repositories can override both properties in
   `.lf/theme.css`. On Mobile, `WKWebView` ignores CSS `::selection`, so Review
-  pages apply the Loopflow Light or Dark solved tint instead.
+  pages derive their tint from the built-in page background and selection fill.
+  WebKit uses 20% opacity in both appearances. Loopflow Dark uses extended
+  sRGB components above white to reach its selection fill at that opacity.
 
 Selected text needs 4.5:1 contrast on its fill (7:1 in the bundled Contrast
 themes). Derived fills target at least 1.25:1 against `loopflow-surface`.

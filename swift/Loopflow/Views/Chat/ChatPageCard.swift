@@ -26,6 +26,7 @@ struct ChatPageCard: View {
                         TextField(control.label, text: Binding(
                             get: { selected.first ?? "" },
                             set: { comments.select([$0], for: control, on: page) }))
+                        .textSelectionTint(on: \.stage)
                         .font(Typography.text)
                     } else {
                         Text(verbatim: control.label).font(Typography.meta).foregroundStyle(palette.textSecondary)

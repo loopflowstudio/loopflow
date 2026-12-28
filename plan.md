@@ -58,20 +58,7 @@ Migration-only pieces: none. No storage, wire DTO, or serialized format stores `
 
 ## Passes
 
-### Pass 1: Split `.defaultApp` into `.web` and `.mail`, delete both checks, and update tests
-
-1. Update `swift/Loopflow/Models/TerminalHyperlink.swift`:
-   - Replace `case defaultApp(URL)` with `case web(URL)` and `case mail(URL)`.
-   - Return `.web(url)` for `http`/`https` and `.mail(url)` for `mailto` in `urlLink(_:)`.
-   - Simplify `webURL` to `if case .web(let url) = self { return url }; return nil` and remove its stale comment.
-2. Update `swift/LoopflowMobile/SessionLinks.swift`:
-   - Replace `case .defaultApp(let url):` with `.web(let url)` and `.mail(let url)` calling a shared `confirmLeave(_:named:)` helper.
-   - Replace `destination(_:)` with `webDestination(_:)` (removing the `mailto` scheme check) and format `.mail` directly via `URLComponents(url: url, resolvingAgainstBaseURL: false)?.path ?? url.absoluteString`.
-3. Update `swift/LoopflowMac/Work/WorkWindow.swift`:
-   - Match `case (.web(let url), _), (.mail(let url), _):` in `openLink(_:files:)`.
-4. Update `.defaultApp(` expectations in `TerminalHyperlinkTests.swift`, `TerminalFeedbackTests.swift`, `SessionChatViewTests.swift`, and `WorkReviewTests.swift` to `.web(` / `.mail(`.
-   - Rename `mailOpensInTheDefaultAppButHasNoWebURL` in `TerminalHyperlinkTests.swift` (for example `mailLinksAreNotWebLinks`) and expect `.mail(url)`; the "default app" noun leaves test names with the case.
-5. Run the headless acceptance check (`scripts/test_desktop.sh --filter "TerminalHyperlinkTests|SessionLinksTests|SessionChatViewTests|WorkReviewTests"` and `uv run python scripts/check_swift_multiplatform_boundaries.py`), and verify `rg -n "\.defaultApp\(" swift/` is empty.
+Pass 1 complete in `4e5a0a77be`. Desktop and Mobile consume `.web` and `.mail` directly. All 102 focused tests and the Swift boundary check passed. `TerminalFeedbackTests` compiled, and no `.defaultApp(` references remain in Swift.
 
 ## Deferred findings
 

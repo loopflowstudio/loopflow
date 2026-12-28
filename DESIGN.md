@@ -224,9 +224,9 @@ each theme's ground, ink, and fills. The check excludes individual semantic
 marks with a one-device-pixel margin (ignoring zero-size anchors from dropped
 `MetaLine` facts), and an injected stripe verifies that excess color fails.
 
-When a shared control replaces app-local styling, update the affected target's
-count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
-`DesignRatchetTests` rejects increases and stale counts.
+After any `swift/` edit or refactor, run
+`scripts/test_desktop.sh --filter 'DesignDisciplineTests|DesignRatchetTests'`
+and commit any lowered count in `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json`.
 
 ## Motion, haptics & copy
 

@@ -61,8 +61,8 @@ public struct MissingCheckoutCallout: View {
         let paths = row?.foundAt ?? []
         InlineCallout(headline, detail: paths.isEmpty ? nil : row?.sentence,
                       machine: paths.isEmpty ? refusal.message : nil) {
-            if let report, !report.stateReach.isLive {
-                MetaText(report.stateReach.freshness(observedAt: report.state?.observedAt))
+            if let staleness = report?.staleness {
+                MetaText(staleness)
             }
             if let failure = refusals.entries[work]?.failure {
                 Text(verbatim: failure).font(Typography.mono).textSelection(.enabled)

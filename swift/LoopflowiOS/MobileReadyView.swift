@@ -32,11 +32,10 @@ struct MobileReadyView: View {
                 ForEach(reports.keys.sorted(), id: \.self) { machine in
                     if let report = reports[machine] {
                         let works = report.state?.works ?? []
-                        let freshness = report.stateReach.isLive
-                            ? nil : report.stateReach.freshness(observedAt: report.state?.observedAt)
-                        if !works.isEmpty || freshness != nil {
+                        let staleness = report.staleness
+                        if !works.isEmpty || staleness != nil {
                             Section {
-                                MobileListHeading(title: report.label, detail: freshness)
+                                MobileListHeading(title: report.label, detail: staleness)
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {

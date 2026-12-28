@@ -2,7 +2,7 @@
   "Loopflow": {
     "plainButtonStyle": 24,
     "literalFrameDimension": 8,
-    "middleDotJoin": 7,
+    "middleDotJoin": 6,
     "progressView": 3,
     "shapeConstructor": 50,
     "paletteReference": 134

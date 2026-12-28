@@ -462,13 +462,26 @@ struct WorkStoreTests {
         }
     }
 
-    @Test func unreachableFreshnessUsesLatestKnownContact() {
-        let observed = UnixSeconds(rawValue: 1_796_507_000)
-        let contact = UnixSeconds(rawValue: observed.rawValue + 60)
-        let unreachable = MachineReport.Reach.unreachable(lastSeenAt: contact, reason: "offline")
-        #expect(unreachable.freshness(observedAt: observed) == "\(MachineReport.asOf(contact)) · unreachable: offline")
-        #expect(MachineReport.Reach.unreachable(lastSeenAt: observed, reason: "offline")
-            .freshness(observedAt: contact) == "\(MachineReport.asOf(contact)) · unreachable: offline")
+    @Test func unreachableFreshnessUsesLatestKnownContact() throws {
+        let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
+        var report = MachineReport(label: "Mini", state: state)
+        #expect(report.freshness == MachineReport.asOf(state.observedAt))
+        let earlier = UnixSeconds(rawValue: state.observedAt.rawValue - 60)
+        let later = UnixSeconds(rawValue: state.observedAt.rawValue + 60)
+
+        report.stateReach = .unreachable(lastSeenAt: later, reason: "offline")
+        #expect(report.freshness == "\(MachineReport.asOf(later)) · unreachable: offline")
+        report.stateReach = .unreachable(lastSeenAt: earlier, reason: "offline")
+        #expect(report.freshness == "\(MachineReport.asOf(state.observedAt)) · unreachable: offline")
+    }
+
+    @Test func freshnessWithoutAHeldReport() {
+        var report = MachineReport(label: "Mini", state: nil)
+        #expect(report.freshness == "awaiting report")
+        #expect(report.staleness == "awaiting report")
+        report.stateReach = .unreachable(lastSeenAt: nil, reason: "offline")
+        #expect(report.freshness == "unreachable: offline")
+        #expect(report.staleness == "unreachable: offline")
     }
 
     @Test(.timeLimit(.minutes(1)))

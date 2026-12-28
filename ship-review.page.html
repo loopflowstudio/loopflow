@@ -1,0 +1,140 @@
+<h1>Ship review: Polish <code>lf page</code> focus-panel URL hashes and multi-map diagnostics</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2362">#2362</a> cleans up two rough edges in compiled review pages — pruning hidden nested panel keys from <code>location.hash</code> and pointing duplicate <code>data-panel</code> errors at colliding <code>&lt;lf-map&gt;</code> blocks — and verifies plain <code>#id</code> anchor preservation alongside the new pruning behavior. Reading order for the 7 changed files is in <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes</h2>
+
+<h3>1. URL hashes list only visible, non-default panels</h3>
+
+<p>Switching an outer focus panel hides any nested <code>data-panel</code> inside it. Previously, <code>select()</code> wrote every non-default entry in <code>active</code> into <code>location.hash</code>, leaving hidden nested keys in copied links and Desktop/Mobile saved visits. Now only visible, non-default panels appear in the fragment, and the fragment clears completely when all visible groups return to their defaults. Returning to the outer panel within the same session restores the nested selection and puts its key back in the hash.</p>
+
+<table>
+  <thead>
+    <tr><th>Click / navigation</th><th>Hash before</th><th>Hash after</th><th>On screen</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Open <code>detail:b</code>, then <code>tab:y</code> (inside <code>topic:1</code>)</td>
+      <td><code>#detail:b&amp;tab:y</code></td>
+      <td><code>#detail:b&amp;tab:y</code></td>
+      <td><code>view:a</code>, <code>topic:1</code>, <code>detail:b</code>, <code>tab:y</code></td>
+    </tr>
+    <tr>
+      <td>Switch to <code>detail:a</code> (default)</td>
+      <td><code>#tab:y</code></td>
+      <td><em>(empty)</em></td>
+      <td><code>view:a</code>, <code>topic:1</code>, <code>detail:a</code></td>
+    </tr>
+    <tr>
+      <td>Switch back to <code>detail:b</code></td>
+      <td><code>#detail:b&amp;tab:y</code></td>
+      <td><code>#detail:b&amp;tab:y</code></td>
+      <td><code>view:a</code>, <code>topic:1</code>, <code>detail:b</code>, <code>tab:y</code></td>
+    </tr>
+    <tr>
+      <td>Switch outer panel to <code>view:b topic:2</code></td>
+      <td><code>#view:b&amp;topic:2&amp;detail:b&amp;tab:y</code></td>
+      <td><code>#view:b&amp;topic:2</code></td>
+      <td><code>view:b</code>, <code>topic:2</code></td>
+    </tr>
+    <tr>
+      <td>Jump to plain anchor <code>#outside</code>, then click <code>topic:1</code></td>
+      <td><code>#view:b&amp;detail:b&amp;tab:y</code></td>
+      <td><code>#view:b&amp;detail:b&amp;tab:y</code></td>
+      <td><code>view:b</code>, <code>topic:1</code>, <code>detail:b</code>, <code>tab:y</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Try it interactively on the nested QA page, or run the DOM-stub fixture directly:</p>
+<pre><code>lf page show .lf/scratch/qa/nest.html
+node rust/loopflow/tests/fixtures/page_panels.mjs rust/loopflow-definitions/src/builtins/page/runtime.js</code></pre>
+
+<h3>2. Duplicate <code>data-panel</code> errors name colliding <code>&lt;lf-map&gt;</code> blocks</h3>
+
+<p>When a page places two <code>&lt;lf-map&gt;</code> blocks in the same group (omitted default <code>"node"</code> or a repeated explicit <code>group="..."</code>) and their <code>data-panel</code> declarations collide, <code>lf page build</code> appends the colliding map lines and tells the author to assign distinct <code>group="..."</code> attributes. Single-map duplicate errors and missing-panel errors stay verbatim.</p>
+
+<pre><code>$ lf page build .lf/scratch/qa/two.page.html
+Error: line 16: &lt;section&gt; duplicate data-panel="node:b" (first declared on line 15). The &lt;lf-map&gt; blocks on lines 2, 8 share group "node". Give independent maps distinct group="..." values and update their data-panel keys</code></pre>
+
+<h3>3. Plain <code>#id</code> anchors and docs</h3>
+
+<p>Preserving active panel state on plain <code>#id</code> <code>hashchange</code> already shipped in <code>caad76234</code> (PR #2332). This change keeps that implementation, extends <code>page_panels.mjs</code> to exercise it alongside hidden-panel pruning, and updates <code>docs/orchestration.md</code> and <code>docs/surfaces.md</code> to describe visible-only hashes and anchor jumps.</p>
+
+<h2>How it works</h2>
+
+<h3>Visibility filter in <code>runtime.js</code></h3>
+
+<lf-diff path="rust/loopflow-definitions/src/builtins/page/runtime.js">
+  <lf-note line="205">Reuses <code>panelKeysFor</code> (the enclosing-chain helper already used by anchor jumps) so no second DOM traversal is added. A panel is visible iff itself and every enclosing <code>data-panel</code> is active.</lf-note>
+  <lf-note line="220">Filters hidden nested keys out of the hash without mutating <code>active</code>, so switching back to the outer panel restores the nested tab and re-emits its key.</lf-note>
+</lf-diff>
+
+<h3>Shared-group map diagnostics in <code>map.rs</code> and <code>panels.rs</code></h3>
+
+<lf-diff path="rust/loopflow/src/lf/commands/page/map.rs">
+  <lf-note line="34">Passes <code>tag.site.line</code> from the parser loop directly into <code>Map::bind</code> after rendering, avoiding an extra field on <code>Map</code>.</lf-note>
+  <lf-note line="354">Consumes <code>self</code> so <code>self.group</code> moves into <code>Bindings</code> without cloning.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/page/panels.rs">
+  <lf-note line="11">Stores <code>(group, line)</code> pairs in source order; scanned only on the first duplicate <code>data-panel</code> error.</lf-note>
+  <lf-note line="69">Appends the shared-group hint only when at least two <code>&lt;lf-map&gt;</code> blocks share the colliding panel's group. Single-map duplicates, valid shared-group maps, and missing-panel errors are untouched.</lf-note>
+</lf-diff>
+
+<h3>Host invariants</h3>
+
+<table>
+  <thead>
+    <tr><th>Surface</th><th>Contract</th><th>Change needed</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Browser (loopback / <code>file://</code>)</td>
+      <td><code>history.replaceState</code> writes visible non-default keys or clears the fragment when none remain; existing <code>try/catch</code> keeps <code>about:blank</code> working.</td>
+      <td><code>runtime.js</code></td>
+    </tr>
+    <tr>
+      <td>Loopflow Desktop (<code>ReviewPageLinks.observe</code>)</td>
+      <td>Reads <code>page?.url</code> after <code>replaceState</code> into <code>WorkVisitLog.noteTarget</code>; empty fragment clears saved fragment to <code>nil</code>.</td>
+      <td>None</td>
+    </tr>
+    <tr>
+      <td>Loopflow Mobile (<code>MobileReviewPage.swift</code>)</td>
+      <td>Uses the same <code>ReviewPageLinks.observe</code> path to update sheet page fragments in place.</td>
+      <td>None</td>
+    </tr>
+    <tr>
+      <td><code>lf page build</code> (<code>map.rs</code> / <code>panels.rs</code>)</td>
+      <td>Preserves existing error prefixes; adds shared-group guidance only on colliding multi-map groups.</td>
+      <td><code>map.rs</code>, <code>panels.rs</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>In-memory restore vs. resetting hidden panels on switch:</strong> Keeping hidden nested keys in <code>active</code> while pruning them from <code>location.hash</code> means switching back to an outer panel restores the nested tab with zero reset logic. The trade-off is that a copied URL or page reload does not remember the hidden tab — the address reflects only what is currently visible.</li>
+  <li><strong>Hint on duplicates only, never banning shared <code>group</code>:</strong> Two <code>&lt;lf-map&gt;</code> arrangements sharing one detail pane remain valid as long as their <code>data-panel</code>s do not duplicate. Missing-panel errors stay verbatim because they already name the exact missing <code>data-panel="group:key"</code>.</li>
+  <li><strong>No <code>lens-group</code> reference:</strong> <code>&lt;lf-lens&gt;</code> and <code>lens-group</code> were removed in <code>d7dd0afed</code> (PR #2166), so diagnostics recommend <code>group="..."</code> only.</li>
+  <li><strong>Security &amp; contracts:</strong> No auth, credentials, outbound data, storage migrations, wire DTOs, or CLI flags change. Old bookmarks carrying hidden keys still load cleanly via <code>applyHash</code>. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="anchor-panel-hash" title="1. Preserve unrelated panel selections across #id anchor revisits" recommendation="File Task">
+  <p>After clicking an in-page <code>#id</code> link, <code>location.hash</code> holds only the anchor. Reopening the page in Desktop (<code>ReviewPageLinks.arrive</code>) lands on the heading with its enclosing panels open, but unrelated panel groups (such as <code>view:b</code>) revert to defaults. Carrying both panels and an anchor in one hash requires a new fragment grammar and changes saved visit fragments, so it belongs in its own Task if wanted.</p>
+  <button data-lf='{"kind":"work.create","title":"Preserve unrelated focus panels across #id anchor revisits"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="reset-hidden-nested" title="2. Keep remembered nested tabs in memory instead of resetting on hide" recommendation="Drop">
+  <p>Pruning hidden keys from the hash without clearing <code>active</code> leaves a deliberate split: switching back to an outer tab restores the nested selection in-session, while copying the URL or reloading starts at the outer panel's default. Keep the in-memory restore unless the reload difference surprises readers; file a Task only if strict hash-equals-memory parity is preferred.</p>
+</lf-component>
+
+<ul>
+  <li><strong>Banning shared <code>&lt;lf-map group&gt;</code> or adding a missing-panel hint (Drop):</strong> Zero multi-map pages exist across 19 local <code>*.page.html</code> files, <code>docs/orchestration.md</code> already instructs giving independent maps distinct <code>group</code> values, and shared detail panes stay valid.</li>
+  <li><strong>Single-key <code>data-show</code> targeting a hidden nested panel (Drop):</strong> Authors name the full chain (<code>data-show="topic:1 detail:b"</code>); a bare nested trigger changing neither visible UI nor hash is harmless.</li>
+  <li><strong>Old links carrying hidden keys like <code>#view:b&amp;topic:2&amp;detail:b</code> (Drop):</strong> <code>applyHash</code> loads them cleanly and leaves the address alone until the next panel click rewrites it.</li>
+  <li><strong>Renaming <code>page_runtime_preserves_active_panels_on_anchor_hashchange</code> (Drop):</strong> The integration test now exercises both anchor preservation and nested-key pruning; rename only if a failure message misleads.</li>
+</ul>

@@ -1153,112 +1153,126 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Review pages when a Machine goes away</h1>
 
-<p>Area: <strong>Companion → Review on Loopflow Desktop</strong>, for one laptop running Desktop and one always-on Machine (Mini) that compiles most pages. Task <code>291851</code>, reviewed as a plan: no code exists on this branch yet, so every excerpt below is the file as it stands and every change is marked proposed.</p>
+<p>Area: <strong>Companion → Review on Loopflow Desktop</strong>, for one laptop running Desktop and one always-on Machine (Mini) that compiles most pages. Task <code>291851</code>, reviewed as built at <code>b580786487</code> (five commits, 233 lines added across seven files, about 45 of them production Swift).</p>
 
-<p><strong>Verdict: the plan's concepts hold; build it.</strong> It adds no noun, reuses <code>PageAway</code> and <code>PageReader.display</code> as they shipped in #2369, and the new task key is the right single owner for "re-read when the Machine returns". Three edits went into <code>plan.md</code>, and four findings wait for ship-review. One of them (d1) is a real gap in the headline promise for a zoomed pane.</p>
+<p><strong>Verdict: advance.</strong> The code matches the plan's model and adds no noun beyond one private task key. Every row of the outcome table is covered by a test or an inspected capture. Four findings stay deferred for ship-review, plus one new small one (d5). None blocks the outcome, and nothing in this Task is irreversible: no wire shape, schema or stored state changed.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code</th><th>Fit</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Fit</th></tr></thead>
   <tbody>
-    <tr><td>This page's Machine is away</td><td><code>PageAway.machine(name)</code>, built by the proposed <code>WorkReviewView.pageAway(_:)</code> from <code>WorkStore.isLive</code> and <code>machines[id]?.label</code></td><td>Matches. Same enum and copy as Mobile; Desktop never builds <code>.link</code>.</td></tr>
-    <tr><td>Read this page again</td><td><code>PageReader</code>'s <code>.task(id:)</code>, today keyed on <code>attempt</code> alone; proposed key <code>Read(attempt, live)</code></td><td>Matches after pass 1. Callers keep bumping <code>attempt</code> on a reach change too, so two owners fire for one event (d4, harmless).</td></tr>
-    <tr><td>We are showing an old copy</td><td><code>html != nil</code>, <code>failure != nil</code>, <code>away == .machine</code></td><td>Matches, with a cost: the notice needs a read to fail first, so going away sends one read to a Machine already known to be away (d3).</td></tr>
-    <tr><td>A Machine could not answer for the list</td><td><code>ReviewContents.unavailableMachines</code></td><td><strong>Mismatch.</strong> For an away Machine nothing was asked and nothing failed; it is the same liveness fact as <code>PageAway</code>, shown a second time in failure red (d2).</td></tr>
-    <tr><td>The page I am reading</td><td><code>ViewAddress.Target</code>: <code>.page</code> / <code>.retainedPage</code> when clicked, <code>.review</code> plus <code>pages.first</code> when a zoomed pane auto-shows one</td><td><strong>Mismatch.</strong> Only a clicked page is held. The auto-shown one is recomputed from a list that just dropped the away Machine's rows (d1).</td></tr>
+    <tr><td>This page's Machine is away</td><td><code>WorkReviewView.pageAway(_:)</code> builds <code>PageAway.machine(label)</code> from <code>WorkStore.isLive</code>; passed at both <code>PageReader</code> call sites</td><td>Matches. Same enum and copy as Mobile; Desktop never builds <code>.link</code>.</td></tr>
+    <tr><td>Read this page again when its Machine returns</td><td><code>PageReader</code>'s <code>.task(id: Read(attempt:live:))</code></td><td>Matches. One owner inside the reader; a caller that never bumps <code>attempt</code> still recovers (tested with <code>.constant(0)</code>). <code>reload()</code> also bumps on a reach change (d4, harmless).</td></tr>
+    <tr><td>We are showing an old copy</td><td><code>html != nil</code>, <code>failure != nil</code>, <code>away == .machine</code></td><td>Matches, with the known cost that the notice waits on one read sent to an away Machine (d3).</td></tr>
+    <tr><td>A Machine could not answer for the list</td><td><code>ReviewContents.unavailableMachines</code>, rendered by the banner when <code>wide || !readingPage</code></td><td><strong>Mismatch, narrowed.</strong> For an away Machine it restates the liveness fact in failure red. Hidden under 720 pt while a page is open; still doubled in a zoomed pane (d2).</td></tr>
+    <tr><td>The page I am reading</td><td><code>review.selection(target, wide:)</code>, now resolved once above banner and columns</td><td>Matches for a clicked page. A zoomed pane's auto-shown page is still recomputed from a list that dropped the away Machine's rows (d1).</td></tr>
+    <tr><td>The Machine's name</td><td>Page line: <code>label ?? "Another Machine"</code>. Banner: <code>store.machineName</code>, <code>label ?? id</code></td><td>Small mismatch: two fallbacks for one name (d5). Only visible for a Machine with no report.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: "the page stays in place" depends on how you got to it</h2>
+<h2>Outcome table, checked</h2>
 
-<p>The list is rebuilt from whichever Machines answer, and only live Machines are asked:</p>
+<p><code>plan.md</code> has no <code>## Review targets</code> section, so the outcome table stands in for it.</p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewContents.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewContents.swift</span><span class="lf-codeblock-range">:51-67</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    public static func load(machines: some Sequence&lt;String&gt;, isLive: (String) -&gt; Bool, local: String?,</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                            checkpoints: [ReviewPageItem], parentName: (WorkId) -&gt; String?,</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                            read: @escaping @Sendable (String) async throws -&gt; WorkReview) async -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        let ids = machines.sorted()</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        let replies = await withTaskGroup(of: (String, WorkReview?).self) { group in</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            for id in ids where isLive(id) {</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>                group.addTask {</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>                    (id, try? await read(id))</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            var reports: [String: WorkReview] = [:]</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>            for await (id, answer) in group { reports[id] = answer }</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            return reports</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td></td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        var result = ReviewContents()</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        result.unavailableMachines = ids.filter { replies[$0] == nil }</td></tr>
+<table>
+  <thead><tr><th>State</th><th>Verdict</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Page held, Machine away</td><td>Met</td><td><code>reviewKeepsThePageWhenItsMachineGoesAway(retained:)</code>, both <code>.page</code> and <code>.retainedPage</code>: same <code>WKWebView</code> instance, <code>scrollY</code> 400 before and after, no <code>Page unavailable</code>.</td></tr>
+    <tr><td>Page never loaded, Machine away</td><td>Met</td><td><code>pageRecoversWithoutARetry(startsAway: true)</code>; unread captures at both widths.</td></tr>
+    <tr><td>Machine returns</td><td>Met</td><td>Both tests recover with no Retry and a fixed <code>attempt</code>.</td></tr>
+    <tr><td>Live Machine, read fails</td><td>Met</td><td>Unchanged <code>(.read, nil)</code> branch; read-failure captures at both widths.</td></tr>
+    <tr><td>Narrow pane with a page open hides the list banner</td><td>Met</td><td>Test mounts at 650 pt and asserts no <code>Review unavailable on …</code>; held-narrow capture below.</td></tr>
+  </tbody>
+</table>
+
+<p>Last recorded run: <code>WorkCompanionTests</code> 22 passed, <code>WorkReviewTests</code> passed, 57 Mobile <code>SessionChatTests</code> passed (pass 1). Not rerun in this review.</p>
+
+<h2>The change, in two excerpts</h2>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/PageReader.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/PageReader.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -31,6 +31,11 @@ public struct PageReader&lt;Content: View&gt;: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    @State private var failure: Failure?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>    @Binding var attempt: Int</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>    private struct Read: Equatable {</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>        let attempt: Int</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>        let live: Bool</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="39"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>    // An offline failure has no diagnostic to show while the first live read is pending.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="40"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>    enum Failure {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="41"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign"> </td><td>        case interrupted</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -97,7 +102,7 @@ public struct PageReader&lt;Content: View&gt;: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="102"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>        display(html, failure: failure)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="103"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>            // Losing the subscription leaves the last read on screen.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="104"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td>            .task { try? await watch?() }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .task(id: attempt) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>            .task(id: Read(attempt: attempt, live: away == nil)) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="106"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>                do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="107"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>                    let value = try await load()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="108"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>                    try Task.checkCancellation()</td></tr>
 </tbody></table></div></div>
 
-<p>When the Mini goes away the laptop still answers, so <code>hasAnswer</code> is true and <code>apply</code> replaces the list wholesale. The Mini's rows are gone. What happens to the open page then turns on this switch:</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewContents.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewContents.swift</span><span class="lf-codeblock-range">:12-26</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    public func selection(_ target: ViewAddress.Target, wide: Bool) -&gt; ViewAddress.Target? {</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        switch target {</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case .review:</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>            guard wide else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>            if let page = pages.first { return page.id }</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>            // Opening the list alone must never trigger a GitHub read.</td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>            guard let first = landed.first, first.row.summary != nil else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>            return first.target</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>        case .page(let machine, nil, let path, let fragment):</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>            let matches = pages.filter { $0.address.machine == machine &amp;&amp; $0.path == path }</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>            guard matches.count &lt;= 1 else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>            return .page(machineId: machine, workspace: matches.first?.address.workspace, path: path, fragment: fragment)</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        default: return target</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:24-44</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        GeometryReader { geometry in</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            let width = geometry.size.width</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            let wide = width &gt;= 720</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            let selected = review.hasAnswer ? review.selection(target, wide: wide) : nil</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            let readingPage = switch selected {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            case .page, .retainedPage: true</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            default: false</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>            VStack(alignment: .leading, spacing: 0) {</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>                if wide || !readingPage, !review.unavailableMachines.isEmpty {</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>                    let names = review.unavailableMachines.map(store.machineName).formatted()</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>                    InlineCallout(&quot;Review unavailable on \(names)&quot;, detail: &quot;Some pages and PR details may be missing.&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>                        Button(&quot;Retry&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>                            store.retryFleet()</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                            reload()</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>                    .padding(Spacing.sm)</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>                if !review.hasAnswer {</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                    if loading { StateView(&quot;Loading Review…&quot;) }</td></tr>
 </tbody></table></div></div>
+
+<p>Moving <code>GeometryReader</code> around the whole pane is what lets the banner and the columns share one <code>selected</code>. The alternative was computing selection twice with two widths that could disagree. The 18 captures matched byte for byte across that move.</p>
+
+<h2>Biggest remaining mismatch: one away Machine, two notices in a zoomed pane</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>With this plan as written</h4>
-    <p><strong>Unzoomed pane (under 720 pt, the default):</strong> you clicked the page, the address names it, it stays mounted under <code>Mini is away; showing what was last read</code>. Promise kept.</p>
-    <p><strong>Zoomed pane, page clicked:</strong> same, plus the page's row leaves the list beside it and a red <code>Review unavailable on Mini</code> sits above.</p>
-    <p><strong>Zoomed pane, newest page auto-shown:</strong> the address is still <code>.review</code>. <code>pages.first</code> is now a laptop page or nothing, so the Mini's page is swapped out for another page or <code>Choose a page or landed Work</code>. No away line, scroll position lost.</p>
+    <h4>At HEAD, 1,000 pt pane</h4>
+    <p><img width="2000" height="1440" data-lf-src="screenshots/compress/desktop-work-review-held-wide-loopflow-light.png"  ></p>
+    <p>Red <code>Review unavailable on Studio Mac</code> with its own Retry, then a calm <code>Studio Mac is away; showing what was last read</code> with a second Retry. Nothing failed: the list never asked an away Machine.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Recommended (d1, separate outcome)</h4>
-    <p><code>ReviewContents.apply</code> keeps the previous rows of every Machine in <code>unavailableMachines</code>. The list holds what was last read from an away Machine, the same rule <code>MachineReport.merge</code> already applies to Machine state and this Task applies to the page.</p>
-    <p>All three entries then behave alike: the row stays, the page stays, one calm line explains why. Clicking a held row you never opened lands on <code>Page unavailable</code> / <code>Mini is away. This page opens when it reconnects.</code>, which gives that planned state a way to be reached on Desktop.</p>
-    <pre>// proposed, in apply(_:appending:)
-let away = Set(window.unavailableMachines)
-let held = pages.filter { away.contains($0.address.machine) }
-self = window
-pages = (pages + held)   // then the existing sort</pre>
+    <h4>At HEAD, 520 pt pane (the default split)</h4>
+    <p><img width="1040" height="1440" data-lf-src="screenshots/compress/desktop-work-review-held-narrow-loopflow-light.png"  ></p>
+    <p>One line. d2 would bring the zoomed pane to the same tone: the banner takes <code>.stopped</code> when every Machine in <code>unavailableMachines</code> is away and stays red when a live Machine failed to answer.</p>
   
   </div>
 </div>
 
 
-<p>This is not folded into the Task because <code>ReviewContents</code> is shared: Mobile's list would start holding rows too, and the Task brief is the two Desktop call sites plus the task key. The plan's interactive demo now says to click the page first, so the demo shows what the Task delivers.</p>
-
-<h2>What changed in plan.md</h2>
-<ul>
-  <li><strong>Demo:</strong> clicks the peer's page before stopping the peer; names d1 as the limit.</li>
-  <li><strong>Banner:</strong> one private <code>unavailableBanner</code> rendered at two sites instead of a copied callout, and <code>readingPage</code> comes from the resolved <code>selected</code>. An ambiguous <code>.page</code> address resolves to <code>nil</code> and shows the list; gating on <code>target</code> would hide the banner over a visible list.</li>
-  <li><strong>Visual Intent:</strong> the claim "no red for an away Machine" was untrue for a zoomed pane. It now says so and asks for that pairing to be inspected in the wide PNGs.</li>
-  <li><strong>Noun inventory:</strong> banner row updated; <code>unavailableMachines</code> added as a survivor with its real meaning.</li>
-</ul>
+<p>The plan's Visual Intent already names this pairing as the exception left standing, so it is recorded direction and not a blocker. It is the first thing worth doing next, on both hosts at once.</p>
 
 <h2>Noun verdicts</h2>
 <table>
   <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
   <tbody>
     <tr><td><code>PageAway</code></td><td>survives</td><td>One enum, both hosts, no new case.</td></tr>
-    <tr><td><code>PageReader.Failure</code></td><td>survives</td><td><code>.interrupted</code> is what shows "Reading page…" instead of a stale error while the first live read runs after a return. Deleting it means deriving the notice from <code>away</code> alone (d3), which misstates a freshly read page.</td></tr>
-    <tr><td><code>PageReader.Read</code> (private key)</td><td>survives</td><td>Keying on <code>PageAway</code> itself would re-read on a label change or a <code>.link</code> → <code>.machine</code> flip; only live-or-not should restart the read.</td></tr>
-    <tr><td><code>WorkReviewView.pageAway(_:)</code></td><td>survives</td><td>Two call sites. <code>store.machineName</code> cannot replace it: its fallback is the raw Machine ID.</td></tr>
-    <tr><td><code>unavailableBanner</code></td><td>survives, one definition</td><td>Belongs to the list and landed detail, so it follows them.</td></tr>
+    <tr><td><code>PageReader.Failure</code></td><td>survives</td><td><code>.interrupted</code> is what shows <code>Reading page…</code> and not a stale error while the first live read runs after a return.</td></tr>
+    <tr><td><code>PageReader.Read</code></td><td>survives</td><td>Private, two fields. Keying on <code>PageAway</code> itself would restart the read on a label change.</td></tr>
+    <tr><td><code>WorkReviewView.pageAway(_:)</code></td><td>survives</td><td>Two call sites, four lines.</td></tr>
+    <tr><td>Planned <code>unavailableBanner</code> helper</td><td>deleted</td><td>Compress put the banner at one site inside the shared <code>GeometryReader</code>, so no helper was needed.</td></tr>
     <tr><td><code>ReviewContents.unavailableMachines</code></td><td>survives</td><td>Still the only record of a live Machine that failed to answer.</td></tr>
   </tbody>
 </table>
@@ -1271,7 +1285,7 @@ pages = (pages + held)   // then the existing sort</pre>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> About 15 lines in <code>ReviewContents.apply</code> plus tests on both hosts. Reversible. Changes Mobile's list: an away Machine's rows stay listed. Passed over: Desktop writing the auto-shown page into the address, which changes Back history.</p>
+  <p><em>Separate outcome,</em> about 15 lines in <code>ReviewContents.apply</code> plus tests on both hosts. Keep the previous rows of Machines in <code>unavailableMachines</code>. Changes Mobile's list too. The wide capture shows the neighbouring symptom: the held page's own row is not in the list beside it.</p>
 </div>
   <div data-choice="d1" data-label="A zoomed pane&#39;s auto-shown page still vanishes when its Machine goes away">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1283,13 +1297,13 @@ pages = (pages + held)   // then the existing sort</pre>
 
 <div class="lf-decision" data-decision-id="d2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One away Machine, two notices in a zoomed pane: red banner over a calm page line</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Red list banner over a calm page line for the same away Machine</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work if wanted, about 4 lines.</em> The banner takes <code>tone: .stopped</code> when every Machine in <code>unavailableMachines</code> is not live, and stays failure red when a live Machine failed to answer. Mobile's banner would take the same rule. Left out of the passes because it is more behavior than the brief; the wide held-away PNGs will show whether the pairing reads badly enough to do it now.</p>
+  <p><em>Separate outcome,</em> about 4 lines per host plus a capture refresh. Left out here because it changes Mobile's banner and the brief is Desktop's two call sites.</p>
 </div>
-  <div data-choice="d2" data-label="One away Machine, two notices in a zoomed pane: red banner over a calm page line">
+  <div data-choice="d2" data-label="Red list banner over a calm page line for the same away Machine">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1300,10 +1314,10 @@ pages = (pages + held)   // then the existing sort</pre>
 <div class="lf-decision" data-decision-id="d3">
   <div class="lf-decision-head">
     <span class="lf-decision-title">The away notice waits on a read sent to a Machine already known to be away</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-rec">Recommended: Check in demo</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note.</em> If that read hangs on a transport timeout instead of failing fast, the pane shows the held page with no line until it returns. Not verified here: the Desktop read goes through the local server and its routing to an unreachable peer was not traced. QA should time it (<code>questions.md</code> item 5). The alternative model is in <code>plan.md</code> d3 with what it would cost.</p>
+  <p><em>Note, unverified.</em> The fixture throws at once; a real peer's failure time was not measured. If it hangs on a transport timeout, the held page shows no line until the read returns. Needs two Machines and a Dev build: stop <code>lf server</code> on the peer and time the line.</p>
 </div>
   <div data-choice="d3" data-label="The away notice waits on a read sent to a Machine already known to be away">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1319,7 +1333,7 @@ pages = (pages + held)   // then the existing sort</pre>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note.</em> The second start cancels the first. <code>reload()</code> also serves <code>checkpoints.listed</code>, <code>localMachineId</code> and banner <strong>Retry</strong>, so splitting it buys nothing today.</p>
+  <p><em>Note.</em> The second start cancels the first.</p>
 </div>
   <div data-choice="d4" data-label="PageReader and reload() both re-read on a liveness change">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1329,10 +1343,26 @@ pages = (pages + held)   // then the existing sort</pre>
 </div>
 
 
+<div class="lf-decision" data-decision-id="d5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Banner and page line name an unreported Machine differently</span>
+    <span class="lf-decision-rec">Recommended: Fold into d2</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><em>Note, new.</em> The banner falls back to the raw Machine ID, the page line to <code>Another Machine</code>. Under 720 pt only one shows at a time. Making <code>store.machineName</code> the one owner touches every caller of it, so it rides with d2.</p>
+</div>
+  <div data-choice="d5" data-label="Banner and page line name an unreported Machine differently">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <h2>Open questions</h2>
-<p>None that cannot be undone. No wire shape, schema or stored state changes in this Task.</p>
+<p>None that cannot be undone.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/291851-adopt-pageaway-in","work":{"kind":"task","issue":"291851"},"steer":{"kind":"work","work_id":"29185193-e33e-85ce-9835-bbbe6c667700"},"operations":[],"images":[],"base":"606855d1550d6b01f898921f39bfcd249a7c6d6a","head":"606855d155","path":".lf/scratch/concept-review.html","build_id":"f5f919630831f820","controls":[{"kind":"choice","id":"d1","label":"A zoomed pane's auto-shown page still vanishes when its Machine goes away","reference":"`.lf/scratch/concept-review.html` § A zoomed pane's auto-shown page still vanishes when its Machine goes away: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"One away Machine, two notices in a zoomed pane: red banner over a calm page line","reference":"`.lf/scratch/concept-review.html` § One away Machine, two notices in a zoomed pane: red banner over a calm page line: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"The away notice waits on a read sent to a Machine already known to be away","reference":"`.lf/scratch/concept-review.html` § The away notice waits on a read sent to a Machine already known to be away: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"PageReader and reload() both re-read on a liveness change","reference":"`.lf/scratch/concept-review.html` § PageReader and reload() both re-read on a liveness change: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/291851-adopt-pageaway-in","work":{"kind":"task","issue":"291851"},"steer":{"kind":"work","work_id":"29185193-e33e-85ce-9835-bbbe6c667700"},"operations":[],"images":[{"src":"screenshots/compress/desktop-work-review-held-narrow-loopflow-light.png","path":".lf/scratch/screenshots/compress/desktop-work-review-held-narrow-loopflow-light.png","sha256":"b7524e9e1acc4764e4fa7128d249f38bad913341c5eea2cfb1cb2cb7bfd1c292","width":1040,"height":1440,"mime":"image/png"},{"src":"screenshots/compress/desktop-work-review-held-wide-loopflow-light.png","path":".lf/scratch/screenshots/compress/desktop-work-review-held-wide-loopflow-light.png","sha256":"c8c84d02377b01e51256d469ab42b45d4668b2a404417fcb259536c59d08875f","width":2000,"height":1440,"mime":"image/png"}],"base":"606855d1550d6b01f898921f39bfcd249a7c6d6a","head":"b580786487","path":".lf/scratch/concept-review.html","build_id":"d15f1968b9b5afce","controls":[{"kind":"choice","id":"d1","label":"A zoomed pane's auto-shown page still vanishes when its Machine goes away","reference":"`.lf/scratch/concept-review.html` § A zoomed pane's auto-shown page still vanishes when its Machine goes away: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d2","label":"Red list banner over a calm page line for the same away Machine","reference":"`.lf/scratch/concept-review.html` § Red list banner over a calm page line for the same away Machine: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d3","label":"The away notice waits on a read sent to a Machine already known to be away","reference":"`.lf/scratch/concept-review.html` § The away notice waits on a read sent to a Machine already known to be away: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d4","label":"PageReader and reload() both re-read on a liveness change","reference":"`.lf/scratch/concept-review.html` § PageReader and reload() both re-read on a liveness change: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"d5","label":"Banner and page line name an unreported Machine differently","reference":"`.lf/scratch/concept-review.html` § Banner and page line name an unreported Machine differently: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":52,"min_revision":52}}</script>
 <script>
 (function () {
   "use strict";

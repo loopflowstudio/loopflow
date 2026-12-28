@@ -1,0 +1,25 @@
+
+<h1>QA: PageAway in Desktop Review (Task 291851)</h1>
+<h2>Ran</h2>
+<ul>
+<li><code>scripts/test_desktop.sh --filter WorkCompanionTests</code>: 22 tests passed (self-recovery PageReader test and WorkReviewView disconnect/reconnect tests included).</li>
+<li>Inspected rendered PNGs from <code>screenshots/compress/</code> (identical to <code>review/</code>): held and unread states, narrow and wide, Dark / Light / Terracotta.</li>
+</ul>
+<h2>What works</h2>
+<ul>
+<li>Narrow held: one stopped-tone line <em>Studio Mac is away; showing what was last read</em> + Retry above the mounted page; no stacked red banner.</li>
+<li>Narrow unread: <em>Page unavailable / Studio Mac is away. This page opens when it reconnects.</em> + Retry.</li>
+<li>Wide held: stopped-tone page line beside the list.</li>
+</ul>
+<p><img src="screenshots/compress/desktop-work-review-held-narrow-loopflow-light.png" width="320"> <img src="screenshots/compress/desktop-work-review-unread-narrow-loopflow-dark.png" width="320"> <img src="screenshots/compress/desktop-work-review-held-wide-terracotta.png" width="640"></p>
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<ul>
+<li>Live two-Machine demo (stop <code>lf server</code> on a real peer, confirm a fast fail rather than a transport-timeout hang, d3). Needs a second Machine and a Dev app launch; not done headless.</li>
+</ul>
+<h2>Still rough (worst first)</h2>
+<ol>
+<li>d2: at ≥720 pt, a failure-red <em>Review unavailable on Studio Mac</em> sits above the calm stopped-tone page line for the same fact (visible in the wide capture).</li>
+<li>d1: a zoomed pane that auto-shows the newest page still drops it when its Machine goes away.</li>
+</ol>
+

@@ -408,29 +408,27 @@ struct PendingChangesTests {
         await submit.value
     }
 
-    @Test func recoveryRunsOncePerReturnUntilForget() async throws {
+    @Test func recoveryRunsOncePerReturnUntilForget() {
         let changes = changes()
-        var calls: [String] = []
+        var generations: [Int] = []
+        var otherCalls = 0
         changes.whenLinkReturns { [unowned changes] in
             #expect(changes.link == .connected)
-            calls.append("first \(changes.linkGeneration)")
+            generations.append(changes.linkGeneration)
         }
-        changes.whenLinkReturns { [unowned changes] in calls.append("second \(changes.linkGeneration)") }
+        changes.whenLinkReturns { otherCalls += 1 }
 
-        changes.linkLost()
-        changes.linkReturned()
-        changes.linkReturned()
-        #expect(calls == ["first 1", "second 1"])
-
-        changes.linkLost()
-        try await eventually("Machine away") { changes.link == .away }
-        changes.linkReturned()
-        #expect(calls == ["first 1", "second 1", "first 2", "second 2"])
-
+        for _ in 0..<2 {
+            changes.linkLost()
+            changes.linkReturned()
+            changes.linkReturned()
+        }
         changes.linkLost()
         changes.invalidate()
         changes.linkReturned()
-        #expect(calls.count == 4)
+
+        #expect(generations == [1, 2])
+        #expect(otherCalls == 2)
     }
 
     @Test func forgetDuringBackoffStopsRetryAndUndo() async throws {

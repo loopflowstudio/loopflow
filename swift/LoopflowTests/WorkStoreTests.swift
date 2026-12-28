@@ -573,7 +573,7 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(laptop) && store.isLive(peer) && store.publishedWorkTree }
-            #expect(store.projection.work(work)?.owner == nil)
+            #expect(try #require(store.projection.work(work)).owner?.machineId == nil)
             #expect(store.canSetAttended(work))
             try #require(await store.setAttended(true, for: work, notices: window.notices)?.value == true)
             await fixture.disconnect(peer)

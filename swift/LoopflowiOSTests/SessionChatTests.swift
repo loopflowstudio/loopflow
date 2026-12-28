@@ -1434,6 +1434,41 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(answers, 1)
     }
 
+    func testOfflineWaitingListDetailAndChatAcrossThemes() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(3))))
+        await fixture.server.showQuestion(on: 3)
+        let watch = Task { await feed.ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
+        let target = try XCTUnwrap(feed.ready.readyTarget(for: row.id))
+        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
+        let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
+            work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first { $0.workId == row.id }))
+        fixture.root.deck.select(MobileTask(row))
+        fixture.root.deck.rest(on: .chat)
+        let chat = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        try chat.inspect().find(button: "Publish for review").tap()
+        try await Self.until { feed.ready.receipts.first?.canSubmit == true }
+        feed.pendingChanges.linkLost()
+        XCTAssertNil(feed.ready.readyTarget(for: row.id))
+        XCTAssertTrue(try chat.inspect().find(button: "Check status").isDisabled())
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let list = NavigationStack { waiting }
+                .environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme)
+            try await capture(list, name: "offline-waiting-list-\(theme.name)")
+            let detail = NavigationStack { waiting.detail(entry) }
+                .environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme)
+            try await capture(detail, name: "offline-waiting-detail-\(theme.name)")
+            try await capture(fixture.root.scene(theme), name: "offline-chat-\(theme.name)")
+        }
+    }
+
     func testWaitingRestoresTheAnswerAfterItsLastRowLeaves() async throws {
         let fixture = try await Fixture(waiting: true)
         defer { fixture.forget() }

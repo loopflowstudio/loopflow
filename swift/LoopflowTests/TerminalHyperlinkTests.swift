@@ -132,29 +132,60 @@ struct TerminalHyperlinkTests {
         #expect(checkoutRelativePath("/work/task/doc set/guide", in: "/work/task/") == "doc set/guide")
         #expect(checkoutRelativePath("/work/task/./src/file", in: "/work/task") == "src/file")
         #expect(checkoutRelativePath("src/./file", in: "/work/task") == "src/file")
+        #expect(checkoutRelativePath("src/../file", in: "/work/task") == "file")
+        #expect(checkoutRelativePath("src/..", in: "/work/task") == nil)
         #expect(checkoutRelativePath("/work/task/file", in: "") == nil)
         for path in ["/work/task-old/file", "/work/task/../file", "./", "src/fi\0le", "../file", "~/file"] {
             #expect(checkoutRelativePath(path, in: "/work/task") == nil)
         }
     }
 
-    @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
-        func reference(_ directory: String?) -> CheckoutFileReference? {
-            let link = TerminalHyperlink(target: "./Loopflow/Foo.swift:42", directory: directory)
-            guard case .file(let file) = link else { return nil }
-            return file.reference(in: "/work/task/")
+    private func reference(_ target: String, from directory: String? = "/work/task/swift") -> CheckoutFileReference? {
+        guard case .file(let file) = TerminalHyperlink(target: target, directory: directory) else {
+            Issue.record("Expected a terminal file link for \(target)")
+            return nil
         }
+        return file.reference(in: "/work/task/")
+    }
+
+    @Test func terminalPathsTryOnlyDirectoriesInsideTheCheckout() {
         let path = "Loopflow/Foo.swift"
-        #expect(reference("/work/task/swift/./") == .init(path: "swift/" + path, fallback: path, line: 42))
+        let target = "./" + path + ":42"
+        #expect(reference(target, from: "/work/task/swift/./") ==
+            .init(path: "swift/" + path, fallback: path, line: 42))
         for directory in [nil, "", "swift", "/work/task", "/work/task/", "/work/task-old/swift",
                           "/work/task/../other", "/work/task/bad\0name", "/work/task/\u{202e}swift"] {
-            #expect(reference(directory) == .init(path: path, line: 42))
+            #expect(reference(target, from: directory) == .init(path: path, line: 42))
         }
-        for target in ["/work/task/file:9", "file:///outside", "https://example.com", "../file"] {
+        for target in ["/work/task/file:9", "file:///outside", "https://example.com"] {
             #expect(TerminalHyperlink(target: target, directory: "/work/task/swift") == TerminalHyperlink(target: target))
         }
-        let outside = TerminalHyperlink.File(path: "/outside", host: nil, line: nil)
-        #expect(outside.reference(in: "/work/task") == nil)
+        #expect(reference("/outside") == nil)
+    }
+
+    @Test func terminalParentSegmentsStayInsideTheCheckout() {
+        #expect(reference("../AGENTS.md:12") == .init(path: "AGENTS.md", line: 12))
+        #expect(reference("Loopflow/../Package.swift:4") ==
+            .init(path: "swift/Package.swift", fallback: "Package.swift", line: 4))
+        #expect(reference("swift/../AGENTS.md", from: "/work/task") == .init(path: "AGENTS.md"))
+        #expect(reference("..", from: "/work/task/swift/Loopflow") == .init(path: "swift"))
+        for target in ["..", "../../outside.txt", "../../task/AGENTS.md"] {
+            #expect(reference(target) == nil)
+        }
+        for directory in ["/work/task-old/swift", "/work/task/../other"] {
+            #expect(reference("../file", from: directory) == nil)
+        }
+    }
+
+    @Test func parentSegmentsRequireARelativeTerminalPathAndReportedDirectory() throws {
+        for directory in [nil, "", "swift", "/work/task/bad\0name"] {
+            #expect(TerminalHyperlink(target: "../file", directory: directory).refusal != nil)
+        }
+        for target in ["/work/task/swift/../file", "file:///work/task/swift/../file"] {
+            #expect(TerminalHyperlink(target: target, directory: "/work/task/swift").refusal != nil)
+        }
+        let url = try #require(URL(string: "../file"))
+        #expect(TerminalHyperlink(url: url).refusal != nil)
     }
 
     @Test func onlyMissingFilesFallBackToTheCheckoutRoot() async {

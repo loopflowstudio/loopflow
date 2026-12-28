@@ -8,10 +8,10 @@ public enum TerminalHyperlink: Equatable, Sendable {
         var directory: String?
 
         public func reference(in checkout: String) -> CheckoutFileReference? {
-            guard let direct = checkoutRelativePath(path, in: checkout) else { return nil }
-            guard let directory, let subdir = checkoutRelativePath(directory, in: checkout),
-                  let nested = checkoutRelativePath(subdir + "/" + direct, in: checkout) else {
-                return CheckoutFileReference(path: direct, line: line)
+            let direct = checkoutRelativePath(path, in: checkout)
+            guard let directory, let nested = checkoutRelativePath(directory + "/" + path, in: checkout),
+                  nested != direct else {
+                return direct.map { CheckoutFileReference(path: $0, line: line) }
             }
             return CheckoutFileReference(path: nested, fallback: direct, line: line)
         }
@@ -95,16 +95,12 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid link.")
             return
         }
-        self = Self.rawFileLink(target) ?? Self.urlLink(target)
-        if case .file(var file) = self, !file.path.hasPrefix("/"),
-           let directory, directory.hasPrefix("/"), !Self.hasUnsafeCharacters(directory) {
-            file.directory = directory
-            self = .file(file)
-        }
+        let base = directory.flatMap { $0.hasPrefix("/") && !Self.hasUnsafeCharacters($0) ? $0 : nil }
+        self = Self.rawFileLink(target, directory: base) ?? Self.urlLink(target)
     }
 
     // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
-    private static func rawFileLink(_ target: String) -> Self? {
+    private static func rawFileLink(_ target: String, directory: String? = nil) -> Self? {
         let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         var path = parts[0]
         var position: [Substring] = []
@@ -119,7 +115,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
             && (path.contains("/") || path.contains("."))
         guard absolute || relative else { return nil }
         return fileLink(path: String(path), host: nil, fragment: parts.dropFirst().first.map(String.init),
-                        position: position)
+                        position: position, directory: relative ? directory : nil)
     }
 
     private static func urlLink(_ target: String) -> Self {
@@ -180,7 +176,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
     }
 
-    private static func fileLink(path: String, host: String?, fragment: String?, position: [Substring] = []) -> Self {
+    private static func fileLink(path: String, host: String?, fragment: String?,
+                                 position: [Substring] = [], directory: String? = nil) -> Self {
         let line: Int?
         if let fragment {
             guard position.isEmpty else { return .refused("Use either :line or #L in a file link.") }
@@ -195,18 +192,18 @@ public enum TerminalHyperlink: Equatable, Sendable {
             }
             line = numbers.first
         }
-        return fileLink(path: path, host: host, line: line)
+        return fileLink(path: path, host: host, line: line, directory: directory)
     }
 
-    private static func fileLink(path: String, host: String?, line: Int?) -> Self {
+    private static func fileLink(path: String, host: String?, line: Int?, directory: String? = nil) -> Self {
         let components = path.split(separator: "/")
         guard path.hasPrefix("/") || components.contains(where: { $0 != "." }) else {
             return .refused("Invalid file link.")
         }
-        guard !components.contains("..") else {
+        guard directory != nil || !components.contains("..") else {
             return .refused("File links need a path without parent-directory segments.")
         }
-        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line))
+        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line, directory: directory))
     }
 
     private static func parseNumber(_ text: Substring) -> Int? {
@@ -260,7 +257,13 @@ public func checkoutRelativePath(_ path: String, in checkout: String) -> String?
         guard path != "~", !path.hasPrefix("~/") else { return nil }
         relative = path[...]
     }
-    let components = relative.split(separator: "/").filter { $0 != "." }
-    guard !components.isEmpty, !components.contains("..") else { return nil }
-    return components.joined(separator: "/")
+    var components: [Substring] = []
+    for component in relative.split(separator: "/") where component != "." {
+        if component == ".." {
+            guard components.popLast() != nil else { return nil }
+        } else {
+            components.append(component)
+        }
+    }
+    return components.isEmpty ? nil : components.joined(separator: "/")
 }

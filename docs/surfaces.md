@@ -558,7 +558,9 @@ workflow alongside it.
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
       newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename. An amber dot marks an unanswered checkpoint.
+      pages show the filename. An amber dot marks a page whose live Run is
+      **Waiting** on an unanswered checkpoint addressed to you; checkpoints
+      addressed to a Session or on a non-waiting Run stay listed without a dot.
       Pages open offline. Comments, choices and confirmed actions go to the
       page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
       On a descendant page, click **Open** in the footer to switch to the
@@ -1510,10 +1512,11 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Review pages and landed Work.** **Companion → Review** lists
   [pages and merged PRs](work.md#review-pages-and-landed-work) for the open
   Work and its descendants across Machines. Each row shows the page title
-  or filename and a count of queued notes, marks and answers. Tap a live
-  page to annotate it. The footer counts notes on that page. Tap **Chat**
-  to close any raw terminal and jump to the composer. On a descendant page,
-  tap **Open** to go to the owning Work’s **Chat**.
+  or filename, an amber dot when its live Run is **Waiting** on an
+  unanswered checkpoint addressed to you, and a count of queued notes, marks
+  and answers. Tap a live page to annotate it. The footer counts notes on
+  that page. Tap **Chat** to close any raw terminal and jump to the composer.
+  On a descendant page, tap **Open** to go to the owning Work’s **Chat**.
   Under **Open merged**, tap **Complete** to move a row into **Landed**.
   If children are open, choose **Move Children Up** or **Abandon Children**.
   Reopening the Work returns it to **Open merged** without reloading Review.

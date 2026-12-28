@@ -846,6 +846,12 @@ struct WorkDesktopTests {
     }
 }
 
+extension WorkStore {
+    func fixtureWindow(for id: WorkWindowID? = nil, query: RegistryQuery) -> WorkWindow {
+        window(for: id, deck: WorkSessionDeckStore(query: query, transcripts: transcripts))
+    }
+}
+
 @MainActor
 func withLiveFixture(
     query: RegistryQuery = RegistryQueryLocal.shared,
@@ -866,7 +872,7 @@ func withLiveFixture(
 }
 
 @MainActor
-private func withFixture(
+func withFixture(
     _ fixture: WorkFixtureTransport? = nil,
     query: RegistryQuery = RegistryQueryLocal.shared,
     _ test: @MainActor (WorkWindow, WorkFixtureTransport) async throws -> Void
@@ -876,7 +882,7 @@ private func withFixture(
     defer { try? FileManager.default.removeItem(at: directory) }
     try seedWorkCache(await fixture.snapshot(), in: directory)
     let store = WorkStore(transport: fixture, directory: directory)
-    let workWindow = store.window(deck: WorkSessionDeckStore(query: query, transcripts: store.transcripts))
+    let workWindow = store.fixtureWindow(query: query)
     #expect(await fixture.callCount == 0)
     try await test(workWindow, fixture)
 }

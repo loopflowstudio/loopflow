@@ -53,8 +53,8 @@ public final class SessionTranscriptStream {
         }
     }
 
-    init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
-         review: ReviewComments?, invalidated: Bool = false) {
+    fileprivate init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
+                     review: ReviewComments?, invalidated: Bool) {
         model = SessionChatModel(review: review)
         self.sessionID = sessionID
         self.route = route
@@ -359,19 +359,22 @@ public final class SessionChats {
         self.cache = cache
     }
 
+    private func makeStream(_ sessionID: String, route: SessionTranscriptStream.Route) -> SessionTranscriptStream {
+        SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
+                                review: route.task.map { reviewQueues[WorkId($0)] }, invalidated: invalidated)
+    }
+
     public func stream(for sessionID: String, task: String) -> SessionTranscriptStream {
         let route = SessionTranscriptStream.Route.work(task)
         if let stream = streams[sessionID], stream.route == route { return stream }
         streams[sessionID]?.invalidate()
-        let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
-                                             review: reviewQueues[WorkId(task)], invalidated: invalidated)
+        let stream = makeStream(sessionID, route: route)
         streams[sessionID] = stream
         return stream
     }
 
     public func preview(for sessionID: String, on machine: String) -> SessionTranscriptStream {
-        let preview = SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client,
-                                              cache: cache, review: nil, invalidated: invalidated)
+        let preview = makeStream(sessionID, route: .machine(machine))
         previews.add(preview)
         return preview
     }

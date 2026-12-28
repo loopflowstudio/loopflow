@@ -56,15 +56,14 @@ final class DesktopLatencyMeasurement {
         return window
     }
 
-    private func deck(in directory: URL) -> WorkSessionDeckStore {
-        let query = RegistryQuery(subscribeRead: { _ in
+    private var query: RegistryQuery {
+        RegistryQuery(subscribeRead: { _ in
             let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
             return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
         }) { _, _ in
             Issue.record("Unexpected Desktop subprocess")
             throw CancellationError()
         }
-        return WorkSessionDeckStore(query: query, transcripts: SessionTranscriptRegistry(directory: directory))
     }
 
     private func measure(_ trial: Trial, in directory: URL) async throws {
@@ -82,7 +81,8 @@ final class DesktopLatencyMeasurement {
         let seeded = try #require(cacheModified(at: cacheURL))
         let start = ProcessInfo.processInfo.systemUptime
         let snapshot = DesktopSnapshotCache.load(from: directory)
-        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot).window(deck: deck(in: directory))
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot)
+            .fixtureWindow(query: query)
         let window = makeWindow()
         defer { window.contentView = nil; window.close() }
         _ = window.measureFrame {
@@ -326,7 +326,8 @@ final class DesktopLatencyMeasurement {
         // The fixture supplies an interactive Session and an owned shell running
         // cat. No viewer attaches to a Session from the source Machine.
         let fixture = try WorkFixtureTransport()
-        let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot()).window(deck: deck(in: directory))
+        let workWindow = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot())
+            .fixtureWindow(query: query)
         let observation = Task { await workWindow.store.observe() }
         defer { observation.cancel() }
         try await wait(for: "live fixture Session") {

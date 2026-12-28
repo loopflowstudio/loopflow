@@ -20,7 +20,6 @@ struct TaskWorkspaceView: View {
     @Binding var selectedSession: String?
     let openDeepLink: (URL) -> Void
     @State private var reviewTarget: ViewAddress.Target = .review
-    private var reviewComments: ReviewComments { feed.reviewQueues[work] }
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -600,7 +599,7 @@ struct TaskWorkspaceView: View {
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path, let fragment):
             let openLink = links.reviewHandler { sheet.push(.reviewPage(path: $0, fragment: $1)) }
-            TaskFileView(client: client, task: task, path: path, review: (reviewComments, fragment, openLink, {
+            TaskFileView(client: client, task: task, path: path, review: (feed.reviewQueues[work], fragment, openLink, {
                 sheet.replace(page, with: .reviewPage(path: path, fragment: $0))
             }))
         case .diff(let path, let line):

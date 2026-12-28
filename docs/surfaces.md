@@ -528,14 +528,13 @@ workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, write a note, and choose **Pin note**.
-    Draft, pinned, and sent notes share one queue per Work across every Desktop
-    window—pin a line in one window and another window open on the same Work
-    shows the same tint, review counts, and composer annex, and sending from
-    either clears the queue and tints both after confirmation. The tint stays
-    after a terminal paste, a confirmed **Chat** or **Steer** message, or
-    closing a window. Failed or unconfirmed messages leave no tint. **Dismiss**
-    on a Chat receipt or **Take it back** on a Steer clears that message’s tint
-    across windows. Relaunching Desktop clears all notes and tints.
+    Every Desktop window on this Work shares the line selection, note draft,
+    pinned notes, and tints. Pin a note in one window and it appears above
+    the Chat composer in the others. Sending from any window clears the queue.
+    Lines stay tinted after a terminal paste or a confirmed **Chat** or **Steer**
+    message. Failed or unconfirmed messages leave no tint. **Dismiss** on a
+    Chat receipt or **Take it back** on a Steer clears that message’s tint
+    everywhere. Closing a window keeps the notes and tints until Desktop quits.
 
     After **Refresh changes**, pinned and sent tints follow lines that moved
     and clear if the lines were rewritten or their new location is ambiguous.
@@ -835,7 +834,7 @@ Checkpoint · ship-review                         Steer instead
   Select a line, then Shift-click a second line on Mac or touch and hold
   it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
-  **Diff** and review pages. Every Chat for this Work across open windows
+  **Diff** and review pages. Every Chat for this Work
   shows **Sent HH:MM** under the lines once the Machine saves a **Chat** or
   **Steer** message, or **Inserted HH:MM** when a terminal accepts a paste.
   If a snapshot was skipped (non-Git directory, missing checkout,

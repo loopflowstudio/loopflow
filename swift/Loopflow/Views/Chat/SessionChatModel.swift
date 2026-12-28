@@ -769,15 +769,14 @@ public final class SessionChatModel {
                        attachImage: SessionChatActions.AttachImage? = nil, using steer: @escaping Steer) async {
         guard canSubmit else { return }
         let id = draftID ?? UUID().uuidString
-        let original = composerDraft
-        var draft = original
+        var draft = composerDraft
         if let review, review.hasComposites {
             savingReviewID = id
             defer { if savingReviewID == id { savingReviewID = nil } }
             do {
                 let images = try await review.savedImages(using: attachImage)
                 guard savingReviewID == id else { return }
-                guard original == composerDraft else { throw ReviewComments.draftChanged }
+                guard draft == composerDraft else { throw ReviewComments.draftChanged }
                 draft.attachments.append(contentsOf: images)
             } catch {
                 if savingReviewID == id && !Task.isCancelled { imageError = error.localizedDescription }

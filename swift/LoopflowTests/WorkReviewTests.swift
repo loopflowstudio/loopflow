@@ -155,8 +155,7 @@ struct WorkReviewTests {
                 #expect(read == expected)
                 throw RegistryQueryError("Remote page unavailable")
             }
-            let deck = WorkSessionDeckStore(query: query, transcripts: store.transcripts)
-            let workWindow = store.window(for: WorkWindowID(), deck: deck)
+            let workWindow = store.fixtureWindow(for: WorkWindowID(), query: query)
             workWindow.navigate(to: .init(place: .work(wave), target: target))
             let (window, host) = Self.reviewWindow(workWindow, width: 920)
             defer { window.contentView = nil }
@@ -203,7 +202,7 @@ struct WorkReviewTests {
                 printf 'ready\\n'
                 exec /bin/cat
                 """)
-            let deck = fixture.deck
+            let deck = page.deck
             let work = try #require(page.store.projection.workID(for: page.canvas))
             let address = try #require(deck.existingPanes(for: page.canvas)?.focused)
             let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
@@ -432,7 +431,7 @@ struct WorkReviewTests {
             ]}</script>
             <script>\(runtime)</script>
             """
-        try await withLiveFixture { first, _ in
+        try await withFixture { first, _ in
             let second = first.store.window(for: WorkWindowID())
             let place = ViewAddress.Place.work(CompanionFixture.work)
             @MainActor func mount(_ window: WorkWindow) throws -> (NSWindow, NSView) {
@@ -670,8 +669,7 @@ struct WorkReviewTests {
                      {"path":".lf/scratch/map.html","stamp":"\(tree)"},{"path":"\(page.path)","stamp":"\(open)"}]}}
                     """)))
             }
-            let deck = WorkSessionDeckStore(query: query, transcripts: store.transcripts)
-            let workWindow = store.window(for: WorkWindowID(), deck: deck)
+            let workWindow = store.fixtureWindow(for: WorkWindowID(), query: query)
             let place = ViewAddress.Place.work(page.workId)
             let initial = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:7")
             let live = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:8")

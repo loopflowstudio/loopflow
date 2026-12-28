@@ -12,8 +12,7 @@ struct WorkDetailView: View {
     var sessionNotices: [String] = []
     /// Keyboard focus landed in Companion, so the Stage follows it here.
     var didFocus: () -> Void = {}
-    private var deck: WorkSessionDeckStore { window.deck }
-    private var query: RegistryQuery { deck.query }
+    private var query: RegistryQuery { window.deck.query }
     private var companion: WorkCompanionStore { window.companion(for: selection) }
     @State private var memoryRevision = 0
     @FocusState private var detailFocused: Bool
@@ -113,8 +112,7 @@ struct WorkDetailView: View {
             case .chooseMachine: StateView("Select a Machine")
             case .ambiguous: StateView("Changes cannot distinguish multiple Workspaces on this Machine")
             case .checkout(let files):
-                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn,
-                                query: query, comments: deck.transcripts.reviewQueues[work], focused: focused)
+                WorkChangesView(window: window, companion: companion, files: files, work: work, turn: turn, focused: focused)
                     .id(turn).id(files)
             }
         }

@@ -40,7 +40,8 @@ struct ChatComposerView: View {
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
         let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
-            || openCheckpoint != nil || hasComposerAnnex
+            || openCheckpoint != nil || model.review?.items.isEmpty == false
+            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if !isReadOnly, let draft = model.remoteDraft {
@@ -88,12 +89,6 @@ struct ChatComposerView: View {
             },
             steer: { model.steerInstead(of: checkpoint) }
         ))
-    }
-
-    private var hasComposerAnnex: Bool {
-        guard !isReadOnly, openCheckpoint == nil else { return false }
-        return !(model.review?.items.isEmpty ?? true)
-            || !model.composerDraft.attachments.isEmpty || model.switchFeedback != nil
     }
 
     /// Things that ride with the next message sit on the Stage, above the Command Bar hairline.

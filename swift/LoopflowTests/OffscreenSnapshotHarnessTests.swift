@@ -557,7 +557,7 @@ struct OffscreenSnapshotHarnessTests {
                                     size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
         let workWindow = try #require(fixture.page)
         await fixture.seedTranscripts(in: workWindow)
-        let deck = fixture.deck
+        let deck = workWindow.deck
         let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
         let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
         let window = WorkWindowView(window: workWindow)
@@ -1052,13 +1052,11 @@ final class WorkWindowSnapshotFixture {
 
     private init(stage: WorkflowStage?) { self.stage = stage }
 
-    lazy var deck = WorkSessionDeckStore(
-        query: CompanionFixture.query(stage: stage, subscribeRead: { _ in
-            // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
-            let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
-            return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
-        }),
-        transcripts: SessionTranscriptRegistry(directory: directory))
+    private lazy var query = CompanionFixture.query(stage: stage, subscribeRead: { _ in
+        // A mounted snapshot keeps its seeded transcript while the fixture feed stays open.
+        let (lines, continuation) = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+        return ServerWatch(updates: lines, checkpoint: { _ in }, cancel: { continuation.finish() })
+    })
 
     fileprivate func refusedAction(_ scene: OffscreenSnapshotHarnessTests.Scene) throws -> (view: AnyView, visible: String)? {
         let paths: [String]
@@ -1218,7 +1216,8 @@ final class WorkWindowSnapshotFixture {
         if scene == .unread {
             snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         }
-        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local).window(deck: deck)
+        let workWindow = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
+            .fixtureWindow(query: query)
         if scene == .allRecords { workWindow.state.portfolioRecords = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })
@@ -1295,7 +1294,7 @@ final class WorkWindowSnapshotFixture {
             let workWindow = try await open(transport, places: [.portfolio] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
             try #require(WorkHealthSummary(machines: workWindow.store.machines).machineCount == 0)
             page = workWindow
-            _ = deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
+            _ = workWindow.deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
             return
         }
         let transport = try WorkFixtureTransport(lowDisk: lowDisk, workListFailure: workListFailure, providerLimited: false)
@@ -1310,7 +1309,7 @@ final class WorkWindowSnapshotFixture {
         try seedWorkCache(await transport.snapshot(), in: directory)
         let workWindow = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)
         page = workWindow
-        _ = deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
+        _ = workWindow.deck.panes(for: workWindow.canvas, sessions: workWindow.store.projection.chatSessions(for: workWindow.canvas))
         await seedTranscripts(in: workWindow)
     }
 
@@ -1318,6 +1317,7 @@ final class WorkWindowSnapshotFixture {
         let window = try #require(page)
         let projection = window.store.projection
         let work = try #require(projection.workID(for: window.canvas))
+        let deck = window.deck
         let comments = deck.transcripts.reviewQueues[work]
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
@@ -1341,18 +1341,18 @@ final class WorkWindowSnapshotFixture {
     // starts with the same fresh reading, independent of theme or scene order.
     func seedTranscripts(in workWindow: WorkWindow) async {
         // The detached view samples Session panes before their SwiftUI tasks run.
-        for address in workWindow.store.projection.retainedSessions {
-            let work = workWindow.store.projection.work(for: address)
-            let owner = work.flatMap { workWindow.store.projection.work($0)?.owner?.machineId }
-            let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
-                                           sessionId: address.id, task: work?.rawValue)
-            let transcript = stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+        let deck = workWindow.deck
+        let projection = workWindow.store.projection
+        let transcript = stage?.transcript ?? OffscreenSnapshotHarnessTests.Fixtures.chatTranscript(running: false)
+        for address in projection.retainedSessions {
+            let key = deck.transcriptKey(for: address, in: projection)
             await deck.transcripts.open(key, query: deck.query).model.apply(.available(transcript))
         }
     }
 
     private func open(_ transport: WorkFixtureTransport, places: [ViewAddress.Place], failure: String?) async throws -> WorkWindow {
-        let workWindow = WorkStore(transport: transport, directory: directory).window(deck: deck)
+        let workWindow = WorkStore(transport: transport, directory: directory)
+            .fixtureWindow(query: query)
         for place in places { workWindow.navigate(to: .init(place: place)) }
         readers.append(Task { await workWindow.store.observe() })
         try await awaitWorkChange {

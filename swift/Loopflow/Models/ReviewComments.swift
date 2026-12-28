@@ -149,7 +149,7 @@ public struct ReviewDelivery: Identifiable, Equatable, Sendable {
     public fileprivate(set) var at: Date?
 }
 
-/// All Desktop windows or views in a Mobile pairing share one queue per Work across Review, Changes, Chat, Steer and TUI.
+/// One queue per Work, shared across Desktop windows or within a Mobile pairing.
 /// Only the contents need observation, so a row can look up its queue during rendering.
 @MainActor
 public final class ReviewQueues {

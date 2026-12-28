@@ -15,8 +15,7 @@ struct WorkCompanionTests {
 
     private func companionWindow(_ fixture: WorkWindowSnapshotFixture, query: RegistryQuery) throws -> WorkWindow {
         let source = try #require(fixture.page)
-        let deck = WorkSessionDeckStore(query: query, transcripts: source.store.transcripts)
-        let window = source.store.window(for: WorkWindowID(), deck: deck)
+        let window = source.store.fixtureWindow(for: WorkWindowID(), query: query)
         window.navigate(to: .init(place: source.canvas))
         return window
     }
@@ -534,7 +533,7 @@ struct WorkCompanionTests {
     }
 
     @Test func reviewQueuesAreIsolatedByStoreDirectoryAndWork() async throws {
-        try await withLiveFixture { window, transport in
+        try await withFixture { window, transport in
             let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: directory) }
             let other = WorkStore(transport: transport, directory: directory, snapshot: nil)

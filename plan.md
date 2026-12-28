@@ -1,45 +1,52 @@
-# One search field and one editor on Desktop
+# Adopt `InputField.search` and `TextEditor` discipline across LoopflowMac
 
-Task 4fd6d7. Follow-up to PR #2349. Flow: `desktop`. Indivisible change, one PR, about 80 lines net and
-likely negative.
+Task `4fd6d7`. Follow-up to PR #2349 (`fdcc69`). Flow: `desktop`. Single indivisible PR (~80 lines net, likely net negative).
 
-## What to build
+## Outcome & demo
 
-Every Desktop search field is `InputField.search`, every Desktop text editor is an `InputField`, and
-the guard that already holds this on Mobile holds it on Desktop too.
+Every magnifier search field in `LoopflowMac` and `PaletteShell` uses `InputField.search`, every `LoopflowMac` SwiftUI text editor uses `InputField`, and `DesignDisciplineTests.everyTextInputIsAnInputField` enforces both across `LoopflowMac` and `DesignCatalog` as well as Mobile.
 
 What a person sees:
 
-- The six Desktop search fields (Work filter in the outliner header, Bind to Work sheet, Routing
-  scope sheet, Find a file, Search settings, Search notes) and the command palette gain a clear
-  button once they hold text. Nothing else about them moves.
-- Settings loses its second, separate clear button beside the field; Escape still clears.
-- The memory note editor and the YAML setting editor sit in the same well as every other field,
-  with the keyboard-focus border, instead of one hand-drawn surface box and one stock white
-  `TextEditor`.
+- All six Desktop search fields (`WorkOutlinerView`, `WorkBindSheet`, `WorkRoutingScopeSheet`, `WorkFilesView`, `SettingsWindow`, `WorkMemoryView`) and the `⌘K` `PaletteShell` show a trailing clear button while non-empty and clear on click.
+- Settings drops its separate `RexIconButton("xmark", "Clear search")` beside the search field; Escape still clears via `onExitCommand`.
+- `WorkMemoryView`'s note editor and `ScopedSettingRow`'s YAML editor sit in the standard `InputWell` (`codeWell` + `border` / `keyboardFocus`) instead of a custom `surface` + `borderStrong` box and a stock white `TextEditor`.
 
-## Observations (HEAD 693a89f09e)
+**Headless acceptance check:**
 
-- `InputField.search(_:text:on:)` (`swift/LoopflowDesign/Controls/Controls.swift:339`) takes no
-  focus and no submit, so `WorkFilesView` (focus + submit) and `SettingsWindow` (submit) cannot
-  call it as written. Its only callers are `MobileListHeading` and the catalog.
-- After the fold, `leadingIcon:` has no caller but the catalog; `trailingHint:` already has none
-  but the catalog (catalog line 198 draws "Search Work ⌘K", which is what `InputField.trigger`
-  now is, and what the sidebar uses).
-- The well forces `Typography.text` on the input, so a caller's `.font(Typography.mono)` on a well
-  editor is overridden. The YAML editor needs mono.
-- `everyTextInputIsAnInputField` scans `LoopflowDesign, Loopflow, LoopflowMobile, LoopflowiOS`.
-  Its `\bTextField` does not match `NSTextField`, so AppKit labels in LoopflowMac pass.
-- Raw SwiftUI inputs left in LoopflowMac: exactly `WorkMemoryView.swift:203` and
-  `ScopedSettingRow.swift:183`. No `SecureField`, no `.searchable`.
-- Outliner tests find the filter as an `NSTextField` by identifier or placeholder
-  (`WorkOutlinerRegressionTests.swift:684`, `DesktopLatencyMeasurement.swift:167`); both survive.
-- Selection tint is a no-op on macOS (`TextSelectionPainter` owns it), so `on:` changes nothing
-  visible on Desktop. Name the real ground anyway.
+```bash
+uv run python scripts/test.py swift
+uv run python scripts/loopflow-dev.py screenshots --catalog
+uv run python scripts/loopflow-dev.py screenshots
+```
 
-## Data structures and key functions
+`DesignDisciplineTests.everyTextInputIsAnInputField` passes with `LoopflowMac` and `LoopflowTests/DesignCatalog` included, `DesignRatchetTests.countsMatchReviewedBaselines` passes with lowered `LoopflowMac` counts, `SettingsWorkflowTests`, `WorkOutlinerRegressionTests`, and `WorkPaletteShellTests` pass unchanged, and rendered PNGs across Loopflow Dark, Loopflow Light, and Terracotta confirm layout and contrast.
 
-`InputField` public surface after the change:
+**Break check:** temporarily inserting `TextEditor(text: .constant(""))` in any `LoopflowMac` view causes `everyTextInputIsAnInputField` to fail naming the file and line.
+
+**Interactive check (Dev build):** type in the outliner Work filter → clear button appears and clears back to the full tree; search in Settings → single clear button inside the field, Escape clears; open a YAML setting → mono text in a framed well with focus border; open Memory → New note → same framed well.
+
+## Noun inventory
+
+| Noun | Status | Detail |
+| --- | --- | --- |
+| `InputField` | survives | Single SwiftUI text input owner across Desktop and Mobile (`Controls.swift`). |
+| `InputField.search(_:text:on:focus:onSubmit:)` | survives | Extended with optional `focus` and `onSubmit` so every Desktop and Mobile search field uses it. |
+| `InputField.code(_:text:on:)` | survives | New static factory for the YAML editor: `.editor` + `.well` + `Typography.mono` + `.autocorrectionDisabled()` (+ `.textInputAutocapitalization(.never)` on iOS). Distinct behavior that keeps it: the mono face, which no caller can set from outside because the well sets its own font. It does **not** promise verbatim bytes on macOS (see Boundaries). |
+| `InputField.trigger(_:leadingIcon:shortcut:action:)` | survives | Button-shaped search trigger (`Search ⌘K`); replaces the catalog's `trailingHint` specimen. |
+| `Keycap` / `InputTrigger` | survives | Still used by `InputField.trigger`, shortcuts, and checkpoints. |
+| `InputField.init(leadingIcon:trailingHint:)` | deleted | Only callers after folding search fields are the catalog sample (`trailingHint`) and internal `.search`. Removing `leadingIcon` makes hand-rolled magnifier fields uncompilable, beating a regex rule. |
+| `InputField.clearable` | collapsed | Replaced by one private `role: Role = .plain` (`private enum Role { case plain, search, code }`). `.search` owns the leading magnifier and trailing clear button; `.code` picks `Typography.mono`. One field, so a mono search field cannot be spelled; no separate `isSearch` flag or stored `font`. |
+| `WorkMemoryView.fieldBackground` | deleted | Replaced by `InputField`'s built-in `InputWell`. |
+| Settings `"Clear search"` `RexIconButton` + wrapper `HStack` | deleted | Replaced by `InputField.search`'s built-in clear button. |
+| `everyTextInputIsAnInputField` | survives | Expanded to scan `LoopflowMac` and `LoopflowTests/DesignCatalog` in addition to `LoopflowDesign`, `Loopflow`, `LoopflowMobile`, and `LoopflowiOS`. |
+| `design_ratchet_baseline.json` (`LoopflowMac`) | survives | Lowered to match deleted `fieldBackground`: `shapeConstructor` `15 → 14`, `paletteReference` `107 → 105`. |
+
+Migration-only pieces: none.
+
+## Source of truth & affected surfaces
+
+**Canonical API (`swift/LoopflowDesign/Controls/Controls.swift`):**
 
 ```swift
 public init(_ placeholder: String, text: Binding<String>, lines: Lines = .one, style: Style = .well,
@@ -51,92 +58,85 @@ public static func search(_ prompt: String, text: Binding<String>,
                           focus: FocusState<Bool>.Binding? = nil,
                           onSubmit: (() -> Void)? = nil) -> some View
 
-/// A well editor in the mono face with autocorrection off, for YAML and other literal text.
+/// A well editor in the mono face with spelling correction off, for YAML.
 public static func code(_ label: String, text: Binding<String>,
                         on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage) -> some View
 ```
 
-- `leadingIcon` and `trailingHint` leave the public init. A magnifier is then spellable only as
-  `.search` (field) or `.trigger` (button). Inside, one private `isSearch` flag replaces the
-  `clearable` flag and the stored icon; a private `font` (default `Typography.text`) is what
-  `.code` sets to `Typography.mono`.
-- `.code` is `lines: .editor`, `style: .well`, `.autocorrectionDisabled()`, and on iOS
-  `.textInputAutocapitalization(.never)`.
+**Consumers updated:**
 
-Call sites:
+| File | Change | Real ground (`on:`) |
+| --- | --- | --- |
+| `swift/LoopflowMac/Work/WorkOutlinerView.swift:111` | `InputField.search(WorkSearchIndex.placeholder, text: $window.portfolioSearch)` (keep `.accessibilityIdentifier("work-tree-filter")` and `.frame(minWidth: 124, maxWidth: 320)`) | `\.stage` (default) |
+| `swift/LoopflowMac/Work/WorkDetailView.swift:493` (`WorkBindSheet`) | `InputField.search(WorkSearchIndex.placeholder, text: $query)` | `\.stage` (default) |
+| `swift/LoopflowMac/Work/WorkRoutingMatrixView.swift:242` (`WorkRoutingScopeSheet`) | `InputField.search(WorkSearchIndex.placeholder, text: $query)` | `\.stage` (default) |
+| `swift/LoopflowMac/Work/WorkFilesView.swift:134` | `InputField.search("Find a file", text: $term, focus: $searching) { … }` | `\.stage` (default) |
+| `swift/LoopflowMac/Views/SettingsWindow.swift:116` | `InputField.search("Search settings", text: $navigation.search, on: \.desk) { … }`; keep `.onKeyPress(.downArrow)`, `.onKeyPress(.upArrow)`, `.onExitCommand { navigation.search = "" }`; delete wrapper `HStack` and separate `RexIconButton("xmark", "Clear search")` | `\.desk` |
+| `swift/LoopflowMac/Views/WorkMemoryView.swift:129` | `InputField.search("Search notes", text: $filter, on: \.background)` (keep `.accessibilityIdentifier("work-memory-search")`) | `\.background` |
+| `swift/LoopflowMac/Views/WorkMemoryView.swift:203` | `InputField("Note", text: editing.body, lines: .editor, on: \.background).frame(height: 100)`; delete `fieldBackground` | `\.background` |
+| `swift/LoopflowMac/Views/ScopedSettingRow.swift:183` | `InputField.code(definition.title, text: input).frame(minHeight: 65)` | `\.stage` (default) |
+| `swift/LoopflowDesign/Layers/PaletteShell.swift:46` | `InputField.search(placeholder, text: search, focus: $focused)` (keep `.onAppear { focused = true }`) | `\.stage` (default) |
+| `swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift:198` | Replace `leadingIcon`/`trailingHint` sample with `InputField.trigger("Search Work", leadingIcon: "magnifyingglass", shortcut: "⌘K") {}`; add one `InputField.code` sample on the Controls page (check `Page.controls.size` for clipping) | `\.stage` (default) |
+| `swift/LoopflowTests/DesignDisciplineTests.swift:108` | Add `"LoopflowMac"` and `Self.catalog` to `targets` in `everyTextInputIsAnInputField`; retitle to `"InputField owns SwiftUI text input; Mobile selection tint has one outside caller"` | — |
+| `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` | Update `LoopflowMac`: `shapeConstructor` `15 → 14`, `paletteReference` `107 → 105` | — |
+| `DESIGN.md:190–203` | Updated in `write-docs`: covers all SwiftUI targets, documents `InputField.search` (`focus`/`onSubmit`, Escape left to callers) and `InputField.code`, removes `leadingIcon`/`trailingHint` | — |
+| `swift/README.md:64` | Updated in `write-docs`: points macOS contributors to `InputField`, `InputField.search`, and `InputField.code` | — |
 
-| File | Becomes |
-| --- | --- |
-| `Work/WorkOutlinerView.swift:111`, `WorkDetailView.swift:493`, `WorkRoutingMatrixView.swift:242`, `Views/WorkMemoryView.swift:129` | `InputField.search(prompt, text:)`, modifiers unchanged |
-| `Work/WorkFilesView.swift:134` | `.search("Find a file", text: $term, focus: $searching) { … }` |
-| `Views/SettingsWindow.swift:116` | `.search("Search settings", text:) { … }`; keep the key presses and `onExitCommand`; delete the `RexIconButton("xmark", "Clear search")` and its `HStack` |
-| `LoopflowDesign/Layers/PaletteShell.swift:46` | `.search(placeholder, text: search, focus: $focused)` |
-| `Views/WorkMemoryView.swift:203` | `InputField("Note", text: editing.body, lines: .editor, on: \.background).frame(height: 100)`; delete `fieldBackground` |
-| `Views/ScopedSettingRow.swift:183` | `InputField.code(definition.title, text: input).frame(minHeight: 65)` |
-| `LoopflowTests/DesignCatalog/DesignCatalogView.swift:198` | `InputField.trigger("Search Work", leadingIcon: "magnifyingglass", shortcut: "⌘K") {}`; add one `InputField.code` sample |
+**Absent / empty / focus states:**
 
-Guard (`swift/LoopflowTests/DesignDisciplineTests.swift`): add `LoopflowMac` and the catalog to
-`targets`, retitle to "InputField owns SwiftUI text input; Mobile selection tint has one outside
-caller". The single-exception assertion stays as is. No magnifier rule is added: removing
-`leadingIcon` makes the violation uncompilable, which beats a regex.
+- Empty search text hides the clear button (zero extra visual weight at rest).
+- Escape is **not** wired inside `InputField.search`: `WorkBindSheet`, `WorkRoutingScopeSheet`, and `PaletteShell` need Escape to dismiss. `SettingsWindow` keeps its own `.onExitCommand { navigation.search = "" }`.
+- macOS text selection tint remains owned by `TextSelectionPainter` (`TextSelectionTint` is a no-op outside iOS), and callers still declare their real `on:` ground so shared views stay honest.
+- Verified test probes:
+  - `SettingsWorkflowTests` (`find(ViewType.TextField.self).callOnSubmit()` and `machines.findAll(ViewType.TextEditor.self).isEmpty`) continues to match through `InputField.search` and `InputField.code`.
+  - `WorkOutlinerRegressionTests.swift:684` and `DesktopLatencyMeasurement.swift:167` locate the filter `NSTextField` by `"work-tree-filter"` or placeholder — preserved.
+  - `WorkPaletteShellTests` and `DesktopLatencyMeasurement.swift:179` rely on `focus: $focused` reaching the `TextField` — preserved.
 
-`DESIGN.md:190–201`: say every target, drop "that reaches Mobile", add `.code`, drop any mention
-of `leadingIcon`/`trailingHint`.
+## Boundaries & security
 
-## Constraints
+- **Layout geometry (verified from source):** On macOS, `HitTarget.minimum == HitTarget.control == 24` and `InterfaceDensity.compact.controlHeight == 24`. For `.one`, `InputWell` sets `flexible = false`, `.padding(.vertical, 0)`, and `.frame(minHeight: 24, maxHeight: 24)`. `RexIconButton` is `24×24`, so the clear button fits inside the Compact 24 pt well without growing it vertically. Horizontal chrome is `8 (left pad) + ~13 (magnifier) + 4 + 4 + 24 (clear) + 8 (right pad) = ~61 pt`, leaving ~63 pt for text at `WorkOutlinerView`'s `minWidth: 124`. Confirm no clipping in screenshots.
+- **YAML bytes are not verbatim on macOS (measured 2026-12-28).** A standalone probe hosted a SwiftUI `TextEditor` in an `NSHostingView` and read its `NSTextView`: raw → `isAutomaticQuoteSubstitutionEnabled == true`, `isAutomaticDashSubstitutionEnabled == true`; with `.autocorrectionDisabled()` → both still `true`, only `isAutomaticSpellingCorrectionEnabled` turned `false`. So typing `key: "a" -- b` into the YAML setting yields curly quotes and an em dash on `main` and after this change alike. `InputField.code` keeps `.autocorrectionDisabled()` for the spelling half and claims nothing more; its doc comment and `DESIGN.md` must not say "literal" or "verbatim". Turning substitution off needs the `NSTextView` (as `ChatComposerInputMac.swift:275` does) and is a separate outcome, listed under Deferred findings.
+- **Security & privacy:** No auth, secrets, credential forwarding, telemetry, outbound data, install/release, or untrusted input handling changes. `lf security-review` is not required.
 
-- No Escape-clears behaviour inside `.search`: two of the fields live in sheets where Escape
-  must dismiss. Settings keeps its own `onExitCommand`.
-- `Search notes`, `work-tree-filter` and `work-memory-search` identifiers stay on the same view.
-- `TerminalSearchBar` (`NSSearchField` over Ghostty) is AppKit and out of this rule; untouched.
-- `OpenSourceLicenses` and `TaskHTMLView` use read-only `NSTextView`; untouched.
+## What goes
 
-## Delete — do not maintain
+Deleted in this change:
+- `InputField.init` parameters `leadingIcon` and `trailingHint`, stored `clearable` property, and `Keycap(trailingHint)` branch in `Controls.swift`.
+- `WorkMemoryView.fieldBackground` in `WorkMemoryView.swift`.
+- Standalone `RexIconButton("xmark", "Clear search")` and its enclosing `HStack` in `SettingsWindow.swift`.
 
-- `InputField.init(leadingIcon:trailingHint:)`, the `clearable` var, and the `Keycap(trailingHint)`
-  branch. Survives: `Keycap` itself and `InputTrigger`.
-- `WorkMemoryView.fieldBackground`.
-- Settings' separate "Clear search" button.
+Explicit exclusions (untouched):
+- `TerminalSearchBar` (`NSSearchField` over Ghostty — AppKit, out of SwiftUI text input rule).
+- `OpenSourceLicenses` and `TaskHTMLView` (read-only `NSTextView`).
+- `ChatComposerInputIOS` (remains the sole pinned external `.textSelectionTint` caller).
 
 ## Visual Intent
 
-- **Chrome budget.** No header or pane chrome added. Folds one control: Settings' standalone
-  clear button moves inside the field. Adds a 24 pt clear glyph inside seven fields, shown only
-  with text.
-- **Hierarchy.** Unchanged. Editors drop from `surface` + `borderStrong` (memory) and system
-  white (YAML) to the `codeWell` + `border` well, so both recede to control level beneath their
-  headings.
-- **Surfaces and themes.** `InputField` (`.search`, `.code`, `.editor`), `InputWell`,
-  `RexIconButton`. No new colors; focus uses `keyboardFocus`.
-- **Visual verification.** `uv run python scripts/loopflow-dev.py screenshots --catalog` and
-  `uv run python scripts/loopflow-dev.py screenshots`; inspect in Loopflow Dark, Loopflow Light
-  and Terracotta: the outliner header with a typed filter at Compact density (clear button must
-  not grow the 24 pt well or clip at the 124 pt minimum width), Settings search with text,
-  the memory note editor, a YAML setting open, the command palette with text.
+- **Chrome budget.** No header or pane chrome added. Folds one control: Settings' standalone clear button moves inside the search field. Adds a 24 pt clear glyph inside seven search fields only while text is non-empty.
+- **Hierarchy.** Unchanged (`Heading > Content > Control/Metadata` and sidebar-to-pane top-edge alignment untouched). Memory note and YAML editors recede from `surface` + `borderStrong` and stock system white to `codeWell` + `border` (`keyboardFocus` on focus), matching every other input control beneath its heading.
+- **Surfaces and themes.** Composes strictly from `LoopflowDesign` primitives (`InputField`, `InputField.search`, `InputField.code`, `InputField.trigger`, `InputWell`, `RexIconButton`). Zero new colors or tokens across all 24 themes.
+- **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`, then inspect PNGs directly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`:
+  - `controls` catalog page (`InputField.trigger`, `InputField.search` with text, `InputField.code`, no clipping or height growth)
+  - `companion` catalog page (`PaletteShell` with `"resume"` showing the clear button cleanly)
+  - Desktop `portfolio` / outliner header (Compact density, `minWidth: 124`), `files`, and `settings` scenes.
 
-## Demo
+## Passes
 
-Dev build. Type in the Work filter: a clear button appears, click it, the tree returns. Open
-Settings, search, see one clear button. Open a YAML setting: mono text in a well with a focus
-border. Open Memory, New note: same well.
+1. **Core refactor, guard, ratchet, and docs.**
+   - Update `InputField` in `swift/LoopflowDesign/Controls/Controls.swift` (extend `.search` with `focus` and `onSubmit`, add `.code`, remove `leadingIcon`/`trailingHint`, replace `clearable` with `isSearch` and private `font`).
+   - Update all 9 app/design call sites (`WorkOutlinerView`, `WorkDetailView`, `WorkRoutingMatrixView`, `WorkFilesView`, `SettingsWindow`, `WorkMemoryView` ×2, `ScopedSettingRow`, `PaletteShell`) and `DesignCatalogView`, deleting `fieldBackground` and Settings' separate clear button.
+   - Extend `DesignDisciplineTests.everyTextInputIsAnInputField` to `LoopflowMac` and `Self.catalog`; update `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` (`LoopflowMac.shapeConstructor`: `14`, `LoopflowMac.paletteReference`: `105`); update `DESIGN.md`.
+   - Run `uv run python scripts/test.py --list` and `uv run python scripts/test.py swift` (plus quick break-check on the guard).
 
-## Verify
+2. **Visual verification.**
+   - Generate catalog and Desktop screenshots (`scripts/loopflow-dev.py screenshots --catalog` and `screenshots`) and inspect affected PNGs in Loopflow Dark, Loopflow Light, and Terracotta (specifically checking Compact 24 pt well height, `PaletteShell` clear button weight, and `InputField.code` rendering in the catalog).
+   - If the `controls` catalog page clips with the added `.code` sample, adjust `Page.controls.size` height and re-capture.
 
-```bash
-uv run python scripts/test.py --list     # expect swift and loopflow suites selected
-uv run python scripts/test.py swift      # DesignDisciplineTests.everyTextInputIsAnInputField passes over LoopflowMac
-```
+## Deferred findings
 
-Break check: paste `TextEditor(text: .constant(""))` into any LoopflowMac view; the guard names
-the file and line. Then by hand in the Dev build: type `key: "a" -- b` into a YAML setting and
-confirm Apply previews those exact bytes (see questions.md).
+For `ship-review`; none blocks this change.
 
-## Slices
-
-1. `Controls.swift`: `.search` gains focus and submit, add `.code`, remove `leadingIcon` and
-   `trailingHint`. The compiler lists every call site.
-2. Fix the nine call sites and the catalog; delete `fieldBackground` and Settings' button.
-3. Extend the guard, update `DESIGN.md`.
-4. Screenshots, the YAML byte check.
-
-Placement: stays under LOO-1270 in the flow Wave, as filed.
+- **YAML setting editor rewrites quotes and dashes (separate outcome, ~30 lines + one test).** Evidence under Boundaries. `key: “a”` still parses, as a string that contains the curly quotes, so the wrong value saves without an error; the Apply preview is the only tell. Fix belongs in `InputField.code` now that it owns the editor: reach the `NSTextView` behind the `TextEditor` on macOS and turn off quote, dash and text-replacement substitution. Checkable headlessly the way `ThemeTests.swiftUITextFieldSelectionUsesTheTheme` hosts a field: host `InputField.code`, find the `NSTextView`, expect all three flags `false`.
+- **"Filter models" is a hand-framed search field (separate outcome, ~10 lines, needs Desktop and Mobile captures).** `Loopflow/Views/Chat/HarnessModelSwitcherView.swift:213` wraps a `.bare` `InputField` in its own padded `palette.stage` rounded rect: a well by hand, no magnifier, no clear. The guard cannot see it because it is an `InputField`. `ChatReadingControls`' two `.bare` find fields sit inside a real bar with its own controls and are fine as they are.
+- **Escape means three things in a search field (note).** Settings clears, sheets and the palette dismiss, the outliner filter, Files and Memory do nothing. Left as is: no report of anyone tripping on it.
+- **Palette clear button (challenge to assumption 1's old fallback).** If the `companion` capture makes the clear button read as clutter in `⌘K`, do not add a palette-only variant; that would be the second search shape this change deletes. Raise it here as one rule for every `InputField.search` on Desktop instead.

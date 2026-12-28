@@ -5,22 +5,37 @@ Assumptions taken (all reversible):
 1. **The command palette folds too.** The brief names six Desktop fields; `PaletteShell` in
    LoopflowDesign is a seventh magnifier field. Folding it lets `leadingIcon` leave the public
    init, so a hand-made search field stops compiling. Cost: the palette shows a clear button while
-   it holds text. If that reads as clutter in the screenshot, the fallback is a private
-   palette-only variant inside LoopflowDesign, not a public `leadingIcon`.
+   it holds text. If that reads as clutter in the screenshot, raise it at ship-review as one
+   rule for every Desktop `InputField.search`; no palette-only variant (concept-review).
 2. **`trailingHint` is deleted.** Its only caller is a catalog sample; `InputField.trigger` covers
    the "Search ⌘K" look.
 3. **A new `InputField.code` factory** carries the mono face for the YAML editor, rather than a
    public font parameter on every field.
-4. **Escape does not clear inside `.search`.** Sheets need Escape to dismiss. Settings keeps its
-   own handler.
+4. **Escape does not clear inside `.search`.** Sheets (`WorkBindSheet`, `WorkRoutingScopeSheet`)
+   and `PaletteShell` need Escape to dismiss. Settings keeps its own `onExitCommand`.
 5. **The memory editor moves from `surface` + `borderStrong` to the standard well.** A small
    visible change; judged the point of the Task.
 
+Verified during kickoff probes:
+
+- **Compact 24 pt well height:** `HitTarget.minimum == HitTarget.control == 24`,
+  `InterfaceDensity.compact.controlHeight == 24`, `InputWell` sets `flexible = false`,
+  `padding(.vertical, 0)`, and `frame(minHeight: 24, maxHeight: 24)` for `.one`, and
+  `RexIconButton` is `24×24`. It will not grow the well vertically; still inspect the rendered PNG
+  for horizontal fit at `minWidth: 124`.
+- **Design ratchet baseline:** Deleting `WorkMemoryView.fieldBackground` drops `LoopflowMac` by
+  1 `shapeConstructor` (`15 → 14`) and 2 `paletteReference` (`107 → 105`), which
+  `DesignRatchetTests` requires updating in `design_ratchet_baseline.json`.
+- **Real grounds (`on:`):** `SettingsWindow` sidebar sits on `\.desk`, and both `WorkMemoryView`
+  inputs sit on `\.background`.
+- **YAML bytes on macOS (probe, 2026-12-28):** a SwiftUI `TextEditor` keeps quote and dash
+  substitution on; `.autocorrectionDisabled()` turns off spelling correction only. Same on main,
+  so not a regression. Per the earlier direction it stays out of this change; it is the first
+  entry under `## Deferred findings` in `plan.md`.
+- **Private state is one `role`** (`plain`, `search`, `code`), not `isSearch` plus a stored font
+  (concept-review; reversible, private to `Controls.swift`).
+
 Unverified, check during implementation:
 
-- Whether a macOS SwiftUI `TextEditor` rewrites straight quotes and `--` in the YAML editor
-  (smart quotes and dashes), and whether `.autocorrectionDisabled()` stops it. The raw editor on
-  main has the same exposure, so this is not a regression either way. If substitution happens and
-  the modifier does not stop it, file a separate Task rather than reaching into `NSTextView` here.
-- Whether the 24 pt clear button fits the Compact 24 pt well without growing it. The catalog
-  already renders `.search` with text on Desktop; confirm in the PNG.
+- Whether `DesignCatalogView.Page.controls` (`720×1152`) needs extra height once an
+  `InputField.code` sample is added; check the rendered catalog PNG.

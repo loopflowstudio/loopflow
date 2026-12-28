@@ -1,0 +1,124 @@
+<h1>Concept review: text input on Desktop</h1>
+
+<p>Area: who owns a text input in Loopflow Desktop, on one Mac, with the same controls reaching Mobile. Reviewed before any code exists, so this judges <code>.lf/scratch/plan.md</code> against the call sites on <code>main</code>. The plan has no <code>## Review targets</code> yet; nothing to mark met or unmet.</p>
+
+<p><strong>Verdict.</strong> The plan fixes the right concept. Three things changed in it during this review: one claim it could not keep (verbatim YAML), one private flag pair collapsed to a single role, and the outcome sentence narrowed to what the diff covers. Nothing blocks implementation.</p>
+
+<h2>Domain vs code</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code on main</th><th>After the plan</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A text input</td>
+      <td><code>InputField</code> everywhere except two raw <code>TextEditor</code>s in <code>LoopflowMac</code>. The guard scans four targets and skips <code>LoopflowMac</code>.</td>
+      <td>Matches. Guard covers <code>LoopflowMac</code> and the catalog.</td>
+    </tr>
+    <tr>
+      <td>A search field: type to filter a list, clear to get the list back</td>
+      <td>Three spellings. <code>InputField.search</code> (Mobile only). <code>InputField(…, leadingIcon: "magnifyingglass")</code> seven times, with no clear button, plus one hand-added clear in Settings. A <code>.bare</code> field in a hand-made frame ("Filter models").</td>
+      <td>Two spellings. The public <code>leadingIcon</code> goes, so the second one stops compiling. The third stays (f2).</td>
+    </tr>
+    <tr>
+      <td>An editor for YAML</td>
+      <td>Stock white <code>TextEditor</code> with <code>.font(Typography.mono)</code>.</td>
+      <td><code>InputField.code</code>: the standard well, mono face. Not verbatim bytes (f1).</td>
+    </tr>
+    <tr>
+      <td>A button that opens search</td>
+      <td><code>InputField.trigger</code>, with no catalog specimen; the catalog fakes one with <code>trailingHint</code>.</td>
+      <td>Matches. The catalog shows the real trigger and <code>trailingHint</code> is deleted.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: a search field can be spelled by hand</h2>
+
+<p>Settings shows it best. The field is a search field in everything but name, so it grows its own clear button beside the well, with its own icon and label. The plan's answer is the right one: make the hand spelling impossible, not forbidden.</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p>On <code>main</code>: a general field with a magnifier, and a second control to clear it.</p>
+    <lf-file path="swift/LoopflowMac/Views/SettingsWindow.swift" lines="115-125"></lf-file>
+  </slot>
+  <slot name="after">
+    <p>Proposed, not yet written:</p>
+    <pre><code>InputField.search("Search settings", text: $navigation.search, on: \.desk) {
+    if let match = navigation.selection(in: matches) { open(match) }
+}
+.onKeyPress(.downArrow) { move(1, in: matches) }
+.onKeyPress(.upArrow) { move(-1, in: matches) }
+.onExitCommand { navigation.search = "" }</code></pre>
+  </slot>
+</lf-component>
+
+<p>Inside <code>InputField</code> the same idea, one level down. On <code>main</code> the search role is a public icon parameter plus a private <code>clearable</code> flag. The plan replaced those with a private <code>isSearch</code> flag and a private stored font for <code>.code</code>: two independent fields for one choice, which permits a mono search field nobody wants. The plan now says one private role.</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="254-263"></lf-file>
+    <lf-file path="swift/LoopflowDesign/Controls/Controls.swift" lines="339-347"></lf-file>
+  </slot>
+  <slot name="after">
+    <p>Proposed, not yet written:</p>
+    <pre><code>private enum Role { case plain, search, code }
+private var role = Role.plain
+
+// .search: magnifier + clear button
+// .code:   Typography.mono
+public static func search(_ prompt: String, text: Binding&lt;String&gt;,
+                          on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage,
+                          focus: FocusState&lt;Bool&gt;.Binding? = nil,
+                          onSubmit: (() -&gt; Void)? = nil) -&gt; some View
+public static func code(_ label: String, text: Binding&lt;String&gt;,
+                        on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage) -&gt; some View</code></pre>
+  </slot>
+</lf-component>
+
+<h2>Checked against main</h2>
+
+<ul>
+  <li><strong>Call sites.</strong> Seven magnifier fields (six in <code>LoopflowMac</code>, one in <code>PaletteShell</code>) and two raw <code>TextEditor</code>s, as the plan lists. No <code>.searchable</code>, <code>SecureField</code> or <code>.textSelectionTint</code> in <code>LoopflowMac</code> or the catalog, so the widened guard still expects exactly one outside caller.</li>
+  <li><strong>Guard regex.</strong> <code>\bTextField</code> does not match <code>NSTextField</code>; the AppKit exclusions hold without an allowlist.</li>
+  <li><strong>Grounds.</strong> Settings paints <code>palette.desk</code> behind the sidebar and a <code>Pane</code> behind the detail; Memory paints <code>palette.background</code>. The plan's <code>on:</code> values match.</li>
+  <li><strong>Tests.</strong> Nothing looks up "Clear search". <code>SettingsWorkflowTests</code> finds the sidebar field by <code>ViewType.TextField</code> and submits it; the outliner tests find the filter by identifier or placeholder. All survive.</li>
+  <li><strong>Ratchet.</strong> Baseline is <code>shapeConstructor: 15</code>, <code>paletteReference: 107</code> for <code>LoopflowMac</code>, as the plan assumes.</li>
+</ul>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="The YAML setting editor rewrites quotes and dashes" recommendation="File Task">
+  <p><em>Separate outcome</em>, about 30 lines and one test. Same on <code>main</code>, so not a regression.</p>
+  <p>The plan left this as a question for a person to answer by typing into a Dev build. A headless probe answered it: a SwiftUI <code>TextEditor</code> hosted in an <code>NSHostingView</code> on this Mac reports</p>
+  <pre><code>raw       quote: true  dash: true  spell: true
+disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</code></pre>
+  <p>So someone who types <code>key: "a" -- b</code> into a YAML setting saves <code>key: “a” — b</code>. That still parses, as a string containing the curly quotes; the Apply preview is the only tell. Chat's composer already turns these off on its own <code>NSTextView</code>:</p>
+  <lf-file path="swift/Loopflow/Views/Chat/ChatComposerInputMac.swift" lines="275-278"></lf-file>
+  <p>Applied to the plan: <code>InputField.code</code> is described as mono with spelling correction off and no longer says "literal"; the type-and-check step is gone. The fix belongs in <code>.code</code> once it owns the editor, and is checkable the way <code>ThemeTests.swiftUITextFieldSelectionUsesTheTheme</code> hosts a field. Earlier direction kept <code>NSTextView</code> out of this change; followed.</p>
+  <button data-lf='{"kind":"work.create","title":"Keep typed quotes and dashes verbatim in the YAML setting editor"}'>File Task now</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="“Filter models” is a search field framed by hand" recommendation="File Task">
+  <p><em>Separate outcome</em>, about 10 lines, needs Desktop and Mobile captures because the view is shared.</p>
+  <lf-file path="swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift" lines="212-216"></lf-file>
+  <p>A <code>.bare</code> field in its own padded <code>palette.stage</code> rounded rect: a well by hand, no magnifier, no clear. The guard cannot see it, since it is an <code>InputField</code>. The plan's outcome said "every Desktop search field"; it now says every magnifier field in <code>LoopflowMac</code> and <code>PaletteShell</code>. The two <code>.bare</code> find fields in <code>ChatReadingControls</code> sit inside a real bar with their own steppers and are fine.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="One private role, not a flag and a font" recommendation="Fix here">
+  <p><em>This work</em>, already applied to the plan's noun inventory. Reversible and private to <code>Controls.swift</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="No palette-only search variant as a fallback" recommendation="Fix here">
+  <p><em>This work</em>, applied to <code>questions.md</code>. The plan's fallback, if the clear button looks like clutter in <code>⌘K</code>, was a private palette-only field. That is the second search shape this change deletes. If the capture reads badly, the question is one rule for every Desktop <code>InputField.search</code>, raised at ship-review.</p>
+</lf-component>
+
+<h2>Notes</h2>
+
+<ul>
+  <li><strong>Escape means three things in a search field.</strong> Settings clears; sheets and the palette dismiss; the outliner filter, Files and Memory do nothing. Left alone: no one has tripped on it, and the clear button now gives every field the same way back.</li>
+  <li><strong>The Memory note editor gets 8 pt shorter.</strong> <code>.frame(height: 100)</code> used to sit inside the hand-made padding and now includes the well's. Look at it in the capture; not worth a number in the plan.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<p>None that cannot be undone. Everything here is private Swift or a control's look, and ships in one PR.</p>

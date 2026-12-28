@@ -355,15 +355,13 @@ public struct InputField: View {
             #endif
     }
 
-    public static func trigger(_ title: String, leadingIcon: String, shortcut: String,
-                               action: @escaping () -> Void) -> some View {
-        InputTrigger(title: title, leadingIcon: leadingIcon, shortcut: shortcut, action: action)
+    public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
+        InputTrigger(title: title, shortcut: shortcut, action: action)
     }
 }
 
 private struct InputTrigger: View {
     let title: String
-    let leadingIcon: String
     let shortcut: String
     let action: () -> Void
     @Environment(\.palette) private var palette
@@ -372,7 +370,7 @@ private struct InputTrigger: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
-                Image(systemName: leadingIcon).accessibilityHidden(true)
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
                 Text(verbatim: title)
                 Spacer(minLength: 0)
                 Keycap(shortcut)

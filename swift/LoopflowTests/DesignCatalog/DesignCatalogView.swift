@@ -195,7 +195,7 @@ struct DesignCatalogView: View {
                 FilterChip("Waiting", count: 3, selected: true) {}
                 FilterChip("Working", count: 2, selected: false) {}
                 SegmentedSwitch(items: Mode.items, selection: .chat, select: { _ in })
-                InputField.trigger("Search Work", leadingIcon: "magnifyingglass", shortcut: "⌘K") {}
+                InputField.trigger("Search Work", shortcut: "⌘K") {}
                     .frame(width: 200)
                 RexIconButton("gearshape", "Settings (⌘,)") {}
             }

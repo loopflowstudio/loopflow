@@ -16,26 +16,27 @@ struct SettingsWorkflowTests {
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: appearance, checkout: nil)
-        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
+        let sidebar = { try window.inspect().find(viewWithId: "settings-sidebar") }
+        let panes = try sidebar()
         for pane in SettingsPane.allCases {
-            _ = try sidebar.find(viewWithId: pane).find(text: pane.rawValue)
+            _ = try panes.find(viewWithId: pane).find(text: pane.rawValue)
         }
-        try sidebar.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
+        try panes.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
         #expect(navigation.pane == .agents)
 
         navigation.search = "shortcuts"
-        let filtered = try window.inspect().find(viewWithId: "settings-sidebar")
+        let filtered = try sidebar()
         #expect(filtered.findAll(RexIconButton.self).count == 1)
         try filtered.find(InputField.self).find(RexIconButton.self).button().tap()
         #expect(navigation.search.isEmpty)
-        _ = try window.inspect().find(viewWithId: "settings-sidebar").find(viewWithId: SettingsPane.appearance)
+        _ = try sidebar().find(viewWithId: SettingsPane.appearance)
 
         navigation.search = "theme"
-        try window.inspect().find(viewWithId: "settings-sidebar").find(InputField.self).callOnExitCommand()
+        try sidebar().find(InputField.self).callOnExitCommand()
         #expect(navigation.search.isEmpty)
 
         navigation.search = "  CuTs "
-        let results = try window.inspect().find(viewWithId: "settings-sidebar")
+        let results = try sidebar()
         #expect(try results.find(text: "Shortcuts").string() == "Shortcuts")
         #expect(throws: (any Error).self) { try results.find(text: "Appearance") }
         try results.find(ViewType.TextField.self).callOnSubmit()

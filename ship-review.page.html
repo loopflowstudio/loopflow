@@ -1,0 +1,155 @@
+<h1>Ship review: Replace <code>claimed_draft_revision</code> with <code>claimed_draft_id</code></h1>
+
+<p>Task <code>2c973c</code> · PR #2319 · Protocol revision 46 → 47 (exact match). Follow-up to PR #2303: unifies draft claim detection around the stable draft ID and clears the claim marker on send so returning devices see the same sent-draft notice whether or not the Machine server restarted.</p>
+
+<h2>What changes for the person</h2>
+
+<p>When Desktop and iPhone share a Session's Chat draft:</p>
+
+<table>
+<thead>
+<tr><th>Scenario</th><th>Before (protocol 46)</th><th>After (protocol 47)</th></tr>
+</thead>
+<tbody>
+<tr>
+  <td>Quit Desktop with a draft, continue on iPhone, send, reopen Desktop (server stayed up)</td>
+  <td>Desktop matched the lingering <code>claimed_draft_revision</code> and cleared the text silently with no notice.</td>
+  <td>Desktop clears text, keeps local attachments, and shows <code>This draft was already sent.</code> — identical to a server restart.</td>
+</tr>
+<tr>
+  <td>Same, with local edits made on Desktop while away</td>
+  <td>Cleared/re-ID'd differently depending on whether the server restarted.</td>
+  <td>Keeps local edits under a new draft ID, re-saves them, and shows <code>An earlier version of this draft was already sent.</code></td>
+</tr>
+<tr>
+  <td>iPhone claims the draft and deletes its text without sending</td>
+  <td>Desktop cleared confirmed text silently (until restart or 24h idle).</td>
+  <td>Unchanged: <code>claimed_draft_id</code> survives manual clear; Desktop relinquishes silently with no sent-draft notice.</td>
+</tr>
+<tr>
+  <td>iPhone claims, sends while Machine wakes, then dismisses or relaunches</td>
+  <td>Held submission carried <code>confirmedRevision</code>.</td>
+  <td>Held submissions carry no confirmation; returning text stays in the composer under a new ID rather than being cleared by the claimer's own marker.</td>
+</tr>
+<tr>
+  <td>First launch with a draft file saved by PR #2303 (<code>confirmedRevision</code>)</td>
+  <td>Decoded <code>confirmedRevision</code>.</td>
+  <td>Loads as unconfirmed with no warning; once per upgraded file, a draft claimed or sent elsewhere keeps its text under a new ID instead of clearing.</td>
+</tr>
+</tbody>
+</table>
+
+<p>Verify the Rust contract, continuity store, and server integration (no Machine server required):</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib contract::tests::continuity &lt; /dev/null &amp;&amp; \
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --lib server::continuity:: &lt; /dev/null &amp;&amp; \
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration --test served_reads session_continuity &lt; /dev/null</code></pre>
+
+<p>Verify the Swift contracts, persistence, continuity controller, and relaunch store (requires Swift 6.2; deferred to CI <code>macos / swift-test</code> on this Swift 6.1 Machine):</p>
+<pre><code>scripts/test_desktop.sh --filter "DTOFixtureTests|ServerProtocolTests|ChatDraftFileTests|SessionContinuityControllerTests|SessionTranscriptStoreTests|SessionTranscriptStreamTests|WorkDesktopNavigationTests"</code></pre>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+<div class="lf-sticky">
+<lf-map group="part">
+  <lf-node key="wire" title="Wire &amp; Protocol 47" kicker="Contract" delta="claimed_draft_id" diff="changed">Required-nullable field rename + exact-match revision bump.</lf-node>
+  <lf-node key="server" title="Continuity Store" kicker="Machine Server" delta="clear_sent_draft" diff="changed">Records ID on claim; clears draft and marker independently on send.</lf-node>
+  <lf-node key="controller" title="Continuity Controller" kicker="Desktop &amp; iPhone" delta="reconcileTransfer" diff="changed">Holder guard + one ID check + consistent draft_sent notice.</lf-node>
+  <lf-node key="model" title="Composer &amp; Draft File" kicker="Local State" delta="confirmed: Bool" diff="changed">Boolean confirmation; held sends never carry confirmation.</lf-node>
+  <lf-tier label="Wire">wire</lf-tier>
+  <lf-tier label="Server">server</lf-tier>
+  <lf-tier label="Client">controller model</lf-tier>
+  <lf-edge from="wire" to="server"/>
+  <lf-edge from="server" to="controller"/>
+  <lf-edge from="controller" to="model"/>
+</lf-map>
+</div>
+
+<div>
+<section data-panel="part:wire">
+<h3>Wire contract &amp; protocol 47</h3>
+<p><code>SessionContinuity.claimed_draft_revision</code> becomes required-nullable <code>claimed_draft_id</code> in Rust and Swift, with <code>REVISION</code> and <code>MIN_REVISION</code> bumped from 46 to 47. <code>SessionDraft.revision</code> stays intact for <code>session.reading.handoff</code> optimistic concurrency (<code>expected_draft_revision</code>). No SQLite schema changes.</p>
+<lf-diff path="rust/loopflow-model/src/contract/session_continuity.rs" lines="44-54">
+  <lf-note line="51">Required-nullable via <code>Option::deserialize</code>; omitting the key fails decoding in both Rust and Swift.</lf-note>
+</lf-diff>
+<lf-diff path="swift/Loopflow/Models/Contract/SessionContinuityContract.swift" lines="75-100"></lf-diff>
+</section>
+
+<section data-panel="part:server">
+<h3>Machine server continuity store</h3>
+<p><code>claim</code> records the preserved <code>draft.id</code> in <code>claimed_draft_id</code> and assigns a fresh <code>draft.revision</code>. Manual clears via <code>session.draft.set("")</code> leave <code>claimed_draft_id</code> intact until idle expiry (24h). On <code>steer.send</code>, <code>clear_sent_draft</code> clears <code>draft</code> and <code>claimed_draft_id</code> independently by key so post-send continuity matches a restarted server even if the sender emptied or replaced the draft first.</p>
+<lf-diff path="rust/loopflow/src/server/continuity.rs" lines="132-177">
+  <lf-note line="138"><code>draft</code> and <code>claimed_draft_id</code> are checked independently so a prior <code>session.draft.set("")</code> cannot leave a stale claim marker behind.</lf-note>
+  <lf-note line="170">Ownership transfer stores the shared draft ID instead of the outgoing revision.</lf-note>
+</lf-diff>
+</section>
+
+<section data-panel="part:controller">
+<h3>Client reconciliation &amp; sent-draft notice</h3>
+<p>Because both the claiming seat and the previous holder share the same <code>draft.id</code>, <code>reconcileTransfer</code> skips when this seat is the live holder and otherwise relinquishes on <code>claimedDraftId == id || remoteDraft?.id == id</code>. When the draft was sent, the server cleared both <code>draft</code> and <code>claimed_draft_id</code>, so the returning seat flushes its old ID, hits the durable SQLite <code>creation_receipts</code> fence (<code>draft_sent</code>), and shows the notice.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p>Base: two branches; a lingering revision cleared confirmed text silently before the seat ever hit <code>draft_sent</code>.</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="201-215" rev="base"></lf-file>
+</div>
+<div slot="after">
+<p>Branch: live-holder guard followed by one ID check.</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="201-225"></lf-file>
+</div>
+</lf-component>
+</section>
+
+<section data-panel="part:model">
+<h3>Composer confirmation &amp; disk persistence</h3>
+<p><code>confirmedDraftRevision: String?</code> shrinks to <code>isDraftConfirmed: Bool</code> in memory and <code>confirmed: Bool</code> on disk. Deleting <code>Submission.confirmedRevision</code> ensures that a claimer restoring a held send (after wake cancel or relaunch) never arrives as confirmed — so when its own <code>claimed_draft_id</code> matches, <code>relinquishDraft</code> re-IDs and keeps the text instead of clearing it.</p>
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="115-128">
+  <lf-note line="123">Any held submission folds back as <code>confirmed: false</code>; the Machine no longer holds that text once the composer emptied.</lf-note>
+</lf-diff>
+<lf-diff path="swift/Loopflow/Views/Chat/ChatDraftFile.swift" lines="28-46">
+  <lf-note line="43">Files written by PR #2303 ignore the unknown <code>confirmedRevision</code> key and decode with <code>confirmed = false</code>, avoiding an unreadable-file warning.</lf-note>
+</lf-diff>
+</section>
+</div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No claiming seat on the wire:</strong> Putting <code>claimed_draft: {id, holder_id}</code> on the wire would let clients test "taken by someone else" directly. Passed over because the live-holder guard plus unconfirmed held sends already keep every claimer recovery path lossless without adding wire state. Revisit only if a future flow needs a confirmed draft when the Machine does not hold it.</li>
+  <li><strong>No legacy <code>confirmedRevision</code> decode shim:</strong> PR #2303 draft files load as unconfirmed rather than adding a <code>LegacyCodingKeys</code> mapping. Cost is one conservative reconnect per pre-upgrade file (text kept under a fresh ID instead of cleared if claimed/sent away).</li>
+  <li><strong>Protocol 46 → 47 exact match:</strong> Required-nullable field rename under <code>deny_unknown_fields</code> requires Desktop, Mobile, CLI, and connected Machine servers to upgrade together; older clients receive <code>incompatible</code>.</li>
+  <li><strong>Sent draft hidden behind a newer remote draft:</strong> If seat B claims and sends <code>D1</code> then immediately starts <code>D2</code> before offline seat A returns, seat A holds <code>D1</code> without a notice until <code>D2</code> clears (same as PR #2303 post-restart behavior). Sending from A still reuses idempotency key <code>D1</code>.</li>
+  <li><strong>Security:</strong> Draft text remains RAM-only on the server (never in <code>SessionContinuity</code> broadcasts, logs, SQLite, or journal); <code>claimed_draft_id</code> carries only the opaque 1–128 byte ID already exposed on <code>SessionDraft.id</code>. No SQLite migrations, auth, credential forwarding, or outbound data changes — <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Corrected <a href="file:///Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft/release/unreleased/claimed-draft-id.md">release/unreleased/claimed-draft-id.md</a> so the release note says returning devices show the same sent-draft notice <em>whether or not</em> the Machine restarted (rather than "even if", which inverted the prior bug).</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep or delete the claim marker altogether?" recommendation="Drop">
+<p>Deleting <code>claimed_draft_id</code> from <code>SessionContinuity</code> would leave a single rule across restarts: another seat holding your ID claims it, and the SQLite receipt covers sent drafts. The trade-off is the case PR #2303 explicitly guarded against: claiming a draft on iPhone, deleting the text there without sending, and reopening Desktop would resurrect the old text and re-save it. Because <code>claimed_draft_id</code> lives in RAM (24h idle TTL), that claim-then-delete case still differs across a server restart even with the marker.</p>
+<div data-choice="q1" data-label="1. Claim marker disposition">
+  <p>Choose whether to keep <code>claimed_draft_id</code> (recorded direction) or file a follow-up Task to delete it.</p>
+  <button data-value="1a">1a — Keep claimed_draft_id (drop follow-up; prevents claim-then-delete resurrection while server stays up)</button>
+  <button data-value="1b">1b — File Task to delete claimed_draft_id (identical restart behavior for all cases; allows claim-then-delete resurrection)</button>
+</div>
+<button data-lf='{"kind":"work.create","title":"Delete claimed_draft_id from SessionContinuity"}'>File Task to delete marker</button>
+</lf-component>
+
+<h3>Dropped without a Task</h3>
+<ul>
+  <li><strong>Name the claiming seat on the wire (<code>claimed_draft: {id, holder_id}</code>):</strong> dropped — unconfirmed held sends already keep claimer recovery lossless with less wire surface.</li>
+  <li><strong>Replace <code>SessionDraft.revision</code> on <code>session.reading.handoff</code> with <code>(id, holder, updated_at)</code>:</strong> dropped — exact revision tokens avoid millisecond timestamp collisions and avoid another breaking wire bump.</li>
+  <li><strong>Proactive sent-draft lookup when another seat holds a newer remote draft <code>D2</code>:</strong> dropped — rare overlap, already deduplicated by <code>steer.send</code> idempotency on <code>D1</code>, and matches PR #2303 post-restart behavior.</li>
+  <li><strong>Separate wording when the claiming seat edited before sending:</strong> dropped — <code>This draft was already sent.</code> describes the draft identity; the transcript shows the exact sent text.</li>
+</ul>
+
+<h3>Deferred verification</h3>
+<ul>
+  <li><strong>CI <code>macos / swift-test</code>:</strong> focused Desktop Swift suites require Swift 6.2 (this Machine has Swift 6.1).</li>
+  <li><strong>Manual cross-device walkthrough:</strong> quit Desktop with a draft, claim and send from iPhone, then reopen Desktop (with and without a Machine restart) to confirm text clears, attachments stay, and the notice appears once.</li>
+</ul>

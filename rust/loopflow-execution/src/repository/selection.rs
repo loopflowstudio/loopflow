@@ -47,7 +47,7 @@ pub struct Selection {
 }
 
 /// Folder discovery registers authored Waves. In manual mode, checkouts
-/// outside the manual list report `not_selected`.
+/// outside the manual list report `not_selected` unless missing.
 /// Served as the `repositories.set` write's `change`, tagged by `action`.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

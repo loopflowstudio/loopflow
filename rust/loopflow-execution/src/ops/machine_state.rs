@@ -163,14 +163,16 @@ fn checkout_standing(
 ) -> (RegistrationStanding, String) {
     use RegistrationStanding::*;
     let raw = Path::new(path);
+    let canonical = checkout.canonical.as_deref();
+    let missing = matches!(checkout.live, Ok(None));
     if let Some(paths) = manual {
-        let canonical = checkout.canonical.as_deref();
-        if !paths.contains(raw) && !canonical.is_some_and(|path| paths.contains(path)) {
+        let listed = paths.contains(raw) || canonical.is_some_and(|path| paths.contains(path));
+        if !missing && !listed {
             return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
-    match &checkout.canonical {
-        None if checkout.live.is_ok() && temp_roots.contains(raw) => {
+    match canonical {
+        None if missing && temp_roots.contains(raw) => {
             return (Temporary, format!("Temporary checkout at {path} is gone."));
         }
         Some(canonical) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
@@ -576,7 +578,70 @@ mod tests {
     }
 
     #[test]
-    fn forgotten_locator_takes_precedence_over_manual_membership_until_restored() {
+    fn empty_manual_list_reports_moved_and_deleted_temporary_checkouts() {
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+        use std::fs;
+        use RegistrationStanding::*;
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let Some(fixture) = persistent_home() else {
+            return;
+        };
+        let root = fixture.path().canonicalize().unwrap();
+        let store = open(&home.path().join("db")).unwrap();
+        let old = root.join("old");
+        let new = root.join("new");
+        main_checkout(&old);
+        let id = RepositoryId::new();
+        location::bind_repository(&store, old.to_str().unwrap(), &id).unwrap();
+        fs::rename(&old, &new).unwrap();
+        let temp = home.path().join("gone");
+        repository(&store, temp.to_str().unwrap());
+        fs::write(
+            home.path().join("config.yaml"),
+            serde_json::json!({"repo_root": root, "repositories": {"mode": "manual", "paths": []}})
+                .to_string(),
+        )
+        .unwrap();
+
+        let rows = repository_registrations(&store, home.path()).unwrap();
+        let row = |path: &Path| {
+            rows.iter()
+                .find(|row| Path::new(&row.path) == path)
+                .unwrap()
+        };
+        let moved = row(&old);
+        assert_eq!(moved.standing, CheckoutMissing);
+        assert!(!moved.launchable);
+        assert_eq!(moved.found_at, [new.to_str().unwrap()]);
+        assert_eq!(
+            moved.sentence,
+            format!(
+                "Checkout missing at {}. Found at {}.",
+                old.display(),
+                new.display()
+            )
+        );
+        let refusal = location::require_checkout(&store, &id).unwrap_err();
+        assert!(
+            refusal.to_string().starts_with(&moved.sentence),
+            "{refusal}"
+        );
+
+        let gone = row(&temp);
+        assert_eq!(gone.standing, Temporary);
+        assert!(!gone.launchable);
+        assert!(gone.found_at.is_empty());
+        assert_eq!(
+            gone.sentence,
+            format!("Temporary checkout at {} is gone.", temp.display())
+        );
+    }
+
+    #[test]
+    fn forgetting_a_missing_checkout_hides_it_until_explicitly_restored() {
         use loopflow_model::durable::RepositoryId;
         use RegistrationStanding::*;
 
@@ -597,12 +662,7 @@ mod tests {
         assert_eq!(read().standing, CheckoutMissing);
         let config = home.path().join("config.yaml");
         std::fs::write(&config, "repositories: {mode: manual, paths: []}").unwrap();
-        let unlisted = read();
-        assert_eq!(unlisted.standing, NotSelected);
-        assert_eq!(
-            unlisted.sentence,
-            format!("Not in the manual list ({path}).")
-        );
+        assert_eq!(read().standing, CheckoutMissing);
 
         assert!(store.remove_registration(path).unwrap());
         let removed = read();
@@ -831,6 +891,10 @@ mod tests {
         assert_eq!(
             standing(None, TemporaryRoots::new(|_| Some(home.path().into()))),
             (Current, format!("Checkout unreadable at {path}."))
+        );
+        assert_eq!(
+            standing(Some(&manual), TemporaryRoots::new(|_| None)),
+            (NotSelected, format!("Not in the manual list ({path})."))
         );
     }
 

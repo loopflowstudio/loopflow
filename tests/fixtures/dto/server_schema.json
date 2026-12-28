@@ -10280,7 +10280,7 @@
       "type": "object"
     },
     "RepositoryChange": {
-      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `repositories.set` write's `change`, tagged by `action`.",
+      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected` unless missing.\nServed as the `repositories.set` write's `change`, tagged by `action`.",
       "oneOf": [
         {
           "additionalProperties": false,

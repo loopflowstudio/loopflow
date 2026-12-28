@@ -31,32 +31,22 @@ struct LaunchRefusalsTests {
     }
 
     @Test func onlyALiveLaunchableRegistrationHidesTheRefusal() throws {
-        let machines = try PortfolioFixture.checkouts(local: .notSelected, peer: .current).machines
-        let repo = try #require(machines["away"]?.state?.repositories.first?.repositoryId)
+        func report(_ checkout: PortfolioFixture.Checkout) throws -> MachineReport {
+            let snapshot = try PortfolioFixture.checkouts(local: .current, peer: checkout)
+            return try #require(snapshot.machines["away"])
+        }
+        let current = try report(.current)
+        let repo = try #require(current.state?.repositories.first?.repositoryId)
         #expect(refusals.take(missingCheckout(repository: repo), for: work))
         func callout(_ report: MachineReport?) -> MissingCheckoutCallout? {
             MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
         }
-        #expect(callout(machines["away"]) == nil)
-        #expect(callout(machines["away"]?.cached) != nil)
-        #expect(callout(machines["desk"]) != nil)
+        #expect(callout(current) == nil)
+        #expect(try callout(report(.temporary)) == nil)
+        #expect(try callout(report(.unreadable)) != nil)
+        #expect(try callout(report(.removed)) != nil)
+        #expect(callout(current.cached) != nil)
         #expect(callout(nil) != nil)
-        let temporary = try PortfolioFixture.checkouts(local: .notSelected, peer: .temporary)
-        #expect(callout(temporary.machines["away"]) == nil)
-    }
-
-    @Test func unreadableCurrentCheckoutKeepsTheRefusalVisible() throws {
-        var fields = try loadFixture("contract_machine_state.json")
-        var rows = try #require(fields["repositories"] as? [[String: Any]])
-        rows[0]["launchable"] = false
-        rows[0]["sentence"] = "Checkout unreadable at /src/app."
-        fields["repositories"] = rows
-        let state = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: fields))
-        var report = MachineReport(label: "Away", state: state)
-        report.stateReach = .live
-        #expect(refusals.take(missingCheckout(repository: state.repositories[0].repositoryId), for: work))
-        let callout = MissingCheckoutCallout(for: work, refusals: refusals, report: { _ in report }) { _, _, _ in }
-        #expect(callout != nil)
     }
 
     @Test func failedMoveKeepsGuidanceAndRetryClearsOnlyTheSameRegistration() async throws {

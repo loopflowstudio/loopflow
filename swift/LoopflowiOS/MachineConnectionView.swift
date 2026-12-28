@@ -10,7 +10,7 @@ final class MachineConnection {
     private(set) var feed: TaskFeed?
     private var machineTheme = MachineTheme.defaults
 
-    var themeNotice: MachineThemeNotice? { machineTheme.notice }
+    var themeNotice: ThemeNotice? { machineTheme.notice }
     func theme(dark: Bool) -> ThemeDefinition { machineTheme.resolved.theme(dark: dark) }
 
     func connect(_ client: RemoteMobileClient) {

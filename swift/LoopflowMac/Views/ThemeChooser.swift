@@ -19,11 +19,28 @@ struct ThemeChooser: View {
             if let failure = appearance.readFailure {
                 InlineCallout("Appearance settings unavailable", machine: failure)
             }
-            if let notice = appearance.notice { Text(notice).textSelection(.enabled) }
+            if let failure = appearance.failure {
+                InlineCallout("Theme couldn’t be updated", machine: failure)
+            }
             if appearance.editing {
                 ThemeEditor(appearance: appearance)
                     .settingsRow(SettingsMatch.theme.id, highlighted: highlightedKey)
             } else {
+                if let notice = appearance.themeNotice {
+                    ForEach(notice.problems.indices, id: \.self) { index in
+                        let problem = notice.problems[index]
+                        InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
+                                      machine: problem.detail, tone: .warning) {
+                            if case .unreadable(let name, _) = problem, name != appearance.selectedName,
+                               appearance.selection.mode == .system {
+                                let side: AppearanceMode = appearance.previewSide == .light ? .dark : .light
+                                if appearance.themeName(for: side) == name {
+                                    Button("Customize \(name)") { appearance.customize(side: side) }
+                                }
+                            }
+                        }
+                    }
+                }
                 SettingsGroup {
                     SettingRow(SettingsMatch.appearanceMode.title) {
                         SegmentedSwitch(items: AppearanceMode.allCases.map { .init($0, $0.menuTitle) },
@@ -67,6 +84,18 @@ struct ThemeChooser: View {
                         grid(entries.builtins, side: side)
                         Text("Yours").font(Typography.meta)
                         grid(entries.yours, side: side, importTile: true)
+                    }
+                }
+                let files = appearance.otherUnparsed
+                if !files.isEmpty {
+                    SettingsGroup("Theme files that couldn’t be read") {
+                        ForEach(files, id: \.self) { file in
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                MetaText("Couldn’t read \(appearance.places.filePath(for: file) ?? file.name)")
+                                    .textSelection(.enabled)
+                                Text(verbatim: file.detail).font(Typography.mono).textSelection(.enabled)
+                            }
+                        }
                     }
                 }
                 if let config = appearance.configPath {

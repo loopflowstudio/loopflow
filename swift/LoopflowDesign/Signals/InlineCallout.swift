@@ -25,6 +25,7 @@ public struct InlineCallout<Actions: View>: View {
                 .foregroundStyle(tone.ink(in: palette))
             if let detail {
                 Text(verbatim: detail).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    .textSelection(.enabled)
             }
             if let machine {
                 Text(verbatim: machine).font(Typography.mono)

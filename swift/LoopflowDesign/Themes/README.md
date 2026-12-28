@@ -124,8 +124,8 @@ Couldn’t read your theme file “Latte”.
 No theme named “Onxy”. Using Loopflow’s default.
 ```
 
-- Desktop shows a single-line window banner (`2 theme problems`, or the
-  problem’s sentence when there is one) beside **Choose Theme…**. **Settings →
+- At the bottom of each window, Desktop shows `2 theme problems` (or the
+  sentence for a single problem) beside **Choose Theme…**. **Settings →
   Appearance** shows a warning callout for each problem with its parse or
   readability detail and where to fix it. `Scratch` triggers no banner;
   Desktop lists unrelated files that failed to parse quietly under **Theme
@@ -139,7 +139,9 @@ How declarations resolve:
 
 - **Pairs** follow the system appearance. Each side falls back independently.
   With `theme: light:Folio,dark:Onxy`, both apps use Folio in light mode and
-  Loopflow Dark in dark mode, reporting `Onxy`.
+  Loopflow Dark in dark mode, reporting `Onxy`. If the inactive theme fails
+  readability checks, its warning in Desktop’s **Settings → Appearance**
+  includes a **Customize** button for that theme.
 - **One known name** such as `theme: Fig` applies in both modes. If the theme
   fails readability checks, both modes use the default for that theme’s
   appearance. For example, an unreadable dark theme uses Loopflow Dark even
@@ -178,7 +180,9 @@ and `theme:` in `config.yaml` for unknown names.
 
 The Machine sends files for the declared names and both defaults in
 `config.theme`, even when `theme:` is unset. Only regular UTF-8 files up to
-256 KiB qualify. The Machine skips symlinks and dotfiles.
+256 KiB qualify. The Machine skips symlinks and dotfiles. If a file is too
+large or isn’t UTF-8, Desktop reports the file error. Mobile looks for the
+next source and reports an unknown name if none exists.
 
 Mobile applies the same contrast repairs and theme-problem rules as Desktop.
 Open **Machine → Theme problem** (or **N theme problems**) in the Work list

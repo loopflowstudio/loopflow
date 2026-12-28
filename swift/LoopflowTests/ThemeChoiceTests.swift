@@ -73,6 +73,67 @@ struct ThemeChoiceTests {
         #expect(ThemeChoice.resolve("Fig", in: library).problems.isEmpty)
     }
 
+    @Test func onlyTheWinningFileCanExplainAMissingName() throws {
+        for sources: [ThemeLibrary.Source] in [[.ghostty, .personal], [.personal, .ghostty]] {
+            var library = ThemeLibrary()
+            for source in sources {
+                library.add("Night", from: source) { throw ThemeError(source.rawValue) }
+            }
+            let result = ThemeChoice.resolve("light:Night,dark:Night", in: library)
+            #expect(result.problems == [.unparsed(.init(name: "Night", source: .personal, detail: "personal"))])
+            #expect(result.light == .light)
+            #expect(result.dark == .dark)
+        }
+
+        var library = ThemeLibrary()
+        library.add("Night", from: .ghostty) { throw ThemeError("bad") }
+        #expect(ThemeChoice.resolve("Night", in: library).problems == [
+            .unparsed(.init(name: "Night", source: .ghostty, detail: "bad"))
+        ])
+        library.yours["Night"] = .dark
+        #expect(ThemeChoice.resolve("Night", in: library).problems.isEmpty)
+        for name in ["Fig", "Loopflow Light", "Loopflow Dark"] {
+            library.add(name, from: .ghostty) { throw ThemeError("bad") }
+            #expect(ThemeChoice.resolve(name, in: library).problems.isEmpty)
+        }
+        #expect(ThemeChoice.resolve(nil, in: library).problems.isEmpty)
+    }
+
+    @Test func brokenPersonalOverrideReportsEvenWithAStandInUntilRepaired() throws {
+        var library = ThemeLibrary()
+        let fig = try #require(library.resolve("Fig"))
+        library.add("Fig", from: .personal) { throw ThemeError("bad") }
+        let result = ThemeChoice.resolve("Fig", in: library)
+        #expect(result.light == fig)
+        #expect(result.problems == [.unparsed(.init(name: "Fig", source: .personal, detail: "bad"))])
+        library.yours["Fig"] = fig
+        #expect(ThemeChoice.resolve("Fig", in: library).problems.isEmpty)
+
+        let night = unreadable("Night", from: fig)
+        library.ghostty["Night"] = night
+        library.add("Night", from: .personal) { throw ThemeError("bad") }
+        let fallback = ThemeChoice.resolve("Night", in: library)
+        #expect(fallback.dark == .dark)
+        #expect(fallback.problems == [
+            .unparsed(.init(name: "Night", source: .personal, detail: "bad")),
+            .unreadable("Night", night.readabilityErrors)
+        ])
+    }
+
+    @Test func brokenPersonalDefaultOnlyMattersWhenUsed() {
+        var library = ThemeLibrary()
+        library.add("Loopflow Dark", from: .personal) { throw ThemeError("bad") }
+        let problem = ThemeChoice.Problem.unparsed(.init(name: "Loopflow Dark", source: .personal, detail: "bad"))
+        for text in [nil, "light:Folio", "Loopflow Dark"] {
+            let result = ThemeChoice.resolve(text, in: library)
+            #expect(result.dark == .dark)
+            #expect(result.problems == [problem])
+        }
+        #expect(ThemeChoice.resolve("Onxy", in: library).problems == [.unknown("Onxy"), problem])
+        #expect(ThemeChoice.resolve("Fig", in: library).problems.isEmpty)
+        #expect(ThemeChoice.resolve("dark:Fig", in: library).problems.isEmpty)
+    }
+
     private func unreadable(_ name: String, from theme: ThemeDefinition) -> ThemeDefinition {
         var terminal = theme.terminal
         terminal.foreground = terminal.background

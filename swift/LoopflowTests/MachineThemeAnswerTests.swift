@@ -49,24 +49,18 @@ struct MachineThemeAnswerTests {
         #expect(theme.resolved.dark == .dark)
         let notice = try #require(theme.notice)
         #expect(notice.title == "2 theme problems")
-        #expect(notice.fix.contains("/fixture/config.yaml"))
+        #expect(notice.places == .away(config: "/fixture/config.yaml"))
         #expect(notice.problems == [
-            .init(sentence: "“Broken” fails readability checks. Using Loopflow’s default.", machine: broken.readabilityErrors.joined(separator: "\n")),
-            .init(sentence: "No theme named “Onxy”. Using Loopflow’s default.", machine: nil)
+            .unreadable("Broken", broken.readabilityErrors), .unknown("Onxy")
         ])
     }
 
-    @Test func parseErrorReplacesUnknownNameInSourceOrder() throws {
-        let ghostty = ["name": "Night", "source": "ghostty", "text": "broken"]
-        let personal = ["name": "Night", "source": "personal", "text": "# Theme\nbroken"]
-        let first = try #require(read("Night", [ghostty]).notice)
-        #expect(first.title == "Theme problem")
-        #expect(first.problems == [
-            .init(sentence: "Couldn’t read Ghostty theme file “Night”.", machine: "Line 1: expected key = value.")
-        ])
-        let both = try #require(read("Night", [ghostty, personal]).notice)
-        #expect(both.problems == [
-            .init(sentence: "Couldn’t read your theme file “Night”.", machine: "Line 2: expected key = value.")
+    @Test func pinnedThemeIgnoresBrokenPersonalDefaultUntilFallback() throws {
+        let files = [["name": "Loopflow Light", "source": "personal", "text": "broken"]]
+        #expect(try read("Fig", files).notice == nil)
+        let notice = try #require(read("dark:Fig", files).notice)
+        #expect(notice.problems == [
+            .unparsed(.init(name: "Loopflow Light", source: .personal, detail: "Line 1: expected key = value."))
         ])
     }
 

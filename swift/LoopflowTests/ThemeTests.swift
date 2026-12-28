@@ -316,17 +316,17 @@ struct ThemeTests {
             try paths.writeConfig("theme: 'light:Folio,dark:Contrast' # by hand\n")
             await store.reload()
             #expect(store.effectiveTheme.name == "Contrast")
-            #expect(store.notice == nil)
+            #expect(store.themeNotice == nil)
             try paths.writeConfig("theme: Onxy\n")
             await store.reload()
             #expect(store.effectiveTheme == .dark)
-            #expect(store.notice?.contains("No theme named “Onxy”") == true)
-            #expect(store.notice?.contains(store.configPath ?? "-") == true)
+            #expect(store.themeNotice?.summary.contains("No theme named “Onxy”") == true)
+            #expect(store.themeNotice?.places.config == store.configPath)
             try paths.writeConfig("theme: Sorbet Day\n")
             await store.reload()
             #expect(store.effectiveTheme.name == "Sorbet Day")
             #expect(store.selection.mode == .light)
-            #expect(store.notice == nil)
+            #expect(store.themeNotice == nil)
         }
     }
 
@@ -344,35 +344,48 @@ struct ThemeTests {
                 await store.reload()
                 try #require(store.readFailure == nil)
                 let mobile = try await ServerClient.configuration(.configTheme(value: nil), location: location)
-                    .decode(MachineThemeAnswer.self).read().resolved
+                    .decode(MachineThemeAnswer.self).read()
+                #expect(store.themeNotice?.problems == mobile.notice?.problems)
                 for systemDark in [false, true] {
                     store.setSystemDark(systemDark)
-                    #expect(store.effectiveTheme == mobile.theme(dark: systemDark), "\(text ?? "unset")")
+                    #expect(store.effectiveTheme == mobile.resolved.theme(dark: systemDark), "\(text ?? "unset")")
                     if let problem {
-                        #expect(store.notice?.contains(problem) == true)
+                        #expect(store.themeNotice?.summary.contains(problem) == true)
                     } else {
-                        #expect(store.notice == nil)
+                        #expect(store.themeNotice == nil)
                     }
                 }
             }
 
+            try paths.write("broken", theme: "Latte")
+            try paths.write("broken", theme: "Scratch")
+            try await check("Latte", problem: "Latte")
+            #expect(store.otherUnparsed.map(\.name) == ["Scratch"])
+            try await check("light:Latte,dark:Onxy", problem: "2 theme problems")
+            #expect(store.themeNotice?.problems == [
+                .unparsed(.init(name: "Latte", source: .personal, detail: "Line 1: expected key = value.")),
+                .unknown("Onxy")
+            ])
+            try paths.write("broken", theme: "Loopflow Light")
             try await check("Fig")
+            try await check("dark:Fig", problem: "Loopflow Light")
+            try FileManager.default.removeItem(at: paths.themes.appendingPathComponent("Loopflow Light"))
             try await check("Onxy", problem: "Onxy")
             try await check("light:Folio,dark:Onxy", problem: "Onxy")
             #expect(store.selection == AppearanceSelection(light: "Folio"))
             store.customize()
             store.cancel()
-            #expect(store.notice?.contains("Onxy") == true)
+            #expect(store.themeNotice?.summary.contains("Onxy") == true)
             try await check("Broken", problem: "Broken")
             #expect(store.selection.mode == .dark)
             #expect(store.selectedTheme.name == "Broken")
             store.customize()
             #expect(!store.canApply)
             store.cancel()
-            let notice = try #require(store.notice)
+            let notice = try #require(store.themeNotice)
             await store.applyMode(.system)
             #expect(store.selection.mode == .system)
-            #expect(store.notice == notice)
+            #expect(store.themeNotice == notice)
             try await check("Pale", problem: "Pale")
             #expect(store.selection.mode == .light)
             #expect(store.selectedTheme.name == "Pale")
@@ -462,6 +475,7 @@ struct ThemeTests {
         try paths.write("background=FFF4DF\nforeground=34291F\nloopflow-waiting-ink = #7A4A00\nloopflow-waiting-fill=#FFF0D0",
                         theme: "Paper")
         try paths.write("background=101010\nforeground=EEEEEE\nloopflow-waiting-ink = #E0B050", theme: "Midnight", ghostty: true)
+        _ = try ThemeFile.migrateRetiredRoles(in: paths.themes)
         let library = ThemeLibrary.load(paths)
         let paper = try #require(library.yours["Paper"]).palette.definition
         #expect(paper.warningTone.inkRGB == ThemeRGB(0x7A4A00))
@@ -476,6 +490,19 @@ struct ThemeTests {
         #expect(try ThemeFile.read(ghostty).diagnostics.contains("Line 3: loopflow-waiting-ink is now loopflow-warning-ink; not applied."))
     }
 
+    @Test func migrationFailureSurvivesPublishingAValidTheme() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppearanceStore(paths: ThemePaths(themes: root, ghostty: nil), systemDark: false)
+        let failure = try #require(store.failure)
+        #expect(failure.contains(root.path))
+        store.setSystemDark(true)
+        #expect(store.effectiveTheme == .dark)
+        #expect(store.failure == failure)
+        #expect(store.themeNotice == nil)
+    }
+
     @Test func importDiagnosticsNameOnlyWhatWasDerived() throws {
         #expect(try imported().diagnostics.contains { $0.hasPrefix("Derived: cursor-color") && $0.hasSuffix("remaining app roles.") })
         let complete = try imported(ThemeFile.text(.dark))
@@ -488,7 +515,8 @@ struct ThemeTests {
             try paths.write("background=red\nforeground=000000", theme: "Broken")
             try paths.write("background=FFF4DF\nforeground=34291F", theme: "Paper")
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
-            #expect(store.notice?.contains("Broken") == true)
+            #expect(store.themeNotice == nil)
+            #expect(store.otherUnparsed.map(\.name) == ["Broken"])
             #expect(store.entries(for: store.previewSide).yours.map(\.name) == ["Paper"])
         }
     }
@@ -518,7 +546,8 @@ struct ThemeTests {
         #expect(!store.canApply)
         #expect(store.draftErrors.first?.hasPrefix("Loopflow Light:") == true)
         #expect(store.effectiveTheme.terminal.foreground != store.effectiveTheme.terminal.background)
-        #expect(store.notice?.contains("Default text") == true)
+        #expect(store.failure == nil)
+        #expect(store.draftErrors.contains { $0.contains("Default text") })
     }
 
     @Test func boundedImportRetainsColorsAndReportsOmissions() throws {
@@ -600,7 +629,7 @@ struct ThemeTests {
             let preview = store.effectiveTheme
             #expect(preview.name == name)
             #expect(store.canApply)
-            #expect(store.notice == nil)
+            #expect(store.failure == nil)
             #expect(store.diagnostics.prefix(2) == [
                 "Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.",
                 "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.",
@@ -776,7 +805,7 @@ struct ThemeTests {
             try store.importTheme("background=FFFFFF\nforeground=000000\npalette=1=000000")
             await store.apply()
             #expect(store.effectiveTheme.terminal.indexed[1].hex == 0)
-            #expect(store.notice == nil)
+            #expect(store.failure == nil)
             #expect(store.effectiveTheme.terminal.foreground.hex == 0)
             #expect(store.library.yours.count == 1)
         }

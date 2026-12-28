@@ -92,6 +92,8 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
+        case themeProblems = "LoopflowMac.SettingsWindow · Theme problems"
+        case themeBanner = "LoopflowMac.WorkWindowView · Theme problems"
         case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
@@ -140,7 +142,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
+            case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .review, .reviewRevert, .staleChanges: .review
             case .reviewEmpty: .live
@@ -220,6 +222,8 @@ struct OffscreenSnapshotHarnessTests {
         }
         static let detailed = [
             mobileChat, work, settings,
+            desktop(.themeBanner, "theme-banner", .narrow),
+            Surface(group: "desktop", name: "theme-problems", scene: .themeProblems, viewports: [("window", 960, 1840)]),
             Surface(group: "desktop", name: "chat-restored-draft", scene: .restoredDraft, viewports: [("narrow", 520, 720)]),
             Surface(group: "desktop", name: "chat-sent-draft", scene: .sentDraft, viewports: [("narrow", 520, 720)])
         ] + portfolio + repositories + cards + companion
@@ -379,6 +383,28 @@ struct OffscreenSnapshotHarnessTests {
                     } else if let card = try await Fixtures.card(for: surface.scene) {
                         bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                          size: size, theme: theme, density: density, alsoVisible: card.alsoVisible)
+                    } else if surface.scene == .themeBanner || surface.scene == .themeProblems {
+                        let paths = ThemePaths.temporary(root: fixture.directory.appendingPathComponent(theme.name))
+                        try paths.write("broken", theme: "Latte")
+                        try paths.write("broken", theme: "Scratch")
+                        try paths.write(ThemeFile.text(theme), theme: theme.isDark ? "Loopflow Dark" : "Loopflow Light")
+                        let appearance = AppearanceStore(paths: paths, systemDark: theme.isDark)
+                        let declaration = RawJSON(Data(#"""
+                        {"path":"/Users/me/Library/Application Support/Loopflow/Personal Configuration/.lf/config.yaml",
+                         "key":"theme","value":"light:Latte,dark:Onxy","lifecycle":"next_read"}
+                        """#.utf8))
+                        appearance.apply(try declaration.decode(ThemeDeclaration.self))
+                        if surface.scene == .themeBanner {
+                            let window = try #require(fixture.page)
+                            await fixture.seedTranscripts(in: window)
+                            let view = WorkWindowView(window: window).modifier(AppAppearance(appearance: appearance))
+                            bitmap = try await renderMounted(view, press: nil, visible: "2 theme problems", size: size,
+                                                             theme: theme, density: density, alsoVisible: "Choose Theme…")
+                        } else {
+                            let view = SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
+                                                      appearance: appearance, checkout: nil)
+                            bitmap = try OffscreenSnapshot.render(view, size: size, theme: theme, density: density)
+                        }
                     } else if surface.scene == .indexAll {
                         let view = WorkWindowView(window: try #require(fixture.page))
                         bitmap = try renderPortfolio(view, row: "loopflow", size: size, theme: theme, density: density)

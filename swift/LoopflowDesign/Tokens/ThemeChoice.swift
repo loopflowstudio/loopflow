@@ -25,6 +25,7 @@ public enum ThemeChoice: Equatable, Sendable {
 public extension ThemeChoice {
     enum Problem: Equatable, Sendable {
         case unknown(String)
+        case unparsed(ThemeLibrary.Unparsed)
         case unreadable(String, [String])
     }
 
@@ -51,7 +52,12 @@ public extension ThemeChoice {
 
         func lookup(_ name: String) -> ThemeDefinition? {
             let theme = library.resolve(name)
-            if theme == nil { report(.unknown(name)) }
+            // A personal file should have won even if a built-in or Ghostty can stand in.
+            if library.yours[name] == nil, let file = library.unparsed(name, from: .personal) {
+                report(.unparsed(file))
+            } else if theme == nil {
+                report(library.unparsed(name, from: .ghostty).map(Problem.unparsed) ?? .unknown(name))
+            }
             return theme
         }
 
@@ -66,7 +72,7 @@ public extension ThemeChoice {
             if let valid = theme.flatMap(readable) { return valid }
             // A personal default can itself fail. The bundled preset always reads.
             if theme?.name == preset.name { return preset }
-            return library.yours[preset.name].flatMap(readable) ?? preset
+            return lookup(preset.name).flatMap(readable) ?? preset
         }
 
         func followingSystem(light: String? = nil, dark: String? = nil) -> Resolved {

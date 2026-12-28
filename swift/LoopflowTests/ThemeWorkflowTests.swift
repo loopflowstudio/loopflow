@@ -111,10 +111,27 @@ struct ThemeWorkflowTests {
             #expect(store.editing && store.canApply)
             #expect(store.library.yours["Midnight"] != nil)
             #expect(try await savedTheme(location) == "Signal")
-            #expect(store.notice?.contains("changed") == true)
+            #expect(store.failure?.contains("changed") == true)
             await store.apply()
             #expect(!store.editing)
             #expect(try await savedTheme(location) == "light:Loopflow Light,dark:Midnight")
+        }
+    }
+
+    @Test func warningOpensTheUnreadableSideWithoutChangingThePair() async throws {
+        try await withThemeServer { location, paths in
+            try paths.write("background=101010\nforeground=EEEEEE\nloopflow-text=101010", theme: "Dusk")
+            try paths.writeConfig("theme: light:Folio,dark:Dusk\n")
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            let chooser = ThemeChooser(appearance: store, notices: NoticeCenter())
+            #expect(store.selectedName == "Folio")
+            try chooser.inspect().find(button: "Customize Dusk").tap()
+            #expect(store.selectedName == "Dusk")
+            #expect(!store.draftErrors.isEmpty)
+            #expect(store.effectiveTheme.name == "Folio")
+            store.cancel()
+            #expect(store.selectedName == "Folio")
+            #expect(try await savedTheme(location) == "light:Folio,dark:Dusk")
         }
     }
 
@@ -178,7 +195,7 @@ enum ThemeFixture: String, CaseIterable {
         case .darkImport: contents = "background=171924\nforeground=CAD2EF"
         }
         try appearance.importTheme(contents, name: rawValue)
-        #expect(appearance.notice == nil)
+        #expect(appearance.failure == nil)
     }
 }
 #endif

@@ -1,9 +1,8 @@
 import LoopflowDesign
-import LoopflowMobile
 import SwiftUI
 
 struct MachineThemeNoticeView: View {
-    let notice: MachineThemeNotice
+    let notice: ThemeNotice
     let check: () async -> String?
     @Environment(\.dismiss) private var dismiss
     @State private var checking = false
@@ -15,9 +14,9 @@ struct MachineThemeNoticeView: View {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
                     ForEach(notice.problems.indices, id: \.self) { index in
                         let problem = notice.problems[index]
-                        InlineCallout(problem.sentence, machine: problem.machine, tone: .warning)
+                        InlineCallout(problem.sentence, detail: problem.fix(in: notice.places),
+                                      machine: problem.detail, tone: .warning)
                     }
-                    MetaText(notice.fix).textSelection(.enabled)
                     if let failure { InlineCallout(failure) }
                     Button(checking ? "Checking…" : "Check again") {
                         checking = true

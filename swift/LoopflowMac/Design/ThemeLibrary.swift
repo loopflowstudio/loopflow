@@ -31,21 +31,16 @@ struct ThemeEntry: Identifiable {
 extension ThemeLibrary {
     static func load(_ paths: ThemePaths) -> Self {
         var library = Self()
-        do { _ = try ThemeFile.migrateRetiredRoles(in: paths.themes) }
-        catch { library.problems.append("\(paths.themes.path): \(error.localizedDescription)") }
-        library.yours = read(paths.themes, problems: &library.problems)
-        if let ghostty = paths.ghostty { library.ghostty = read(ghostty, problems: &library.problems) }
+        library.read(paths.themes, from: .personal)
+        if let ghostty = paths.ghostty { library.read(ghostty, from: .ghostty) }
         return library
     }
 
-    private static func read(_ directory: URL, problems: inout [String]) -> [String: ThemeDefinition] {
-        guard let files = try? ThemeFile.directory(directory) else { return [:] }
-        var themes: [String: ThemeDefinition] = [:]
+    private mutating func read(_ directory: URL, from source: Source) {
+        guard let files = try? ThemeFile.directory(directory) else { return }
         for url in files {
-            do { themes[url.lastPathComponent] = try ThemeFile.read(url).theme }
-            catch { problems.append("\(url.path): \(error.localizedDescription)") }
+            add(url.lastPathComponent, from: source) { try ThemeFile.read(url) }
         }
-        return themes
     }
 
     /// One side's themes: built-ins (yours where you override one), then yours and Ghostty's.

@@ -34,13 +34,10 @@ struct MobileReadyView: View {
                         let works = report.state?.works ?? []
                         if !works.isEmpty || !report.stateReach.isLive {
                             Section {
-                                MobileListHeading(title: report.label)
-                                if !report.stateReach.isLive {
-                                    Text(report.stateReach.freshness(observedAt: report.state?.observedAt))
-                                        .font(Typography.meta)
-                                        .foregroundStyle(palette.textSecondary)
-                                        .listRowBackground(palette.stage)
-                                }
+                                MobileListHeading(
+                                    title: report.label,
+                                    detail: report.stateReach.isLive
+                                        ? nil : report.stateReach.freshness(observedAt: report.state?.observedAt))
                                 ForEach(works, id: \.workId) { work in
                                     let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {

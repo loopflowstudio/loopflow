@@ -1460,14 +1460,24 @@ final class SessionChatTests: XCTestCase {
         try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
         let target = try XCTUnwrap(feed.ready.readyTarget(for: row.id))
         let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
+        let live = try XCTUnwrap(feed.ready.reports[target.machine])
+        let liveHeading = try waiting.inspect().find(MobileListHeading.self)
+        XCTAssertEqual(try liveHeading.findAll(ViewType.Text.self).map { try $0.string() }, [live.label])
         let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
-            work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first { $0.workId == row.id }))
+            work: try XCTUnwrap(live.state?.works.first { $0.workId == row.id }))
         let detail = waiting.detail(entry)
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         let themes = [ThemeDefinition.light, .dark, terracotta]
 
         feed.pendingChanges.linkLost()
         XCTAssertNil(feed.ready.readyTarget(for: row.id))
+        let report = try XCTUnwrap(feed.ready.reports[target.machine])
+        let freshness = report.stateReach.freshness(observedAt: report.state?.observedAt)
+        let list = try waiting.inspect()
+        let heading = try list.find(MobileListHeading.self)
+        XCTAssertEqual(try heading.findAll(ViewType.Text.self).map { try $0.string() }, [report.label, freshness])
+        XCTAssertEqual(try list.findAll(ViewType.Text.self).filter { try $0.string() == freshness }.count, 1)
+
         let offline = try detail.inspect()
         XCTAssertTrue(try offline.find(button: "Publish for review").isDisabled())
         XCTAssertTrue(try offline.find(button: "Keep open").isDisabled())

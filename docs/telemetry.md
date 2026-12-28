@@ -277,11 +277,13 @@ running headless `implement` step looks like this:
 ```
 
 Each `tool` item's `content` in `--json` carries server-classified `effect`,
-required-nullable `subject`, and required-nullable `duration_ms`:
+required-nullable `subject`, required-nullable `working_directory`, and
+required-nullable `duration_ms`:
 
 ```json
 {"kind": "tool", "name": "Read", "effect": "reads", "status": "completed",
  "subject": {"kind": "file", "text": "rust/loopflow-harness/src/transcript/mod.rs"},
+ "working_directory": null,
  "input": {"text": "rust/loopflow-harness/src/transcript/mod.rs", "total_bytes": 43, "more": null},
  "output": {"text": "…", "total_bytes": 6240, "more": "v1:chunk"},
  "duration_ms": 18}
@@ -305,7 +307,7 @@ required-nullable `subject`, and required-nullable `duration_ms`:
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
-- **Tool effect, subject, and duration.** `effect` is one of `reads`, `runs`,
+- **Tool effect, subject, working directory, and duration.** `effect` is one of `reads`, `runs`,
   `edits`, or `other`. Unrecognized and `mcp__*` tools stay `other` rather than
   being guessed as reads or edits. On Codex, where most calls run through
   `exec`, scripts calling `tools.apply_patch` are classified as `edits` while
@@ -317,7 +319,15 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   `file`, `query`, and `url` targets are omitted rather than shortened so a path
   or URL is never truncated into a different target. Without
   `--json`, `lf session transcript` prints the subject after `Tool <name>` when
-  present. `duration_ms` is always present: integer milliseconds when measured
+  present. `working_directory` is always present: `null` on `reads`, `edits`,
+  and `other` tools, and on `runs` tools when no directory was recorded;
+  otherwise a string (up to 1024 UTF-8 bytes) combining any recorded directory
+  (`workdir`, `cwd`, `Cwd`, `working_directory`, `workingDirectory`, or
+  Claude’s record `cwd`) with a single leading literal `cd <dir>` (`&&` or `;`).
+  For example, `cd swift && swift test` reports `"/src/loopflow/swift"` when an
+  absolute base is recorded or `"swift"` otherwise; non-literal `cd` targets
+  (`$VAR`, `~`, `-`, globs, control characters) yield `null`, and chained or
+  later `cd` commands are not parsed. `duration_ms` is always present: integer milliseconds when measured
   (`0` is a measured 0 ms call, distinct from `null`), or `null` while the tool
   is pending or running, when timestamps are missing or skewed, or when the
   provider does not record per-tool timing (Antigravity records none and emits

@@ -44,6 +44,64 @@ final class MachineThemeTests: XCTestCase {
             .environment(\.colorScheme, theme.colorScheme)
     }
 
+    func testInputFieldSelectionFollowsItsGround() async throws {
+        let light = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
+        for theme in try captureThemes() + [light] {
+            let offStage: KeyPath<PaletteDefinition, ThemeRGB> = theme.isDark ? \.surface : \.background
+            // In Terracotta Light, 20% black is the darkest possible overlay per channel.
+            let fields: [(String, InputField.Lines, InputField.Style, KeyPath<PaletteDefinition, ThemeRGB>, ThemeRGB)] = [
+                ("well", .one, .well, \.stage, ThemeRGB(0xC9B7B2)),
+                ("off-stage", .one, .well, offStage, ThemeRGB(0xC9B2A9)),
+                ("growing", .growing(1...6), .bare, \.stage, ThemeRGB(0xCABFBA)),
+                ("editor", .editor, .bare, \.surface, ThemeRGB(0xCABFBA)),
+            ]
+            for (name, lines, style, ground, clipped) in fields {
+                let field = InputField("Instructions", text: .constant("Review the changes before merging"),
+                                       lines: lines, style: style, on: ground)
+                    .frame(height: lines == .editor ? 170 : nil)
+                    .padding()
+                    .background(theme.palette.definition[keyPath: ground].color)
+                    .tint(theme.palette.text)
+                let image = try await capture(themed(field, theme), name: "selection-\(name)-\(theme.name)") { window in
+                    if let editor = window.firstView(UITextView.self) {
+                        XCTAssertTrue(editor.becomeFirstResponder())
+                        await Task.yield()
+                        editor.selectAll(nil)
+                        XCTAssertEqual(editor.selectedRange.length, editor.text.utf16.count)
+                    } else {
+                        let input = try XCTUnwrap(window.firstView(UITextField.self))
+                        XCTAssertTrue(input.becomeFirstResponder())
+                        input.selectAll(nil)
+                    }
+                }
+                try checkSelection(image, theme: theme, expected: theme == light ? clipped : nil)
+            }
+        }
+    }
+
+    func testWorkSearchSelectionFollowsTheMachineTheme() async throws {
+        let feed = TaskFeed(client: try HeldServer(machineID: machineID).client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        let work = NavigationStack {
+            TaskListView(feed: feed, machineMenu: .fixture, open: { _ in }, scope: nil, active: nil,
+                         agentsExpanded: .constant(false), stepIn: { _ in })
+        }
+        for theme in try captureThemes() {
+            feed.search = ""
+            let image = try await capture(themed(work, theme), name: "selection-search-\(theme.name)") { window in
+                let search = try XCTUnwrap(window.firstView(UITextField.self))
+                XCTAssertEqual(search.returnKeyType, .search)
+                XCTAssertTrue(search.becomeFirstResponder())
+                search.insertText("Loopflow")
+                try await Self.until { feed.search == "Loopflow" }
+                search.selectAll(nil)
+            }
+            try checkSelection(image, theme: theme)
+        }
+    }
+
     func testComposerSelectionFollowsTheMachineTheme() async throws {
         let model = SessionChatModel()
         model.draft = "Review the changes before merging"
@@ -100,7 +158,7 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
-    private func checkSelection(_ image: UIImage, theme: ThemeDefinition) throws {
+    private func checkSelection(_ image: UIImage, theme: ThemeDefinition, expected: ThemeRGB? = nil) throws {
         let width = Int(image.size.width), height = Int(image.size.height)
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
@@ -108,7 +166,7 @@ final class MachineThemeTests: XCTestCase {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(try XCTUnwrap(image.cgImage), in: CGRect(origin: .zero, size: image.size))
         let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let fill = theme.palette.definition.textSelectionFill
+        let fill = expected ?? theme.palette.definition.textSelectionFill
         let rgb = fill.channels.map { Int(($0 * 255).rounded()) }
         // A word-sized patch excludes stray antialiased glyph pixels.
         var count = 0

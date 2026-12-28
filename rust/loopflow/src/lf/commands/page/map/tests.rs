@@ -404,3 +404,31 @@ fn diff_marks_reach_nodes_and_wires_and_unknown_values_name_the_line() {
         "{error}"
     );
 }
+
+#[test]
+fn duplicate_panels_only_suggest_distinct_groups_for_maps_sharing_that_group() {
+    for (attrs, group) in [("", "node"), (r#" group="detail""#, "detail")] {
+        let map =
+            format!(r#"<lf-map{attrs}><lf-node key="a" title="A"/><lf-tier>a</lf-tier></lf-map>"#);
+        let panel = format!(r#"<section data-panel="{group}:a"></section>"#);
+        let duplicate = format!(
+            r#"line 3: <section> duplicate data-panel="{group}:a" (first declared on line 2)"#
+        );
+        let page = format!("{map}\n{panel}\n{panel}");
+        assert_eq!(expand(&page).unwrap_err().to_string(), duplicate);
+
+        let error = expand(&format!("{page}\n{map}")).unwrap_err().to_string();
+        assert!(error.starts_with(&duplicate), "{error}");
+        assert!(
+            error.contains(&format!("lines 1, 4 share group {group:?}")),
+            "{error}"
+        );
+        assert!(error.contains(r#"distinct group="...""#), "{error}");
+
+        expand(&format!("{map}\n{map}\n{panel}")).unwrap();
+        assert_eq!(
+            expand(&format!("{map}\n{map}")).unwrap_err().to_string(),
+            format!(r#"line 1: <lf-node> data-show targets missing data-panel="{group}:a""#)
+        );
+    }
+}

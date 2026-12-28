@@ -435,7 +435,8 @@ struct WorkReviewTests {
         let open = Array(items.prefix(3))
         let openPage = ReviewGroups(open, ended: { $0 == WorkId("z") }, next: open.last?.row)
         #expect(openPage.resumeAfter == WorkId("a"))
-        let partial = ReviewGroups(items, ended: { [WorkId("c"): true, WorkId("z"): true][$0] }, next: items.last?.row)
+        let completed = [WorkId("c"): true, WorkId("z"): true]
+        let partial = ReviewGroups(items, ended: { completed[$0] }, next: items.last?.row)
         #expect(partial.resumeAfter == WorkId("b"))
         #expect(partial.openMerged.map(\.id.rawValue) == ["a"])
         #expect(partial.landed.map(\.id.rawValue) == ["d", "c", "b"])
@@ -470,18 +471,24 @@ struct WorkReviewTests {
         #expect(page.landed.map(\.id) == [item.id])
     }
 
-    private func openMergePage(onlyOpen: Bool) throws -> WorkReview {
+    private enum MergePage { case openOnly, mixed, afterCompletion }
+
+    private func mergePage(_ page: MergePage) throws -> WorkReview {
         try WorkFixtureTransport.reviewWindow { fields in
             let row = try #require((fields["landed"] as? [Fields])?.first)
-            var open = WorkFixtureTransport.openMerge(from: row)
-            if onlyOpen {
-                open["landed_at"] = 1700000000
-                fields["landed"] = [open]
-                fields["landed_next"] = open["work_id"]
-            } else {
-                fields["landed"] = [open, row]
-                fields["landed_next"] = NSNull()
+            var merged = WorkFixtureTransport.openMerge(from: row)
+            if page == .openOnly {
+                merged["landed_at"] = 1700000000
+                fields["landed"] = [merged]
+                fields["landed_next"] = merged["work_id"]
+                return
             }
+            if page == .afterCompletion {
+                merged["open"] = false
+                merged["title"] = "Pair a second Mac after reload"
+            }
+            fields["landed"] = [merged, row]
+            fields["landed_next"] = NSNull()
         }
     }
 
@@ -489,7 +496,7 @@ struct WorkReviewTests {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
-            let sample = try openMergePage(onlyOpen: false)
+            let sample = try mergePage(.mixed)
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             let target = Target.landed(work: item.workId)
@@ -549,17 +556,10 @@ struct WorkReviewTests {
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
-            let sample = try openMergePage(onlyOpen: false)
+            let sample = try mergePage(.mixed)
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
-            let closed = try WorkFixtureTransport.reviewWindow { fields in
-                let row = try #require((fields["landed"] as? [Fields])?.first)
-                var merged = WorkFixtureTransport.openMerge(from: row)
-                merged["open"] = false
-                merged["title"] = "Pair a second Mac after reload"
-                fields["landed"] = [merged, row]
-                fields["landed_next"] = NSNull()
-            }
+            let closed = try mergePage(.afterCompletion)
             let reads = Mutex(0)
             await transport.onReview { _, _, _ in
                 reads.withLock { $0 += 1; return $0 == 1 ? sample : closed }
@@ -589,7 +589,7 @@ struct WorkReviewTests {
             let task = try #require(sample.pages.first?.workId)
             let stop = try #require(store.projection.answeringCheckpoint(for: task))
             _ = try await transport.reply("keep", to: stop, requestID: UUID().uuidString)
-            try await host.waitForAX("Pair a second Mac after reload")
+            try await host.waitForAX(try #require(closed.landed.first?.title))
             #expect(host.axElement("Open merged") == nil)
             #expect(WorkAction.undo.perform(other))
             try await host.waitForAX("Open merged")
@@ -641,7 +641,7 @@ struct WorkReviewTests {
         try await WorkWindowSnapshotFixture.use(stage: .review) { fixture in
             let workWindow = try #require(fixture.page)
             let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
-            let sample = try openMergePage(onlyOpen: true)
+            let sample = try mergePage(.openOnly)
             let item = try #require(sample.landed.first)
             let wave = try #require(item.parentId)
             await transport.onReview { _, _, _ in sample }
@@ -672,7 +672,7 @@ struct WorkReviewTests {
             let workWindow = try #require(fixture.page)
             let store = workWindow.store
             let transport = try #require(store.transport as? WorkFixtureTransport)
-            let sample = try openMergePage(onlyOpen: true)
+            let sample = try mergePage(.openOnly)
             let wave = try #require(sample.landed.first?.parentId)
             await transport.onReview { _, _, _ in sample }
             workWindow.navigate(to: .init(place: .work(wave), target: .review))

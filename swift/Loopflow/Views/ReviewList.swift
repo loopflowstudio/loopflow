@@ -22,6 +22,8 @@ public struct ReviewPageItem: Identifiable, Sendable {
 }
 
 extension LandedRow {
+    fileprivate var mergeOrder: (Int64, String) { (landedAt.rawValue, workId.rawValue) }
+
     public var summary: String? {
         guard let body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return body
@@ -57,8 +59,6 @@ public struct ReviewLanding: Identifiable, Sendable {
     public var target: ViewAddress.Target { .landed(work: id) }
     var metadata: [String] { ["#\(row.number)", time, parent].compactMap { $0 } }
 
-    fileprivate var mergeOrder: (Int64, String) { (row.landedAt.rawValue, id.rawValue) }
-
     private var time: String? {
         guard row.landedAt.rawValue > 0 else { return nil }
         let date = row.landedAt.date
@@ -74,42 +74,40 @@ public struct ReviewGroups {
     public let resumeAfter: WorkId?
 
     public init(_ rows: [ReviewLanding], ended: (WorkId) -> Bool?, next: LandedRow?) {
-        var moved: ArraySlice<ReviewLanding> = []
-        var lastStillClosed: WorkId?
+        var completed: ArraySlice<ReviewLanding> = []
         for item in rows {
-            let isOpen = ended(item.id).map { !$0 } ?? item.row.open
+            let isEnded = ended(item.id) ?? !item.row.open
             if item.row.open {
-                if isOpen { openMerged.append(item) }
-                else { moved.append(item) }
+                if isEnded { completed.append(item) }
+                else { openMerged.append(item) }
                 continue
             }
             // Even a reopened row tells us how far the server paged through Landed.
-            while let first = moved.first, first.mergeOrder > item.mergeOrder {
-                landed.append(moved.removeFirst())
+            while let first = completed.first, first.row.mergeOrder > item.row.mergeOrder {
+                landed.append(completed.removeFirst())
             }
-            if isOpen {
-                let index = openMerged.firstIndex { item.mergeOrder > $0.mergeOrder }
-                openMerged.insert(item, at: index ?? openMerged.endIndex)
-            } else {
+            if isEnded {
                 landed.append(item)
-                lastStillClosed = item.id
+            } else {
+                let index = openMerged.firstIndex { item.row.mergeOrder > $0.row.mergeOrder }
+                openMerged.insert(item, at: index ?? openMerged.endIndex)
             }
         }
 
         guard let next else {
-            landed.append(contentsOf: moved)
+            landed.append(contentsOf: completed)
             resumeAfter = nil
             return
         }
-        if next.open {
+        guard !next.open else {
             resumeAfter = openMerged.last?.id
-        } else {
-            // A completion can return as the cursor even when its row was already loaded.
-            while let first = moved.first, first.mergeOrder >= (next.landedAt.rawValue, next.workId.rawValue) {
-                landed.append(moved.removeFirst())
-            }
-            resumeAfter = ended(next.workId) == false ? lastStillClosed ?? openMerged.last?.id : next.workId
+            return
         }
+        // A completion can return as the cursor even when its row was already loaded.
+        landed.append(contentsOf: completed.prefix { $0.row.mergeOrder >= next.mergeOrder })
+        resumeAfter = ended(next.workId) == false
+            ? landed.last(where: { !$0.row.open })?.id ?? openMerged.last?.id
+            : next.workId
     }
 }
 

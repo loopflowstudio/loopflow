@@ -6,12 +6,11 @@ import Loopflow
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor WorkFixtureTransport: WorkTransport {
     private var workListFailure: String?
-    private var listIncludingEnded: WorkList
-    private var list: WorkList {
-        WorkList(works: listIncludingEnded.works.filter { $0.ended == nil }, revisions: listIncludingEnded.revisions)
-    }
+    private let workOrder: [WorkId]
     private var works: [WorkId: Work]
-    private var workFeeds: [UUID: (includeEnded: Bool, stream: AsyncThrowingStream<Reading<WorkList>, any Error>.Continuation)] = [:]
+    private var workRevisions: Revisions
+    private typealias WorkFeed = AsyncThrowingStream<Reading<WorkList>, any Error>
+    private var workFeeds: [UUID: (includeEnded: Bool, stream: WorkFeed.Continuation)] = [:]
     private let fixtureDetail: WorkDetail
     private let emptyProof: WorkProof
     private var workProofs: [WorkId: WorkProof]
@@ -89,7 +88,8 @@ actor WorkFixtureTransport: WorkTransport {
         ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
         listObject["works"] = nodes + [ended]
         let archived: WorkList = try Self.decode(listObject)
-        listIncludingEnded = archived
+        workOrder = archived.works.map(\.id)
+        workRevisions = archived.revisions
         works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
@@ -236,7 +236,8 @@ actor WorkFixtureTransport: WorkTransport {
         stage.populate(&nodes)
         tree["works"] = nodes
         let all: WorkList = try Self.decode(tree)
-        listIncludingEnded = all
+        workOrder = all.works.map(\.id)
+        workRevisions = all.revisions
         works = Dictionary(uniqueKeysWithValues: all.works.map { ($0.id, $0) })
         let lineage = nodes.prefix(4)
         var detail: Fields = try Self.cast(work["detail"])
@@ -310,23 +311,27 @@ actor WorkFixtureTransport: WorkTransport {
         readings = [laptop: .init(label: "MacBook", state: state)]
     }
 
+    private func workList(includeEnded: Bool) -> WorkList {
+        let rows = workOrder.compactMap { works[$0] }
+        return WorkList(works: includeEnded ? rows : rows.filter { $0.ended == nil }, revisions: workRevisions)
+    }
+
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
-        .init(work: list, machines: readings, setAside: setAside)
+        .init(work: workList(includeEnded: false), machines: readings, setAside: setAside)
     }
 
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         callCount += 1
         workTreeScopes.append(includeEnded)
-        let (stream, continuation) = AsyncThrowingStream<Reading<WorkList>, any Error>
-            .makeStream(bufferingPolicy: .bufferingNewest(1))
+        let (stream, continuation) = WorkFeed.makeStream(bufferingPolicy: .bufferingNewest(1))
         if let workListFailure {
             continuation.finish(throwing: RegistryQueryError(workListFailure))
             return stream
         }
         let token = UUID()
         workFeeds[token] = (includeEnded, continuation)
-        continuation.yield(.available(includeEnded ? listIncludingEnded : list))
+        continuation.yield(.available(workList(includeEnded: includeEnded)))
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeWorkFeed(token) }
         }
@@ -359,19 +364,15 @@ actor WorkFixtureTransport: WorkTransport {
 
     @discardableResult
     func setWorkEnded(_ work: WorkId, ended: Bool) throws -> Revisions {
-        var rows = listIncludingEnded.works
-        guard let index = rows.firstIndex(where: { $0.id == work }) else { throw FixtureError.missingWork }
-        var fields = try Self.fields(rows[index])
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        var fields = try Self.fields(node)
         fields["ended"] = ended ? ["at": 1_796_000_000, "reason": "completed"] as [String: Any] : NSNull()
-        rows[index] = try Self.decode(fields)
-        works[work] = rows[index]
-        var revisions = listIncludingEnded.revisions
-        revisions.domains["planning", default: 0] += 1
-        listIncludingEnded = WorkList(works: rows, revisions: revisions)
+        works[work] = try Self.decode(fields) as Work
+        workRevisions.domains["planning", default: 0] += 1
         for feed in workFeeds.values {
-            feed.stream.yield(.available(feed.includeEnded ? listIncludingEnded : list))
+            feed.stream.yield(.available(workList(includeEnded: feed.includeEnded)))
         }
-        return revisions
+        return workRevisions
     }
 
     private func recordTriage(_ action: String, _ work: WorkId) async throws {
@@ -768,7 +769,7 @@ extension WorkFixtureTransport {
             machine.stateReach = .live
             return machine
         }
-        let projection = WorkTreeProjection(works: list.works,
+        let projection = WorkTreeProjection(works: workList(includeEnded: false).works,
             machines: reachable)
         let ids: [String]
         switch target {

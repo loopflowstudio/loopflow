@@ -109,6 +109,10 @@ On the page:
   In Desktop and Mobile, `#section` scrolls in place. In a live Review,
   `tech-topics.html#topic:7` opens the sibling page at topic 7 and
   `tech-map.html#node:work` returns to the map with the Work panel open.
+  Switch to `topic:8` and run `lf page build .lf/scratch/tech-topics.page.html`.
+  **Companion → Review** reloads the page at topic 8 without taking focus.
+  Rebuilding a sibling leaves the open page alone. Desktop keeps your scroll
+  position, adds no Back stop, and reopens the last panel after a relaunch.
   Comments, choices, and replies go to the Work that owns the linked page
   and cite its path. Links to `.page.html` sources and other files carry
   only line numbers (`#L12`).
@@ -1644,7 +1648,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   | **Open PR #42** in the Work `···` menu or the PR in a landed Work’s header | Opens directly in the browser. An invalid web URL hides the menu item and leaves the PR as plain text in the header. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, **Back** restores the previous page at its original fragment. |
+  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, same-page links update in place. **Back** restores the previous page at the panel or anchor you left. |
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |

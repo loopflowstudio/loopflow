@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct PageReader<Content: View>: View {
     let load: @MainActor () async throws -> String
+    private var watch: (@MainActor () async throws -> Void)?
     let path: String
     let message: (any Error) -> String
     let content: (String, String) -> Content
@@ -17,6 +18,17 @@ public struct PageReader<Content: View>: View {
             guard file.state == .text else { throw RegistryQueryError(file.state.title) }
             return file.content ?? ""
         }, content: content)
+        watch = {
+            let files = try query.watchFiles(address)
+            defer { files.cancel() }
+            var previous: String?
+            for try await frame in files.updates {
+                try Task.checkCancellation()
+                guard let stamp = frame.body?.fileStamp(for: path) else { continue }
+                if let previous, previous != stamp { attempt.wrappedValue += 1 }
+                previous = stamp
+            }
+        }
     }
 
     public init(path: String, attempt: Binding<Int>,
@@ -35,6 +47,8 @@ public struct PageReader<Content: View>: View {
                     retry: { attempt += 1 }) { html in
             content(path, html)
         }
+        // Losing the subscription leaves the last read on screen.
+        .task { try? await watch?() }
         .task(id: attempt) {
             do {
                 let html = try await load()

@@ -104,12 +104,13 @@ struct TaskHTMLView: View {
     let baseURL: URL?
     var fragment: String? = nil
     var bridge: TaskHTMLBridge? = nil
+    var fragmentChanged: @MainActor (String?) -> Void = { _ in }
     let openLink: @MainActor (TerminalHyperlink) -> Void
 
+    @State private var displayedHTML: String?
     @State private var page: WebPage?
     @State private var links: ReviewPageLinks?
     @State private var rulesUnavailable = false
-    @State private var loading = false
 
     var body: some View {
         Group {
@@ -121,11 +122,20 @@ struct TaskHTMLView: View {
                 Color.clear
             }
         }
-        .task(id: html) { await show() }
-        .onChange(of: fragment) {
-            links?.fragment = fragment
-            guard let page, !loading else { return }
-            Task { await links?.applyFragment(in: page) }
+        // A rewrite must not cancel the visible page's arrival while it
+        // can still receive clicks during the debounce.
+        .task(id: html) {
+            if displayedHTML != nil {
+                do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
+            }
+            displayedHTML = html
+        }
+        .task(id: displayedHTML) {
+            if let displayedHTML { await show(displayedHTML) }
+        }
+        .onChange(of: fragment) { links?.show(fragment) }
+        .onChange(of: page?.url) {
+            links?.observe(page?.url, report: fragmentChanged)
         }
         .onChange(of: bridge?.comments.savedPageState(path: path)) { _, state in
             guard let page, bridge != nil else { return }
@@ -137,13 +147,10 @@ struct TaskHTMLView: View {
         }
     }
 
-    private func show() async {
-        // A second link can change the arrival point while this document loads.
-        let links = ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
+    private func show(_ html: String) async {
+        let links = links ?? ReviewPageLinks(path: path, baseURL: baseURL, fragment: fragment, openLink: openLink)
         self.links = links
-        if page != nil {
-            do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
-        }
+        links.openLink = openLink
         // A rewritten document gets its own handler and image manifest.
         guard let rules = await ReviewPageRules.offline() else {
             rulesUnavailable = true
@@ -164,9 +171,8 @@ struct TaskHTMLView: View {
         let offset = try? await page?.callJavaScript("return [scrollX, scrollY]", contentWorld: .defaultClient) as? [Double]
         guard !Task.isCancelled else { return }
         let page = WebPage(configuration: configuration, navigationDecider: links)
+        links.depart(baseURL: baseURL)
         self.page = page
-        loading = true
-        defer { if self.links === links { loading = false } }
         do {
             // Offscreen WebKit can omit the final navigation event. Wait for
             // the document's scripts after commit, independent of painting.
@@ -180,7 +186,7 @@ struct TaskHTMLView: View {
                 }
                 """, contentWorld: .defaultClient)
             try Task.checkCancellation()
-            if links.fragment != nil { await links.applyFragment(in: page) }
+            await links.arrive(in: page)
             if let offset, !Task.isCancelled {
                 _ = try await page.callJavaScript("scrollTo(...offset)", arguments: ["offset": offset],
                                                   contentWorld: .defaultClient)

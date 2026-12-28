@@ -191,7 +191,12 @@ struct WorkReviewView: View {
                     guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
                     return try await query.repositoryPath(workspace.repository.rawValue)
                 }) : nil
-            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge) {
+            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,
+                         fragmentChanged: { [canvas = window.canvas] live in
+                let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,
+                                                   path: path, fragment: live)
+                window.noteTarget(page, replacing: target, on: canvas)
+            }) {
                 window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
                                                       workspace: files.workspace))
             }

@@ -76,14 +76,15 @@ struct WorkReviewTests {
                 return machine == local ? first : remote
             }
             let checkpoints = store.projection.reviewCheckpoints(in: wave)
-            var review = await store.review(wave, after: nil, checkpoints: checkpoints)
+            var review = await store.review(wave, after: nil, checkpoints: checkpoints.pages)
             #expect(review.pages.map(\.address.machine) == [peer, local])
             #expect(review.pages.map(\.title) == [nil, "Review everywhere"])
             #expect(review.pages.last?.workTitle == "Record the run")
             #expect(review.selection(.review, wide: false) == nil)
             #expect(review.selection(.review, wide: true) == review.pages.first?.id)
             let row = try #require(review.pages.last)
-            #expect(checkpoints.map(\.id) == [row.id])
+            #expect(checkpoints.pages.map(\.id) == [row.id])
+            #expect(checkpoints.waiting == [row.id])
             let link = Target.page(machineId: local, workspace: nil, path: row.path, fragment: "Links")
             let selected = review.selection(link, wide: false)
             #expect(selected == .page(machineId: local, workspace: row.address.workspace, path: row.path, fragment: "Links"))
@@ -102,7 +103,7 @@ struct WorkReviewTests {
             #expect(await transport.reviewReads.isEmpty)
             #expect(item.followUps == first.followUps)
             #expect(review.next?.workId == cursor)
-            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints), appending: true)
+            review.apply(await store.review(wave, after: cursor, checkpoints: checkpoints.pages), appending: true)
             #expect(review.landed.map(\.row.number) == [42, 41])
             #expect(review.next == nil)
             // Discovery missed this page. The checkpoint still resolves inside its child Workspace.
@@ -123,7 +124,7 @@ struct WorkReviewTests {
                 if machine == peer { throw RegistryQueryError("Unavailable") }
                 return first
             }
-            let checkpoints = store.projection.reviewCheckpoints(in: repository)
+            let checkpoints = store.projection.reviewCheckpoints(in: repository).pages
             var partial = await store.review(repository, after: nil, checkpoints: checkpoints)
             #expect(partial.unavailableMachines == [peer])
             #expect(partial.pages.map(\.address.machine) == [local])
@@ -136,6 +137,28 @@ struct WorkReviewTests {
             partial.apply(failure, appending: false)
             #expect(Set(partial.unavailableMachines) == [peer, local])
             #expect(partial.landed.map(\.row) == first.landed)
+        }
+    }
+
+    @Test func sessionCheckpointAddsAnUnwalkedPageWithoutAnnouncingWaiting() async throws {
+        try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let local = try #require(store.localMachineId)
+            let unwalked = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+            await transport.onReview { _, _, _ in unwalked }
+            workWindow.showCompanion(.review)
+            let (window, host) = Self.reviewWindow(workWindow, width: 640)
+            defer { window.contentView = nil }
+            try await host.waitForAX("Landed")
+            #expect(host.axElement("review.html") == nil)
+
+            let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
+            await transport.publishState(.live(value: state), to: local)
+            let row = try await host.waitForAX("review.html")
+            let value = try #require(row.value(forKey: "accessibilityValue") as? String)
+            #expect(!value.contains("Waiting"))
         }
     }
 

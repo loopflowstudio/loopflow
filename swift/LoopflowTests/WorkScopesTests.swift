@@ -196,6 +196,30 @@ struct MobileWorkTreeTests {
         #expect(cached.cached == cached)
     }
 
+    @Test(arguments: [WorkExecutionStatus.waiting, .working, .stopped], [false, true])
+    func reviewMarksOnlyPagesWithAWaitingStop(status: WorkExecutionStatus, sharedPage: Bool) throws {
+        let machine = try machineState { execution in
+            execution.setExecutionStatus(status)
+            let session = try #require((execution["checkpoints"] as? [[String: Any]])?.first)
+            var person = session
+            person["stop_id"] = "stop_person"
+            person["run_step_id"] = "step_person"
+            person["addressee"] = ["kind": "person"]
+            var sessionOnly = session
+            sessionOnly["stop_id"] = "stop_session"
+            sessionOnly["run_step_id"] = "step_session"
+            sessionOnly["page_path"] = ".lf/scratch/session.html"
+            execution["checkpoints"] = sharedPage ? [person, session, sessionOnly] : [person, sessionOnly]
+        }
+        let execution = try #require(machine.works.first)
+        var review = ReviewCheckpoints()
+        review.add(from: execution, machine: "desk", title: nil)
+        #expect(Set(review.pages.map(\.path)) == [".lf/scratch/review.html", ".lf/scratch/session.html"])
+        let page = try #require(review.pages.first { $0.path == ".lf/scratch/review.html" })
+        #expect(review.waiting == (status == .waiting ? [page.id] : []))
+        #expect(review.waiting.isEmpty == execution.waitingStops(on: "desk").isEmpty)
+    }
+
     @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {
         let sample = try PortfolioFixture(largeCatalog: false)
         let works = sample.list.works
@@ -217,8 +241,12 @@ struct MobileWorkTreeTests {
         #expect(tree.reviewOwner(of: address, in: works[1].id) == owner)
         #expect(tree.reviewOwner(of: address, in: owner) == owner)
         #expect(tree.cached.reviewOwner(of: address, in: owner) == nil)
-        #expect(tree.reviewCheckpoints(in: owner).map(\.address) == [address])
-        #expect(tree.cached.reviewCheckpoints(in: owner).isEmpty)
+        let live = tree.reviewCheckpoints(in: owner)
+        #expect(live.pages.map(\.address) == [address])
+        #expect(live.waiting.isEmpty)
+        let cached = tree.cached.reviewCheckpoints(in: owner)
+        #expect(cached.pages.isEmpty)
+        #expect(cached.waiting.isEmpty)
         #expect(tree.reviewOwner(of: address, in: WorkId("working")) == nil)
         #expect(tree.reviewOwner(of: .init(workspace: workspace, machine: "away"), in: owner) == nil)
         #expect(tree.reviewOwner(of: .init(workspace: .init(rawValue: "ws_ended"), machine: "desk"), in: owner) == nil)

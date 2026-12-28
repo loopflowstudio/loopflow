@@ -1,0 +1,19 @@
+at: 79669bf919ee3820683e6d753ebf983600186697
+first:
+  - path: docs/surfaces.md
+    why: Behavior contract for sibling page links
+  - path: swift/Loopflow/Models/ViewAddress.swift
+    why: Page target carries fragment
+  - path: swift/Loopflow/Models/TerminalHyperlink.swift
+    why: Link parsing for sibling pages
+  - path: swift/Loopflow/Views/ReviewPageRules.swift
+    why: Which links count as siblings
+  - path: swift/LoopflowMac/
+    why: Mac opens sibling in current Review
+  - path: swift/LoopflowiOS/
+    why: iPhone replaces page or pushes sheet
+  - path: swift/LoopflowMobile/
+    why: Shared mobile link handling
+hide:
+  - path: docs/view-ontology.md
+    why: One-line wording follow-up

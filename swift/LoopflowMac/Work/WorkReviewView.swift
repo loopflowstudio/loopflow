@@ -22,22 +22,14 @@ struct WorkReviewView: View {
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
         VStack(alignment: .leading, spacing: 0) {
-            if !review.unavailableMachines.isEmpty {
-                let names = review.unavailableMachines.map(store.machineName).formatted()
-                InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
-                    Button("Retry") {
-                        store.retryFleet()
-                        reload()
-                    }
-                }
-                .padding(Spacing.sm)
-            }
             if !review.hasAnswer {
+                unavailableBanner
                 if loading { StateView("Loading Review…") }
                 else if review.unavailableMachines.isEmpty {
                     StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
                 }
             } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
+                unavailableBanner
                 if review.unavailableMachines.isEmpty {
                     let name = store.projection.title(for: .work(work))
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
@@ -61,37 +53,57 @@ struct WorkReviewView: View {
         }
     }
 
-    @ViewBuilder private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>, width: CGFloat) -> some View {
+    @ViewBuilder private var unavailableBanner: some View {
+        if !review.unavailableMachines.isEmpty {
+            let names = review.unavailableMachines.map(store.machineName).formatted()
+            InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
+                Button("Retry") {
+                    store.retryFleet()
+                    reload()
+                }
+            }
+            .padding(Spacing.sm)
+        }
+    }
+
+    private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>, width: CGFloat) -> some View {
         let count = review.pages.count + groups.openMerged.count + groups.landed.count
         let wide = width >= 720
         let selected = review.selection(target, wide: wide)
-        HStack(spacing: 0) {
-            if wide || selected == nil {
-                ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
-                           groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
-                           earlier: showEarlier, loading: loading)
-                    .frame(width: wide ? min(340, max(260, width / 3)) : nil)
-            }
-            if wide { Divider() }
-            if let selected {
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    if case .retainedPage(_, let owner, _) = selected {
-                        Button { select(.landed(work: owner)) } label: {
-                            Label("Back to landed Work", systemImage: "chevron.left")
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                    } else if !wide {
-                        Button { select(.review) } label: {
-                            Label("All \(count)", systemImage: "chevron.left")
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.quiet))
-                    }
-                    detail(selected)
+        let readingPage = switch selected {
+        case .page, .retainedPage: true
+        default: false
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if wide || !readingPage { unavailableBanner }
+            HStack(spacing: 0) {
+                if wide || selected == nil {
+                    ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
+                               groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
+                               earlier: showEarlier, loading: loading)
+                        .frame(width: wide ? min(340, max(260, width / 3)) : nil)
                 }
-                .padding(Spacing.sm)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if wide {
-                StateView("Choose a page or landed Work")
+                if wide { Divider() }
+                if let selected {
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        if case .retainedPage(_, let owner, _) = selected {
+                            Button { select(.landed(work: owner)) } label: {
+                                Label("Back to landed Work", systemImage: "chevron.left")
+                            }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                        } else if !wide {
+                            Button { select(.review) } label: {
+                                Label("All \(count)", systemImage: "chevron.left")
+                            }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                        }
+                        detail(selected)
+                    }
+                    .padding(Spacing.sm)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if wide {
+                    StateView("Choose a page or landed Work")
+                }
             }
         }
     }
@@ -119,9 +131,14 @@ struct WorkReviewView: View {
         window.navigate(to: .init(place: .work(id)))
     }
 
+    private func pageAway(_ machine: String) -> PageAway? {
+        if store.isLive(machine) { return nil }
+        return .machine(store.machines[machine]?.label ?? "Another Machine")
+    }
+
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
         if case .retainedPage(let machine, let owner, let path) = selected {
-            PageReader(path: path, attempt: $pageAttempt, load: {
+            PageReader(path: path, attempt: $pageAttempt, away: pageAway(machine), load: {
                 try await store.transport.workReviewPage(owner, path: path, on: machine).html
             }) { path, html in
                 TaskHTMLView(path: path, html: html, baseURL: nil) { window.openLink($0, files: .landed) }
@@ -183,7 +200,8 @@ struct WorkReviewView: View {
                         fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
         let comments = window.deck.transcripts.reviewQueues[owner]
-        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
+        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt,
+                          away: pageAway(files.machine)) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }

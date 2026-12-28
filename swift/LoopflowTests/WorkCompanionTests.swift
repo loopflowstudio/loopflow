@@ -5,6 +5,7 @@ import Foundation
 import Testing
 import LoopflowDesign
 import ViewInspector
+import WebKit
 @testable import Loopflow
 @testable import LoopflowMac
 
@@ -352,6 +353,33 @@ struct WorkCompanionTests {
         #expect(host.axElement("Page unavailable") == nil)
     }
 
+    @Test(arguments: [false, true])
+    func reviewKeepsThePageWhenItsMachineGoesAway(retained: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let peer = try await PeerReview(fixture, retained: retained)
+            let view = WorkDetailView(window: peer.window, selection: peer.window.canvas)
+            let (window, host) = Fixture.mount(view)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage()
+            _ = try await web.evaluateJavaScript("document.body.style.height = '3000px'; scrollTo(0, 400)")
+            try await peer.disconnect()
+            try await host.waitForAX(peer.notice)
+            #expect(host.axElement("Page unavailable") == nil)
+            #expect(host.axElement("Review unavailable on \(peer.name)") == nil)
+            #expect(try await host.waitForReviewPage() === web)
+            let offset = try await web.evaluateJavaScript("scrollY")
+            #expect(offset as? Int == 400)
+            try await peer.reconnect()
+            try await eventually("Review recovers without Retry") {
+                window.layoutIfNeeded()
+                return host.axElement(peer.notice) == nil && host.axElement("Page unavailable") == nil
+            }
+            #expect(try await host.waitForReviewPage() === web)
+            let restored = try await web.evaluateJavaScript("scrollY")
+            #expect(restored as? Int == 400)
+        }
+    }
+
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
         let primary = RunId(rawValue: "run_00000000000000000000000000000001")
         let earlier = RunId(rawValue: "run_00000000000000000000000000000002")
@@ -625,6 +653,61 @@ struct WorkCompanionTests {
         }
         #expect(WorkReviewView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
         #expect(WorkReviewView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+    }
+}
+
+@MainActor
+struct PeerReview {
+    let window: WorkWindow
+    private let transport: WorkFixtureTransport
+    private let machine: String
+    private let state: MachineState
+    let name: String
+    private let outage: CheckoutOutage
+
+    init(_ fixture: WorkWindowSnapshotFixture, retained: Bool = false) async throws {
+        let store = try #require(fixture.page?.store)
+        let transport = try #require(store.transport as? WorkFixtureTransport)
+        let local = try #require(store.localMachineId)
+        let peer = try #require(store.machines.keys.first { $0 != local })
+        let sample = try WorkFixtureTransport.reviewWindow()
+        let row = try #require(sample.landed.first)
+        let wave = try #require(row.parentId)
+        let target: ViewAddress.Target
+        if retained {
+            target = .retainedPage(machineId: peer, work: row.workId, path: try #require(row.pages.first?.path))
+        } else {
+            let page = try #require(sample.pages.first)
+            let workspace = try #require(store.projection.workspace(.workspace(machineId: local, id: page.workspaceId)))
+            try await transport.reportWorkspace(workspace.value, on: peer, for: page.workId)
+            try await awaitWorkChange { store.projection.workspace(.workspace(machineId: peer, id: page.workspaceId)) != nil }
+            target = .page(machineId: peer, workspace: page.workspaceId, path: page.path)
+        }
+        let localReview = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+        await transport.onReview { _, _, machine in machine == peer ? sample : localReview }
+        let outage = CheckoutOutage()
+        let query = CompanionFixture.query { try await outage.read($0) }
+        window = store.fixtureWindow(for: WorkWindowID(), query: query)
+        window.navigate(to: .init(place: .work(wave), target: target))
+        self.transport = transport
+        self.outage = outage
+        machine = peer
+        state = try #require(store.machines[peer]?.state)
+        name = store.machineName(peer)
+    }
+
+    var notice: String { "\(name) is away; showing what was last read" }
+
+    func disconnect() async throws {
+        await outage.fail(.file)
+        await transport.disconnect(machine)
+        try await awaitWorkChange { !window.store.isLive(machine) }
+    }
+
+    func reconnect(fileFails: Bool = false) async throws {
+        if !fileFails { await outage.fail(nil) }
+        await transport.publishState(.live(value: state), to: machine)
+        try await awaitWorkChange { window.store.isLive(machine) }
     }
 }
 

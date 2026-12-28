@@ -1,4 +1,4 @@
-//! Replicate daily and hourly spend, never raw turns. Only the originating Machine
+//! Replicate hourly spend, never raw turns. Only the originating Machine
 //! derives its buckets, outside history's turn write and the planning lock.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -12,7 +12,7 @@ use loopflow_model::contract::{
 };
 use loopflow_model::durable::{MachineId, RepositoryId};
 use loopflow_model::id::WorkId;
-use loopflow_model::plan::{portable_usage_dimension, RollupBucket, RollupKey, UsageRollupState};
+use loopflow_model::plan::{portable_usage_dimension, RollupKey, UsageRollupState};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior};
 use time::Date;
 
@@ -23,41 +23,12 @@ use super::SqliteStore;
 use crate::work::ancestry::spend_subtree;
 use crate::{StoreError, StoreResult};
 
-pub(super) const DAILY: &str = "usage_daily_rollups";
 pub(super) const HOURLY: &str = "usage_hourly_rollups";
 
-struct Layout {
-    table: &'static str,
-    column: &'static str,
-    field: &'static str,
-    format: &'static str,
-}
-
-const DAY: Layout = Layout {
-    table: DAILY,
-    column: "day",
-    field: "usage_rollup",
-    format: "%Y-%m-%d",
-};
-const HOUR: Layout = Layout {
-    table: HOURLY,
-    column: "hour",
-    field: "usage_hourly_rollup",
-    format: "%Y-%m-%dT%H:00:00Z",
-};
-
-fn layout(key: &RollupKey) -> Layout {
-    match key.bucket {
-        RollupBucket::Day(_) => DAY,
-        RollupBucket::Hour(_) => HOUR,
-    }
-}
-
+const HOUR_FORMAT: &str = "%Y-%m-%dT%H:00:00Z";
 const COUNTS: &str = "turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
     cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,routed_turns,fallback_turns";
-fn by_key(column: &str) -> String {
-    format!("machine_id=?1 AND {column}=?2 AND work_id=?3 AND skill=?4 AND agent=?5")
-}
+const BY_KEY: &str = "machine_id=?1 AND hour=?2 AND work_id=?3 AND skill=?4 AND agent=?5";
 
 fn read_state(row: &Row<'_>, i: usize) -> rusqlite::Result<UsageRollupState> {
     Ok(UsageRollupState {
@@ -76,14 +47,10 @@ fn read_state(row: &Row<'_>, i: usize) -> rusqlite::Result<UsageRollupState> {
 }
 
 pub(super) fn read(conn: &Connection, key: &RollupKey) -> StoreResult<UsageRollupState> {
-    let Layout { table, column, .. } = layout(key);
-    conn.prepare_cached(&format!(
-        "SELECT {COUNTS} FROM {table} WHERE {}",
-        by_key(column)
-    ))?
-    .query_row(key.parts(), |row| read_state(row, 0))
-    .optional()?
-    .ok_or(StoreError::NotFound)
+    conn.prepare_cached(&format!("SELECT {COUNTS} FROM {HOURLY} WHERE {BY_KEY}"))?
+        .query_row(key.parts(), |row| read_state(row, 0))
+        .optional()?
+        .ok_or(StoreError::NotFound)
 }
 
 pub(super) fn save(
@@ -119,24 +86,18 @@ pub(super) fn save(
             "invalid usage rollup measurement".into(),
         ));
     }
-    let [machine, bucket, work, skill, agent] = key.parts();
-    let Layout {
-        table,
-        column,
-        field,
-        ..
-    } = layout(key);
+    let [machine, hour, work, skill, agent] = key.parts();
     let changed = conn
         .prepare_cached(&format!(
-        "INSERT INTO {table}(machine_id,{column},work_id,skill,agent,{COUNTS},history_generation,updated_at)
+        "INSERT INTO {HOURLY}(machine_id,hour,work_id,skill,agent,{COUNTS},history_generation,updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,unixepoch())
-         ON CONFLICT(machine_id,{column},work_id,skill,agent) DO UPDATE SET
+         ON CONFLICT(machine_id,hour,work_id,skill,agent) DO UPDATE SET
             ({COUNTS},history_generation,updated_at)=(?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,unixepoch())
          WHERE ({COUNTS}) IS NOT (?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"
     ))?
         .execute(params![
             machine,
-            bucket,
+            hour,
             work,
             skill,
             agent,
@@ -156,7 +117,14 @@ pub(super) fn save(
     if changed != 0 {
         // Always mark the field, even on creation. A receipt for a frozen
         // value must not clear a correction made while that value was in flight.
-        plan_carriers::record_change(conn, table, &key.record_id()?, &[field], origin, false)?;
+        plan_carriers::record_change(
+            conn,
+            HOURLY,
+            &key.record_id()?,
+            &["usage_hourly_rollup"],
+            origin,
+            false,
+        )?;
     }
     Ok(())
 }
@@ -183,7 +151,7 @@ const HISTORY_SOURCE: &str = "history.turns t LEFT JOIN repository_plans r
 fn bucket_key(row: &Row<'_>, machine: &MachineId) -> rusqlite::Result<RollupKey> {
     Ok(RollupKey {
         machine: machine.clone(),
-        bucket: row.get::<_, Option<String>>(0)?.unwrap_or_default().into(),
+        hour: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
         work: row.get(1)?,
         skill: row.get(2)?,
         agent: row.get(3)?,
@@ -217,9 +185,9 @@ fn derive(
         StoreError::InvalidData("history upgrade did not establish a generation".into())
     })?;
     let mut query = snapshot.prepare(&format!(
-        "SELECT strftime('{}',{HISTORY_TIME},'unixepoch') AS hour,{HISTORY_DIMENSIONS},{HISTORY_COUNTS}
+        "SELECT strftime('{HOUR_FORMAT}',{HISTORY_TIME},'unixepoch') AS hour,{HISTORY_DIMENSIONS},{HISTORY_COUNTS}
          FROM {HISTORY_SOURCE}
-         GROUP BY 1,2,3,4 HAVING hour IS NOT NULL", HOUR.format
+         GROUP BY 1,2,3,4 HAVING hour IS NOT NULL"
     ))?;
     let rows = query.query_map([], |row| {
         Ok((history_key(row, machine)?, read_state(row, 4)?))
@@ -229,13 +197,7 @@ fn derive(
         let (key, state) = row?;
         key.validate()
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        // Sum the same sanitized hourly population into UTC days without a second scan.
-        let daily = RollupKey {
-            bucket: RollupBucket::Day(key.bucket.as_str()[..10].to_owned()),
-            ..key.clone()
-        };
-        add(result.entry(daily).or_default(), &state);
-        add(result.entry(key).or_default(), &state);
+        add(result.entry(key).or_insert(UsageRollupState::EMPTY), &state);
     }
     Ok((generation, result))
 }
@@ -319,10 +281,10 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut changed = Vec::new();
         let mut stamps = Vec::new();
-        for Layout { table, column, .. } in [DAY, HOUR] {
+        {
             let mut query = conn.prepare_cached(&format!(
-                "SELECT {column},work_id,skill,agent,history_generation,{COUNTS}
-                 FROM {table} WHERE machine_id=?1"
+                "SELECT hour,work_id,skill,agent,history_generation,{COUNTS}
+                 FROM {HOURLY} WHERE machine_id=?1"
             ))?;
             let mut stored = query.query([machine.as_str()])?;
             while let Some(row) = stored.next()? {
@@ -330,7 +292,7 @@ impl SqliteStore {
                 let covered = row.get_ref(4)?.as_str().ok() == Some(generation);
                 let next = match current.remove(&key) {
                     Some(next) => next,
-                    None if covered => UsageRollupState::default(),
+                    None if covered => UsageRollupState::EMPTY,
                     None => continue,
                 };
                 if next != read_state(row, 5)? {
@@ -348,14 +310,12 @@ impl SqliteStore {
             save(&tx, &key, &state, WriteOrigin::Local, Some(generation))?;
         }
         for key in stamps {
-            let Layout { table, column, .. } = layout(&key);
             let mut stamp = tx.prepare_cached(&format!(
-                "UPDATE {table} SET history_generation=?6
-                 WHERE {} AND history_generation IS NOT ?6",
-                by_key(column)
+                "UPDATE {HOURLY} SET history_generation=?6
+                 WHERE {BY_KEY} AND history_generation IS NOT ?6"
             ))?;
-            let [machine, bucket, work, skill, agent] = key.parts();
-            stamp.execute(params![machine, bucket, work, skill, agent, generation])?;
+            let [machine, hour, work, skill, agent] = key.parts();
+            stamp.execute(params![machine, hour, work, skill, agent, generation])?;
         }
         tx.commit()?;
         Ok(())
@@ -389,7 +349,7 @@ pub(super) fn live_spend_sql() -> String {
              CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
              WHERE b.id=b.repository
          )
-         SELECT date({HISTORY_TIME},'unixepoch') AS day,{HISTORY_DIMENSIONS},COUNT(*),COUNT(t.cost_usd),{HISTORY_USAGE}
+         SELECT strftime('{HOUR_FORMAT}',{HISTORY_TIME},'unixepoch') AS hour,{HISTORY_DIMENSIONS},COUNT(*),COUNT(t.cost_usd),{HISTORY_USAGE}
          FROM {HISTORY_SOURCE}
          WHERE COALESCE(t.task_id,t.wave_id,t.repository) IN (SELECT +id FROM owners)
          GROUP BY 1,2,3,4",
@@ -463,7 +423,7 @@ fn machine_spend_sql() -> String {
     format!(
         "{} SELECT u.machine_id,SUM(u.turn_count),SUM(u.priced_turns),
                   {ROLLUP_USAGE},MAX(u.updated_at)
-         FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
+         FROM subtree b CROSS JOIN usage_hourly_rollups u ON u.work_id=b.id
          WHERE u.turn_count>0 AND u.machine_id IS NOT ?2 GROUP BY u.machine_id",
         spend_subtree("?1")
     )
@@ -471,11 +431,11 @@ fn machine_spend_sql() -> String {
 
 fn preserved_spend_sql() -> String {
     format!(
-        "{} SELECT u.day,u.work_id,u.skill,u.agent,u.turn_count,u.priced_turns,
+        "{} SELECT u.hour,u.work_id,u.skill,u.agent,u.turn_count,u.priced_turns,
                    CASE WHEN u.metered_turns>0 THEN u.input_tokens+u.cached_input_tokens+u.cache_write_tokens END,
                    CASE WHEN u.metered_turns>0 THEN u.cached_input_tokens END,
                    CASE WHEN u.metered_turns>0 THEN u.output_tokens END,u.cost_usd
-         FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
+         FROM subtree b CROSS JOIN usage_hourly_rollups u ON u.work_id=b.id
          WHERE u.turn_count>0 AND u.machine_id=?2
            AND (?3 IS NULL OR u.history_generation IS NOT ?3)",
         spend_subtree("?1")
@@ -533,18 +493,18 @@ pub(super) fn subtree_spend(
 }
 
 // One rollup population for both the Skill table and Work rankings. Work
-// scopes seek by Work and day. My Work includes unattributed turns too.
+// scopes seek by Work and hour. My Work includes unattributed turns too.
 fn usage_window(scope: Option<&WorkId>) -> String {
-    let range = "u.day>=?1 AND u.day<?2 AND u.turn_count>0";
+    let range = "u.hour>=?1 AND u.hour<?2 AND u.turn_count>0";
     let columns = "u.work_id,u.skill,u.cost_usd,u.turn_count,u.input_tokens,u.output_tokens,
                    u.cached_input_tokens,u.cache_write_tokens,u.metered_turns,u.routed_turns,u.fallback_turns";
     match scope {
         None => {
-            format!("WITH window AS (SELECT {columns} FROM usage_daily_rollups u WHERE {range})")
+            format!("WITH window AS (SELECT {columns} FROM usage_hourly_rollups u WHERE {range})")
         }
         Some(_) => format!(
             "{}, window AS (
-                SELECT {columns} FROM subtree b CROSS JOIN usage_daily_rollups u ON u.work_id=b.id
+                SELECT {columns} FROM subtree b CROSS JOIN usage_hourly_rollups u ON u.work_id=b.id
                 WHERE {range}
             )",
             spend_subtree("?3")
@@ -614,21 +574,20 @@ impl Scale {
         Self {
             start: (anchor.div_euclid(width) + 1 - count as i64) * width,
             width,
-            buckets: vec![UsageRollupState::default(); count],
+            buckets: vec![UsageRollupState::EMPTY; count],
         }
     }
 
-    fn record(&mut self, at: i64, state: &UsageRollupState) -> bool {
+    fn record(&mut self, at: i64, state: &UsageRollupState) {
         let index = (at - self.start).div_euclid(self.width);
         let Some(bucket) = self.buckets.get_mut(index as usize) else {
-            return false;
+            return;
         };
         add(bucket, state);
-        true
     }
 
     fn project(self) -> UsageScaleSeries {
-        let mut sum = UsageRollupState::default();
+        let mut sum = UsageRollupState::EMPTY;
         let buckets = self
             .buckets
             .into_iter()
@@ -723,47 +682,26 @@ fn repository_usage_in(
         for id in selected.query_map([], |row| row.get::<_, String>(0))? {
             repositories.insert(id?, Series::new(as_of));
         }
-        // The first six-hour bucket may start mid-day. Include the rest of
-        // that UTC date for coverage only, keeping chart boundaries exact.
-        let first_day = unattributed.week.start.div_euclid(DAY_SECONDS) * DAY_SECONDS;
-        let last_day = as_of.0.div_euclid(DAY_SECONDS) * DAY_SECONDS;
-        let mut missing = HashMap::<String, i64>::new();
-        for (layout, from) in [(DAY, unattributed.month.start), (HOUR, first_day)] {
-            let Layout {
-                table,
-                column,
-                format,
-                ..
-            } = layout;
-            let hourly = table == HOURLY;
-            let mut query = conn.prepare(&format!(
-                "SELECT unixepoch(u.{column}), u.machine_id, COALESCE(t.sync_channel,u.work_id), {COUNTS}
-                 FROM {table} u LEFT JOIN tasks t ON t.id=u.work_id
-                 WHERE u.{column} BETWEEN strftime('{format}',?1,'unixepoch') AND strftime('{format}',?2,'unixepoch')
-                   AND u.turn_count>0"
-            ))?;
-            let mut rows = query.query(params![from, last_day + DAY_SECONDS - 1])?;
-            while let Some(row) = rows.next()? {
-                let at: i64 = row.get(0)?;
-                let state = read_state(row, 3)?;
-                if at >= first_day {
-                    let turns = state.turn_count;
-                    *missing.entry(row.get(1)?).or_default() += if hourly { -turns } else { turns };
-                }
-                let id: String = row.get(2)?;
-                let series = repositories.get_mut(&id).unwrap_or(&mut unattributed);
-                if hourly {
-                    series.hours.record(at, &state);
-                    if !series.week.record(at, &state) {
-                        continue;
-                    }
-                } else {
-                    series.month.record(at, &state);
-                }
-                series.last = series.last.max(Some(UnixSeconds(at)));
-            }
+        let last_hour = (as_of.0.div_euclid(DAY_SECONDS) + 1) * DAY_SECONDS - HOUR_SECONDS;
+        let mut query = conn.prepare(&format!(
+            "SELECT unixepoch(u.hour), COALESCE(t.sync_channel,u.work_id), {COUNTS}
+             FROM {HOURLY} u LEFT JOIN tasks t ON t.id=u.work_id
+             WHERE u.hour BETWEEN strftime('{HOUR_FORMAT}',?1,'unixepoch')
+                              AND strftime('{HOUR_FORMAT}',?2,'unixepoch')
+               AND u.turn_count>0"
+        ))?;
+        let mut rows = query.query(params![unattributed.month.start, last_hour])?;
+        while let Some(row) = rows.next()? {
+            let at: i64 = row.get(0)?;
+            let id: String = row.get(1)?;
+            let state = read_state(row, 2)?;
+            let series = repositories.get_mut(&id).unwrap_or(&mut unattributed);
+            series.hours.record(at, &state);
+            series.week.record(at, &state);
+            series.month.record(at, &state);
+            series.last = series.last.max(Some(UnixSeconds(at)));
         }
-        machines = machine_attribution(conn, &missing)?;
+        machines = machine_attribution(conn)?;
         sync_error = conn
             .query_row(
                 "SELECT error FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
@@ -789,25 +727,17 @@ fn repository_usage_in(
     })
 }
 
-fn machine_attribution(
-    conn: &Connection,
-    missing: &HashMap<String, i64>,
-) -> StoreResult<Vec<UsageMachineAttribution>> {
+fn machine_attribution(conn: &Connection) -> StoreResult<Vec<UsageMachineAttribution>> {
     let mut query = conn.prepare(
         "SELECT id,
-            (SELECT MAX(updated_at) FROM usage_daily_rollups WHERE machine_id=m.id),
             (SELECT MAX(updated_at) FROM usage_hourly_rollups WHERE machine_id=m.id)
          FROM machines m ORDER BY id",
     )?;
     let machines = query
         .query_map([], |row| {
             let id: String = row.get(0)?;
-            let daily_synced_at = row.get::<_, Option<i64>>(1)?.map(UnixSeconds);
-            let hourly_synced_at = row.get::<_, Option<i64>>(2)?.map(UnixSeconds);
-            let missing_hourly_turns = missing.get(&id).copied().unwrap_or(0).max(0) as u64;
-            let status = if missing_hourly_turns > 0 {
-                UsageMachineStatus::HourlyMissing
-            } else if daily_synced_at.is_none() && hourly_synced_at.is_none() {
+            let hourly_synced_at = row.get::<_, Option<i64>>(1)?.map(UnixSeconds);
+            let status = if hourly_synced_at.is_none() {
                 UsageMachineStatus::NeverReported
             } else {
                 UsageMachineStatus::Complete
@@ -815,9 +745,9 @@ fn machine_attribution(
             Ok(UsageMachineAttribution {
                 machine_id: MachineId::from_raw(id),
                 status,
-                daily_synced_at,
+                daily_synced_at: None,
                 hourly_synced_at,
-                missing_hourly_turns,
+                missing_hourly_turns: 0,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -844,8 +774,8 @@ fn usage_report_in(
 ) -> StoreResult<UsageReport> {
     let scope = scope.filter(|id| **id != WorkId::personal_root());
     let snapshot = conn.savepoint()?;
-    let from = from.to_string();
-    let before = before.to_string();
+    let from = format!("{from}T00:00:00Z");
+    let before = format!("{before}T00:00:00Z");
     let bind: &[&dyn rusqlite::ToSql] = match scope {
         Some(id) => &[&from, &before, id],
         None => &[&from, &before],
@@ -1020,7 +950,7 @@ mod tests {
         let rollups = |store: &SqliteStore| -> i64 {
             let conn = store.conn.lock().unwrap();
             conn.query_row(
-                "SELECT COALESCE(SUM(turn_count),0) FROM usage_daily_rollups",
+                "SELECT COALESCE(SUM(turn_count),0) FROM usage_hourly_rollups",
                 [],
                 |row| row.get(0),
             )
@@ -1031,7 +961,7 @@ mod tests {
             .conn
             .lock()
             .unwrap()
-            .execute("UPDATE usage_daily_rollups SET turn_count = 7", [])
+            .execute("UPDATE usage_hourly_rollups SET turn_count = 7", [])
             .unwrap();
         store.refresh_local_usage_rollups().unwrap();
         assert_eq!(
@@ -1076,7 +1006,7 @@ mod tests {
                 if matches!(
                     ctx.action,
                     AuthAction::Read {
-                        table_name: DAILY,
+                        table_name: HOURLY,
                         ..
                     }
                 ) {
@@ -1108,7 +1038,7 @@ mod tests {
         });
         let conn = cursor.conn.lock().unwrap();
         let mut query = conn
-            .prepare("SELECT turn_count, cost_usd FROM usage_daily_rollups ORDER BY cost_usd")
+            .prepare("SELECT turn_count, cost_usd FROM usage_hourly_rollups ORDER BY cost_usd")
             .unwrap();
         let buckets = query
             .query_map([], |row| {
@@ -1235,7 +1165,7 @@ mod tests {
                 .0
         };
         let original = stage();
-        assert_eq!(original.records.len(), 3);
+        assert_eq!(original.records.len(), 2);
         assert!(!serde_json::to_string(&original).unwrap().contains(REPO));
         let receive = |page| {
             hub.receive_plan_upload(CH, page, &MachineNames::new(), None)
@@ -1256,7 +1186,7 @@ mod tests {
             .acknowledge_plan_upload(CH, &scope, hub_id.as_str(), replay.sender_seq, &receipt)
             .unwrap();
         let corrected = stage();
-        assert_eq!(corrected.records.len(), 2);
+        assert_eq!(corrected.records.len(), 1);
         assert!(receive(&corrected).is_empty());
         for store in [&spoke, &hub] {
             let midnight = 1796428800;
@@ -1302,9 +1232,7 @@ mod tests {
         let key = RollupKey::parse(&record.id).unwrap();
         assert_eq!(key.work, repo.as_str());
         assert!(!serde_json::to_string(&original).unwrap().contains(REPO));
-        let [PlanField::UsageRollup(state) | PlanField::UsageHourlyRollup(state)] =
-            record.fields.as_slice()
-        else {
+        let [PlanField::UsageHourlyRollup(state)] = record.fields.as_slice() else {
             panic!("expected usage")
         };
         assert_eq!(state.turn_count, 1);
@@ -1313,21 +1241,6 @@ mod tests {
             .receive_plan_upload(CH, &original, &MachineNames::new(), None)
             .unwrap()
             .is_empty());
-
-        // Frozen pages from protocol v3 lack routing fields. v4 must still
-        // retry the same record and sequence, not clear its pending intent.
-        spoke
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE plan_outgoing SET page=json_remove(page,
-                '$.records[0].fields[0].value.routed_turns',
-                '$.records[0].fields[0].value.fallback_turns')
-             WHERE hub_id=?1 AND page IS NOT NULL",
-                [hub_id.as_str()],
-            )
-            .unwrap();
 
         // While the receipt is lost, the provider corrects the same bucket.
         spoke
@@ -1396,7 +1309,7 @@ mod tests {
             .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
-        assert_eq!(moved.records.len(), 4);
+        assert_eq!(moved.records.len(), 2);
         assert!(hub
             .receive_plan_upload(CH, &moved, &MachineNames::new(), None)
             .unwrap()
@@ -1525,7 +1438,7 @@ mod tests {
                 .receive_plan_upload(CH, &upload, &MachineNames::new(), None)
                 .unwrap()
                 .len(),
-            2
+            1
         );
         upload.sender_machine = sender;
         assert!(new_hub
@@ -1539,7 +1452,7 @@ mod tests {
                 .receive_plan_upload(REPO, &upload, &MachineNames::new(), None)
                 .unwrap()
                 .len(),
-            2
+            1
         );
 
         turn(&new_hub, "free", Some(work.as_str()), None);
@@ -1553,23 +1466,18 @@ mod tests {
             .stage_plan_upload(CH, &SyncScope::personal_root(), new_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
-        assert_eq!(offered.records.len(), 2);
-        for kind in [
-            PlanRecordKind::UsageDailyRollup,
-            PlanRecordKind::UsageHourlyRollup,
-        ] {
-            let row = offered.records.iter().find(|r| r.kind == kind).unwrap();
-            assert_eq!(
-                RollupKey::parse(&row.id).unwrap().machine,
-                upload.sender_machine
-            );
-            let [PlanField::UsageRollup(state) | PlanField::UsageHourlyRollup(state)] =
-                row.fields.as_slice()
-            else {
-                panic!("expected usage")
-            };
-            assert_eq!(state.cost_usd, Some(2.0));
-        }
+        let [row] = offered.records.as_slice() else {
+            panic!("one local hour")
+        };
+        assert_eq!(row.kind, PlanRecordKind::UsageHourlyRollup);
+        assert_eq!(
+            RollupKey::parse(&row.id).unwrap().machine,
+            upload.sender_machine
+        );
+        let [PlanField::UsageHourlyRollup(state)] = row.fields.as_slice() else {
+            panic!("expected usage")
+        };
+        assert_eq!(state.cost_usd, Some(2.0));
 
         // A new Hub must not get the previous one’s buckets from its spoke.
         let next = open(root.path(), "next");
@@ -1579,7 +1487,7 @@ mod tests {
             .stage_plan_upload(CH, &SyncScope::personal_root(), id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
-        assert_eq!(offered.records.len(), 2);
+        assert_eq!(offered.records.len(), 1);
     }
 
     #[test]
@@ -1645,7 +1553,7 @@ mod tests {
 
     #[test]
     fn usage_rollups_recreated_history_preserves_uncovered_buckets_on_spoke_and_hub() {
-        for same_day in [true, false] {
+        for offset in [0, HOUR_SECONDS, DAY_SECONDS] {
             let root = tempfile::tempdir().unwrap();
             let spoke = open(root.path(), "spoke");
             let hub = open(root.path(), "hub");
@@ -1684,7 +1592,7 @@ mod tests {
             drop(history_conn);
             spoke.refresh_local_usage_rollups().unwrap();
             bootstrap(&spoke, &hub);
-            assert_eq!(sync(&spoke), 4);
+            assert_eq!(sync(&spoke), 2);
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
             drop(spoke);
@@ -1702,13 +1610,13 @@ mod tests {
             assert_eq!(spoke.plan_change_sequence().unwrap(), sequence);
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(3.0));
 
-            let new_day = if same_day { day } else { day + 86400 };
-            seed(&history_conn, "new", "implement", new_day, 0.5);
-            let combined_cost = if same_day { 2.5 } else { 3.5 };
+            seed(&history_conn, "new", "implement", day + offset, 0.5);
+            drop(history_conn);
+            let combined_cost = if offset == 0 { 2.5 } else { 3.5 };
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             spoke.refresh_local_usage_rollups().unwrap();
             assert_eq!(thread_opens(), opened + 2, "one replacement reader per job");
-            assert_eq!(sync(&spoke), 2, "no retraction for uncovered keys");
+            assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             let (from, before) = days();
             let report = |path: &Path, before| {
@@ -1718,12 +1626,17 @@ mod tests {
             };
             assert_eq!(
                 report(&hub.path().unwrap(), before),
-                Some(if same_day { 2.5 } else { 3.0 })
+                Some(if offset == DAY_SECONDS {
+                    3.0
+                } else {
+                    combined_cost
+                })
             );
             assert_eq!(
                 report(&hub.path().unwrap(), before.next_day().unwrap()),
                 Some(combined_cost)
             );
+            drop(spoke);
             let peer = open(root.path(), "peer");
             bootstrap(&peer, &hub);
             assert_eq!(peer.work_cost(&work).unwrap(), Some(combined_cost));
@@ -1750,8 +1663,11 @@ mod tests {
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();
-            conn.execute("UPDATE usage_daily_rollups SET history_generation=NULL", [])
-                .unwrap();
+            conn.execute(
+                "UPDATE usage_hourly_rollups SET history_generation=NULL",
+                [],
+            )
+            .unwrap();
         }
         let sequence = store.plan_change_sequence().unwrap();
         store.refresh_local_usage_rollups().unwrap();
@@ -1764,7 +1680,7 @@ mod tests {
             .lock()
             .unwrap()
             .query_row(
-                "SELECT history_generation FROM usage_daily_rollups",
+                "SELECT history_generation FROM usage_hourly_rollups",
                 [],
                 |row| row.get(0),
             )
@@ -1825,7 +1741,7 @@ mod tests {
             .unwrap();
         store.refresh_local_usage_rollups().unwrap();
         {
-            let conn = store.conn.lock().unwrap();
+            let conn = Connection::open(store.path().unwrap()).unwrap();
             conn.execute(
                 "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,turn_count,
                  priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,
@@ -1849,9 +1765,9 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(machine(&local).status, UsageMachineStatus::Complete);
-        assert_eq!(machine(&peer).status, UsageMachineStatus::HourlyMissing);
-        assert_eq!(machine(&peer).missing_hourly_turns, 3);
-        assert_eq!(machine(&peer).daily_synced_at, Some(UnixSeconds(17)));
+        assert_eq!(machine(&peer).status, UsageMachineStatus::NeverReported);
+        assert_eq!(machine(&peer).missing_hourly_turns, 0);
+        assert_eq!(machine(&peer).daily_synced_at, None);
         assert_eq!(machine(&peer).hourly_synced_at, None);
         assert_eq!(machine(&silent).status, UsageMachineStatus::NeverReported);
         let empty = report
@@ -1868,7 +1784,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             repo.last_activity_at,
-            Some(UnixSeconds(midnight + HOUR_SECONDS))
+            Some(UnixSeconds(midnight + 6 * HOUR_SECONDS))
         );
         for (scale, count, width, turns) in [
             (&repo.series.hours_24, 24, 1, 3),
@@ -1887,7 +1803,7 @@ mod tests {
             assert_eq!(scale.totals.output_tokens, Some(3 * (turns - 1)));
             assert_eq!(scale.totals.cost_usd, Some(0.25 * (turns - 1) as f64));
         }
-        assert_eq!(report.unattributed.days_30.totals.turns, 4);
+        assert_eq!(report.unattributed.days_30.totals.turns, 1);
         let unbound = &report.unattributed.hours_24.buckets[23].totals;
         assert_eq!(unbound.turns, 1);
         assert_eq!(unbound.cost_usd, None);
@@ -1899,8 +1815,7 @@ mod tests {
             .iter()
             .find(|m| m.machine_id == peer)
             .unwrap();
-        assert_eq!(old.status, UsageMachineStatus::Complete);
-        assert_eq!(old.daily_synced_at, Some(UnixSeconds(17)));
+        assert_eq!(old.status, UsageMachineStatus::NeverReported);
         assert!(later
             .repositories
             .iter()

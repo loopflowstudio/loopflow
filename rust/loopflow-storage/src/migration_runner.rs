@@ -68,6 +68,7 @@ const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
     ("usage_routing", 4),
     ("usage_hourly_rollups", 5),
     ("work_follows_and_pr_merged_at", 6),
+    ("retire_daily_usage_rollups", 7),
 ];
 
 pub fn catalog_planning_epoch() -> u32 {
@@ -1837,6 +1838,141 @@ mod tests {
     }
 
     #[test]
+    fn retire_daily_usage_rollups_restages_edits_after_a_lost_receipt() {
+        use loopflow_model::{durable::MachineId, plan::SyncScope};
+        use rusqlite::{params, Connection};
+
+        let dir = tempfile::tempdir().unwrap();
+        let migration = "retire_daily_usage_rollups";
+        let scope = SyncScope::personal_root();
+        let root = scope.channel_id();
+        let before = |name: &str| {
+            let path = dir.path().join(name);
+            let conn = Connection::open(&path).unwrap();
+            apply_before_migration(&observers(), &build(), &conn, migration);
+            let machine = conn
+                .query_row("SELECT id FROM machines WHERE is_local=1", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap();
+            conn.execute(
+                r#"INSERT INTO work_settings(work_id,key,value_json,updated_at)
+                   VALUES(?1,'agent','"old"',1)"#,
+                [root],
+            )
+            .unwrap();
+            (path, conn, MachineId::parse(&machine).unwrap())
+        };
+        let (spoke_path, spoke, sender) = before("spoke");
+        let (hub_path, hub, peer) = before("hub");
+        for conn in [&spoke, &hub] {
+            conn.execute(
+                "INSERT INTO usage_hourly_rollups(machine_id,hour,work_id,skill,agent,
+                    turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
+                    cache_write_tokens,output_tokens,reasoning_tokens,updated_at)
+                 VALUES(?1,'2026-12-05T13:00:00Z',?2,'','',1,0,0,0,0,0,0,0,1)",
+                params![sender.as_str(), root],
+            )
+            .unwrap();
+        }
+        // Sequence 7 arrived, but the spoke edited both surviving records
+        // before hearing that the Hub refused the daily one.
+        hub.execute(
+            r#"INSERT INTO plan_received VALUES(?1,?2,7,
+            '[{"kind":"usage_daily_rollup","id":"daily","reason":"refused"}]')"#,
+            params![root, sender.as_str()],
+        )
+        .unwrap();
+        spoke.execute(r#"INSERT INTO plan_outgoing VALUES
+            (?1,?2,7,'{"records":[{"kind":"work_setting"},{"kind":"usage_daily_rollup"},{"kind":"usage_hourly_rollup"}],"next":null}'),
+            ('repo',?2,8,'{"records":[],"next":null}')"#, params![root,peer.as_str()]).unwrap();
+        spoke.execute("INSERT INTO plan_unsent VALUES
+            ('personal','usage_daily_rollups','daily','usage_rollup'),
+            ('personal','work_settings',?1||':agent','value'),
+            ('personal','usage_hourly_rollups',json_array(?2,'2026-12-05T13:00:00Z',?1,'',''),'usage_hourly_rollup')",params![root,sender.as_str()]).unwrap();
+        spoke
+            .execute_batch(
+                r#"INSERT INTO plan_changes(repo,owner_table,owner_id)
+            SELECT repo,owner_table,owner_id FROM plan_unsent;
+            UPDATE work_settings SET value_json='"new"' WHERE key='agent';
+            UPDATE usage_hourly_rollups SET turn_count=2;"#,
+            )
+            .unwrap();
+
+        for conn in [&spoke, &hub] {
+            upgrade_from_migration(&observers(), &build(), conn, migration);
+            assert_eq!(
+                conn.query_row("SELECT protocol_version FROM plan_epoch", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                7
+            );
+        }
+        assert_eq!(
+            spoke
+                .query_row(
+                    "SELECT page FROM plan_outgoing WHERE repository_id='repo'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            r#"{"records":[],"next":null}"#
+        );
+        assert_eq!(
+            spoke
+                .query_row(
+                    "SELECT count(*) FROM plan_changes WHERE owner_table='usage_daily_rollups'",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            0
+        );
+        let source = crate::test_fixture::open(&spoke_path).unwrap();
+        let target = crate::test_fixture::open(&hub_path).unwrap();
+        let (upload, _) = source
+            .stage_plan_upload("personal", &scope, peer.as_str(), None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(upload.sender_seq, 8);
+        assert_eq!(upload.records.len(), 2);
+        let receipt = target
+            .receive_plan_upload("personal", &upload, &Default::default(), None)
+            .unwrap();
+        assert!(receipt.is_empty());
+        source
+            .acknowledge_plan_upload(
+                "personal",
+                &scope,
+                peer.as_str(),
+                upload.sender_seq,
+                &receipt,
+            )
+            .unwrap();
+        assert!(source
+            .stage_plan_upload("personal", &scope, peer.as_str(), None, usize::MAX)
+            .unwrap()
+            .is_none());
+        for conn in [&spoke, &hub] {
+            assert_eq!(
+                conn.query_row(
+                    "SELECT value_json FROM work_settings WHERE key='agent'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+                r#""new""#
+            );
+            assert_eq!(
+                conn.query_row("SELECT turn_count FROM usage_hourly_rollups", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                2
+            );
+        }
+    }
+
+    #[test]
     fn planning_epoch_boundaries_match_the_protocol() {
         use super::{catalog_planning_epoch, INITIAL_PLANNING_EPOCH, PLANNING_EPOCH_MIGRATIONS};
 
@@ -1871,7 +2007,7 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "work_follows_and_pr_merged_at";
+        let boundary = "retire_daily_usage_rollups";
         apply_before_migration(&observers(), &build(), &conn, boundary);
         // If boundaries ship in one batch, its ledger row marks all of them.
         let before = super::PLANNING_EPOCH_MIGRATIONS
@@ -1882,7 +2018,7 @@ mod tests {
             .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(6));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(7));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1890,7 +2026,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(6));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(7));
     }
 
     #[test]

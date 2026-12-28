@@ -511,10 +511,6 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
             conn,
             &loopflow_model::plan::RollupKey::parse(id).map_err(invalid)?,
         )?)]),
-        super::usage_rollups::DAILY => Ok(vec![UsageRollup(super::usage_rollups::read(
-            conn,
-            &loopflow_model::plan::RollupKey::parse(id).map_err(invalid)?,
-        )?)]),
         "work_links" => {
             let mut query = conn.prepare_cached(
                 "SELECT work_id,domain,provider,external_kind,external_id,external_identifier,

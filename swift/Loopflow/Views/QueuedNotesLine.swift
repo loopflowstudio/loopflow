@@ -33,7 +33,7 @@ public struct QueuedNotesLine: View {
         return count == 1 ? "1 note" : "\(count) notes"
     }
 
-    static func sentence(count: Int, destination: String?) -> String? {
+    public static func sentence(count: Int, destination: String?) -> String? {
         guard let notes = countLabel(count) else { return nil }
         let verb = count == 1 ? "goes" : "go"
         let message = "\(notes) \(verb) with your next message"

@@ -121,6 +121,99 @@ struct DesktopCheckpointSteerTests {
         }
     }
 
+    private func lineNote() -> ReviewComment {
+        let range = ReviewSelection(path: "main.swift", side: .new, revision: "head", first: 2, last: 2)
+        return ReviewComment(selection: range, text: "Check the retry", anchor: ["retry()"])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() async throws {
+        try await withLiveFixture { window, transport in
+            let projection = window.store.projection
+            let area = try #require(projection.catalog.first { $0.work.shortName == "delivery" }?.id)
+            let selection = ViewAddress.Place.work(area)
+            #expect(projection.chatSessions(for: selection).isEmpty)
+            let composer = window.composer(for: selection)
+            let field = WorkSessionComposerView(window: window, selection: selection)
+            let comments = window.deck.reviewQueues[area]
+            comments.items = [lineNote()]
+            comments.insert(route: .terminal) { _ in true }
+            let note = lineNote()
+            comments.items = [note]
+            comments.syncPage(path: "plan", buildID: "1", state: .null, items: ["Keep both"])
+            let body = ReviewComment.message(comments.items)
+            let count = "2 notes go with your next message"
+            _ = try field.inspect().find(text: count)
+            #expect(!composer.hasDraft)
+            await transport.beforeSteerReply {
+                #expect(comments.items.isEmpty)
+                #expect(comments.sent.map(\.route) == [.terminal])
+                try await window.stageDrop(.text("Next draft"), onto: area)
+            }
+            let send = try field.inspect().find(ViewType.Button.self, where: {
+                (try? $0.accessibilityLabel().string()) == "Steer"
+            })
+            try send.tap()
+            try await awaitWorkChange { composer.steerID != nil }
+            #expect(composer.draft == "Next draft")
+            #expect((try? field.inspect().find(text: count)) == nil)
+            #expect(comments.sent.last?.note == note)
+            let id = try #require(composer.steerID)
+            let observer = Task { await composer.trackSteer(id, from: window) }
+            defer { observer.cancel() }
+            try await awaitWorkChange { composer.steer != nil }
+            #expect(composer.steer?.body == body)
+            await composer.retract(through: window)
+            try await awaitWorkChange { composer.steer?.retractedAt != nil }
+            #expect(comments.sent.map(\.route) == [.terminal])
+            #expect(comments.items.isEmpty)
+        }
+    }
+
+    @Test func idleSteerCountsNotesWithoutEnablingSendOrShowingThemInTheReceiptSlot() async throws {
+        try await withLiveFixture { window, _ in
+            let projection = window.store.projection
+            let idle = try #require(projection.catalog.first { projection.steerReach(for: $0.id).sessions.isEmpty }?.id)
+            window.deck.reviewQueues[idle].items = [lineNote()]
+            let field = WorkSessionComposerView(window: window, selection: .work(idle))
+            let count = "1 note goes with your next message"
+            _ = try field.inspect().find(text: count)
+            let send = try field.inspect().find(ViewType.Button.self, where: {
+                (try? $0.accessibilityLabel().string()) == "Steer"
+            })
+            #expect(send.isDisabled())
+            let footer = WorkSessionComposerView(window: window, selection: .work(idle), showsField: false)
+            #expect((try? footer.inspect().find(text: count)) == nil)
+        }
+    }
+
+    @Test func steerValidatesImagesAndCombinedByteLimitBeforeDraining() async throws {
+        try await withLiveFixture { window, _ in
+            let work = try #require(window.store.projection.waiting.first?.work)
+            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
+            let composer = window.composer(for: .work(work))
+            let comments = window.deck.reviewQueues[work]
+            let note = lineNote()
+            comments.items = [note]
+            comments.syncPage(path: "plan", buildID: "1", state: .null, items: ["#1"],
+                              composites: [.init(name: "marked.png", data: Data([1]))])
+            composer.edit("Check", to: target)
+            let pending = comments.items
+            await composer.submit(to: window, target: target, including: comments)
+            #expect(window.notices.current?.text == "Marked images need a Session checkout.")
+            #expect(comments.items == pending && comments.hasComposites)
+            #expect(composer.draft == "Check" && composer.receipt == nil)
+
+            comments.syncPage(path: "plan", buildID: "1", state: .null, items: [])
+            let text = String(repeating: "é", count: WorkDrop.textLimit / 2)
+            composer.edit(text, to: target)
+            await composer.submit(to: window, target: target, including: comments)
+            #expect(window.notices.current?.text == WorkDrop.Failure.tooLarge.localizedDescription)
+            #expect(composer.draft == text && composer.receipt == nil)
+            #expect(comments.items == [note] && comments.deliveries.isEmpty)
+        }
+    }
+
     @Test func workComposerStabilizesHasDraftAndBusyObservationFlags() async throws {
         try await withLiveFixture { workWindow, _ in
             let work = try #require(workWindow.store.projection.waiting.first?.work)
@@ -160,7 +253,7 @@ struct DesktopCheckpointSteerTests {
                 busyChangesDuringSubmit.withLock { $0 += 1 }
             }
             composer.edit("Track this steer", to: target)
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             let steerID = try #require(composer.steerID)
             #expect(!composer.busy)
             #expect(busyChangesDuringSubmit.withLock { $0 } == 1)
@@ -203,7 +296,7 @@ struct DesktopCheckpointSteerTests {
                 _ = window.measureFrame {}
                 #expect(composer.draft == "Check the diff")
             }
-            await composer.submit(to: workWindow)
+            await composer.submit(to: workWindow, target: target)
             #expect(!composer.busy)
             #expect(composer.draft.isEmpty)
             #expect(composer.steerID?.isEmpty == false)

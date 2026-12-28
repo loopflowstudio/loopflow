@@ -419,7 +419,7 @@ public struct SessionChatView: View {
                             pageCard?(path)
                         case .diff(let interval):
                             ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
-                                             fork: actions.forkTurn, comments: actions.reviewComments, model: model,
+                                             fork: actions.forkTurn, comments: actions.reviewComments,
                                              canNote: showsComposer && session?.isEndedHeadless != true,
                                              willToggleDisclosure: willToggleDisclosure)
                         }

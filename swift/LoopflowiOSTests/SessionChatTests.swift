@@ -286,7 +286,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(fixture.root.deck.resting, .chat)
         XCTAssertEqual(comments.queued(onPage: path), 1)
 
-        comments.insert { _ in true }
+        comments.insert(route: .message) { _ in true }
         XCTAssertNil(try? detail.inspect().find(button: "Open"))
         XCTAssertNil(try? own.detail(target).inspect().find(button: "Chat"))
     }

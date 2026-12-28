@@ -1,0 +1,98 @@
+<h1>Ship review: unify revision fences across WorkStore attendance and triage</h1>
+
+<p><strong>Task:</strong> <code>5ee62e</code> · <strong>PR:</strong> #2343 · <strong>HEAD:</strong> <code>98d1d926e</code>. Internal in-memory refactor in <code>LoopflowMac</code>: Desktop attendance (<code>Attend</code> / <code>Unattend</code>) and triage completion (<code>Complete</code> / <code>⌘Z</code> reopen) now share one revision fence (<code>RevisionFencedWrites</code>). No SwiftUI views, commands, storage tables, or wire shapes changed, so no UI screenshots apply.</p>
+
+<section data-region="person">
+<h2>What changes for the person</h2>
+
+<p>Every window behaves as before with one narrow exception: when attending a Work that has no owning Machine and is not yet attended anywhere, Desktop now records the answering Machine on the pending entry instead of leaving the owner set empty. Between the receipt and that Machine's next live reading, the <code>Unattend</code> tooltip names that Machine rather than "this Mac", and <code>Unattend</code> disables if that Machine goes offline until it reconnects.</p>
+
+<p>Verification on a Swift 6.2 / macOS 26 host (this checkout runs Swift 6.1.2 / macOS 15.5, so Swift tests and the <code>-O</code> CopyPropagation build are deferred to CI):</p>
+<pre><code>./scripts/test_desktop.sh --filter 'WorkStoreTests|WorkReviewTests|WorkDesktopNavigationTests'</code></pre>
+</section>
+
+<section data-region="how">
+<h2>How it works</h2>
+
+<p>One rule governs both callers: <em>a value Desktop wrote stands in front of a reading until that reading covers the answer's revisions</em> (<code>Revisions.covers</code>). The second rule previously bundled into <code>confirmedEnded</code> — remembering Desktop completions omitted from the open-only Work list — survives revision coverage, so it is now a separate <code>completedWork</code> set.</p>
+
+<table>
+<thead><tr><th>Type / member</th><th>Role</th><th>Caller</th></tr></thead>
+<tbody>
+<tr><td><code>RevisionFencedWrites&lt;Key, Value&gt;</code></td><td>Owns phases (<code>sending(String)</code>, <code>answered(Revisions)</code>, <code>unconfirmed</code>), request-ID supersession, dropping empty-revision answers, and non-notifying release.</td><td><code>WorkStore</code></td></tr>
+<tr><td><code>WorkStore.Attendance</code></td><td><code>attended: Bool</code> plus <code>machines: Set&lt;String&gt;</code> whose live readings release the entry.</td><td><code>pendingAttendance</code></td></tr>
+<tr><td><code>WorkStore.pendingEnded</code></td><td><code>RevisionFencedWrites&lt;WorkId, Bool&gt;</code> released when <code>WorkList.revisions</code> covers the answer.</td><td><code>confirm</code>, <code>ended</code>, <code>rebuildProjection</code></td></tr>
+<tr><td><code>WorkStore.completedWork</code></td><td><code>Set&lt;WorkId&gt;</code> written only in <code>confirm</code>; answers <code>true</code> when the open-only list omits a Work Desktop completed.</td><td><code>confirm</code>, <code>ended</code></td></tr>
+</tbody>
+</table>
+
+<p>The shared helper (<code>swift/LoopflowMac/Work/RevisionFencedWrites.swift</code>):</p>
+<lf-file path="swift/LoopflowMac/Work/RevisionFencedWrites.swift" lines="1-55">
+  <lf-note line="6">Only an in-flight write needs a request ID; confirmed completions pass through <code>hold</code> with no synthetic ID.</lf-note>
+  <lf-note line="24">Nil or empty revisions leave nothing to fence on and clear any prior entry.</lf-note>
+  <lf-note line="48">Returns <code>nil</code> when no entry is released so <code>@Observable WorkStore</code> skips assigning back and avoids spurious view notifications.</lf-note>
+</lf-file>
+
+<p>Triage completion splits fence from open-list memory:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="275-300">
+  <lf-note line="279">Drops the fence immediately if <code>projectionRevisions</code> already covers the receipt.</lf-note>
+  <lf-note line="288">Read order: active fence → Work list → Desktop completion memory. <code>rebuildProjection</code> never prunes <code>completedWork</code>.</lf-note>
+</lf-diff>
+
+<p>Attendance writes move onto <code>begin</code> / <code>answer</code> / <code>markUnconfirmed</code> / <code>restore</code>:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="452-490">
+  <lf-note line="467">Carries the answering Machine in place of the tap-time owner set (the one visible behavior difference, pinned by <code>WorkStoreTests.firstAttendRequiresTheAnsweringMachineForUnattend</code>).</lf-note>
+  <lf-note line="472">Outer supersession guard stays so a stale request suppresses its failure notice as well as its rollback.</lf-note>
+</lf-diff>
+
+<p>Three private attendance reconciliation functions collapse into one closure, invoked alongside <code>releaseEnded</code> before publishing <code>next</code>:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkStore.swift" lines="663-699">
+  <lf-note line="669">Chained optional reads avoid binding <code>MachineReport</code> across <code>state</code>, keeping the Swift 6.2.3 <code>-O</code> CopyPropagation workaround intact.</lf-note>
+</lf-diff>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>No <code>Scope</code> or <code>Token</code> on the helper.</strong> Keeping <code>RevisionFencedWrites&lt;Key, Value&gt;</code> at two type parameters avoids a <code>Void</code> extension for completion; attendance's Machines live in its <code>Attendance</code> value and <code>begin</code> returns the previous entry for rollback.</li>
+  <li><strong><code>completedWork</code> is not pruned by readings.</strong> Clearing it when a newer list showed the Work open would be new behavior in a refactor and would regress the sequence <em>completed here → reopened elsewhere → completed elsewhere</em> with Done off (reading <code>nil</code> instead of <code>true</code>). Today's read order makes stale membership harmless whenever the list names the Work.</li>
+  <li><strong>Empty-revision attend answer (d5).</strong> Now dropped immediately instead of waiting until the answering Machine is live; both agree whenever that Machine is live (which is how the receipt arrived).</li>
+  <li><strong>Lost Work list after fence release (d6).</strong> A released completion fence does not re-activate if <code>workList</code> is later lost. Nothing renders without a list, and <code>completedWork</code> still answers for completions.</li>
+  <li><strong>Security &amp; contracts.</strong> Pure in-memory Desktop state with no credentials, outbound data, storage migrations, or wire changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed here (taking finding 2 below will touch the <code>work.ls</code> wire shape and DTO fixtures).</li>
+</ul>
+</section>
+
+<section data-region="fixed">
+<h2>Fixed here</h2>
+<ul>
+  <li><code>98d1d926e</code> — Fixed <code>WorkStoreTests.firstAttendRequiresTheAnsweringMachineForUnattend</code> to assert <code>try #require(store.projection.work(work)).owner?.machineId == nil</code> instead of <code>owner == nil</code>, because the <code>contract_work.json</code> fixture Work has a person owner (<code>Maya</code>) with a <code>nil</code> <code>machine_id</code>.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Route Desktop Complete through PendingChanges, matching Mobile" recommendation="Drop">
+  <p>Desktop <code>Complete</code> / <code>Reopen</code> sends the same <code>work.complete</code> / <code>work.reopen</code> writes that Mobile sends through <code>PendingChanges</code> and reads one list from the local server. Moving Desktop onto <code>PendingChanges</code> would make Complete optimistic with ordered Complete/⌘Z delivery, at the cost of changing the pinned non-optimistic button test (<code>WorkReviewTests.inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup</code>), bringing link-away state and 24h retry, and leaving attendance as <code>RevisionFencedWrites</code>'s sole caller (reversing PR #2335 ship-review choice 2a).</p>
+  <div data-choice="f1" data-label="1. Desktop Complete via PendingChanges">
+    <button data-value="1a">1a — File Task</button>
+    <button data-value="1b">1b — Drop (recommended)</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Let the Work list report ended Work and delete completedWork" recommendation="File Task">
+  <p><code>completedWork</code> and PR #2335's known limit (Work completed outside Desktop while Done is filtered off stays under Open merged until Review reloads) share one root cause: open-only <code>work.ls</code> cannot distinguish "ended" from "not present". Reporting Work ended since the previous reading — or always reading ended Work and filtering in the projection — removes both <code>completedWork</code> and the outside-completion limit. Separate outcome touching the Rust/Swift wire shape and DTO fixtures (or measuring list-size cost).</p>
+  <div data-choice="f2" data-label="2. Report ended Work in work.ls">
+    <button data-value="2a">2a — File Task (recommended)</button>
+    <button data-value="2b">2b — Drop</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Report ended Work in work.ls so Desktop can drop completedWork"}'>File Task</button></p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>d3 — <code>completedWork</code> set growth:</strong> adds one <code>WorkId</code> per completion for the process lifetime; drop until measured (and disappears if <code>2a</code> lands).</li>
+  <li><strong>d4 — duplicated "empty revisions leave nothing to hold" guard:</strong> three lines across <code>RevisionFencedWrites.hold</code> (<code>LoopflowMac</code>) and <code>PendingChanges.recordAnswer</code> (<code>Loopflow</code>); not worth moving the helper across targets on its own.</li>
+</ul>
+</section>

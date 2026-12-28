@@ -64,7 +64,7 @@ struct MobileReviewView: View {
                     StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(title) appear here.")
                 }
             } else {
-                ReviewList(pages: review.pages, groups: groups, selected: nil,
+                ReviewList(pages: review.pages, queues: feed.reviewQueues, groups: groups, selected: nil,
                            machineName: feed.machineName, select: { target = $0 }, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .refreshable { reload() }
@@ -110,7 +110,7 @@ struct MobileReviewView: View {
         return { feed.complete(row) }
     }
 
-    @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
+    @ViewBuilder func detail(_ selected: ViewAddress.Target) -> some View {
         if case .retainedPage(let machine, let owner, let path) = selected {
             PageReader(path: path, attempt: $pageAttempt, message: machineConnectionMessage, load: {
                 try await query.workReviewPage(owner, path: path, on: machine).html
@@ -132,16 +132,19 @@ struct MobileReviewView: View {
                 let openLink = fileLinks.reviewHandler {
                     target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
                 }
+                let comments = feed.reviewQueues[owner]
                 PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
                            message: machineConnectionMessage) { path, html in
                     MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
-                                     interaction: (feed.reviewComments(for: owner), {
+                                     interaction: (comments, {
                         try await query.workspaceFile(address.workspace, machine: machine, path: $0)
                     }), openLink: openLink, fragmentChanged: { live in
                         guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
                         target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
                     })
                 }
+                .withQueuedNotes(comments, reviewing: work, owner: owner,
+                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open)
                 .id(pageID)
             } else {
                 StateView("This page is no longer available")
@@ -164,7 +167,7 @@ struct MobileReviewView: View {
             try await query.workReviewPr(item.id, on: item.proofMachine)
         }, proof: {
             try await query.workProof(work: item.id.rawValue, machine: item.proofMachine)
-        }, openLink: landedLinks.open, open: openFollowUp, file: { submission in
+        }, openLink: landedLinks.open, open: open, file: { submission in
             let receipt = try await query.fileFollowUp(submission)
             review.record(submission, receipt: receipt)
         })
@@ -174,7 +177,7 @@ struct MobileReviewView: View {
         links.withFiles(.unavailable(ReviewLanding.filesUnavailable))
     }
 
-    private func openFollowUp(_ id: WorkId) {
+    private func open(_ id: WorkId) {
         if let row = feed.row(id) {
             openWork(MobileTask(row))
             return
@@ -182,7 +185,7 @@ struct MobileReviewView: View {
         // The creation receipt can arrive before work.ls catches up.
         Task {
             do { openWork(try await feed.client.task(id: id.rawValue)) }
-            catch { feed.notices.post(Notice(machineConnectionMessage(error), key: "review-follow-up")) }
+            catch { feed.notices.post(Notice(machineConnectionMessage(error), key: "review-open")) }
         }
     }
 }

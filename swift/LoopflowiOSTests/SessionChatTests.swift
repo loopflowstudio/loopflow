@@ -193,11 +193,11 @@ final class SessionChatTests: XCTestCase {
     }
 
     private static func reviewPage(in window: UIWindow) async throws -> WKWebView {
-        try await until {
-            guard let page = window.firstView(WKWebView.self) else { return false }
-            return page.url != nil && !page.isLoading
+        func loaded() -> WKWebView? {
+            window.firstView(WKWebView.self) { $0.url != nil && !$0.isLoading }
         }
-        return try XCTUnwrap(window.firstView(WKWebView.self))
+        try await until { loaded() != nil }
+        return try XCTUnwrap(loaded())
     }
 
     private static func clickLink(_ href: String, in page: WKWebView) async throws {
@@ -253,6 +253,39 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
     }
 
+    func testRepositoryReviewOpensTheWorkWithItsQueuedNote() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let owner = WorkId(fixture.task.id)
+        let root = WorkId(HeldServer.repository)
+        let placement = try XCTUnwrap(feed.row(owner)?.workspace)
+        let title = try XCTUnwrap(feed.workTitle(owner))
+        let path = "study.html"
+        let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: path)
+        let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
+        let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
+                                      connectionRetry: 0, openWork: fixture.root.deck.select, links: links)
+        let own = MobileReviewView(feed: feed, work: owner, title: title, target: .constant(target),
+                                   connectionRetry: 0, openWork: { _ in XCTFail() }, links: links)
+        let detail = review.detail(target)
+        XCTAssertNil(try? detail.inspect().find(button: "Open"))
+
+        let comments = feed.reviewQueues[owner]
+        comments.syncPage(path: path, buildID: "1", state: .object([:]), items: ["Check retry"])
+        _ = try detail.inspect().find(text: "1 note goes with your next message in \(title)")
+        XCTAssertNil(try? own.detail(target).inspect().find(button: "Open"))
+        try detail.inspect().find(button: "Open").tap()
+        XCTAssertEqual(fixture.root.deck.task?.id, fixture.task.id)
+        XCTAssertEqual(fixture.root.deck.resting, .chat)
+        XCTAssertEqual(feed.reviewQueues[owner].items.map(\.path), [path])
+        XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
+
+        comments.insert { _ in true }
+        XCTAssertNil(try? detail.inspect().find(button: "Open"))
+    }
+
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
@@ -266,11 +299,14 @@ final class SessionChatTests: XCTestCase {
                                                  local: machine, checkpoints: [], parentName: { _ in "fixture" }) {
             try await query.workReview(root, after: nil, on: $0)
         }
-        let live = try XCTUnwrap(contents.pages.first).id
+        let page = try XCTUnwrap(contents.pages.first)
+        let live = page.id
+        let comments = feed.reviewQueues[page.work]
         let landing = try XCTUnwrap(contents.landed.first { !$0.row.open })
         let retained = try XCTUnwrap(landing.retainedPages.first).id
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
+            comments.syncPage(path: page.path, buildID: "1", state: .object([:]), items: ["Check retry", "Keep draft"])
             for (scene, target) in [("list", ViewAddress.Target.review), ("landing", landing.target),
                                     ("page", live), ("retained", retained)] {
                 let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
@@ -313,8 +349,8 @@ final class SessionChatTests: XCTestCase {
                         _ = try await page.callAsyncJavaScript("""
                             await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
                             """, arguments: [:], in: nil, contentWorld: .page)
-                        XCTAssertEqual(feed.reviewComments(for: WorkId(fixture.task.id)).items.count, 1)
-                        XCTAssertTrue(feed.reviewComments(for: root).items.isEmpty)
+                        XCTAssertEqual(comments.items.count, 1)
+                        XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
                         _ = try await page.evaluateJavaScript("document.links[0].click()")
                         try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }
                         XCTAssertEqual(feed.notices.current?.action?.title, "Open link")

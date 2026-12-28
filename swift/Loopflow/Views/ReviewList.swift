@@ -113,6 +113,7 @@ public struct ReviewGroups {
 
 public struct ReviewList: View {
     private let pages: [ReviewPageItem]
+    private let queues: ReviewQueues
     private let groups: ReviewGroups
     private let complete: (WorkId) -> (() -> Void)?
     private let selected: ViewAddress.Target?
@@ -121,10 +122,11 @@ public struct ReviewList: View {
     private let earlier: (() -> Void)?
     private let loading: Bool
 
-    public init(pages: [ReviewPageItem], groups: ReviewGroups, selected: ViewAddress.Target?,
+    public init(pages: [ReviewPageItem], queues: ReviewQueues, groups: ReviewGroups, selected: ViewAddress.Target?,
                 machineName: @escaping (String) -> String, select: @escaping (ViewAddress.Target) -> Void,
                 complete: @escaping (WorkId) -> (() -> Void)?, earlier: (() -> Void)?, loading: Bool) {
         self.pages = pages
+        self.queues = queues
         self.groups = groups
         self.complete = complete
         self.selected = selected?.withoutFragment
@@ -139,7 +141,11 @@ public struct ReviewList: View {
             LazyVStack(alignment: .leading, spacing: Spacing.xs) {
                 if !pages.isEmpty {
                     SectionHeading("Review pages").padding(Spacing.sm)
-                    ForEach(pages, content: pageRow)
+                    ForEach(pages) { page in
+                        PageRow(page: page, comments: queues[page.work],
+                                machine: machineName(page.address.machine), selected: page.id == selected,
+                                select: { select(page.id) })
+                    }
                 }
                 if !groups.openMerged.isEmpty {
                     SectionHeading("Open merged", detail: "\(groups.openMerged.count)").padding(Spacing.sm)
@@ -165,19 +171,6 @@ public struct ReviewList: View {
         }
     }
 
-    private func pageRow(_ page: ReviewPageItem) -> some View {
-        let machine = machineName(page.address.machine)
-        let filename = (page.path as NSString).lastPathComponent
-        let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
-        return RowChrome(selected: page.id == selected, select: { select(page.id) }) {
-            RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {
-                if page.waiting { StatusDot(.filled(.warning)) }
-            })
-            .accessibilityValue(MetaLine.plainText(["Waiting", subtitle]), isEnabled: page.waiting)
-            .help(MetaLine.plainText([machine, page.branch, page.path]))
-        }
-    }
-
     private func landingRow(_ item: ReviewLanding, showComplete: Bool) -> some View {
         let isSelected = item.target == selected || item.retainedPages.contains { $0.id == selected }
         return RowChrome(selected: isSelected, select: { select(item.target) }) {
@@ -188,6 +181,31 @@ public struct ReviewList: View {
                 RexIconButton("checkmark", "Complete") { action?() }
                     .disabled(action == nil)
             }
+        }
+    }
+}
+
+private struct PageRow: View {
+    let page: ReviewPageItem
+    let comments: ReviewComments
+    let machine: String
+    let selected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        let filename = (page.path as NSString).lastPathComponent
+        let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
+        let notes = QueuedNotesLine.countLabel(comments.queued(onPage: page.path))
+        let value = MetaLine.plainText([notes.map { "\($0) queued" }, page.waiting ? "Waiting" : nil, subtitle])
+        RowChrome(selected: selected, select: select) {
+            RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {
+                if let notes {
+                    MetaText(notes).monospacedDigit().fixedSize().accessibilityHidden(true)
+                }
+                if page.waiting { StatusDot(.filled(.warning)) }
+            })
+            .accessibilityValue(value, isEnabled: notes != nil || page.waiting)
+            .help(MetaLine.plainText([machine, page.branch, page.path]))
         }
     }
 }

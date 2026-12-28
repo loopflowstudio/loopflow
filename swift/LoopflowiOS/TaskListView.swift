@@ -21,6 +21,7 @@ final class TaskFeed {
     /// The app's one Notice.
     let notices = NoticeCenter()
     let sessionChats: SessionChats
+    private(set) var reviewQueues = ReviewQueues()
     let ready: MobileReadyFeed
     private var readingLink: Int?
 
@@ -62,15 +63,6 @@ final class TaskFeed {
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
                                         describe: machineConnectionMessage, transportReportsLink: true)
         ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
-    }
-
-    @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
-
-    func reviewComments(for work: WorkId) -> ReviewComments {
-        if let existing = comments[work] { return existing }
-        let review = ReviewComments()
-        comments[work] = review
-        return review
     }
 
     var tree: MobileWorkTree? { tasks.value }
@@ -248,7 +240,7 @@ final class TaskFeed {
         ready.invalidate()
         submissions.invalidate()
         sessionChats.invalidate()
-        comments.removeAll()
+        reviewQueues = ReviewQueues()
         client.invalidate()
         completing = nil
         tasks = .loading

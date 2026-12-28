@@ -30,7 +30,7 @@ pub(super) fn expand_and_check_panels(source: &Source) -> Result<String> {
             };
             let map = parser.map(tag)?;
             output.push_str(&source.text[copied..tag.start]);
-            map.bind(&mut bindings);
+            map.bind(&mut bindings, tag.site.line);
             map.render(&mut output)?;
             copied = parser.cursor;
         } else if MAP_TAGS
@@ -347,7 +347,8 @@ impl<'a> Map<'a> {
         Ok(())
     }
 
-    fn bind(&self, bindings: &mut Bindings<'a>) {
+    fn bind(&self, bindings: &mut Bindings<'a>, line: usize) {
+        bindings.map_group(&self.group, line);
         for node in &self.nodes {
             bindings.trigger(format!("{}:{}", self.group, node.key), node.site);
         }

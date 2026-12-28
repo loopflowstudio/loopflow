@@ -8,6 +8,7 @@ use super::html::{Site, Tag};
 
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
+    map_groups: HashMap<String, Vec<usize>>,
     panels: Vec<(String, Site<'a>)>,
     triggers: Vec<(String, Site<'a>)>,
 }
@@ -42,6 +43,13 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
+    pub(super) fn map_group(&mut self, group: &str, line: usize) {
+        self.map_groups
+            .entry(group.to_owned())
+            .or_default()
+            .push(line);
+    }
+
     pub(super) fn panel(&mut self, key: String, site: Site<'a>) {
         self.panels.push((key, site));
     }
@@ -54,10 +62,22 @@ impl<'a> Bindings<'a> {
         let mut panels = HashMap::new();
         for (key, site) in &self.panels {
             if let Some(previous) = panels.insert(key, site) {
-                bail!(
+                let message = format!(
                     "{site} duplicate data-panel={key:?} (first declared on line {})",
                     previous.line
                 );
+                let (group, _) = key.split_once(':').expect("validated group:key");
+                if let Some(lines) = self.map_groups.get(group).filter(|lines| lines.len() > 1) {
+                    let lines = lines
+                        .iter()
+                        .map(usize::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    bail!(
+                        r#"{message}. The <lf-map> blocks on lines {lines} share group {group:?}. Give independent maps distinct group="..." values and update their data-panel keys"#
+                    );
+                }
+                bail!(message);
             }
         }
         let mut reached = HashSet::new();

@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct StatusDot: View {
-    public enum Mark {
+    public enum Mark: Equatable, Sendable {
         case filled(WorkTone), hollow, muted, none
     }
 

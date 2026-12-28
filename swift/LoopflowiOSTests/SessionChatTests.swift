@@ -1,5 +1,5 @@
 import Foundation
-import LoopflowDesign
+@testable import LoopflowDesign
 @testable import Loopflow
 import SwiftUI
 import UIKit
@@ -888,6 +888,18 @@ final class SessionChatTests: XCTestCase {
                                    stepIn: { _ in XCTFail("A filtered row stepped in") })
         try results.link(live).inspect().find(button: live.title).tap()
         XCTAssertEqual(opened?.id, live.id.rawValue)
+    }
+
+    func testAgentWithoutAStatusWordLeavesTheMarkEmpty() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        var row = try XCTUnwrap(fixture.feed.shown(in: nil).agents.first)
+        row.placements[0].execution.statusWord = nil
+        let grid = AgentsGrid(agents: [row], columns: 1, feed: fixture.feed,
+                              expanded: .constant(true), active: nil, open: { _ in })
+        let tile = try grid.inspect().find(button: row.title)
+        _ = try tile.find(text: "Status unavailable")
+        XCTAssertEqual(try tile.find(StatusDot.self).actualView().mark, .none)
     }
 
     func testWorkScopesAcrossThemes() async throws {

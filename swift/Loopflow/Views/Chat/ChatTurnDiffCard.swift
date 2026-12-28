@@ -193,9 +193,7 @@ struct ChatTurnDiffFile: View {
         @Bindable var comments = comments
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: "\(selection.path):\(selection.range)").font(Typography.mono)
-            TextField("Note for your next message", text: $comments.draft, axis: .vertical)
-                .textSelectionTint(on: \.stage)
-                .font(Typography.text)
+            InputField("Note for your next message", text: $comments.draft, lines: .growing(1...6), on: \.stageWell)
             HStack {
                 Button("Pin note") { comments.pin(in: file) }
                     .disabled(comments.draft.allSatisfy(\.isWhitespace))

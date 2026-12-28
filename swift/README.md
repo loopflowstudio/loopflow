@@ -59,4 +59,6 @@ swift test --package-path swift \
 - Use `PendingChanges.make` for optimistic edits. Derive the preview from the same `ServedWrite` sent to the Machine.
 - **Confirmations are `.sheet`, not `.confirmationDialog`:** on macOS, `.confirmationDialog` with `.destructive` promotes Cancel to accented default, painting both red. Use a `.sheet` with `LoopflowButtonStyle` (at most one filled button, neutral Cancel, `.destructive` outline).
 - **Isolate modifier sheets & borderless menus:** wrap a `ViewModifier`'s `.sheet` in `.background { Color.clear.sheet(...) }` so sibling sheets do not swallow it; style icon-only `Menu` buttons with `.menuStyle(.borderlessButton)` + `HitTarget.control`.
-- **Loading stability & inputs:** hold counts still until loaded; one delayed spinner per empty pane (toolbar progress over content); give icon-only `.plain` buttons hover + tooltip + toggle state; frame borderless inputs (`SearchBox` or `palette.surface` + `palette.borderStrong`).
+- Keep counts stable while loading. Show one delayed spinner per empty pane or toolbar progress over content.
+- Give icon-only `.plain` buttons a hover state, tooltip and toggle state.
+- Use [`InputField`](../DESIGN.md) for text input and search.

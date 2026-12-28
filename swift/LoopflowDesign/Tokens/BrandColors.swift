@@ -133,6 +133,8 @@ public extension EnvironmentValues {
 
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
+    /// The ground inside a code well painted over the stage, including expanded Chat diffs.
+    public var stageWell: ThemeRGB { well(on: stage) }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
 
     /// UIKit overlays its tint at 35% in dark appearance and 20% in light.
@@ -147,9 +149,17 @@ extension PaletteDefinition {
 
     static func selectionOpacity(dark: Bool) -> Double { dark ? 0.12 : 0.13 }
 
+    func well(on ground: ThemeRGB) -> ThemeRGB {
+        Self.well(on: ground, text: text)
+    }
+
+    private static func well(on ground: ThemeRGB, text: ThemeRGB) -> ThemeRGB {
+        ground.mixed(with: text, amount: wellOpacity)
+    }
+
     static func selectedDiffLines(stage: ThemeRGB, desk: ThemeRGB, text: ThemeRGB, accentInk: ThemeRGB) -> [ThemeRGB] {
         let unfocused = stage.mixed(with: desk, amount: 0.5)
-        let well = stage.mixed(with: text, amount: wellOpacity)
+        let well = well(on: stage, text: text)
         return [stage, unfocused, well].map { $0.mixed(with: accentInk, amount: selectedLineOpacity) }
     }
 

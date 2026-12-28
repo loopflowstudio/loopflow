@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 46 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 47 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -240,7 +240,7 @@ operations return `not_found` for an unknown Session.
 
 | Operation | Behavior |
 |---|---|
-| `session.continuity` | Read or subscribe to the reporting `machine_id`, draft metadata, the last claimed revision, and the reading handoff. The last three are null for an untouched Session. |
+| `session.continuity` | Read or subscribe to the reporting `machine_id`, draft metadata, `claimed_draft_id`, and the reading handoff. The last three are null for an untouched Session. |
 | `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
 | `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
 | `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. To save a draft in the same update, send `draft` with `expected_draft_revision` (null means no draft). Send the reporting `machine` to refuse a moved Work (`session.draft.set` and `session.draft.claim` take the same pin). A conflict saves neither change. |
@@ -248,13 +248,17 @@ operations return `not_found` for an unknown Session.
 Send `draft_id` on both saves and handoffs. It is a stable 1–128 byte ID
 for nonempty text and null when clearing or omitting the draft. A claim
 preserves the ID. Use it as the `steer.send` idempotency key. A successful
-send clears the matching live draft. Subsequent saves under that ID return
-`conflict` with reason `draft_sent`, even after restart.
+send clears both the matching live draft and `claimed_draft_id` (even if an
+empty `session.draft.set` already cleared the live draft). Subsequent saves
+under that ID return `conflict` with reason `draft_sent`, whether or not the
+server restarted.
 
-On transfer, the Machine publishes the outgoing revision as
-`claimed_draft_revision` and assigns the new holder a fresh revision. The marker
-survives clearing the draft. A returning client clears its local copy only when
-the marker matches its confirmed edit. A server restart clears the draft, handoff, and claim marker.
+On transfer, the Machine publishes the draft’s ID as `claimed_draft_id` and
+assigns the new holder a fresh revision. The marker survives manually clearing
+the draft until idle prune or restart, and clears on `steer.send` for that ID.
+A returning non-holder relinquishes a matching draft silently—clearing text
+only when its local copy is confirmed saved, and otherwise keeping local edits
+under a new ID. A server restart clears the draft, handoff, and claim marker.
 Draft text stays out of broadcasts, logs, SQLite, and the journal.
 [Example claim response](../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json).
 

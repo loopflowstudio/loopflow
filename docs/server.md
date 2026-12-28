@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 46 requires an exact match
-(`x-revision: 46`, `x-min-revision: 46`). Older clients receive `incompatible`.
+servers together. Protocol revision 47 requires an exact match
+(`x-revision: 47`, `x-min-revision: 47`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -394,14 +394,20 @@ peer reply and stops. Check the Task or Session before sending again.
 #### Draft identity and sent-draft fencing
 
 Generate a stable `SessionDraft.id` (1–128 UTF-8 bytes) for each draft.
-A claim preserves it. Include `draft_id` in every `session.draft.set` and
-`session.reading.handoff` request. Use the ID for nonempty text and `null`
-when clearing or omitting the draft.
+A claim preserves it, assigns a fresh `revision`, and publishes that ID in
+`SessionContinuity.claimed_draft_id` (required-nullable). The marker stays
+after a manual clear (`session.draft.set` with `""`) until idle expiry or
+restart, so an offline previous holder relinquishes a matching draft instead
+of re-saving it—skipping relinquishment only while it is the live
+`draft.holder` for that ID, and clearing text only when its copy was confirmed
+saved (otherwise keeping local edits under a new ID). Include `draft_id` in
+every `session.draft.set` and `session.reading.handoff` request (`null` when
+clearing or omitting the draft).
 
 Send with that ID as the `steer.send` envelope’s `idempotency_key`. The
-Machine clears the matching live draft and uses the saved receipt to reject
-later draft writes, even after restart. For example, saving a sent draft
-returns the following conflict.
+Machine clears the matching live draft and `claimed_draft_id` and uses the
+saved receipt to reject later draft writes, whether or not the server
+restarted. For example, saving a sent draft returns the following conflict.
 
 ```json
 {

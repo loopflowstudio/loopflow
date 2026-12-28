@@ -1,0 +1,102 @@
+<h1>Concept review: <code>lf page</code> focus panels and map diagnostics</h1>
+
+<p>Area: the focus-panel model of a review page (<code>data-panel</code>, <code>data-show</code>, <code>&lt;lf-map group&gt;</code>), its URL hash, and the build check that binds them. Setup it serves: one person reading a compiled page in a browser or in Loopflow Desktop/Mobile, where the hash is the only state that survives a reload or a revisit. This is a plan review; no code exists on the branch yet, so every "after" below is proposed.</p>
+
+<p><strong>Verdict:</strong> the plan's model holds. Three corrections were applied to <code>.lf/scratch/plan.md</code>: the missing-panel hint is cut, <code>Map::site</code> becomes <code>Map::line</code>, and the two docs sentences that describe the hash join the pass. Nothing needs a decision before <code>implement</code>.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>In code today</th><th>Match?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>The hash is the address of what the reader sees</td>
+      <td>Reader side agrees: <code>applyHash</code> resets every group to its default and then applies the keys, and Desktop restores a visit by assigning <code>location.hash</code>. Writer side disagrees: <code>select</code> writes everything <code>active</code> remembers, including keys inside a hidden panel.</td>
+      <td><strong>Mismatch</strong>, fixed by this plan (item 1)</td>
+    </tr>
+    <tr>
+      <td>A plain <code>#id</code> link moves the reader, not the panels</td>
+      <td><code>applyHash</code> opens only the panels enclosing the target (PR #2332, <code>caad76234</code>).</td>
+      <td>Matches; the brief's second item is already done</td>
+    </tr>
+    <tr>
+      <td>Each map owns a group of panels</td>
+      <td><code>&lt;lf-map group&gt;</code> defaults to <code>node</code>; maps only emit triggers, authors write the panels. <code>docs/orchestration.md</code> already says to give each map its own <code>group</code>. The duplicate error does not say so.</td>
+      <td>Model matches; the diagnostic is silent about it (item 3)</td>
+    </tr>
+    <tr>
+      <td>Lens and <code>lens-group</code></td>
+      <td>Deleted in PR #2166 (<code>d7dd0afed</code>). The brief still names them.</td>
+      <td>The brief is stale; the plan correctly drops the noun</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> has no <code>## Review targets</code> section, which is expected before the first implement pass. None were added: no finding blocks the outcome.</p>
+
+<h2>Biggest mismatch: the hash writer and the hash reader disagree</h2>
+
+<p>The real case is the one <code>tech-review</code> prescribes: a node panel holding <code>.lf-tabs</code> with its own group. Pick the second tab under node <code>run</code>, click node <code>work</code>, and the address still carries the tab of a panel nobody can see. Copy that link or revisit in Desktop and the stale key travels with it.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Existing. The hash is every non-default entry in <code>active</code>.</p>
+    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="216-226"></lf-file>
+    <p>Address after leaving node <code>run</code>: <code>#node:work&amp;run-tabs:schema</code></p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed</strong> (not written yet). One predicate, built from the helper anchors already use.</p>
+<pre><code>const isVisible = (key) =&gt; panelKeysFor(panels.get(key)).every(isActive);
+
+function select(keys) {
+  apply(keys);
+  const hash = Array.from(active.values())
+    .filter((key) =&gt; key !== defaults.get(groupOf(key)) &amp;&amp; isVisible(key))
+    .join("&amp;");
+  // replaceState unchanged
+}</code></pre>
+    <p>Address after leaving node <code>run</code>: <code>#node:work</code>. Back on <code>run</code>, the tab is still selected and the address is <code>#node:run&amp;run-tabs:schema</code> again.</p>
+  </div>
+</lf-component>
+
+<p>The reader already treats the hash as complete state, so no change is needed there:</p>
+<lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="246-250"></lf-file>
+
+<p>Desktop and Mobile need no change either. They record whatever <code>replaceState</code> leaves in the URL and treat an empty fragment as none:</p>
+<lf-file path="swift/Loopflow/Views/ReviewPageRules.swift" lines="82-90"></lf-file>
+
+<h2>Findings</h2>
+
+<h3>1. Cut the missing-panel hint (this work, applied to the plan)</h3>
+<p>The plan widened the brief from the duplicate diagnostic to the missing one, behind a three-clause rule (several maps on the page, and either a shared group or the default group). The missing error already prints the exact key to add:</p>
+<lf-file path="rust/loopflow/src/lf/commands/page/panels.rs" lines="63-69"></lf-file>
+<p>When a section was simply forgotten, "give each map a distinct group" sends the author the wrong way. The hint now attaches to one condition only: a duplicate <code>data-panel</code> whose group is shared by two or more <code>&lt;lf-map&gt;</code> blocks.</p>
+
+<h3>2. <code>Map::line</code>, not <code>Map::site</code> (this work, applied to the plan)</h3>
+<p>The diagnostic needs a line number. <code>Edge</code> already carries one the same way; a whole <code>Site</code> adds nothing.</p>
+<lf-file path="rust/loopflow/src/lf/commands/page/map.rs" lines="73-80"></lf-file>
+<p><code>Bindings::map_groups</code> survives as planned: with finding 1 it has one reader, the duplicate branch of <code>check</code>.</p>
+
+<h3>3. The docs describe the old hash (this work, added to the pass)</h3>
+<p>Two sentences say non-default selections sync to the hash. After item 1 that is true only of selections currently shown.</p>
+<lf-file path="docs/orchestration.md" lines="556-564"></lf-file>
+<lf-file path="docs/surfaces.md" lines="105-108"></lf-file>
+
+<h3>4. Shared groups stay legal (confirms the plan)</h3>
+<p>Two maps sharing one group and one set of panels is a working page: both maps highlight the same node and drive one detail pane. The docs recommend distinct groups; the build should only say so when the author's own panels collide. I searched 19 <code>*.page.html</code> files across local workspaces and found none with two maps, so there is no case to justify anything stricter.</p>
+
+<h2>Open questions and deferred findings</h2>
+
+<lf-component name="decision" id="anchor-hash" title="An anchor link drops panel state from the address" recommendation="File Task">
+  <p><em>Separate outcome, small to medium.</em> After an in-page <code>#id</code> link the hash holds only the anchor. Revisit that page in Desktop and you land on the heading with every unrelated group back at its default, for example <code>view:b</code> gone. Fixing it means a hash that carries both, which changes saved visit fragments, so it does not belong in a polish pass.</p>
+</lf-component>
+
+<ul>
+  <li><strong>Held tension, not a fix:</strong> the remembered tab of a hidden panel now lives only in memory. Switching back restores it; a reload does not. Resetting hidden groups to defaults would make memory equal the address, at the cost of code and of the restore. The plan keeps the memory (assumption 2).</li>
+  <li><strong>Note (speculative):</strong> a <code>data-show</code> naming only a nested key while its parent is hidden will change neither the page nor the address. Authors name the whole chain; no fix proposed.</li>
+  <li><strong>Note:</strong> the test <code>page_runtime_preserves_active_panels_on_anchor_hashchange</code> will also prove pruning. Rename only if a failure under that name misleads.</li>
+</ul>
+
+<p>Nothing here is irreversible: no schema, wire shape, or CLI surface changes, and old links with extra hidden keys still load.</p>

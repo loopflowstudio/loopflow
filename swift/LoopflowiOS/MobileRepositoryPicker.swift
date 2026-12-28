@@ -99,8 +99,8 @@ struct MobileRepositoryPicker: View {
                 }
             }
             if repository.registration.launchable {
-                Text(verbatim: repository.registration.path).font(Typography.meta)
-                    .foregroundStyle(theme.palette.textSecondary)
+                Text(verbatim: repository.registration.path)
+                    .metadataStyle(theme.palette)
             } else {
                 MissingCheckoutReconnect(model: model, repository: repository, live: live)
             }

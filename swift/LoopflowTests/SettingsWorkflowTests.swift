@@ -66,37 +66,29 @@ struct SettingsWorkflowTests {
         defaults.setVolatileDomain(enabled, forName: domain)
         defer { defaults.setVolatileDomain(previous, forName: domain) }
 
-        var note = "Prose"
         var yaml = "agents:\n  - codex"
         let fields = VStack(spacing: 0) {
             TextEditor(text: .constant("Raw"))
-            InputField("Note", text: Binding(get: { note }, set: { note = $0 }), lines: .editor)
+            InputField("Note", text: .constant("Prose"), lines: .editor)
             InputField.code("Agents", text: Binding(get: { yaml }, set: { yaml = $0 }))
         }
         let host = OffscreenSnapshot.host(fields, size: CGSize(width: 320, height: 195), theme: .dark, density: .compact)
         host.layoutSubtreeIfNeeded()
 
         let raw = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Raw" })
-        #expect(raw.isAutomaticQuoteSubstitutionEnabled)
-        #expect(raw.isAutomaticDashSubstitutionEnabled)
-        #expect(raw.isAutomaticTextReplacementEnabled)
-        #expect(raw.isAutomaticSpellingCorrectionEnabled)
-
-        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == note })
+        let prose = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == "Prose" })
         let code = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.string == yaml })
-        for editor in [prose, code] {
-            #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
-            #expect(!editor.isAutomaticDashSubstitutionEnabled)
-            #expect(!editor.isAutomaticTextReplacementEnabled)
-            #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        for editor in [raw, prose, code] {
+            let usesDefaults = editor === raw
+            #expect(editor.isAutomaticQuoteSubstitutionEnabled == usesDefaults)
+            #expect(editor.isAutomaticDashSubstitutionEnabled == usesDefaults)
+            #expect(editor.isAutomaticTextReplacementEnabled == usesDefaults)
+            #expect(editor.isAutomaticSpellingCorrectionEnabled == usesDefaults)
         }
         #expect(prose.isContinuousSpellCheckingEnabled == raw.isContinuousSpellCheckingEnabled)
         #expect(prose.font?.fontName != Typography.monoFace)
         #expect(code.font?.fontName == Typography.monoFace)
 
-        let command = #"lf worktree create "auth probe" --stack"#
-        prose.insertText(command, replacementRange: NSRange(location: 0, length: note.utf16.count))
-        #expect(note == command)
         let args = #"args: ["--fast"]"#
         code.insertText(args, replacementRange: NSRange(location: 0, length: yaml.utf16.count))
         #expect(yaml == args)

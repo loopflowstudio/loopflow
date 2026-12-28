@@ -213,7 +213,7 @@ Signals render inside the declared slot of the smallest scope containing their c
   - `style:` defaults to `.well`, which adds a translucent code well with a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
   - `InputField.search` shows a magnifier and, while the field has text, a clear button. Pass `focus` and `onSubmit` as needed. Callers handle Escape so Settings can clear the field and sheets can dismiss. Mobile shows the search keyboard. Apply `.ground(_:)` after `.modifier(MobileListSearch(...))` so the opaque search bar below navigation inherits the list’s ground.
   - Use `InputField.trigger("Search", shortcut: "⌘K") { openSearch() }` for a button with a magnifier and keycap.
-  - `InputField.code` sets `Typography.mono` on an `.editor` for structured text such as YAML (inheriting macOS verbatim typing so `args: ["--fast"]` stays as typed). On Mobile it disables autocorrection and autocapitalization.
+  - `InputField.code` uses `.editor` with `Typography.mono` for structured text such as YAML. On Mobile it disables autocorrection and autocapitalization.
 - **Switches, menus & settings (`SegmentedSwitch`, `DropdownMenu`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **`SectionHeading`** pairs a quiet section title with an optional trailing detail.
 

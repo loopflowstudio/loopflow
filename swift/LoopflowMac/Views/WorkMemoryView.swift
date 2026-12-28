@@ -200,9 +200,8 @@ struct WorkMemoryView: View {
     }
 
     private func editor(_ editing: Draft, reading: WorkMemoryReading) -> some View {
-        @Bindable var editing = editing
-        return VStack(alignment: .leading, spacing: Spacing.sm) {
-            InputField("Note", text: $editing.body, lines: .editor)
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            InputField("Note", text: Bindable(editing).body, lines: .editor)
                 .frame(height: 100)
             Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)

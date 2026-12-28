@@ -40,8 +40,8 @@ struct WorkMemoryViewTests {
             let command = #"lf worktree create "auth probe" --stack"#
             editor.insertText(command, replacementRange: editor.selectedRange())
             try await press("Save note")
+            try await host.waitForAX("Add note")
             try await host.waitForAX(command)
-            #expect(host.axElement("Save note") == nil)
         } catch {
             await server.stop()
             throw error

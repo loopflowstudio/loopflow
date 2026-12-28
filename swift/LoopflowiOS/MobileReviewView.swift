@@ -126,26 +126,28 @@ struct MobileReviewView: View {
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
             let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
-            if let address, ReviewPageItem.isCompiledPath(path),
-               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {
+            if let address, ReviewPageItem.isCompiledPath(path) {
                 let fileLinks = ownPage ? links
                     : links.withFiles(.unavailable("Open this page’s Work to view files."))
                 let openLink = fileLinks.reviewHandler {
                     target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
                 }
-                let comments = feed.reviewQueues[owner]
-                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
-                           message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
-                                     interaction: (comments, {
-                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)
-                    }), openLink: openLink, fragmentChanged: { live in
-                        guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
-                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
-                    })
+                let resolved = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work)
+                ReviewPageOwner(resolved: resolved, confirmed: feed.liveMachines.contains(machine)) { owner in
+                    let comments = feed.reviewQueues[owner]
+                    PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
+                               message: machineConnectionMessage) { path, html in
+                        MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
+                                         interaction: (comments, {
+                            try await query.workspaceFile(address.workspace, machine: machine, path: $0)
+                        }), openLink: openLink, fragmentChanged: { live in
+                            guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
+                            target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
+                        })
+                    }
+                    .withQueuedNotes(comments, reviewing: work, owner: owner,
+                                     title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)
                 }
-                .withQueuedNotes(comments, reviewing: work, owner: owner,
-                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)
                 .id(pageID)
             } else {
                 StateView("This page is no longer available")
@@ -188,5 +190,29 @@ struct MobileReviewView: View {
             do { openWork(try await feed.client.task(id: id.rawValue)) }
             catch { feed.notices.post(Notice(machineConnectionMessage(error), key: "review-open")) }
         }
+    }
+}
+
+/// Keep the open reader's Work until its Machine can confirm ownership again.
+struct ReviewPageOwner<Reader: View>: View {
+    let resolved: WorkId?
+    let confirmed: Bool
+    @ViewBuilder let reader: (WorkId) -> Reader
+    @State private var held: WorkId?
+
+    static func owner(resolved: WorkId?, held: WorkId?, confirmed: Bool) -> WorkId? {
+        resolved ?? (confirmed ? nil : held)
+    }
+
+    var body: some View {
+        let owner = Self.owner(resolved: resolved, held: held, confirmed: confirmed)
+        Group {
+            if let owner {
+                reader(owner)
+            } else {
+                StateView("This page is no longer available")
+            }
+        }
+        .onChange(of: owner, initial: true) { _, next in held = next }
     }
 }

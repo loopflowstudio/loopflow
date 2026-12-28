@@ -1,0 +1,237 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Copying design_ratchet_baseline.json
+[1/9] Write sources
+[4/9] Write swift-version--58304C5D6DBC2206.txt
+[6/12] Compiling LoopflowDesign Ground.swift
+[7/12] Emitting module LoopflowDesign
+[8/12] Compiling LoopflowDesign BrandColors.swift
+[9/25] Compiling LoopflowDesign PaletteShell.swift
+[10/25] Compiling LoopflowDesign ModeStrip.swift
+[11/25] Compiling LoopflowDesign GhostHintMac.swift
+[12/25] Compiling LoopflowDesign GhosttyThemeMapping.swift
+[13/25] Compiling LoopflowDesign Pane.swift
+[14/25] Compiling LoopflowDesign CheckpointCard.swift
+[15/25] Compiling LoopflowDesign InlineCallout.swift
+[16/25] Compiling LoopflowDesign DiffSurface.swift
+[17/25] Compiling LoopflowDesign WindowHeader.swift
+[18/25] Compiling LoopflowDesign WindowScaffold.swift
+[19/25] Compiling LoopflowDesign BorderedSurface.swift
+[20/25] Compiling LoopflowDesign Controls.swift
+[21/25] Compiling LoopflowDesign ThemeDefinition.swift
+[22/36] Compiling Loopflow ChatComposerInputMac.swift
+[23/36] Compiling Loopflow ChatTurnDiffCard.swift
+[24/36] Compiling Loopflow ChatComposerView.swift
+[25/36] Compiling Loopflow SessionChatView.swift
+[26/36] Emitting module Loopflow
+[27/36] Compiling Loopflow ChatTimelineRowViews.swift
+[28/36] Compiling Loopflow HarnessModelSwitcherView.swift
+[29/36] Compiling Loopflow ProofOfWorkStrip.swift
+[30/36] Compiling Loopflow ChatReadingControls.swift
+[31/36] Compiling Loopflow ChatSelectionCiteMac.swift
+[32/44] Compiling LoopflowMac SettingsWindow.swift
+[33/44] Compiling LoopflowMac NativeTextPalette.swift
+[34/44] Compiling LoopflowMac WorkMemoryView.swift
+[35/44] Compiling LoopflowMac WorkTopBarView.swift
+[36/44] Compiling LoopflowMac WorkSidebarView.swift
+[37/44] Compiling LoopflowMac ThemeChooser.swift
+[38/44] Compiling LoopflowMac LoopflowApp.swift
+[39/44] Emitting module LoopflowMac
+[39/44] Write Objects.LinkFileList
+[40/44] Linking LoopflowMac
+[41/44] Applying LoopflowMac
+[43/50] Compiling LoopflowTests DesignDisciplineTests.swift
+[44/50] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/WorkPaletteTests.swift:98:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/WorkPaletteTests.swift:99:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+101 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/WorkPaletteTests.swift:100:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+101 |         #expect(rest == palette.surface)
+102 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/WorkPaletteTests.swift:104:103: note: expanded code originates here
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+102 |         #expect(hover == palette.surfaceMuted)
+103 |         #expect(press == palette.surfaceElement)
+104 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+105 |         #expect(0 < abs(hover.luminance - rest.luminance))
+106 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[45/50] Compiling LoopflowTests ChromaBudgetTests.swift
+[46/50] Compiling LoopflowTests DesignCatalogView.swift
+[47/50] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1201:24: warning: no calls to throwing functions occur within 'try' expression
+1199 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1200 |             }
+1201 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1202 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1203 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/f34cd8-publish-surface-ground/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[48/50] Compiling LoopflowTests ThemeTests.swift
+[48/50] Write Objects.LinkFileList
+[49/50] Linking LoopflowSwiftPackageTests
+Build complete! (16.13s)
+Test Suite 'Selected tests' started at 2026-12-28 10:46:59.107.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 10:46:59.108.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 10:46:59.108.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 10:46:59.108.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Whole-app themes" started.
+◇ Suite "Desktop semantic colors" started.
+◇ Suite "Design discipline" started.
+◇ Suite DesignRatchetTests started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test mobileSelectionRecreatesReachableFillsAndClipsAtBlack() started.
+◇ Test "Surfaces publish the ground behind their content" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "404040/808080" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+✔ Test mobileSelectionRecreatesReachableFillsAndClipsAtBlack() passed after 0.007 seconds.
+✔ Suite "Whole-app themes" passed after 0.007 seconds.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 30 test cases passed after 0.028 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.028 seconds.
+✔ Test countsMatchReviewedBaselines() passed after 0.050 seconds.
+✔ Suite DesignRatchetTests passed after 0.050 seconds.
+✔ Test "Surfaces publish the ground behind their content" passed after 0.146 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 0.646 seconds.
+✔ Suite "Design discipline" passed after 0.646 seconds.
+✔ Test run with 5 tests in 4 suites passed after 0.646 seconds.

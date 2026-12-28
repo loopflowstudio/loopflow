@@ -43,3 +43,16 @@
 
 9. **Terracotta Light composer.** The selected pixels are #D8C2BA, just as on
    the bare stage, so the same clipping expectation applies here.
+
+10. **Compression.** Use the existing ThemePaint for the well's display color
+    and its composite over the parent ground. This replaces the internal
+    well(on:) math while preserving the same 5% ink. Default .codeWell() to
+    the shared row shape used by all three content containers. Input controls
+    and keycaps still supply their own shape.
+
+    Compression checks: 5 focused Swift tests and 4 Simulator tests passed.
+    Compared 25 selected-field captures in .lf/scratch/compressed to verified.
+    17 identical PNGs. The diff note now uses the production rounded row in
+    the test (64–80 changed corner pixels). Other differences were field
+    position during keyboard presentation and a partially clipped editor
+    selection handle. The selected fills passed in every capture.

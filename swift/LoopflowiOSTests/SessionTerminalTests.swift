@@ -159,6 +159,65 @@ final class SessionTerminalTests: XCTestCase {
         }
     }
 
+    func testRemoteTerminalDirectoryResetsWithTheSurface() async throws {
+        let (_, client, task) = try await remoteTask()
+        let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
+        defer { controller.link.close(); controller.terminal.close() }
+        controller.loadViewIfNeeded()
+        controller.view.layoutIfNeeded()
+        let surface = controller.terminal
+        let directory = "/checkout/loo-1/swift"
+        let report = Data("\u{1b}]7;file://remote.example\(directory)\u{7}".utf8)
+        surface.feed(report)
+        try await until { surface.reportedDirectory == directory }
+        surface.feed(Data("\u{1b}]7;\u{7}".utf8))
+        try await until { surface.reportedDirectory == nil }
+        surface.feed(report)
+        try await until { surface.reportedDirectory == directory }
+        surface.feed(report) // Still queued when the snapshot replaces the screen.
+        controller.link.render?(Data(), true)
+        XCTAssertNil(surface.reportedDirectory)
+        ghostty_app_tick(try XCTUnwrap(GhosttyRuntime.shared.app))
+        XCTAssertNil(surface.reportedDirectory)
+        controller.link.render?(report, true)
+        try await until { surface.reportedDirectory == directory }
+        surface.close()
+        XCTAssertNil(surface.reportedDirectory)
+    }
+
+    func testTerminalTapChoosesFileOrDiffFromTheReportedDirectory() async throws {
+        let cases: [(String, String, MobileSheetStack.Page, [String])] = [
+            ("swift", "Loopflow/Foo.swift:2", .file(path: "swift/Loopflow/Foo.swift", line: 2), ["swift/Loopflow/Foo.swift"]),
+            ("swift", "src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), ["swift/src/changed.swift"]),
+            ("src", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+        ]
+        for (subdir, target, destination, probes) in cases {
+            let carrier = HeldTerminal()
+            let (server, root, workspace) = try await terminalDeck(carrier, panel: .companion)
+            defer { workspace.terminal.close(); root.feed.stop() }
+            let view = root.environment(\.scenePhase, .active)
+            try await capture(view, name: "terminal-\(subdir)-\(target)") { window in
+                try await self.until { carrier.waiting }
+                try carrier.attach()
+                try await self.until { workspace.terminal.link?.state == .live }
+                let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
+                let directory = "/checkout/loo-1/\(subdir)"
+                surface.feed(Data("\u{1b}]7;kitty-shell-cwd://remote.example\(directory)\u{7}\u{1b}[5;1H\(target)".utf8))
+                surface.prepareFrame()
+                try await self.until { surface.reportedDirectory == directory }
+                self.tap(controller, row: 4)
+                try await self.until { workspace.sheet.top == destination }
+                try await self.until {
+                    guard let sheet = window.rootViewController?.presentedViewController else { return false }
+                    return workspace.terminal.link == nil && sheet.transitionCoordinator == nil
+                }
+            }
+            let observed = await server.fileReads.filter { $0.maxBytes == 0 }.map(\.path)
+            XCTAssertEqual(observed, probes)
+        }
+    }
+
     func testTerminalLinkNoticeAndFileSheet() async throws {
         enum Scene: String { case notice, file, diff }
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
@@ -197,7 +256,7 @@ final class SessionTerminalTests: XCTestCase {
                         XCTAssertEqual(opened?.absoluteString, url)
                     case .file:
                         self.tap(controller, row: 8)
-                        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "AGENTS.md", line: 12))
+                        XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "AGENTS.md", line: 12)))
                         try await self.until { workspace.sheet.top == .file(path: "AGENTS.md", line: 12) }
                         try await self.until { workspace.terminal.link == nil }
                     case .diff:
@@ -208,7 +267,7 @@ final class SessionTerminalTests: XCTestCase {
                 }
                 if scene == .file {
                     let reads = await server.fileReads
-                    XCTAssertTrue(reads.contains("AGENTS.md"))
+                    XCTAssertTrue(reads.contains { $0.path == "AGENTS.md" })
                 }
             }
         }

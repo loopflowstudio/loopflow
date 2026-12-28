@@ -60,7 +60,7 @@ ENV_SETUP = REPO_ROOT / "scripts" / "env-setup.sh"
 DEV_LOG_DIR = Path.home() / ".lf" / "logs" / "dev"
 LOOPFLOW_STREAM_LOG = DEV_LOG_DIR / f"{REPO_ROOT.name}.loopflow-run-debug.log"
 GHOSTTY_REVISION = (SWIFT_DIR / "LoopflowMac/GhosttyResources/REVISION").read_text().strip()
-GHOSTTY_ARTIFACT = "GhosttyKit-a60e9e2-lf8.xcframework.zip"
+GHOSTTY_ARTIFACT = "GhosttyKit-a60e9e2-lf10.xcframework.zip"
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -218,6 +218,7 @@ def cmd_ghostty_build() -> int:
             "-Dtest-filter=terminal feedback",
             "-Dtest-filter=renderer.cell",
             "-Dtest-filter=external io",
+            "-Dtest-filter=osc7",
         ],
         cwd=source,
         check=False,

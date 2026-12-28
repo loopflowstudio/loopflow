@@ -230,9 +230,9 @@ final class SessionChatTests: XCTestCase {
             try await Self.clickLink("#end", in: page)
             try await Self.until { page.scrollView.contentOffset.y > 0 }
             try await Self.clickLink("tech-topics.html#topic:7", in: page)
-            try await Self.until { sheet.top == .fileReference(path: ".lf/scratch/tech-topics.html", line: nil) }
+            try await Self.until { sheet.top == .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)) }
             try await Self.clickLink("file:///co/parser.rs#L3", in: page)
-            try await Self.until { sheet.top == .fileReference(path: "parser.rs", line: 3) }
+            try await Self.until { sheet.top == .fileReference(.init(path: "parser.rs", line: 3)) }
             for (href, message) in [
                 ("../x.html", "File links need a path without parent-directory segments."),
                 ("https://user@example.com", "Invalid web link."),
@@ -1115,7 +1115,7 @@ final class SessionChatTests: XCTestCase {
         await fixture.root.openDeepLink(url)
         XCTAssertEqual(workspace.sheet.top, .file(path: path, line: 2))
         let reads = await fixture.server.fileReads
-        XCTAssertTrue(reads.contains(path))
+        XCTAssertTrue(reads.contains { $0.path == path })
     }
 
     func testChatLinksRefuseAppsAndConfirmBeforeLeaving() async throws {
@@ -1162,7 +1162,7 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNil(notice.action)
         }
         tap(try XCTUnwrap(urls.last))
-        XCTAssertEqual(workspace.sheet.top, .fileReference(path: "src/parser.rs", line: 12))
+        XCTAssertEqual(workspace.sheet.top, .fileReference(.init(path: "src/parser.rs", line: 12)))
     }
 
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {

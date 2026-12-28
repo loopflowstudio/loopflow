@@ -9,7 +9,8 @@
     "swift/GhosttyKitPatches/0005-terminal-feedback.patch": "d3cd74828223982bb884157d3eafd3b837280771eba27f2ca974f4f0871ed43b",
     "swift/GhosttyKitPatches/0006-ios-external-io.patch": "631c27da22817ec159885c2e12669166d2360ae48ded352b61021c6b520835a9",
     "swift/GhosttyKitPatches/0007-no-libintl-without-i18n.patch": "c3c0c273d01831441895728b00b9106baf64e4f86843b4dc60cffedb1703393b",
-    "swift/GhosttyKitPatches/README.md": "08f4c0244acdb49087206d5fba9959762747dc3194ba1d5afc049025228d5b1a",
+    "swift/GhosttyKitPatches/0008-osc7-any-host.patch": "aa34937cd1ed1aa4c7ef3f5854728f1c40df3b1ab7e887856ad5acfd2be3e180",
+    "swift/GhosttyKitPatches/README.md": "6cf3f8d5130816e9fa2dbac4a35aae149c969fed4550af27d3628243217378bc",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-Italic.ttf": "b7f8f03ceb28ebadb2de2332b2e869a00e8dbfb5c8e00fdbb06385770c8227e7",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-Regular.ttf": "88ed5c31a71584c7772963b02d04bef1eb7e3d2e9c8b9cb204339b1f82cf432c",
     "swift/LoopflowDesign/Fonts/AtkinsonHyperlegibleNext-SemiBold.ttf": "8e2fff779f35ac25239656bb0f3b2bd35959a2009e3dd21a12141c3b9030362b",
@@ -34,9 +35,9 @@
     "swift/LoopflowMac/GhosttyResources/share/terminfo/78/xterm-ghostty": "7b9448b1abe6f0f36410f424fd269da67116e31aea600dfbbfca863d09a5bc20",
     "swift/LoopflowMac/GhosttyResources/share/terminfo/ghostty.terminfo": "e5e9cc4e9fddf6aab3088b40ec42fafe8309ef1ae5d3764d0bbf2fc44105ccf0",
     "swift/Package.resolved": "6e04c515e398ca9f2c9d79043cd7d10a7c97f49070958ad2c738b981df17114a",
-    "swift/Package.swift": "ea71a961dc4d6681a2a8ce2ccbb25098fda7bb9e02c963aa773d3cdfa509b2bc",
+    "swift/Package.swift": "dc95cf9581208b8c3eb48facd43accc754045c7996a8c597175c96e312eb7569",
     "third_party/README.md": "8e9c8ae7416e651ea7c3abd4e4435d8b0d23586d36ddb03ffe2d4efe48efa5d2",
-    "third_party/manifest.json": "897c34f4393be43d58d914dce7aaecd9a7fe1badce17eeac413347901980b61b",
+    "third_party/manifest.json": "382b73d88e4a5530c0de3648d578c0e4292b58a81b544e0627721b60da4b2a42",
     "third_party/notices/app-fonts.txt": "2e5e411aa76126bd1cfa09c005c22cbfd1e55ae0c89f47e13d5b54275017a0ca",
     "third_party/notices/breakpad-breakpad.txt": "28fd46313ce1f83fa2716c64c5e630296849bf059758023b3df2eb1ae98557b7",
     "third_party/notices/crate-block2.txt": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
@@ -71,8 +72,8 @@
     "third_party/notices/zlib-zlib.txt": "97898cd24ff025482d7a03a34bde681008418e79e45ad1cb96c8ecd9af7b9d01"
   },
   "ghostty": {
-    "url": "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip",
-    "sha256": "306d53ebe8604121ca0e371f01d5f7eeabf788a78e615ff21572eb25bfaaaa99",
+    "url": "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip",
+    "sha256": "9fe1d78084edafa23ce77f67d614ae60157534ce27fbf64948df627e40c2812e",
     "revision": "a60e9e2a57f73e1eef2bd1cf2995a467f69e7fb0"
   },
   "components": [

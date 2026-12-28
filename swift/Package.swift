@@ -32,8 +32,8 @@ let package = Package(
         .target(name: "LoopflowMobile", dependencies: ["Loopflow", "LoopflowDesign"], path: "LoopflowMobile"),
         .binaryTarget(
             name: "GhosttyKit",
-            url: "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip",
-            checksum: "306d53ebe8604121ca0e371f01d5f7eeabf788a78e615ff21572eb25bfaaaa99"
+            url: "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip",
+            checksum: "9fe1d78084edafa23ce77f67d614ae60157534ce27fbf64948df627e40c2812e"
         ),
         .executableTarget(
             name: "LoopflowMac",

@@ -34,6 +34,7 @@ final class GhosttyRuntime {
         window-padding-y = 0
         window-padding-balance = false
         confirm-close-surface = false
+        osc7-any-host = true
         link-previews = true
         mouse-shift-capture = never
         \(theme.ghosttyOverlay)
@@ -93,6 +94,9 @@ final class GhosttyRuntime {
             return MainActor.assumeIsolated {
                 guard let view = GhosttyRuntime.view(ghostty_surface_userdata(surface)) else { return false }
                 switch action.tag {
+                case GHOSTTY_ACTION_PWD:
+                    view.reportedDirectory = TerminalHyperlink.copyDirectory(action.action.pwd.pwd)
+                    return true
                 case GHOSTTY_ACTION_MOUSE_OVER_LINK:
                     let link = action.action.mouse_over_link
                     view.hoveredLink = TerminalHyperlink.copyTarget(link.url, count: link.len)
@@ -179,6 +183,7 @@ final class GhosttySurfaceView: UIView {
     var onScroll: ((Scroll) -> Void)?
 
     private(set) var surface: ghostty_surface_t?
+    var reportedDirectory: String?
     private let handle = SurfaceHandle()
     /// Output that arrived before the first layout gave the terminal a size.
     private var early = Data()
@@ -247,6 +252,7 @@ final class GhosttySurfaceView: UIView {
     /// Frees the terminal. Ghostty stops its threads before this returns.
     func close() {
         handle.view = nil
+        reportedDirectory = nil
         held?.timer.invalidate()
         held = nil
         guard let surface else { return }

@@ -833,8 +833,17 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
         #endif
         feed.invalidate()
-        let reopened = TaskFeed(client: server.client())
-        XCTAssertEqual(reopened.ready.receipt(for: target)?.state, .unconfirmed("continue"))
+        let returned = try HeldServer(machineID: id)
+        await returned.recordAnswer()
+        let reopened = TaskFeed(client: returned.client())
+        let receipt = try XCTUnwrap(reopened.ready.receipt(for: target))
+        XCTAssertEqual(receipt.state, .unconfirmed("continue"))
+        await reopened.start()
+        try await until { !receipt.isPending }
+        guard case .recorded(let answer) = receipt.state else { return XCTFail("Expected the recorded answer") }
+        XCTAssertEqual(answer.answeredValue, "hold")
+        let writes = await returned.checkpointWrites
+        XCTAssertEqual(writes, 0)
         try reopened.forget()
         XCTAssertTrue(reopened.ready.receipts.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))

@@ -14,13 +14,16 @@ final class MobileTaskCreationTests: XCTestCase {
     private var root: URL { support.appending(path: "Loopflow") }
     private var draftURL: URL { root.appending(path: "new-work.json") }
     private let notices = NoticeCenter()
+    private let changes = PendingChanges(send: { _, _ in nil })
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: support)
     }
 
     private func submissions(_ client: CreationClient) -> MobileSubmissions {
-        MobileSubmissions(client: client, notices: notices, support: support) { client.refreshes += 1 }
+        MobileSubmissions(client: client, changes: changes, notices: notices, support: support) {
+            client.refreshes += 1
+        }
     }
 
     func testSheetKeepsUnsavedInstructionsUntilStorageRecovers() async throws {
@@ -385,7 +388,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(submissions(client).pending.isEmpty)
     }
 
-    func testLostReplySurvivesRestartAndAnotherPairingUntilLiveReading() async throws {
+    func testLinkReturnRecoversRestoredWorkWithoutResending() async throws {
         let client = CreationClient()
         let pending = submissions(client)
         let model = client.creation(pending)
@@ -408,7 +411,9 @@ final class MobileTaskCreationTests: XCTestCase {
         let restored = submissions(client)
         XCTAssertTrue(client.creation(restored).draft.text.isEmpty)
         client.dispositions = [.complete]
-        await restored.reconcile()?.value
+        changes.linkLost()
+        changes.linkReturned()
+        try await Self.until { restored.rows.first?.task == client.task.id }
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertEqual(client.lookups, client.requests.map(\.id))
         XCTAssertEqual(client.refreshes, 1)

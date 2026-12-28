@@ -237,6 +237,27 @@ struct MobileReadyTests {
         #expect(try reply.state == .recorded(winner(target)))
     }
 
+    @Test func linkReturnRetriesFailedReadbackWithoutAWaitingReport() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        var reads = 0
+        let feed = phone(submit: { _, _, _ in throw URLError(.networkConnectionLost) }, read: { target in
+            reads += 1
+            if reads == 1 { throw URLError(.notConnectedToInternet) }
+            return .answered(answer: try winner(target))
+        })
+        let target = try open(feed)
+        await feed.answer("land", at: target)
+        let receipt = try #require(feed.receipt(for: target))
+        try await eventually { reads == 1 && !receipt.isChecking }
+        #expect(receipt.state == .unconfirmed("land"))
+
+        changes.linkLost()
+        changes.linkReturned()
+        try await eventually { !receipt.isPending }
+        #expect(try receipt.state == .recorded(winner(target)))
+        #expect(reads == 2)
+    }
+
     @Test func reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let (gate, release) = AsyncStream<Void>.makeStream()

@@ -1,0 +1,14 @@
+<h1>QA: live Review panel survives rewrites</h1>
+<h2>What works</h2>
+<ul>
+<li>53 Swift tests across WorkReviewTests, TerminalHyperlinkTests, SessionLinksTests pass (rewrite restores panel and scroll, also during debounce; only the open page reloads; same-page links update fragment in place).</li>
+<li>Earlier passes: two-build WebKit probe with <code>lf page build</code>; iPhone Simulator rewrite shows Topic 8 on Build 2; Desktop Review captures inspected in Loopflow Dark, Light, Terracotta, narrow and wide (<code>.lf/scratch/inspection/</code>). No chrome changed.</li>
+</ul>
+<h2>Not reached</h2>
+<ul><li>Hand-driven Dev app quit/reopen restore of the panel; covered only by tests.</li></ul>
+<h2>Known gaps (deferred, not blocking)</h2>
+<ol>
+<li>Scroll is view-local: lost on leave/return and on every iPhone rewrite.</li>
+<li>An in-page <code>#anchor</code> resets panels (runtime.js hashchange), and live sync now persists that.</li>
+<li>iPhone Chat-sheet pages stay stale after a rebuild.</li>
+</ol>

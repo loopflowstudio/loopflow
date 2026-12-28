@@ -1147,230 +1147,249 @@ button.lf-mark-number {
 <p>Area: a compiled Review page open in Loopflow Desktop's <strong>Companion → Review</strong>, iPhone's
 <strong>Companion → Review</strong>, and an iPhone Chat sheet, while an agent rebuilds that page with
 <code>lf page build</code> in the same Workspace. Setup: one Mac running Desktop against a local or remote
-Machine, plus one iPhone. This is a plan review: the branch is at <code data-no-check>ef1c5bdf0a</code> with
-no code yet, so every excerpt below is the code the plan will change.</p>
+Machine, plus one iPhone. This is the built review, at <code data-no-check>2d427b2406</code>: three passes and
+a compress, 20 files, Swift and docs only.</p>
 
-<p><strong>Verdict.</strong> The plan's central choice holds: the address owns the fragment, WebKit's published
-URL is the only observation channel, and no second cache exists. One concept was missing. A page
-<em>reporting</em> that its panel moved is a different thing from a person <em>navigating</em>, and the plan
-sent Mac reports through the navigation verb. <code>plan.md</code> now separates them on both platforms.
-No irreversible questions; nothing persisted or on the wire changes shape.</p>
+<p><strong>Verdict: advance.</strong> The code matches the model the plan review settled on. The address owns
+the panel, WebKit's published URL is the only observation channel, one <code>ReviewPageLinks</code> per web
+view holds the last fragment across rewrites, and a page's report travels through a recording verb on both
+platforms instead of a navigation. Nothing persisted or on the wire changed shape. Two small leftovers are
+deferred to <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code owner in the plan</th><th>Aligned?</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code owner at HEAD</th><th>Aligned?</th></tr></thead>
   <tbody>
     <tr>
       <td>Which page and panel you are on</td>
       <td><code>ViewAddress.Target.page(…, fragment:)</code> on Mac and iPhone Companion;
         <code>MobileSheetStack.Page.reviewPage(path:fragment:)</code> in a Chat sheet</td>
-      <td>Yes. One owner per host, already persisted in <code>WorkVisitLog</code>, already
-        <code>Codable</code> with <code>fragment</code>. No new storage.</td>
+      <td>Yes. No second cache; <code>WorkVisitLog</code> already persisted the fragment.</td>
     </tr>
     <tr>
       <td>Identity of the open page (what must not remount)</td>
-      <td><code>withoutFragment</code> on both address types</td>
-      <td>Yes. The sheet container currently keys on the whole page
-        (<code>MobileSheetContainerView.swift:20</code>, <code>.id(page)</code>), so the plan's
-        <code>Page.withoutFragment</code> is required, not decoration.</td>
+      <td><code>withoutFragment</code> on both address types; the sheet container and both Review hosts key
+        on it</td>
+      <td>Yes. The reader, its file watch, and the web view all live for exactly one page identity, so a
+        sibling link gets a fresh watch and a panel click gets none.</td>
     </tr>
     <tr>
       <td>The page moved itself (panel click, <code>replaceState</code>, anchor)</td>
-      <td>Mac: <code>select(.page(…))</code> → <code>window.navigate</code>. iPhone sheet:
-        <code>showReviewPage(push: false)</code></td>
-      <td><strong>No.</strong> Biggest mismatch, below. Fixed in <code>plan.md</code>.</td>
+      <td><code>ReviewPageLinks.observe</code> → Mac <code>WorkWindow.noteTarget</code>, iPhone Companion
+        sets the target binding, sheet <code>MobileSheetStack.replace</code></td>
+      <td>Yes. This was the plan review's biggest mismatch; see below.</td>
     </tr>
     <tr>
-      <td>A person followed a link to a page</td>
-      <td>Mac: <code>window.navigate</code>. iPhone sheet: <code>showReviewPage(push: true)</code></td>
-      <td>Mac yes. iPhone carried both meanings on one Bool; split in <code>plan.md</code>.</td>
+      <td>A person followed a link</td>
+      <td>Mac <code>window.navigate</code>; sheet <code>MobileSheetStack.push</code>, which updates the top
+        in place when it is already that page</td>
+      <td>Yes. The plan's two named sheet verbs landed as the stack's existing <code>push</code> and
+        <code>replace</code>; no Bool, no new nouns.</td>
     </tr>
     <tr>
       <td>The open page's file was rewritten</td>
-      <td><code>TaskFilesRevision.fileStamp(for:)</code> over the existing <code>scratch_files</code> stamps</td>
-      <td>Yes. The server already scans and stamps compiled pages and no Swift code reads them today
-        (<code>scratchFiles</code> has zero consumers). The plan connects an existing fact; it adds no wire field.
-        <code>lf page build</code> writes through a temp file and <code>persist</code>
-        (<code>page/build.rs:160-166</code>), so a watcher never reads a half-written page.</td>
+      <td><code>PageReader</code> watches <code>workspace.files.watch</code> and compares
+        <code>TaskFilesRevision.fileStamp(for:)</code></td>
+      <td>Yes, with one blur (note n2). The subscription recovers across reconnects on its own
+        (<code>ServerSubscription.recovery</code>), so a sleeping laptop does not end live reloads.</td>
     </tr>
     <tr>
       <td>How far down the page you are</td>
-      <td>Mac only, read from the old <code>WebPage</code> at rewrite time; not in the address</td>
-      <td>Partly. Panel and scroll are one idea to a reader and two lifetimes in code. Accepted for this PR
-        (finding 4).</td>
+      <td>Mac only, read from the old <code>WebPage</code> at rewrite time</td>
+      <td>Partly, as accepted. Deferred finding, unchanged.</td>
     </tr>
   </tbody>
 </table>
 
 <h2>Review targets</h2>
 
-<p><code>plan.md</code> had no <code>## Review targets</code> section and no code exists to hold against one.
-The fixes below are applied to the plan directly; nothing is carried as a target.</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section. The plan review's two "fix here"
+findings are both met in code:</p>
 
-<h2>Biggest mismatch: a report is not a navigation</h2>
+<ul>
+  <li><strong>Met.</strong> Mac reports do not navigate. <code>WorkReviewTests</code> asserts
+    <code>navigationGeneration</code>, <code>visitFocus</code> and <code>selectedWaitingItem</code> are
+    unchanged after a <code>replaceState</code> report, and that a stale report for a page no longer shown is
+    ignored.</li>
+  <li><strong>Met.</strong> The sheet separates a followed link from a report without a flag.</li>
+</ul>
 
-<p>On Mac the plan wired <code>fragmentChanged</code> to <code>WorkReviewView.select</code>, which is
-<code>window.navigate</code>. The visit log does treat a same-canvas target change as an in-place update, so the
-plan's claim "no Back stop" is true. But <code>navigate</code> does three more things on every call, and a panel
-click would now trigger all of them:</p>
+<p>Evidence on disk from the compress pass: the focused <code>WorkReviewTests</code> run (8 tests, including
+<code>rewrittenPageRestoresTheLivePanelAndScroll</code> with and without a click during the debounce, and
+<code>onlyRewritingTheOpenPageReloadsItAtTheLastPanel</code>) and the Simulator run both passed
+(<code>.lf/scratch/compress-swift.log</code>, <code>.lf/scratch/compress-ios.log</code>). Those runs finished
+minutes before the compress commit; <code>gate</code> reruns the affected suites on the committed tree.</p>
+
+<h2>Biggest mismatch, now closed: a report is not a navigation</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan as written:</strong> every panel click runs <code>visit</code> → <code>restore</code>.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:241-255</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>    func visit(_ address: ViewAddress, in scope: WorkId?, focus: PaneFocus? = nil) {</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        let canvas = address.place</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>        let focus: PaneFocus? = address.target == nil ? focus : .companion</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        guard canvas != self.canvas || scope != restoringVisit.scope || focus != nil else { return }</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        var log = capturedVisits</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>        let target = address.target ?? companions[canvas]?.target</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>        var visit = WorkVisit(canvas: canvas, scope: scope, target: target, focus: focus)</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>        if canvas == self.canvas, scope != restoringVisit.scope, canvas != .portfolio {</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>            visit.target = target ?? restoringVisit.target</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>            visit.focus = focus ?? visitFocus</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>            visit.scrollOffsetY = scrollOffsetY</td></tr>
-<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>        log.record(visit)</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>        restore(log)</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>    }</td></tr>
+    <p><strong>Plan as first written:</strong> a panel click called <code>window.navigate</code>, which
+      forces Companion focus, bumps the navigation generation, and clears the Waiting item you came from.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range">:114-116</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>    private func select(_ target: ViewAddress.Target) {</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        window.navigate(to: .init(place: window.canvas, target: target))</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    }</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:314-328</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>    private func restore(_ log: WorkVisitLog) {</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        navigationGeneration += 1</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        waitingSelection = nil</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        if restoringVisit.scope != log.current.scope {</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>            portfolioFocus = nil</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>            clearSidebarSelection()</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        if let place = log.current.canvas.selection {</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>            if let id = store.projection.workID(for: place) { reveal(id) }</td></tr>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>            companion(for: place).select(log.current.target ?? .brief)</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        if canvas != log.current.canvas { shellDock = nil }</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>        visitFocus = log.current.focus == .shell &amp;&amp; shellDock?.isDocked != true ? .companion : log.current.focus</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>        scrollOffsetY = log.current.scrollOffsetY</td></tr>
-<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>        portfolioCursor = log.current.portfolioCursor</td></tr>
-</tbody></table></div></div>
-    <p>Line 243 forces focus to <code>.companion</code> for any address with a target. Line 315 bumps
-      <code>navigationGeneration</code>; line 316 clears the Waiting item you opened the page from.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkDetailView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkDetailView.swift</span><span class="lf-codeblock-range">:182-186</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        .onChange(of: window.navigationGeneration, initial: true) { _, _ in</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            if window.canvas.selection == selection, window.visitFocus == .companion {</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                detailFocused = true</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        }</td></tr>
-</tbody></table></div></div>
-    <p>That bump moves SwiftUI focus onto the Companion container. Press Enter on a
-      <code>[data-show]</code> trigger inside the page (the runtime supports keyboard selection) and focus
-      leaves the web page, so the next key goes nowhere. If you opened Review from a Waiting row, your first
-      panel click also drops the selected checkpoint and a reply falls back to
-      <code>store.checkpointTarget(for:)</code>.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (not yet code):</strong> a report is recorded the way focus and scroll already are.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range">:257-263</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>    func noteFocus(_ focus: PaneFocus, on canvas: ViewAddress.Place) {</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        if canvas == self.canvas { visitFocus = focus }</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td></td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>    func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        if canvas == self.canvas { scrollOffsetY = offset }</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>    }</td></tr>
+    <p><strong>At HEAD:</strong> a report is recorded beside focus and scroll, and only if the Companion
+      still shows the page that reported.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkWindow.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -258,6 +258,15 @@ final class WorkWindow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="258" data-line="258"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign"> </td><td>        if canvas == self.canvas { visitFocus = focus }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="259" data-line="259"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="260" data-line="260"><td class="lf-ln lf-ln-old">260</td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign">+</td><td>    /// A change inside the displayed page updates this visit without navigating or taking focus.</td></tr>
+<tr class="lf-add lf-code-row" data-line="262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign">+</td><td>    func noteTarget(_ target: ViewAddress.Target, replacing source: ViewAddress.Target, on canvas: ViewAddress.Place) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>        guard canvas == self.canvas else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>        let companion = companion(for: canvas)</td></tr>
+<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>        guard companion.target == source else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign">+</td><td>        companion.select(target)</td></tr>
+<tr class="lf-add lf-code-row" data-line="267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign">+</td><td>        state.visits.noteTarget(target)</td></tr>
+<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="269"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="270"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign"> </td><td>    func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="271"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign"> </td><td>        if canvas == self.canvas { scrollOffsetY = offset }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="263" data-line="272"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign"> </td><td>    }</td></tr>
 </tbody></table></div></div>
-    <p>Add a third member of this family beside them:</p>
-<pre><code>// proposed
-func noteTarget(_ target: ViewAddress.Target, on canvas: ViewAddress.Place) {
-    guard canvas == self.canvas else { return }
-    let companion = companion(for: canvas)
-    guard companion.target == .review
-        || companion.target.withoutFragment == target.withoutFragment else { return }
-    companion.select(target)
-    state.visits.noteTarget(target)   // visits[0].target = target
-}</code></pre>
-    <p>No <code>restore</code>, no generation bump, no focus write, Waiting selection untouched. The stale-page
-      guard the plan put in the view lives here once. Clicking a panel changes what quitting and reopening
-      restores, and nothing else.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkReviewView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkReviewView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -191,7 +191,12 @@ struct WorkReviewView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>                    guard let workspace else { throw RegistryQueryError(&quot;Workspace unavailable&quot;) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="192"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>                    return try await query.repositoryPath(workspace.repository.rawValue)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>                }) : nil</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,</td></tr>
+<tr class="lf-add lf-code-row" data-line="195"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign">+</td><td>                         fragmentChanged: { [canvas = window.canvas] live in</td></tr>
+<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>                let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,</td></tr>
+<tr class="lf-add lf-code-row" data-line="197"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign">+</td><td>                                                   path: path, fragment: live)</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>                window.noteTarget(page, replacing: target, on: canvas)</td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>            }) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="200"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign"> </td><td>                window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="201"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign"> </td><td>                                                      workspace: files.workspace))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="202"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>            }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>The iPhone sheet had the same two meanings folded into <code>showReviewPage(path:fragment:push:)</code>.
-The existing stack already separates verbs by intent:</p>
+<p>The loop that could have formed, where the address writes the hash back into the page that just reported
+it, is cut in one place: <code>observe</code> records the fragment before reporting, and <code>show</code>
+returns when the fragment is already current. Between <code>depart</code> and <code>arrive</code> the object
+ignores URL changes, so the blank document a rewrite loads first never clears the panel.</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileSheetStack.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileSheetStack.swift</span><span class="lf-codeblock-range">:28-36</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    public func present(_ page: Page) { pages = [page] }</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    public func push(_ page: Page) { pages.append(page) }</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    public func replace(_ page: Page, with replacement: Page) {</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        guard top == page else { return }</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        pages[pages.count - 1] = replacement</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    public func pop() { if canGoBack { pages.removeLast() } }</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    public func dismissAll() { pages = [] }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/ReviewPageRules.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/ReviewPageRules.swift</span><span class="lf-codeblock-range">:50-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td></td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    /// A followed link can move the destination while the document is loading.</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    public func show(_ fragment: String?) {</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        guard self.fragment != fragment else { return }</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        self.fragment = fragment</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        if let page { Task { await applyFragment(in: page) } }</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td></td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    public func depart(baseURL: URL?) {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        page = nil</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        document = baseURL ?? URL(string: &quot;about:blank&quot;)!</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td></td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    public func arrive(in page: Browser) async {</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        var applied: String?</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        while applied != fragment {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            applied = fragment</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            await applyFragment(in: page)</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        self.page = page</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td></td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    private func applyFragment(in page: Browser) async {</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        let arguments = [&quot;fragment&quot;: fragment ?? &quot;&quot;]</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>#if os(macOS)</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        _ = try? await page.callJavaScript(Self.showFragment, arguments: arguments, contentWorld: .page)</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>#else</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        _ = try? await page.callAsyncJavaScript(Self.showFragment, arguments: arguments, in: nil, contentWorld: .page)</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>#endif</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td></td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    /// replaceState moves the URL without firing hashchange. Record it before</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    /// reporting so the resulting address update never writes the hash back.</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    public func observe(_ url: URL?, report: (String?) -&gt; Void) {</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        guard page != nil, let url, let anchor = url == document ? &quot;&quot; : url.reviewAnchor(in: document) else { return }</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        let next = anchor.isEmpty ? nil : anchor.removingPercentEncoding ?? anchor</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        guard next != fragment else { return }</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        fragment = next</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        report(next)</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
 </tbody></table></div></div>
-
-<p><code>plan.md</code> now names two: <code>showReviewPage(path:fragment:)</code> for a followed link (replace the
-top if it is that path, else push) and <code>noteReviewFragment(_:path:)</code> for a report (update the top only
-if it is still that path). Same word, <code>note</code>, on both platforms for the same concept.</p>
 
 <h2>Findings</h2>
 
 <section>
-  <div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision" data-decision-id="n1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Mac panel reports go through navigate</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work.</em> Applied to <code>plan.md</code>: <code>WorkWindow.noteTarget(_:on:)</code>, and Pass 1
-      test 4 now also asserts <code>navigationGeneration</code>, <code>visitFocus</code>, and
-      <code>selectedWaitingItem</code> are unchanged after a <code>replaceState</code> report. The focus loss is
-      read from code, not observed in a running build; that test is what pins it.</p>
-  </div>
-  <div data-choice="f1" data-label="Mac panel reports go through navigate">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">One sheet verb with a push flag carries two meanings</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-    <p><em>This work.</em> Applied to <code>plan.md</code>: two verbs, no Bool. Costs nothing; the test list is
-      the same cases under two names.</p>
-  </div>
-  <div data-choice="f2" data-label="One sheet verb with a push flag carries two meanings">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-  <div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">fragment(of:in:) returns String??</span>
+    <span class="lf-decision-title">iPhone observes the URL only when the page has interaction</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note, deferred to ship-review.</em> The three states are real (fragment, same document with none,
-      another document). A double optional is easy to misread at the call site. Folding the prefix check into
-      <code>observe</code> and testing through <code>observe</code> removes the public static and the nested
-      optional. Taste, reversible, does not change behavior.</p>
+    <p><em>Note, deferred to ship-review.</em> <code>MobileReviewPage</code> installs the URL observation
+      behind <code>page.interaction != nil</code>, standing in for "this page is live". Mac observes every
+      page and lets the default no-op <code>fragmentChanged</code> absorb retained ones. The iPhone guard is
+      a precondition that changes nothing; deleting it makes the two hosts read the same. One line.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReviewPage.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReviewPage.swift</span><span class="lf-codeblock-range">:96-106</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>            coordinator.state = state</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            if page.interaction != nil {</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    MainActor.assumeIsolated {</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>                        guard let coordinator else { return }</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>                        coordinator.links.observe(view.url, report: coordinator.page.fragmentChanged)</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            view.loadHTMLString(page.html, baseURL: nil)</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>            return view</td></tr>
+</tbody></table></div></div>
   </div>
-  <div data-choice="f3" data-label="fragment(of:in:) returns String??">
+  <div data-choice="n1" data-label="iPhone observes the URL only when the page has interaction">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+  <div class="lf-decision" data-decision-id="n2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">fileStamp falls back to the whole Workspace revision</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+    <p><em>Note, deferred to ship-review.</em> A page reached by a direct link outside the bounded scratch
+      walk has no stamp of its own, so every file batch in the Workspace re-reads it. Identical HTML never
+      reaches the web view, so nothing visible happens; the cost is one read per batch over the Machine
+      connection while an agent edits. That is the right trade for a page with no stamp. The name says
+      "file stamp" and sometimes means "anything changed".</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/TaskWorkspace.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/TaskWorkspace.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -281,6 +281,10 @@ public struct TaskFilesRevision: Decodable, Sendable, Equatable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="281"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="282" data-line="282"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign"> </td><td>    public var notStarted: Bool { checkout == nil }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="283" data-line="283"><td class="lf-ln lf-ln-old">283</td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign">+</td><td>    func fileStamp(for path: String) -&gt; String? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>        scratchFiles.first { $0.path == path }?.stamp ?? revision</td></tr>
+<tr class="lf-add lf-code-row" data-line="286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="284" data-line="288"><td class="lf-ln lf-ln-old">284</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>    enum CodingKeys: String, CodingKey {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="285" data-line="289"><td class="lf-ln lf-ln-old">285</td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign"> </td><td>        case checkout, revision</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="286" data-line="290"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td>        case taskID = &quot;task_id&quot;, machineID = &quot;machine_id&quot;, machineLabel = &quot;machine_label&quot;</td></tr>
+</tbody></table></div></div>
+  </div>
+  <div data-choice="n2" data-label="fileStamp falls back to the whole Workspace revision">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1384,11 +1403,9 @@ if it is still that path). Same word, <code>note</code>, on both platforms for t
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome</em>, about a day. After this PR the panel lives in the address and scroll lives in
-      the Mac web view. Leaving Review and coming back, or quitting, restores the panel at the top of the page;
-      iPhone loses scroll on every rewrite because <code>.id(html)</code> rebuilds the <code>WKWebView</code>.
-      The plan already excludes iPhone scroll. Putting scroll beside the fragment would need a place for it in
-      the address or the visit, which is a persisted-shape choice and should not ride this PR.</p>
+    <p><em>Separate outcome</em>, about a day. Leaving Review and coming back, or quitting, restores the
+      panel at the top of the page; iPhone loses scroll on every rewrite because <code>.id(html)</code>
+      rebuilds the <code>WKWebView</code>. Carrying scroll beside the fragment changes a persisted shape.</p>
   </div>
   <div data-choice="f4" data-label="Panel survives remount and restart; scroll does not">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1404,11 +1421,10 @@ if it is still that path). Same word, <code>note</code>, on both platforms for t
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Separate outcome</em>, small (about ten lines in <code>runtime.js</code> plus a page test). Panels and
-      anchors share one hash. Clicking <code>#some-heading</code> on a page with panels fires
-      <code>hashchange</code>, and <code>applyHash</code> re-applies every group's default
-      (<code>runtime.js:240-243</code>). Before this work that was a momentary reset; with live sync the address
-      records the anchor and the open panel is gone after the next rebuild. Existing behavior, newly durable.</p>
+    <p><em>Separate outcome</em>, about ten lines in <code>runtime.js</code> plus a page test. Panels and
+      anchors share one hash; any <code>hashchange</code> re-applies group defaults. With live sync the
+      address records the anchor and the open panel is gone after the next rebuild. Existing runtime
+      behavior, newly durable.</p>
     <div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/page/runtime.js"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/page/runtime.js</span><span class="lf-codeblock-range">:240-243</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>    function applyHash() {</td></tr>
 <tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>      apply([...defaults.values(), ...window.location.hash.slice(1).split(&quot;&amp;&quot;)]);</td></tr>
@@ -1430,9 +1446,8 @@ if it is still that path). Same word, <code>note</code>, on both platforms for t
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-    <p><em>Note.</em> <code>TaskFileView.load()</code> is one-shot, so the sheet keeps the old HTML while
-      Companion → Review reloads. The plan states this. Sheets are short-lived drill-downs; no real case yet of
-      someone holding one open across a rebuild.</p>
+    <p><em>Note.</em> <code>TaskFileView.load()</code> is one-shot. The docs scope live reload to
+      Companion → Review. No real case yet of a sheet held open across a rebuild.</p>
   </div>
   <div data-choice="f6" data-label="A page in an iPhone Chat sheet stays stale after a rebuild">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1443,35 +1458,32 @@ if it is still that path). Same word, <code>note</code>, on both platforms for t
 
 </section>
 
-<h2>Noun inventory verdicts</h2>
+<h2>Noun verdicts</h2>
 
 <table>
   <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
   <tbody>
-    <tr><td><code>showReviewPage(path:fragment:push:)</code></td><td>split</td>
-      <td>Becomes <code>showReviewPage(path:fragment:)</code> and <code>noteReviewFragment(_:path:)</code>.</td></tr>
-    <tr><td><code>WorkWindow.noteTarget(_:on:)</code></td><td>added</td>
-      <td>Distinct behavior from <code>navigate</code>: records, never restores. Joins <code>noteFocus</code> and
-        <code>noteScroll</code>.</td></tr>
-    <tr><td><code>TaskFilesRevision.fileStamp(for:)</code></td><td>survives</td>
-      <td>Tested the cheaper option of reloading on any change to the reading and letting
-        <code>.task(id: html)</code> discard identical HTML. It works, but re-reads the page over the Machine
-        connection on every source-file batch while an agent edits. The per-path lookup is one line and avoids
-        that.</td></tr>
-    <tr><td><code>ReviewPageLinks.fragmentChanged</code>, <code>show</code>, <code>depart</code>,
-      <code>arrive</code>, <code>observe</code></td><td>survive</td>
-      <td>One coordinator per web view lifetime replaces the per-document instance and the
-        <code>loading</code> flag. Net fewer states.</td></tr>
-    <tr><td>Remaining rows</td><td>unchanged</td><td>As recorded in <code>plan.md</code>.</td></tr>
+    <tr><td><code>WorkWindow.noteTarget(_:replacing:on:)</code></td><td>survives</td>
+      <td>Records, never restores. Third member beside <code>noteFocus</code> and <code>noteScroll</code>.</td></tr>
+    <tr><td><code>showReviewPage</code> / <code>noteReviewFragment</code></td><td>never built</td>
+      <td>Collapsed into <code>MobileSheetStack.push</code> and <code>replace</code> keyed on
+        <code>withoutFragment</code>.</td></tr>
+    <tr><td><code>TaskHTMLView.loading</code>, per-document <code>ReviewPageLinks</code></td><td>deleted</td>
+      <td>One coordinator per web view lifetime with <code>show</code>, <code>depart</code>,
+        <code>arrive</code>, <code>observe</code>.</td></tr>
+    <tr><td><code>URL.reviewAnchor(in:)</code></td><td>survives</td>
+      <td>One same-document check shared by link classification and fragment observation; replaced the
+        plan's <code>String??</code> static.</td></tr>
+    <tr><td><code>RegistryQuery.watchFiles</code>, <code>fileStamp(for:)</code></td><td>survive</td>
+      <td>Connect the existing <code>scratch_files</code> stamps to their first Swift reader. No wire field.</td></tr>
   </tbody>
 </table>
 
 <h2>Open questions</h2>
 
-<p>None that block. No choice here is irreversible: no migration, no wire field, and
-<code>ViewAddress.Target.page</code> already encodes <code>fragment</code>.</p>
+<p>None that block. No migration, no wire field, no persisted shape change.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review","work":{"kind":"task","issue":"fa3fd8"},"steer":{"kind":"work","work_id":"fa3fd894-a485-845c-ad4c-f7c56c667700"},"operations":[],"images":[],"base":"ef1c5bdf0adb2bd410bc201101b901b2e5e9e66e","head":"ef1c5bdf0a","path":".lf/scratch/concept-review.html","build_id":"bdf0be878f1ad756","controls":[{"kind":"choice","id":"f1","label":"Mac panel reports go through navigate","reference":"`.lf/scratch/concept-review.html` § Mac panel reports go through navigate: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"One sheet verb with a push flag carries two meanings","reference":"`.lf/scratch/concept-review.html` § One sheet verb with a push flag carries two meanings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"fragment(of:in:) returns String??","reference":"`.lf/scratch/concept-review.html` § fragment(of:in:) returns String??: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Panel survives remount and restart; scroll does not","reference":"`.lf/scratch/concept-review.html` § Panel survives remount and restart; scroll does not: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"An in-page anchor resets every panel, and that reset now persists","reference":"`.lf/scratch/concept-review.html` § An in-page anchor resets every panel, and that reset now persists: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"A page in an iPhone Chat sheet stays stale after a rebuild","reference":"`.lf/scratch/concept-review.html` § A page in an iPhone Chat sheet stays stale after a rebuild: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":48,"min_revision":48}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review","work":{"kind":"task","issue":"fa3fd8"},"steer":{"kind":"work","work_id":"fa3fd894-a485-845c-ad4c-f7c56c667700"},"operations":[],"images":[],"base":"de05fe8ec05877d1aa4144a8ef5c92179bf60d34","head":"2d427b2406","path":".lf/scratch/concept-review.html","build_id":"1a58f3c2cb35056f","controls":[{"kind":"choice","id":"n1","label":"iPhone observes the URL only when the page has interaction","reference":"`.lf/scratch/concept-review.html` § iPhone observes the URL only when the page has interaction: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"n2","label":"fileStamp falls back to the whole Workspace revision","reference":"`.lf/scratch/concept-review.html` § fileStamp falls back to the whole Workspace revision: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Panel survives remount and restart; scroll does not","reference":"`.lf/scratch/concept-review.html` § Panel survives remount and restart; scroll does not: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"An in-page anchor resets every panel, and that reset now persists","reference":"`.lf/scratch/concept-review.html` § An in-page anchor resets every panel, and that reset now persists: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"A page in an iPhone Chat sheet stays stale after a rebuild","reference":"`.lf/scratch/concept-review.html` § A page in an iPhone Chat sheet stays stale after a rebuild: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":48,"min_revision":48}}</script>
 <script>
 (function () {
   "use strict";

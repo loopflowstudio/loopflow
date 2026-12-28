@@ -9,6 +9,33 @@ import ViewInspector
 @MainActor
 struct WorkDesktopTests {
 
+    @Test(arguments: [("HTTPS://github.com/team/repo/pull/43", true), ("https://user@example.com", false)])
+    func workspaceFacetLinksOnlyValidWebAddresses(address: String, valid: Bool) async throws {
+        try await withLiveFixture { window, transport in
+            let store = window.store
+            let work = try #require(store.projection.waiting.first?.work)
+            let remote = try #require(store.projection.unboundWorkspaces.first { $0.value.pullRequest != nil })
+            let data = try JSONEncoder().encode(remote.value)
+            var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var pr = try #require(fields["pull_request"] as? [String: Any])
+            pr["url"] = address
+            fields["pull_request"] = pr
+            let workspace = try JSONDecoder().decode(Workspace.self, from: JSONSerialization.data(withJSONObject: fields))
+            try await transport.reportWorkspace(workspace, on: remote.machine, for: work)
+            try await awaitWorkChange {
+                store.activeCheckout(machine: remote.machine, workspace: workspace.id)?.workId == work
+            }
+            let place = ViewAddress.Place.workspace(machineId: remote.machine, id: workspace.id)
+            let page = try WorkDetailView(window: window, selection: place).inspect()
+            if valid {
+                #expect(try page.find(ViewType.Link.self).url().absoluteString == address)
+            } else {
+                #expect(page.findAll(ViewType.Link.self).isEmpty)
+                _ = try page.find(text: "PR #43 · open")
+            }
+        }
+    }
+
     @Test func commandWClosesTheWindowWithoutChangingAttendance() async throws {
         final class CloseObserver: NSObject, NSWindowDelegate {
             var closed = false

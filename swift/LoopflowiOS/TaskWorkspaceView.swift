@@ -385,7 +385,7 @@ struct TaskWorkspaceView: View {
             Button("Copy branch") { UIPasteboard.general.string = branch }
         }
         if let pr = row.workspace?.workspace.pullRequest, let number = pr.number,
-           let url = pr.url.flatMap(URL.init(string:)) {
+           let url = TerminalHyperlink(target: pr.url).webURL {
             Link("Open PR #\(number)", destination: url)
         }
         TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
@@ -566,7 +566,7 @@ struct TaskWorkspaceView: View {
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
         SessionChatContainerView(feed: feed, stream: stream, session: seed,
             machine: row?.owner ?? workspace?.machineId,
-            pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
+            pullRequest: row?.workspace?.workspace.pullRequest?.url,
             links: links, reviewComments: reviewComments,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)

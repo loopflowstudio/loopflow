@@ -47,11 +47,7 @@ struct ChatToolPresentation {
         switch subject.kind {
         case .file: return MarkdownReference.file(path: subject.text, line: nil).url
         case .command: return nil
-        case .url:
-            guard let url = URL(string: subject.text, encodingInvalidCharacters: false),
-                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-                  let host = url.host, !host.isEmpty else { return nil }
-            return url
+        case .url: return TerminalHyperlink(target: subject.text).webURL
         case .query:
             let linked = MarkdownReference.linking(AttributedString(subject.text), trackerPrefixes: trackerPrefixes)
             guard linked.runs.count == 1, let url = linked.runs.first?.link,

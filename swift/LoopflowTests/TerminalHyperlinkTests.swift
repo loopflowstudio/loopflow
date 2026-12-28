@@ -13,6 +13,36 @@ struct TerminalHyperlinkTests {
         #expect(TerminalHyperlink(target: target) == .defaultApp(try #require(URL(string: target))))
     }
 
+    @Test(arguments: ["https://github.com/o/r/pull/1", "HTTPS://git.example.org/o/r/pull/1", "http://localhost:8080/"])
+    func webControlsKeepTheValidatedAddress(_ target: String) throws {
+        #expect(TerminalHyperlink(target: target).webURL == (try #require(URL(string: target))))
+    }
+
+    @Test(arguments: [
+        nil, "", "README.md", "https:relative", "https:///missing", "https://user@example.com",
+        "https://example.com/\u{202e}test", "https://example.com/%00", "https://example.com/\\test",
+        "mailto:team@example.com", "slack://channel", "file:///tmp/test", "loopflow://open/task/LOO-1",
+    ] as [String?])
+    func webControlsExcludeMailFilesAppsAndInvalidAddresses(_ target: String?) {
+        #expect(TerminalHyperlink(target: target).webURL == nil)
+    }
+
+    @Test(arguments: [1, 42] as [UInt64])
+    func chatOpensAnyNumberInTheWorkspacesGitHubRepository(_ number: UInt64) throws {
+        let link = TerminalHyperlink(pullRequest: number, beside: "https://GitHub.com/o/r/pull/1?tab=files#comment")
+        let url = try #require(URL(string: "https://github.com/o/r/pull/\(number)"))
+        #expect(link == .defaultApp(url))
+    }
+
+    @Test(arguments: [
+        nil, "https://git.example.org/o/r/pull/1", "https://github.com/o/r/issues/1",
+        "https://github.com/o/r/pull/x", "https://github.com/o/r/pull/1/files",
+        "slack://github.com/o/r/pull/1", "https://user@github.com/o/r/pull/1",
+    ] as [String?])
+    func chatNeedsAValidGitHubPullRequest(_ known: String?) {
+        #expect(TerminalHyperlink(pullRequest: 42, beside: known) == .refused("No pull request link is available for #42."))
+    }
+
     @Test(arguments: ["slack://channel?id=C123", "tel:911", "localhost:8080"])
     func externalSchemesCannotLaunchApps(_ target: String) throws {
         let url = try #require(URL(string: target))

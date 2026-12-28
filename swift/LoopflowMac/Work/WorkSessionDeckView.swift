@@ -763,12 +763,7 @@ private struct WorkSessionPane: View {
             link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
             if let url = link.url { window.openDeepLink(url, using: deck.query) }
         case .pullRequest(let number):
-            if let pr = checkout?.pullRequest, pr.number.map(UInt64.init) == number,
-               let target = pr.url {
-                openLink(TerminalHyperlink(target: target))
-            } else {
-                window.notices.post(Notice("No pull request link is available for #\(number)."))
-            }
+            openLink(TerminalHyperlink(pullRequest: number, beside: checkout?.pullRequest?.url))
         case .file(let path, let line):
             openLink(TerminalHyperlink(path: path, line: line))
         }

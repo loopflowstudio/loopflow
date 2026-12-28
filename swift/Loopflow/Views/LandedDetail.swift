@@ -171,7 +171,7 @@ public struct LandedDetail: View {
         let metadata = MetaLine(item.metadata.map { .init($0) })
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: fetched?.title ?? item.row.title).font(Typography.textStrong)
-            if case .defaultApp(let url) = TerminalHyperlink(target: item.row.url), url.host != nil {
+            if let url = TerminalHyperlink(target: item.row.url).webURL {
                 Link(destination: url) {
                     HStack(spacing: Spacing.xs) {
                         metadata

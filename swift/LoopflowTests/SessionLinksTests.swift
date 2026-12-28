@@ -48,6 +48,23 @@ struct SessionLinksTests {
         #expect(opened == url)
     }
 
+    @MainActor @Test func pullRequestReferencesLeaveDirectlyOrExplainWhyTheyCannot() throws {
+        let notices = NoticeCenter()
+        var opened: [URL] = []
+        let links = MobileLinks(notices: notices, files: .unavailable("No Workspace yet."),
+                                openWork: { _ in Issue.record("Unexpected navigation") }, leave: { opened.append($0) })
+        links.openPullRequest(42, beside: "https://github.com/team/repo/pull/1")
+        #expect(notices.current == nil)
+        #expect(opened.map(\.absoluteString) == ["https://github.com/team/repo/pull/42"])
+
+        links.openPullRequest(43, beside: "slack://github.com/team/repo/pull/1")
+        let notice = try #require(notices.current)
+        #expect(notice.key == "link")
+        #expect(notice.text == "No pull request link is available for #43.")
+        #expect(notice.action == nil)
+        #expect(opened.count == 1)
+    }
+
     @MainActor @Test func workAndFilesStayInAppAndRefusalsHaveNoAction() throws {
         let notices = NoticeCenter()
         var work: [URL] = []

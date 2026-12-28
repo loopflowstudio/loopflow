@@ -157,6 +157,14 @@ actor HeldServer: ServerCarrier {
         }
     }
 
+    func showPullRequest(_ url: String) throws {
+        var workspaces = try XCTUnwrap(executions[0]["workspaces"] as? [[String: Any]])
+        workspaces[0]["pull_request"] = [
+            "id": "pr_fixture", "phase": "open", "number": 1, "url": url, "head_sha": NSNull(),
+        ] as [String: Any]
+        executions[0]["workspaces"] = workspaces
+    }
+
     func showLocalAndRemoteAgents() {
         executions[0]["agent"] = ["session_id": "session_step_1", "harness": "codex",
                                   "model": "gpt-6.2-sol", "label": "Codex · gpt-6.2-sol"]

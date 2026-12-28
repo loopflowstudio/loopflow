@@ -99,6 +99,19 @@ public enum TerminalHyperlink: Equatable, Sendable {
         self = Self.fileLink(path: path, host: nil, line: line)
     }
 
+    /// Resolve a Chat #number in the repository of the Workspace’s GitHub PR.
+    public init(pullRequest number: UInt64, beside known: String?) {
+        let url = Self(target: known).webURL
+        guard url?.host?.lowercased() == "github.com", let parts = url?.pathComponents,
+              parts.count == 5, parts[3] == "pull", UInt64(parts[4]) != nil,
+              let github = URL(string: "https://github.com") else {
+            self = .refused("No pull request link is available for #\(number).")
+            return
+        }
+        self.init(url: github.appending(component: parts[1]).appending(component: parts[2])
+            .appending(path: "pull/\(number)"))
+    }
+
     public init(target: String?, directory: String? = nil) {
         guard let target, !target.isEmpty, !Self.hasUnsafeCharacters(target) else {
             self = .refused("Invalid link.")
@@ -155,6 +168,12 @@ public enum TerminalHyperlink: Equatable, Sendable {
         default:
             return .externalScheme(url)
         }
+    }
+
+    /// Only web links have a host among the addresses routed to the default app.
+    public var webURL: URL? {
+        guard case .defaultApp(let url) = self, let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 
     public var refusal: String? {

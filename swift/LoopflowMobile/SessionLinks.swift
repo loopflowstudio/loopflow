@@ -32,6 +32,12 @@ public struct MobileLinks {
         }
     }
 
+    public func openPullRequest(_ number: UInt64, beside known: String?) {
+        let link = TerminalHyperlink(pullRequest: number, beside: known)
+        if let url = link.webURL { leave(url) }
+        else { open(link) }
+    }
+
     public func open(_ link: TerminalHyperlink) {
         switch link {
         case .page(let path, _):

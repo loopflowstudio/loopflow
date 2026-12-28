@@ -57,7 +57,8 @@ struct ChatToolPresentationTests {
         #expect(tool.reference(trackerPrefixes: [])?.absoluteString == url)
     }
 
-    @Test(arguments: ["file:///tmp/a", "javascript:alert(1)", "https:opaque", "/relative", "https://"])
+    @Test(arguments: ["file:///tmp/a", "javascript:alert(1)", "https:opaque", "/relative", "https://",
+                      "https://user@example.com", "mailto:team@example.com"])
     func onlyLinksWebURLs(text: String) {
         let tool = ChatToolPresentation(name: "opaque", effect: .reads, status: .completed,
                                         subject: .init(kind: .url, text: text), duration: nil)

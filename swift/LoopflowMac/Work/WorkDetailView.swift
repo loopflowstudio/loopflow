@@ -322,7 +322,7 @@ struct WorkDetailView: View {
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
                 let title = pr.number.map { "PR #\($0)" } ?? "Pull request"
-                if let address = pr.url, let url = URL(string: address), ["http", "https"].contains(url.scheme ?? "") {
+                if let url = TerminalHyperlink(target: pr.url).webURL {
                     Link("\(title) · \(pr.phase.rawValue)", destination: url)
                 } else {
                     Text("\(title) · \(pr.phase.rawValue)")

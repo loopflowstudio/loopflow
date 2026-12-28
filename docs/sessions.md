@@ -392,19 +392,23 @@ lf -b restart <session> -a claude:sonnet                         # same harness,
 lf restart --on claude -a codex                                  # switch every open Claude Session in this repository (`--all` across repos)
 ```
 
-```console
-$ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
-session_21fe…  Fix paging: switched live to Pi · anthropic/claude-sonnet-4-6, same process
-
-$ lf -b restart session_675c… -a claude:sonnet
-session_675c…  CI under five: continues on Claude · sonnet after its turn
-```
-
 Single-target interactive calls (without `--on`, `--all`, or `-b`) start a
 fresh provider thread seeded from the conversation log and attach (pass
 `--prepare` to prepare and return `SessionRecord` without attaching). Calls
 with `-b` or `--on <harness>` switch the agent or model in the background and
 print a switch report (`MoveReport`):
+
+```console
+$ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
+session_21fe…  Fix paging: Switched to Pi · anthropic/claude-sonnet-4-6, same process
+
+$ lf -b restart session_675c… -a claude:sonnet
+session_675c…  CI under five: Continues on Claude · sonnet after its turn
+
+$ lf restart --on claude -a claude:sonnet
+session_4a90…  Auth retry: Restarted on Claude · sonnet, transcript kept
+session_8c12…  Docs cleanup: Already on Claude · sonnet (skipped)
+```
 
 A model change keeps the native thread. On OpenCode and Pi, a process with a
 live model socket accepts a new `provider/model` even mid-turn. Older processes,

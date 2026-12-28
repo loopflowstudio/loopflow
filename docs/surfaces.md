@@ -921,15 +921,18 @@ there’s no explicit model, both the header and button show the harness name.
 The TUI button uses an icon. Headless Sessions hide the switcher.
 
 ```text
-Switched to Pi · anthropic/claude-sonnet-4-6 · same process, draft kept
+Switched to Pi · anthropic/claude-sonnet-4-6, same process
 [ + ]                    Pi · anthropic/claude-sonnet-4-6 ▾  [ Send ↩ ]
 ```
 
 Opening the switcher lists harnesses in fixed order (**Claude**, **Codex**,
 **Antigravity**, **OpenCode**, **Pi**) with each harness’s models discovered on
 the Session’s owning Machine (cached per Machine so opening stays immediate).
-Picker rows, confirmations and receipts use the same model ID. To select it
-from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When a catalog
+Picker rows, confirmations, and receipts use the same model ID. Desktop Chat,
+Desktop TUI, iPhone Chat, and the CLI display the same server-written receipt
+sentence (picking the active agent stays silent on Desktop and iPhone). To
+select it from the CLI, include the harness, as in `-a codex:gpt-6.2-sol`. When
+a catalog
 exceeds 16 models, a filter field appears at the top of the menu. Navigate
 with `↑`, `↓`, `Return`, and `Escape`. Uninstalled harnesses appear muted as
 **Not installed**, and a discovery failure shows its reason inline with
@@ -947,7 +950,7 @@ The caption on each harness tells you what happens when you pick a model.
 Your composer draft survives each switch. If a switch fails, the current model
 stays selected and the error appears above the composer or in the Session pane.
 The switcher is disabled while offline. For thread continuity and per-harness
-support, see [Switch agents mid-conversation](sessions.md#switch-agents-mid-conversation).
+support, see [Switch agents mid-conversation](sessions.md#restart-on-a-fresh-thread-or-switch-agents-mid-conversation).
 
 #### Find and navigate by keyboard
 

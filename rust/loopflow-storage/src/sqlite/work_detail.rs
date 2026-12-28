@@ -527,10 +527,10 @@ mod tests {
             assert!(members.iter().any(|id| id == issue.as_str()));
             assert!(members.iter().any(|id| id == task.as_str()));
             conn.execute(
-                "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,turn_count,
+                "INSERT INTO usage_hourly_rollups(machine_id,hour,work_id,skill,agent,turn_count,
                  priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,
                  output_tokens,reasoning_tokens,cost_usd,updated_at)
-                 SELECT m.id,'2026-12-05',t.id,'','',1,1,1,0,0,0,0,0,1,17
+                 SELECT m.id,'2026-12-05T00:00:00Z',t.id,'','',1,1,1,0,0,0,0,0,1,17
                  FROM machines m CROSS JOIN tasks t WHERE m.is_local=1",
                 [],
             )

@@ -19,7 +19,7 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own Workspace (worktree and branch). Nothing
 is hosted: conversations stay on your machine, and only the plan, work memory,
-and usage rollups (daily and hourly) travel through your own hub Machine over
+and hourly usage rollups travel through your own hub Machine over
 SSH. In a Linear or Asana repository the hub is also the one Machine that talks
 to the tracker.
 
@@ -158,7 +158,7 @@ whenever you want.
   you add custom Skills or Flows (`.lf/flows/`). Outside Git, bare `lf` creates
   nothing in your working directory.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
-  only planning state, work memory, and daily usage rollups sync.
+  only planning state, work memory, and hourly usage rollups sync.
 
 Uninstall by removing any worktrees you no longer need with `lf worktree prune` or
 `git worktree remove` (clearing `~/.lf/workspaces/` deletes managed worktrees

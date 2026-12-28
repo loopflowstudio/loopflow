@@ -5075,22 +5075,6 @@
         {
           "properties": {
             "field": {
-              "const": "usage_rollup",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/UsageRollupState"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
               "const": "usage_hourly_rollup",
               "type": "string"
             },
@@ -5383,7 +5367,6 @@
         "work_setting",
         "work_memory",
         "comment",
-        "usage_daily_rollup",
         "usage_hourly_rollup"
       ],
       "type": "string"
@@ -12707,7 +12690,7 @@
           "examples": [
             {
               "kind": "plan.apply",
-              "protocol_version": 6,
+              "protocol_version": 7,
               "records": [],
               "scope": {
                 "kind": "repository",
@@ -12772,7 +12755,7 @@
           "examples": [
             {
               "kind": "plan.changes",
-              "protocol_version": 6,
+              "protocol_version": 7,
               "scope": {
                 "kind": "repository",
                 "work_id": "repo_11111111111111111111111111111111"
@@ -12910,7 +12893,7 @@
               },
               "hub": "home_11111111111111111111111111111111",
               "kind": "plan.replica",
-              "protocol_version": 6
+              "protocol_version": 7
             }
           ],
           "properties": {
@@ -18330,7 +18313,7 @@
     },
     "UsageRollupState": {
       "additionalProperties": false,
-      "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
+      "description": "One Machine's measurement for a UTC hour, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
       "properties": {
         "cache_write_tokens": {
           "format": "int64",
@@ -18348,7 +18331,6 @@
           ]
         },
         "fallback_turns": {
-          "default": 0,
           "format": "int64",
           "type": "integer"
         },
@@ -18373,7 +18355,6 @@
           "type": "integer"
         },
         "routed_turns": {
-          "default": 0,
           "format": "int64",
           "type": "integer"
         },

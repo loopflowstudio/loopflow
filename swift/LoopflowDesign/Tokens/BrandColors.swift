@@ -143,6 +143,24 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionFill, amount: 1 / (isDark ? 0.35 : 0.20))
     }
 
+    static let textSelectionVisibility = 1.25
+
+    static func insetGrounds(stage: ThemeRGB, text: ThemeRGB) -> [(name: String, rgb: ThemeRGB)] {
+        [
+            ("code well", stage.mixed(with: text, amount: wellOpacity)),
+            ("request tint", stage.mixed(with: text, amount: requestOpacity)),
+        ]
+    }
+
+    var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+        [
+            ("desk", desk),
+            ("stage", stage),
+            ("unfocused stage", stageUnfocused),
+            ("surface", surface),
+        ] + Self.insetGrounds(stage: stage, text: text)
+    }
+
     static let selectedLineOpacity = 0.24
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
@@ -188,8 +206,11 @@ extension PaletteDefinition {
                 check("selected status glyph", tone.inkRGB, on: selected, ratio: 3)
             }
         }
-        for opacity in [Self.wellOpacity, Self.requestOpacity] {
-            check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
+        for (_, ground) in Self.insetGrounds(stage: stage, text: text) {
+            check("inset text", textTertiary, on: ground)
+        }
+        for (name, ground) in textSelectionGrounds {
+            check("text selection on \(name)", textSelectionFill, on: ground, ratio: Self.textSelectionVisibility)
         }
         check("selected text", textSelectionInk, on: textSelectionFill)
         check("button text", accentText, on: accent)

@@ -59,24 +59,15 @@ impl TaskFileInventory {
             };
             paths.insert(path.to_string());
         }
-        let mut files = Vec::new();
-        for path in paths {
-            let absolute = root.join(&path);
-            let Ok(target) = absolute.canonicalize() else {
-                continue;
-            };
-            if !target.starts_with(&root) {
-                continue;
-            }
-            if !target.is_file() {
-                continue;
-            }
-            files.push(path);
-        }
-        Ok(Self {
-            paths: files,
-            truncated,
-        })
+        let paths = paths
+            .into_iter()
+            .filter(|path| {
+                root.join(path)
+                    .canonicalize()
+                    .is_ok_and(|target| target.starts_with(&root) && target.is_file())
+            })
+            .collect();
+        Ok(Self { paths, truncated })
     }
 
     fn matches(&self, query: &str, limit: Option<usize>) -> Self {

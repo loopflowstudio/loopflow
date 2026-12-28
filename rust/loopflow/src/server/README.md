@@ -63,11 +63,9 @@ accept explicit nulls and reject missing keys for `files[].old_path` and
 `files[].lines` in `work.changes`, and `head_commit` and `path` in `work.diff`.
 `work.create` returns `CreationAnswer<CreationTask>` so clients can open the
 Session before the planning subscription lists the new Work.
-`workspace.files.find` returns `TaskFileInventory`
-(`{"paths": [".lf/scratch/notes.md", "src/nested/Reader.swift"], "truncated": false}`):
-matched checkout paths (including ignored `.lf/scratch/` files) and truncation
-state only; read compiled Review pages from `work.review` and scratch-file
-change stamps from `workspace.files.watch` (`scratch_files`).
+
+`workspace.files.find` returns `TaskFileInventory` with two required fields,
+`paths` and `truncated`. Search includes ignored files under `.lf/scratch/`.
 
 Work operations use typed IDs. `run.show`, `steer.get`, `steer.retract`, and
 Session-addressed operations carry their ID alongside required-nullable

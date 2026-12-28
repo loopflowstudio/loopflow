@@ -8,6 +8,7 @@ use super::html::{Site, Tag};
 
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
+    maps: Vec<(String, usize)>,
     panels: Vec<(String, Site<'a>)>,
     triggers: Vec<(String, Site<'a>)>,
 }
@@ -20,7 +21,7 @@ impl<'a> Bindings<'a> {
             if !valid_key(key) {
                 bail!("{site} data-panel must be one group:key, got {key:?}");
             }
-            self.panel(key.clone(), site);
+            self.panels.push((key.clone(), site));
         }
         if let Some(keys) = attrs.get("data-show") {
             let mut keys = keys.split_ascii_whitespace().peekable();
@@ -42,8 +43,8 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub(super) fn panel(&mut self, key: String, site: Site<'a>) {
-        self.panels.push((key, site));
+    pub(super) fn map_group(&mut self, group: String, line: usize) {
+        self.maps.push((group, line));
     }
 
     pub(super) fn trigger(&mut self, key: String, site: Site<'a>) {
@@ -54,10 +55,24 @@ impl<'a> Bindings<'a> {
         let mut panels = HashMap::new();
         for (key, site) in &self.panels {
             if let Some(previous) = panels.insert(key, site) {
-                bail!(
+                let message = format!(
                     "{site} duplicate data-panel={key:?} (first declared on line {})",
                     previous.line
                 );
+                let (group, _) = key.split_once(':').expect("validated group:key");
+                let lines: Vec<_> = self
+                    .maps
+                    .iter()
+                    .filter(|(name, _)| name == group)
+                    .map(|(_, line)| line.to_string())
+                    .collect();
+                if lines.len() > 1 {
+                    let lines = lines.join(", ");
+                    bail!(
+                        r#"{message}. The <lf-map> blocks on lines {lines} share group {group:?}. Give independent maps distinct group="..." values and update their data-panel keys"#
+                    );
+                }
+                bail!(message);
             }
         }
         let mut reached = HashSet::new();

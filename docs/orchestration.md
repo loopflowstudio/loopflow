@@ -558,10 +558,12 @@ and expands:
   order for each `group` starts visible; all others start hidden. Clicking (or
   pressing `Enter`/`Space` on) any `data-show` element activates its target
   panels (multi-token values jump across groups, such as `data-show="view:map
-  node:work"`). Non-default selections sync to the URL hash (`#node:work`,
-  `#view:api&node:run`), so sibling pages can deep-link directly. Use
-  `data-panel-label` to set the note label for a panel. By default the runtime
-  uses its first heading.
+  node:work"`). The URL hash lists only visible, non-default selections
+  (`#node:work`, `#view:api&node:run`). It clears when all visible groups
+  return to their defaults. Hiding a parent removes nested selections from
+  the hash. Showing it again restores them. A plain `#id` link changes only
+  the panels needed to reveal its target. Use `data-panel-label` to set a
+  panel’s note label. By default the runtime uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in

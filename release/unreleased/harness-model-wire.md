@@ -9,7 +9,7 @@ receive `incompatible` at handshake.
 `agent: HarnessModel | null` (`{ harness, model, harness_label, label }`), and
 `HarnessModelOption` in `harness.catalog` removes `label` in favor of `id`.
 
-Every surface now prints the same canonical agent name (`{Harness} · {model}`,
-or `{Harness}` when using the harness default): Desktop's Harness & Model
-trigger, picker rows, confirmations, and receipts; Mobile **Agents** working
-tiles; and plain-text `lf machine state` and `lf work show`.
+Desktop Chat, Mobile **Agents** working tiles, `lf machine state` and
+`lf work show` use one agent name (`{Harness} · {model}`, or `{Harness}`
+without an explicit model). Picker rows and compact Chat buttons show the
+model ID used in confirmations and receipts.

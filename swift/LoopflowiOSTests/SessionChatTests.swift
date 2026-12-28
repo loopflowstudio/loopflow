@@ -895,6 +895,7 @@ final class SessionChatTests: XCTestCase {
             defaults.set(scope, forKey: "scope")
             let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
             await server.nestWork(quiet: scene == "quiet")
+            if scene == "agents" { await server.showLocalAndRemoteAgents() }
             let feed = TaskFeed(client: server.client())
             defer { try? feed.forget() }
             if scene == "waiting" { feed.filter = .waiting }
@@ -918,6 +919,16 @@ final class SessionChatTests: XCTestCase {
                 try await Self.until { bar.topItem?.title == expected && navigation.transitionCoordinator == nil }
                 let shown = feed.shown(in: scope.isEmpty ? nil : WorkId(scope))
                 XCTAssertEqual(shown.agents.isEmpty, scene == "quiet", name)
+                if scene == "agents" {
+                    let grid = try root.inspect().find(AgentsGrid.self)
+                    let local = try grid.find(button: "Session input study")
+                    _ = try local.find(text: "Codex · gpt-6.2-sol")
+                    XCTAssertThrowsError(try local.find(text: "studio"))
+                    let remote = try grid.find(button: "Check the release")
+                    _ = try remote.find(text: "Claude")
+                    _ = try remote.find(text: "Mini")
+                    XCTAssertThrowsError(try grid.find(button: "Review a change"))
+                }
                 if scene == "waiting" { XCTAssertEqual(shown.rows.map(\.title), ["LOO-1270"]) }
             }
         }

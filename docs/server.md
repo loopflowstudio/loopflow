@@ -625,7 +625,7 @@ required-nullable `HarnessModel` (`HarnessModel | null`):
 `"continues on Codex · gpt-6.2-sol after its turn"`) and is `null` when
 `agent` is `null`. In `harness.catalog`, each discovered `HarnessModelOption`
 carries `id`, `monospace`, and `is_default`, so picker rows display the same
-model ID shown in `agent.label` and accepted by `-a`.
+model ID shown in `agent.label` and used in `-a harness:model`.
 
 `WorkExecution.agent` is required-nullable (`WorkAgent | null`) and reports the
 live agent running the primary Run's current step on that Machine using the

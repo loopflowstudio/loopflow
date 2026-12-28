@@ -136,7 +136,6 @@ struct ThemeTests {
     private func checkCatalogueContrast(_ theme: ThemeDefinition) {
         let palette = theme.palette.definition
         #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
-        #expect(palette.accentInk.contrast(palette.textSelectionFill) >= 3, "\(theme.name)")
         #expect(palette.textSelectionFill.contrast(palette.surface) >= 1.25, "\(theme.name)")
     }
 

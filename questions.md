@@ -47,3 +47,8 @@ Undecided, left open: whether Chat links to compiled HTML should also render
   Only live readers use `MobileLinks.reviewHandler(openPage:)`. The iOS
   navigation delegate uses the page parser's existing nil result for safe
   in-document anchors, including WebKit's encoded separator.
+
+- During sync onto main, kept the CI repair's synchronous routing test and
+  folded same-document anchor coverage into the repository sibling test.
+  The separate iOS anchor scrolling capture stays retired. The synchronous
+  test exercises both the live Review opener and the file fallback.

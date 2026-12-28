@@ -77,23 +77,16 @@ struct MachineConnectionView: View {
         let theme = connection.theme(dark: colorScheme == .dark)
         Group {
             if let feed = connection.feed {
-                MobileDeckView(feed: feed, onForget: {
-                    do { try connection.forget(feed) }
-                    catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
-                }, onChangeAddress: { changingAddress = true },
-                   themeNotice: connection.themeNotice, onShowTheme: { showingTheme = true })
-                .task(id: scenePhase == .active) {
-                    if scenePhase == .active { _ = await connection.refreshTheme() }
-                }
-                .id(ObjectIdentifier(feed))
+                MobileDeckView(feed: feed, machineMenu: machineMenu(for: feed))
+                    .task(id: scenePhase == .active) {
+                        if scenePhase == .active { _ = await connection.refreshTheme() }
+                    }
+                    .id(ObjectIdentifier(feed))
             } else {
                 MachineAddressView(replacing: nil) { connection.connect(RemoteMobileClient(savedMachine: $0)) }
             }
         }
-        .sheet(isPresented: Binding(
-            get: { showingTheme && connection.themeNotice != nil },
-            set: { showingTheme = $0 }
-        )) {
+        .sheet(isPresented: $showingTheme) {
             if let notice = connection.themeNotice {
                 MachineThemeNoticeView(notice: notice, check: connection.refreshTheme)
                     .presentationDetents([.medium, .large])
@@ -124,6 +117,19 @@ struct MachineConnectionView: View {
         .environment(\.palette, theme.palette)
         .environment(\.hardwareKeyboardConnected, keyboard.connected)
         .environment(\.colorScheme, theme.colorScheme)
+    }
+
+    private func machineMenu(for feed: TaskFeed) -> MachineMenu {
+        MachineMenu(
+            themeProblem: connection.themeNotice.map { notice in
+                Notice.Action(notice.title) { showingTheme = connection.themeNotice != nil }
+            },
+            changeAddress: { changingAddress = true },
+            forget: {
+                do { try connection.forget(feed) }
+                catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
+            }
+        )
     }
 }
 

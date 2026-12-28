@@ -24,7 +24,7 @@ final class TaskActionsTests: XCTestCase {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
                                     attended: attended)
         let feed = TaskFeed(client: server.client())
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
@@ -43,7 +43,7 @@ final class TaskActionsTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         let repository = try XCTUnwrap(feed.shown(in: nil).rows.first)
         root.deck.select(MobileTask(repository))
         XCTAssertEqual(root.deck.resting, .companion)

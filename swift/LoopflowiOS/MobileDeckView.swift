@@ -27,10 +27,7 @@ enum MobileCompanion: Hashable {
 struct MobileDeckView: View {
     let feed: TaskFeed
     private var client: RemoteMobileClient { feed.client }
-    let onForget: () -> Void
-    let onChangeAddress: () -> Void
-    let themeNotice: MachineThemeNotice?
-    let onShowTheme: () -> Void
+    let machineMenu: MachineMenu
     private var ready: MobileReadyFeed { feed.ready }
     @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
@@ -218,8 +215,7 @@ struct MobileDeckView: View {
     }
 
     private func workList(_ level: WorkId?) -> some View {
-        TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
-                     themeNotice: themeNotice, onShowTheme: onShowTheme, open: open,
+        TaskListView(feed: feed, machineMenu: machineMenu, open: open,
                      scope: level, active: deck.task?.id,
                      agentsExpanded: Binding(get: { deck.agentsExpanded(at: level) },
                                              set: { deck.setAgentsExpanded($0, at: level) }),

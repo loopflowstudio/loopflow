@@ -266,12 +266,15 @@ extension MobileTaskRow {
     var noticeName: String { shortName ?? identifier ?? title }
 }
 
+struct MachineMenu {
+    let themeProblem: Notice.Action?
+    let changeAddress: () -> Void
+    let forget: () -> Void
+}
+
 struct TaskListView: View {
     let feed: TaskFeed
-    let onForget: () -> Void
-    let onChangeAddress: () -> Void
-    let themeNotice: MachineThemeNotice?
-    let onShowTheme: () -> Void
+    let machineMenu: MachineMenu
     let open: (MobileTask) -> Void
     let scope: WorkId?
     let active: String?
@@ -420,9 +423,9 @@ struct TaskListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Text(feed.client.savedMachine.endpoint.host ?? "Machine")
-                    if let themeNotice {
-                        Button(action: onShowTheme) {
-                            Label(themeNotice.title, systemImage: "exclamationmark.triangle")
+                    if let problem = machineMenu.themeProblem {
+                        Button(action: problem.perform) {
+                            Label(problem.title, systemImage: "exclamationmark.triangle")
                         }
                     }
                     Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
@@ -433,13 +436,14 @@ struct TaskListView: View {
                             } catch { captureError = error.localizedDescription }
                         }
                     }
-                    Button("Change address", action: onChangeAddress)
-                    Button("Forget Machine", role: .destructive, action: onForget)
+                    Button("Change address", action: machineMenu.changeAddress)
+                    Button("Forget Machine", role: .destructive, action: machineMenu.forget)
                 } label: {
-                    Image(systemName: themeNotice == nil ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+                    Image(systemName: machineMenu.themeProblem == nil
+                        ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
                 }
                 .accessibilityLabel("Machine")
-                .accessibilityValue(themeNotice?.title ?? "")
+                .accessibilityValue(machineMenu.themeProblem?.title ?? "")
             }
         }
         .alert("Visual timing unavailable", isPresented: Binding(get: { captureError != nil }, set: { if !$0 { captureError = nil } })) {

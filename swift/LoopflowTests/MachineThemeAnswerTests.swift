@@ -51,8 +51,8 @@ struct MachineThemeAnswerTests {
         #expect(notice.title == "2 theme problems")
         #expect(notice.fix.contains("/fixture/config.yaml"))
         #expect(notice.problems == [
-            .init(sentence: "“Broken” fails readability checks. Using Loopflow’s default.", machine: broken.readabilityErrors),
-            .init(sentence: "No theme named “Onxy”. Using Loopflow’s default.", machine: [])
+            .init(sentence: "“Broken” fails readability checks. Using Loopflow’s default.", machine: broken.readabilityErrors.joined(separator: "\n")),
+            .init(sentence: "No theme named “Onxy”. Using Loopflow’s default.", machine: nil)
         ])
     }
 
@@ -62,11 +62,11 @@ struct MachineThemeAnswerTests {
         let first = try #require(read("Night", [ghostty]).notice)
         #expect(first.title == "Theme problem")
         #expect(first.problems == [
-            .init(sentence: "Couldn’t read Ghostty theme file “Night”.", machine: ["Line 1: expected key = value."])
+            .init(sentence: "Couldn’t read Ghostty theme file “Night”.", machine: "Line 1: expected key = value.")
         ])
         let both = try #require(read("Night", [ghostty, personal]).notice)
         #expect(both.problems == [
-            .init(sentence: "Couldn’t read your theme file “Night”.", machine: ["Line 2: expected key = value."])
+            .init(sentence: "Couldn’t read your theme file “Night”.", machine: "Line 2: expected key = value.")
         ])
     }
 

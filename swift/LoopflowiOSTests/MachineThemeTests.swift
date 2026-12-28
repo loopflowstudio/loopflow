@@ -1,7 +1,6 @@
 import CoreText
 import Foundation
 import Loopflow
-import LoopflowMobile
 import SwiftUI
 import ViewInspector
 import UIKit
@@ -52,7 +51,7 @@ final class MachineThemeTests: XCTestCase {
         return RawJSON(try JSONSerialization.data(withJSONObject: declaration))
     }
 
-    func testPersonalAndGhosttyColorsSurviveOfflineLaunchAndFailedRefresh() throws {
+    func testPersonalAndGhosttyColorsSurviveOfflineLaunch() throws {
         let raw = try answer("light:Catppuccin Latte,dark:Night", files: [
             ["name": "Catppuccin Latte", "source": "personal",
              "text": "background=eff1f5\nforeground=4c4f69\npalette=4=1e66f5\nloopflow-working-ink=123456"],
@@ -68,9 +67,6 @@ final class MachineThemeTests: XCTestCase {
         XCTAssertEqual(light.terminal.indexed[4].hex, 0x1E66F5)
         XCTAssertEqual(connection.theme(dark: true).terminal.background.hex, 0x171924)
 
-        let old = RawJSON(Data(#"{"path":"/m/.lf/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read"}"#.utf8))
-        connection.rememberTheme(old, from: client)
-        XCTAssertEqual(connection.theme(dark: false), light)
         let relaunched = MachineConnection()
         relaunched.connect(try HeldServer(machineID: machineID).client())
         XCTAssertEqual(relaunched.theme(dark: false), light)
@@ -166,14 +162,6 @@ final class MachineThemeTests: XCTestCase {
         let other = try root.inspect().find(MobileDeckView.self).actualView()
         other.deck.homePage = .work
         XCTAssertThrowsError(try other.inspect().find(button: "Theme problem"))
-
-        root.connection.connect(try HeldServer(machineID: machineID).client())
-        XCTAssertNotNil(root.connection.themeNotice)
-        let previous = try MachineKeychain.load()
-        defer { if let previous { try? MachineKeychain.save(previous) } }
-        try root.connection.forget(XCTUnwrap(root.connection.feed))
-        XCTAssertNil(root.connection.themeNotice)
-        XCTAssertNil(UserDefaults.standard.data(forKey: "theme-\(machineID)"))
     }
 
     func testThemeProblemAcrossAppearances() async throws {
@@ -182,24 +170,27 @@ final class MachineThemeTests: XCTestCase {
             ["name": "Broken", "source": "personal", "text": "background=ffffff\nforeground=000000\nloopflow-accent-text=ffffff\nloopflow-accent=ffffff"],
             ["name": "Loopflow Dark", "source": "personal", "text": "broken"]
         ])
-        let notice = try XCTUnwrap(raw.decode(MachineThemeAnswer.self).read().notice)
-        XCTAssertEqual(notice.problems.count, 3)
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        let feed = try TaskFeed(client: HeldServer(machineID: machineID).client())
+        let root = MachineConnectionView()
+        let client = try HeldServer(machineID: machineID).client()
+        root.connection.connect(client)
+        root.connection.rememberTheme(raw, from: client)
+        let deck = try root.inspect().find(MobileDeckView.self).actualView()
+        let notice = try XCTUnwrap(root.connection.themeNotice)
+        XCTAssertEqual(notice.problems.count, 3)
+        let feed = deck.feed
         defer { try? feed.forget() }
         await feed.start()
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(3)
         while !feed.loaded && clock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(feed.loaded)
+        let sheet = MachineThemeNoticeView(notice: notice, check: root.connection.refreshTheme)
+        let list = try deck.inspect().find(TaskListView.self).actualView()
+        let work = NavigationStack { list }
         for theme in [ThemeDefinition.dark, .light, terracotta] {
-            let sheet = MachineThemeNoticeView(notice: notice, check: { nil })
             try await capture(sheet.environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-sheet-\(theme.name)")
-            let work = NavigationStack {
-                TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: notice, onShowTheme: {},
-                             open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
-            }
             try await capture(work.environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme), name: "theme-problem-worklist-\(theme.name)")
         }

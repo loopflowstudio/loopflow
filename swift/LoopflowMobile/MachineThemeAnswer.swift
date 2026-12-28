@@ -24,8 +24,8 @@ public struct MachineThemeAnswer: Decodable, Sendable {
 
     public func read() -> MachineTheme {
         var library = ThemeLibrary()
-        var personal: [(name: String, problem: MachineThemeNotice.Problem)] = []
-        var ghostty: [String: MachineThemeNotice.Problem] = [:]
+        var personalFailures: [(name: String, problem: MachineThemeNotice.Problem)] = []
+        var ghosttyFailures: [String: MachineThemeNotice.Problem] = [:]
         for file in themes {
             do {
                 let theme = try ThemeFile.parse(Data(file.text.utf8), name: file.name).theme
@@ -34,12 +34,12 @@ public struct MachineThemeAnswer: Decodable, Sendable {
                 case .ghostty: library.ghostty[file.name] = theme
                 }
             } catch {
-                let detail = [error.localizedDescription]
+                let detail = error.localizedDescription
                 switch file.source {
                 case .personal:
-                    personal.append((file.name, .init(sentence: "Couldn’t read your theme file “\(file.name)”.", machine: detail)))
+                    personalFailures.append((file.name, .init(sentence: "Couldn’t read your theme file “\(file.name)”.", machine: detail)))
                 case .ghostty:
-                    ghostty[file.name] = .init(sentence: "Couldn’t read Ghostty theme file “\(file.name)”.", machine: detail)
+                    ghosttyFailures[file.name] = .init(sentence: "Couldn’t read Ghostty theme file “\(file.name)”.", machine: detail)
                 }
             }
         }
@@ -49,20 +49,18 @@ public struct MachineThemeAnswer: Decodable, Sendable {
             switch problem {
             case .unknown(let name):
                 // A broken file explains the missing name. Ghostty only wins if nothing else supplies it.
-                if let index = personal.firstIndex(where: { $0.name == name }) {
-                    return personal.remove(at: index).problem
+                if let index = personalFailures.firstIndex(where: { $0.name == name }) {
+                    return personalFailures.remove(at: index).problem
                 }
-                if let failure = ghostty[name] { return failure }
-                return .init(sentence: "No theme named “\(name)”. Using Loopflow’s default.", machine: [])
+                if let failure = ghosttyFailures[name] { return failure }
+                return .init(sentence: "No theme named “\(name)”. Using Loopflow’s default.", machine: nil)
             case .unreadable(let name, let errors):
-                return .init(sentence: "“\(name)” fails readability checks. Using Loopflow’s default.", machine: errors)
+                return .init(sentence: "“\(name)” fails readability checks. Using Loopflow’s default.", machine: errors.joined(separator: "\n"))
             }
         }
         // A personal override should have won even if a lower-priority theme drew successfully.
-        problems.append(contentsOf: personal.map(\.problem))
-        let notice = problems.isEmpty ? nil : MachineThemeNotice(problems: problems, fix:
-            "Themes come from your Machine. Fix theme: in \(file.path), or choose a theme in Loopflow Desktop’s Settings → Appearance.")
-        return MachineTheme(resolved: resolved, notice: notice)
+        problems.append(contentsOf: personalFailures.map(\.problem))
+        return MachineTheme(resolved: resolved, notice: MachineThemeNotice(problems: problems, path: file.path))
     }
 }
 
@@ -76,10 +74,17 @@ public struct MachineTheme: Equatable, Sendable {
 public struct MachineThemeNotice: Equatable, Sendable {
     public struct Problem: Equatable, Sendable {
         public let sentence: String
-        public let machine: [String]
+        public let machine: String?
     }
 
     public let problems: [Problem]
     public let fix: String
+
+    fileprivate init?(problems: [Problem], path: String) {
+        guard !problems.isEmpty else { return nil }
+        self.problems = problems
+        fix = "Themes come from your Machine. Fix theme: in \(path), or choose a theme in Loopflow Desktop’s Settings → Appearance."
+    }
+
     public var title: String { problems.count == 1 ? "Theme problem" : "\(problems.count) theme problems" }
 }

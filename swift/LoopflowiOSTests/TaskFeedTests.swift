@@ -6,6 +6,10 @@ import XCTest
 @testable import LoopflowiOS
 @testable import LoopflowMobile
 
+extension MachineMenu {
+    static var fixture: Self { Self(themeProblem: nil, changeAddress: {}, forget: {}) }
+}
+
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
 /// reports `LOO-1`…`LOO-3` plus `LOO-4` in a set-aside repository, and holds
 /// every write unanswered or refuses it.
@@ -650,7 +654,7 @@ final class TaskFeedTests: XCTestCase {
         let staleMenu = try root.inspect().find(TaskListView.self).actualView()
         root.connection.connect(replacement)
         let reopened = try root.inspect().find(MobileDeckView.self).actualView().feed
-        staleMenu.onForget()
+        try staleMenu.inspect().find(button: "Forget Machine").tap()
         try root.connection.restore()
         XCTAssertTrue(root.connection.feed === reopened)
         XCTAssertTrue(reopened.client === replacement)
@@ -693,9 +697,10 @@ final class TaskFeedTests: XCTestCase {
         let client = server.client()
         let root = MachineConnectionView()
         root.connection.connect(client)
-        let theme = RawJSON(Data(#"{"path":"/config.yaml","key":"theme","value":"Fig","lifecycle":"next_read","themes":[]}"#.utf8))
+        let theme = RawJSON(Data(#"{"path":"/config.yaml","key":"theme","value":"light:Fig,dark:Onxy","lifecycle":"next_read","themes":[]}"#.utf8))
         root.connection.rememberTheme(theme, from: client)
         XCTAssertEqual(root.connection.theme(dark: false).name, "Fig")
+        XCTAssertNotNil(root.connection.themeNotice)
         let deck = try root.inspect().find(MobileDeckView.self).actualView()
         let feed = deck.feed
         let cache = SessionTranscriptCache(machineID: id)
@@ -736,6 +741,7 @@ final class TaskFeedTests: XCTestCase {
         root.connection.rememberTheme(theme, from: client)
         XCTAssertNil(UserDefaults.standard.object(forKey: "theme-\(id)"))
         XCTAssertEqual(root.connection.theme(dark: false).name, "Loopflow Light")
+        XCTAssertNil(root.connection.themeNotice)
         XCTAssertFalse(files.fileExists(atPath: directory.path))
         XCTAssertEqual(other.load(.works), Data("keep".utf8))
 
@@ -830,7 +836,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
         let feed = TaskFeed(client: client)
-        let root = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
+        let root = MobileDeckView(feed: feed, machineMenu: .fixture)
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
         await feed.start()
@@ -914,7 +920,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shown(in: WorkId(HeldServer.repository)).rows.first)
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {},
+        let list = TaskListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
         let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
@@ -932,7 +938,7 @@ final class TaskFeedTests: XCTestCase {
         try await until { feed.loaded }
         let parent = try XCTUnwrap(feed.shown(in: WorkId("project_flow")).rows.first)
         XCTAssertEqual(parent.context, "Waiting for approval.")
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {},
+        let list = TaskListView(feed: feed, machineMenu: .fixture,
                                 open: { _ in }, scope: WorkId("project_flow"), active: nil,
                                 agentsExpanded: .constant(false), stepIn: { _ in })
         XCTAssertEqual(try list.link(parent).inspect().find(text: "Waiting").string(), "Waiting")
@@ -985,7 +991,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(unasked, [], "nothing is written before the answer")
 
         feed.completing = nil
-        let deck = MobileDeckView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {})
+        let deck = MobileDeckView(feed: feed, machineMenu: .fixture)
         deck.deck.select(MobileTask(parent))
         try deck.inspect().find(TaskWorkspaceView.self).find(button: "Complete Work").tap()
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")

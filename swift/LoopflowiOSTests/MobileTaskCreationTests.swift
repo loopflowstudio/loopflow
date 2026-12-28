@@ -305,7 +305,7 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(feed.submissions.note(for: task), client.explanation)
         XCTAssertEqual(feed.submissions.rows.count, 2)
         let send = try feed.submissions.start(client.request("Review the new sidebar"))
-        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, themeNotice: nil, onShowTheme: {}, open: { _ in },
+        let list = TaskListView(feed: feed, machineMenu: .fixture, open: { _ in },
                                 scope: nil, active: nil, agentsExpanded: .constant(false), stepIn: { _ in })
         let row = try XCTUnwrap(feed.row(task))
         XCTAssertEqual(try list.link(row).inspect().find(text: client.explanation).string(), client.explanation)

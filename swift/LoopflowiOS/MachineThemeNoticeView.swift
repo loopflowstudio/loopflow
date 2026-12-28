@@ -15,9 +15,7 @@ struct MachineThemeNoticeView: View {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
                     ForEach(notice.problems.indices, id: \.self) { index in
                         let problem = notice.problems[index]
-                        InlineCallout(problem.sentence,
-                                      machine: problem.machine.isEmpty ? nil : problem.machine.joined(separator: "\n"),
-                                      tone: .warning)
+                        InlineCallout(problem.sentence, machine: problem.machine, tone: .warning)
                     }
                     MetaText(notice.fix).textSelection(.enabled)
                     if let failure { InlineCallout(failure) }

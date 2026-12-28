@@ -666,11 +666,13 @@ final class TaskFeedTests: XCTestCase {
         feed.notices.current?.action?.perform()
         try await until { await server.writes.count == 1 }
         chat.model.draft = "draft"
+        feed.reviewQueues[WorkId(work)].items.append(ReviewComment(pagePath: "study.html", reference: "Check retry"))
         chat.suspend()
         XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
         feed.stop()
         XCTAssertEqual(feed.pendingChanges.changes.count, 2)
         XCTAssertEqual(chat.model.draft, "draft")
+        XCTAssertEqual(feed.reviewQueues[WorkId(work)].queued(onPage: "study.html"), 1)
         replies.edit("next", for: address)
 
         let link = try await client.connection()
@@ -686,6 +688,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
         XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertTrue(feed.reviewQueues[WorkId(work)].items.isEmpty)
         XCTAssertEqual(replies.draft(for: address), "")
         let current = reopened.sessionChats.stream(for: "session", task: work)
         let restored = replacement.terminalReplies(for: work)
@@ -875,13 +878,18 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         feed.pendingChanges.linkReturned()
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
-        try live.tap()
-        await server.showArchive(foundAt: ["/src/copy", "/src/renamed"], source: .peer)
+        let paths = ["/src/copy", "/src/renamed"]
+        let archive = WorkId(HeldServer.archive)
+        await server.showArchive(foundAt: paths, source: .peer)
         await feed.refresh()
-        try await until { feed.checkoutReport("mini")?.stateReach.isLive == true }
+        try await until {
+            guard let report = feed.checkoutReport("mini"), report.stateReach.isLive else { return false }
+            return report.registration(archive)?.foundAt == paths
+        }
+        try live.tap()
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }
-        XCTAssertEqual(choices.count, 2)
-        try XCTUnwrap(choices.last).tap()
+        XCTAssertEqual(choices.count, paths.count)
+        try XCTUnwrap(choices.dropFirst().first).tap()
         try await until { await server.heldWrites.count == 1 }
         try await server.acceptNextWrite()
         try await until { feed.checkoutCallout(for: work) == nil }

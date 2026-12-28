@@ -29,7 +29,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
     }
 
-    case defaultApp(URL)
+    case web(URL)
+    case mail(URL)
     case work(URL)
     case file(File)
     case page(path: String, fragment: String?)
@@ -163,9 +164,9 @@ public enum TerminalHyperlink: Equatable, Sendable {
             guard let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil else {
                 return .refused("Invalid web link.")
             }
-            return .defaultApp(url)
+            return .web(url)
         case "mailto":
-            return parts.host == nil && !parts.path.isEmpty ? .defaultApp(url) : .refused("Invalid mail link.")
+            return parts.host == nil && !parts.path.isEmpty ? .mail(url) : .refused("Invalid mail link.")
         case "file":
             guard target.dropFirst("file:".count).hasPrefix("//"), parts.user == nil,
                   parts.password == nil, parts.port == nil, parts.query == nil,
@@ -180,10 +181,9 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
     }
 
-    /// Only web links have a host among the addresses routed to the default app.
     public var webURL: URL? {
-        guard case .defaultApp(let url) = self, let host = url.host, !host.isEmpty else { return nil }
-        return url
+        if case .web(let url) = self { return url }
+        return nil
     }
 
     public var refusal: String? {

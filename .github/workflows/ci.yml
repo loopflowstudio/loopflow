@@ -135,11 +135,12 @@ jobs:
     outputs:
       archive: ${{ steps.archive.outcome == 'success' }}
     steps:
-      # build.rs orders unmerged migrations after origin/main's; a shallow
-      # clone has no history and orders them by name instead.
+      # build.rs needs origin/main's commit and tree history to order migrations.
+      # Download file contents on demand so old blobs don't delay the build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       - name: Fetch canonical migration history
         run: git fetch --no-tags origin main:refs/remotes/origin/main
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

@@ -108,6 +108,7 @@ public struct LoopflowPalette: Sendable {
     public var hoverFill: Color { selectionFill.opacity(0.5) }
     public var selectionEdge: Color { text }
     public var keyboardFocus: Color { accentInk }
+    public var findMatch: Color { keyboardFocus.opacity(0.45) }
     public var linkInk: Color { definition.linkInk.color }
     public var linkHover: Color { text }
     public var actionInk: Color { textSecondary }

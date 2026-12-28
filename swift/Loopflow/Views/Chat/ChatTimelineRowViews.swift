@@ -425,7 +425,7 @@ struct ChatTimelineRowView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
             }
-            Text(highlighted(body.text, key: key, field: field))
+            payloadText(body.text, key: key, field: field)
                 .font(Typography.mono)
                 .textSelection(.enabled)
                 .padding(Spacing.xs)
@@ -435,13 +435,13 @@ struct ChatTimelineRowView: View {
         }
     }
 
-    private func highlighted(_ text: String, key: ChatItemKey, field: ChatFindState.Field) -> AttributedString {
+    private func payloadText(_ text: String, key: ChatItemKey, field: ChatFindState.Field) -> HighlightedText {
         var result = AttributedString(text)
         if let match = model.find?.current, match.key == key, match.field == field,
            let range = Range(match.range, in: result) {
-            result[range].backgroundColor = palette.keyboardFocus.opacity(0.45)
+            result[range].backgroundColor = palette.findMatch
         }
-        return result
+        return HighlightedText(result)
     }
 
     private func previewFooter(_ body: ChatText, key: ChatItemKey, canLoadMore: Bool = true) -> some View {

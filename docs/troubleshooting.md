@@ -312,9 +312,12 @@ checkout at the saved path. An empty folder or linked worktree counts as
 missing.
 
 - If the error lists matching folders under `repo_root` (default `~/src`),
-  choose **Reconnect** beside the copy to keep in Desktop’s
-  [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
-  [Mobile’s New Work](surfaces.md#loopflow-mobile).
+  choose **Reconnect** beside the copy to keep—either in the inline refusal
+  callout on Desktop or Mobile (after **Run**, **Continue**, **Run again**,
+  **Turn Auto on**, or a checkpoint reply), in Desktop’s
+  [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout), or in
+  [Mobile’s New Work](surfaces.md#loopflow-mobile). Reconnecting does not
+  retry the refused action automatically; trigger it again once reconnected.
 - If the moved folder isn’t listed, choose **Locate…** in Desktop. You can
   also run `lf repo --relocate <repo-id>` from any moved checkout.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`

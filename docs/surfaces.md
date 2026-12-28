@@ -1199,7 +1199,23 @@ failed Run or **Continue** for an interrupted Run.
 #### Fix or remove a missing checkout
 
 Suppose you rename `~/src/payments` to `~/src/payments-api` on this Mac or a
-connected peer. Open **Go → Repositories** and look for the old path.
+connected peer.
+
+If you click **Continue** or **Run again** in **Repositories → Waiting for
+you**, or answer a waiting checkpoint in a Work window or Repositories, the
+refusal stays inline under that control rather than vanishing in a brief
+Notice (for example, **Checkout missing on this Mac** with
+`Checkout missing at ~/src/payments. Found at ~/src/payments-api.`). Choose
+**Reconnect** beside the folder to keep (or **Dismiss**), then click the
+action again—reconnecting clears the callout for every refused Work in that
+repository on that Machine and leaves starting the Run or answering the
+checkpoint to a second click. If the Machine found no match (or the checkout
+was removed), the callout shows the verbatim refusal and, from a Work window,
+**Open Repositories** so you can locate or remove it. While the Machine's
+report is cached or offline, **Reconnect** stays disabled; once a live report
+shows the checkout current, the callout disappears.
+
+You can also fix or remove a missing checkout directly in **Go → Repositories**:
 
 - If the card is visible, open **Setup → Checkouts**. Each Machine that
   reports a checkout has its own row, with this Mac first.
@@ -1226,8 +1242,8 @@ Machine stops reporting it as missing. Files and Work history stay.
 **N set aside** opens **All repositories → All records** with each Machine's
 reason.
 
-If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
-in the error message. Starting a Run never clones a repository.
+Starting a Run never clones a repository. For CLI recovery commands, see
+[Checkout missing or removed](troubleshooting.md#checkout-missing-or-removed).
 
 #### Manage checkouts on this Mac
 
@@ -1470,15 +1486,28 @@ steering and switching Work preserve the terminal grid on your Machine.
   save it as the default for that Machine and start this Work. If saving
   fails, tap again. If no harness is installed or Mobile can’t read the
   list, the sheet shows the Machine’s explanation.
-- **Reconnect a moved checkout.** In **New Work → Repository**, tap
-  **Reconnect** beside the path to keep. The paired Machine updates the
-  saved path and Mobile refreshes the list. If a draft points to the moved
-  checkout or **Create & start** was refused, you can also reconnect in
-  the destination card. Tap **Create & start** when you’re ready to submit.
+- **Reconnect a moved checkout.**
+  - **Existing Tasks:** If **Run**, **Continue**, **Start from…**, or **Turn
+    Auto on** (from `···`) or a checkpoint answer (in **Waiting** or **Chat**)
+    is refused because the checkout is missing, the refusal stays inline below
+    the panel header (or below the checkpoint options in **Waiting**). It names
+    the refusing Machine—paired or peer—and offers **Reconnect** beside each
+    live matching folder under `repo_root`, plus **Dismiss**. Tap **Reconnect**
+    to update that Machine's registration and clear the callout for every
+    refused Work in that repository on that Machine, then tap your original
+    action again (Mobile never retries automatically).
+  - **New Work:** In **New Work → Repository**, tap **Reconnect** beside the
+    path to keep. The paired Machine updates the saved path and Mobile refreshes
+    the list. If a draft points to the moved checkout or **Create & start** was
+    refused, you can also reconnect in the destination card. Tap **Create &
+    start** when you’re ready to submit.
 
-  **Reconnect** requires a live match from the paired Machine. If the
-  checkout was removed or moved outside `repo_root`, use
-  [Desktop](#fix-or-remove-a-missing-checkout) or
+  **Reconnect** requires a live fleet reading from the refusing Machine
+  (or paired Machine in **New Work**); cached reports, including right after
+  launch before a live reading arrives, keep **Reconnect** disabled. If the
+  checkout was removed or moved outside `repo_root`, the callout shows the
+  verbatim refusal so you can fix it in
+  [Desktop](#fix-or-remove-a-missing-checkout) or with
   [`lf repo --relocate`](troubleshooting.md#checkout-missing-or-removed).
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe

@@ -8,6 +8,7 @@ loopflow.studio uses Loopflow Light. Edit other themes in the specs below.
 """
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -259,12 +260,12 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selection = [mix(base, text, opacity) for base in (desk, stage)]
+    selected_rows = [mix(base, text, opacity) for base in (desk, stage)]
     insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
-                         grounds + selection, dark, ratio)
+                         grounds + selected_rows, dark, ratio)
     # Tertiary: as far toward the ground as it can go and still read.
     tertiary = secondary
     for amount in [x / 100 for x in range(45, 4, -1)]:
@@ -287,16 +288,15 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
-    # Make selected text stand out from the surface. Keep the former Work row's
-    # accent contrast target so existing themes retain their fill.
-    selected = None
-    for amount in [x / 100 for x in range(36 if ratio > 5 else 18, 6, -1)]:
-        candidate = ok(L0 + (amount if dark else -amount), max(C0, 0.012) + 0.008, h0)
-        if cr(ink, candidate) >= 3.05 and cr(candidate, ladder[1]) >= 1.25:
-            selected = candidate
+    # Keep the former row's accent contrast target to preserve existing selection colors.
+    for percent in range(36 if ratio > 5 else 18, 6, -1):
+        offset = (percent if dark else -percent) / 100
+        text_selection_fill = ok(L0 + offset, max(C0, 0.012) + 0.008, h0)
+        if cr(ink, text_selection_fill) >= 3.05 and cr(text_selection_fill, ladder[1]) >= 1.25:
             break
-    selected = selected or ok(L0 + (0.12 if dark else -0.08), C0, h0)
-    sel_text = readable(text, [selected], prefers_light_text(selected), ratio)
+    else:
+        text_selection_fill = ok(L0 + (0.12 if dark else -0.08), C0, h0)
+    text_selection_ink = readable(text, [text_selection_fill], prefers_light_text(text_selection_fill), ratio)
 
     hues = dict(HUES, **spec["hues"])
     roles = {
@@ -307,7 +307,7 @@ def generate(spec, dark):
         "text": text, "text-secondary": secondary, "text-tertiary": tertiary,
         "link-ink": link, "emphasis-ink": emphasis,
         "accent": fill, "accent-hover": hover, "accent-pressed": pressed, "accent-text": on, "accent-ink": ink,
-        "text-selection-fill": selected, "text-selection-ink": sel_text,
+        "text-selection-fill": text_selection_fill, "text-selection-ink": text_selection_ink,
         "selection-fill": text,
     }
 
@@ -411,17 +411,18 @@ def read_theme(path):
 
 def prototype(themes: list[dict]) -> str:
     """`desktop-themes.js`: the roles the prototypes paint, in the app's order: Loopflow, then by name."""
-    blocks = []
+    tokens = {}
     for t in themes:
-        rows = [f'"_mode": "{"dark" if t["dark"] else "light"}"']
-        rows += [f'"{key}": "{t["roles"][role]}"' for key, role in PROTOTYPE_ROLES.items()]
-        rows.append(f'"selection-opacity": "{t["selection-opacity"]:g}"')
-        blocks.append(f'"{t["name"]}": {{\n' + ",\n".join(rows) + "\n}")
+        tokens[t["name"]] = {
+            "_mode": "dark" if t["dark"] else "light",
+            **{key: t["roles"][role] for key, role in PROTOTYPE_ROLES.items()},
+            "selection-opacity": f'{t["selection-opacity"]:g}',
+        }
     header = (
         "// Written by scripts/theme_catalogue.py from "
         "swift/LoopflowDesign/Themes/Catalogue; do not edit.\n"
     )
-    return header + "var THEMES = {\n" + ",\n".join(blocks) + "\n};\n"
+    return header + "var THEMES = " + json.dumps(tokens, indent=0) + ";\n"
 
 
 def website(light: dict) -> str:

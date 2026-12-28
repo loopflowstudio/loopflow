@@ -468,62 +468,53 @@ struct ThemeTests {
         }
     }
 
-    /// `waiting` once served warnings and availability alike. Your files keep
-    /// those colors as the warning role; availability is never reinterpreted.
-    @Test func yourRetiredWaitingRoleMigratesToWarning() throws {
-        let paths = ThemePaths.temporary()
-        try paths.write("background=FFF4DF\nforeground=34291F\nloopflow-waiting-ink = #7A4A00\nloopflow-waiting-fill=#FFF0D0",
-                        theme: "Paper")
-        try paths.write("background=101010\nforeground=EEEEEE\nloopflow-waiting-ink = #E0B050", theme: "Midnight", ghostty: true)
-        let library = AppearanceStore(paths: paths, systemDark: false).library
-        let paper = try #require(library["Paper", from: .personal]).palette.definition
-        #expect(paper.warningTone.inkRGB == ThemeRGB(0x7A4A00))
-        #expect(paper.warningTone.fillRGB == ThemeRGB(0xFFF0D0))
-        #expect(paper.availableTone.inkRGB != ThemeRGB(0x7A4A00))
-        let migrated = try String(contentsOf: paths.themes.appendingPathComponent("Paper"), encoding: .utf8)
-        #expect(migrated.contains("loopflow-warning-ink = #7A4A00\nloopflow-warning-fill=#FFF0D0"))
-        #expect(!migrated.contains("waiting"))
-        // Ghostty's folder is not Loopflow's to rewrite; its retired key is reported, not applied.
-        let ghostty = paths.ghostty!.appendingPathComponent("Midnight")
-        #expect(try String(contentsOf: ghostty, encoding: .utf8).contains("loopflow-waiting-ink"))
-        #expect(try ThemeFile.read(ghostty).diagnostics.contains("Line 3: loopflow-waiting-ink is now loopflow-warning-ink; not applied."))
-    }
-
-    @Test func onlyPersonalThemesMigrateTextSelectionColors() throws {
+    @Test func onlyPersonalThemesMigrateRenamedRoles() throws {
         let paths = ThemePaths.temporary()
         defer { try? FileManager.default.removeItem(at: paths.themes.deletingLastPathComponent()) }
+        let terminal = "background=FFFFFF\nforeground=171615"
         let source = """
-        background=FFFFFF
-        foreground=171615
+        \(terminal)
         loopflow-work-selected-fill = #123456
         loopflow-work-selected-text=#FFF0D0
         loopflow-work-selected-secondary-text = #EEEEEE
+        loopflow-waiting-ink = #7A4A00
+        loopflow-waiting-fill=#FFEABB
         """
         try paths.write(source, theme: "Paper")
         try paths.write(source, theme: "Paper", ghostty: true)
 
         let library = AppearanceStore(paths: paths, systemDark: false).library
         let paper = try #require(library["Paper", from: .personal])
-        #expect(paper.palette.definition.textSelectionFill == ThemeRGB(0x123456))
-        #expect(paper.palette.definition.textSelectionInk == ThemeRGB(0xFFF0D0))
+        let palette = paper.palette.definition
+        #expect(palette.textSelectionFill == ThemeRGB(0x123456))
+        #expect(palette.textSelectionInk == ThemeRGB(0xFFF0D0))
+        #expect(palette.warningTone.inkRGB == ThemeRGB(0x7A4A00))
+        #expect(palette.warningTone.fillRGB == ThemeRGB(0xFFEABB))
+        #expect(palette.availableTone.inkRGB != ThemeRGB(0x7A4A00))
+
         let personal = paths.themes.appendingPathComponent("Paper")
-        let migrated = try String(contentsOf: personal, encoding: .utf8)
-        #expect(migrated.contains("loopflow-text-selection-fill = #123456\nloopflow-text-selection-ink=#FFF0D0"))
         let retired = "Line 5: loopflow-work-selected-secondary-text was retired; not applied."
+        #expect(try String(contentsOf: personal, encoding: .utf8) == """
+        \(terminal)
+        loopflow-text-selection-fill = #123456
+        loopflow-text-selection-ink=#FFF0D0
+        loopflow-work-selected-secondary-text = #EEEEEE
+        loopflow-warning-ink = #7A4A00
+        loopflow-warning-fill=#FFEABB
+        """)
         #expect(try ThemeFile.read(personal).diagnostics.contains(retired))
         let exported = ThemeFile.text(paper)
         #expect(!exported.contains("work-selected"))
-        #expect(exported.contains("loopflow-text-selection-fill = #123456"))
-        #expect(exported.contains("loopflow-text-selection-ink = #FFF0D0"))
+        #expect(try imported(exported).theme.palette.definition == palette)
 
         let ghostty = paths.ghostty!.appendingPathComponent("Paper")
         #expect(try String(contentsOf: ghostty, encoding: .utf8) == source)
-        let imported = try ThemeFile.read(ghostty)
-        #expect(imported.theme.palette.definition.textSelectionFill != ThemeRGB(0x123456))
-        #expect(imported.theme.palette.definition.textSelectionInk != ThemeRGB(0xFFF0D0))
-        #expect(imported.diagnostics.contains("Line 3: loopflow-work-selected-fill is now loopflow-text-selection-fill; not applied."))
-        #expect(imported.diagnostics.contains("Line 4: loopflow-work-selected-text is now loopflow-text-selection-ink; not applied."))
-        #expect(imported.diagnostics.contains(retired))
+        let file = try ThemeFile.read(ghostty)
+        #expect(try file.theme.palette.definition == imported(terminal).theme.palette.definition)
+        #expect(file.diagnostics.contains("Line 3: loopflow-work-selected-fill is now loopflow-text-selection-fill; not applied."))
+        #expect(file.diagnostics.contains("Line 4: loopflow-work-selected-text is now loopflow-text-selection-ink; not applied."))
+        #expect(file.diagnostics.contains(retired))
+        #expect(file.diagnostics.contains("Line 6: loopflow-waiting-ink is now loopflow-warning-ink; not applied."))
     }
 
     @Test func migrationFailureSurvivesPublishingAValidTheme() throws {

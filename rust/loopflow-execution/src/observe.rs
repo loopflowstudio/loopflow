@@ -1191,11 +1191,7 @@ fn trim_idle_checkouts(entries: &mut HashMap<Fact, SharedSlot>) {
             let Some(Answer::CheckoutFiles(Ok(files))) = &entry.answer else {
                 return None;
             };
-            Some((
-                entry.used,
-                files.paths.len() + files.scratch.len(),
-                fact.clone(),
-            ))
+            Some((entry.used, files.paths.len(), fact.clone()))
         })
         .collect();
     idle.sort_unstable_by_key(|(used, _, _)| std::cmp::Reverse(*used));
@@ -1765,23 +1761,21 @@ mod tests {
         let cache = Arc::new(Cache::default());
         let inventory = || super::checkout_files(repo.path()).unwrap();
         let (first, dependencies) = cache.capture(inventory);
-        assert!(first.latest_scratch_page.is_none());
+        let note = ".lf/scratch/live.md".to_owned();
+        assert!(!first.paths.contains(&note));
         repo.create_file(".gitignore", ".lf/scratch/\nwork/\n");
         repo.create_file("work/ignored", "");
-        repo.create_file(".lf/scratch/live.md", "");
+        repo.create_file(&note, "");
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
         assert!(dependencies.changed());
-        assert_eq!(
-            updated.latest_scratch_page.as_deref(),
-            Some(".lf/scratch/live.md")
-        );
+        assert!(updated.paths.contains(&note));
         assert!(!updated.paths.iter().any(|path| path == "work/ignored"));
         repo.create_file(".gitignore", ".lf/scratch/\n");
-        std::fs::remove_file(repo.path().join(".lf/scratch/live.md")).unwrap();
+        std::fs::remove_file(repo.path().join(&note)).unwrap();
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
-        assert!(updated.latest_scratch_page.is_none());
+        assert!(!updated.paths.contains(&note));
         assert!(updated.paths.iter().any(|path| path == "work/ignored"));
     }
 

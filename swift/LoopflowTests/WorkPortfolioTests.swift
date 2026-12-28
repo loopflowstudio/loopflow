@@ -127,7 +127,7 @@ struct WorkPortfolioTests {
             #expect(palette.rows == [.init("30 matches in set-aside records", symbol: "list.bullet", detail: "All records")])
             #expect(palette.highlighted == nil)
             await palette.findFiles(using: RegistryQuery(serve: { _ in
-                ReadOutput(#"{"paths":["Orphan plan.md"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#)
+                ReadOutput(#"{"paths":["Orphan plan.md"],"truncated":false}"#)
             }))
             #expect(palette.rows.map(\.title) == ["30 matches in set-aside records", "Orphan plan.md"])
             #expect(palette.message == nil)

@@ -1,0 +1,15 @@
+at: b20e70e99687caae89ab84fcd8a2ff935ac736aa
+first:
+  - path: release/unreleased/claimed-draft-id.md
+    why: upgrade note and outcome
+  - path: rust/loopflow-server-contract/src/contract/session_continuity.rs
+    why: wire field rename
+  - path: rust/loopflow/src/server/continuity.rs
+    why: claim and clear-on-send logic
+  - path: swift/Loopflow/Views/Chat/SessionContinuityController.swift
+    why: seat-side sent-draft notice
+hide:
+  - path: tests/fixtures/dto/
+    why: regenerated wire fixtures
+  - path: rust/loopflow-execution/tests/fixtures/dto/
+    why: regenerated wire fixtures

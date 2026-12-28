@@ -10,12 +10,8 @@ public final class ReviewPageBridge {
     private let comments: ReviewComments
     private let path: String
 
-    // A loading document gets its state through ready. A ready document can hold an empty draft.
-    private enum Held {
-        case loading
-        case state(JSONValue?)
-    }
-    private var held = Held.loading
+    // nil until ready, then .null for an empty draft.
+    private var documentState: JSONValue?
 
     public typealias ReadImage = @MainActor (String) async throws -> TaskFileSnapshot
     private let images: [String: ReviewPage.StampedImage]
@@ -30,10 +26,10 @@ public final class ReviewPageBridge {
 
     /// Take the arguments for one external change, skipping edits this document sent itself.
     public func takePendingState() -> [String: Any]? {
-        guard case .state(let current) = held else { return nil }
-        let saved = comments.savedPageState(path: path)
-        guard saved != current else { return nil }
-        held = .state(saved)
+        guard let documentState else { return nil }
+        let saved = comments.savedPageState(path: path) ?? .null
+        guard saved != documentState else { return nil }
+        self.documentState = saved
         return ["state": Self.foundationState(saved)]
     }
 
@@ -53,8 +49,8 @@ public final class ReviewPageBridge {
         guard let buildID = payload["build_id"] as? String else { return NSNull() }
         switch payload["type"] as? String {
         case "ready":
-            let restored = comments.pageReady(path: path, buildID: buildID)
-            held = .state(restored)
+            let restored = comments.pageReady(path: path, buildID: buildID) ?? .null
+            documentState = restored
             return Self.foundationState(restored)
         case "sync":
             if let raw = payload["state"], JSONSerialization.isValidJSONObject(raw),
@@ -70,7 +66,7 @@ public final class ReviewPageBridge {
                     composites = decoded
                 }
                 comments.syncPage(path: path, buildID: buildID, state: state, items: references, composites: composites)
-                held = .state(state)
+                documentState = state
             }
             return NSNull()
         default:
@@ -107,8 +103,8 @@ public final class ReviewPageBridge {
         return digest == image.sha256 ? data.base64EncodedString() : nil
     }
 
-    private static func foundationState(_ state: JSONValue?) -> Any {
-        guard let state, let data = try? JSONEncoder().encode(state) else { return NSNull() }
+    private static func foundationState(_ state: JSONValue) -> Any {
+        guard state != .null, let data = try? JSONEncoder().encode(state) else { return NSNull() }
         return (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) ?? NSNull()
     }
 }

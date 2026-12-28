@@ -430,6 +430,11 @@ struct WorkReviewTests {
               {"src":"x.png","path":".lf/scratch/x.png","sha256":"\(reviewPNG.digest)","mime":"image/png"}
             ]}</script>
             <script>\(runtime)</script>
+            <script>
+            window.applies = 0;
+            const apply = window.__lfDesktopApplyState;
+            window.__lfDesktopApplyState = state => { window.applies++; apply(state); };
+            </script>
             """
         try await withFixture { first, _ in
             let second = first.store.window(for: WorkWindowID())
@@ -470,15 +475,9 @@ struct WorkReviewTests {
             try await eventually("mark in the second window", timeout: .seconds(5)) {
                 try await b.evaluateJavaScript("document.querySelector('.lf-mark-number')?.textContent") as? String == "1"
             }
+            #expect(try await a.evaluateJavaScript("window.applies") as? Int == 0)
+            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 1)
             let composite = try #require(comments.composites.first)
-            for web in [a, b] {
-                _ = try await web.evaluateJavaScript("""
-                    window.applies = 0;
-                    const apply = window.__lfDesktopApplyState;
-                    window.__lfDesktopApplyState = state => { window.applies++; apply(state); };
-                    void 0;
-                    """)
-            }
             _ = try await b.evaluateJavaScript("""
                 const input = document.querySelector('[data-question] textarea');
                 input.value = 'Check retry';
@@ -489,7 +488,7 @@ struct WorkReviewTests {
                 try await a.evaluateJavaScript(answer) as? String == "Check retry"
             }
             #expect(try await a.evaluateJavaScript("window.applies") as? Int == 1)
-            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 0)
+            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 1)
             #expect(comments.composites.map(\.data) == [composite.data])
             comments.insert(route: .terminal) { $0.contains("#1") && $0.contains("Check retry") }
             #expect(comments.items.isEmpty && comments.composites.isEmpty)
@@ -497,9 +496,8 @@ struct WorkReviewTests {
                 try await eventually("cleared page", timeout: .seconds(5)) {
                     try await web.evaluateJavaScript("!document.querySelector('.lf-mark') && !\(answer)") as? Bool == true
                 }
+                #expect(try await web.evaluateJavaScript("window.applies") as? Int == 2)
             }
-            #expect(try await a.evaluateJavaScript("window.applies") as? Int == 2)
-            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 1)
         }
     }
 

@@ -25,11 +25,16 @@ final class TaskFeed {
     let ready: MobileReadyFeed
     private var readingLink: Int?
 
-    func checkoutReport(_ machine: String) -> MachineReport? {
-        guard let report = tree?.machines[machine] else { return nil }
+    /// A reconnect alone doesn't refresh the fleet. Wait for a reading on this link.
+    var machines: [String: MachineReport] {
+        guard let reports = tree?.machines else { return [:] }
         guard !failed, pendingChanges.link == .connected,
-              readingLink == pendingChanges.linkGeneration else { return report.cached }
-        return report
+              readingLink == pendingChanges.linkGeneration else { return reports.mapValues(\.cached) }
+        return reports
+    }
+
+    var liveMachines: Set<String> {
+        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
     }
 
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in

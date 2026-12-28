@@ -137,12 +137,11 @@ struct MobileWorkTreeTests {
                                setAside: try #require(sample.setAside))
         let restored = MobileWorkTree(works: [], fleet: fleet, restored: true)
         #expect(restored.machineLabels == ["away": "Away"])
-        #expect(restored.liveMachines.isEmpty)
         #expect(restored.machines["away"]?.stateReach == .cached(at: state.observedAt))
         #expect(restored.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
 
         let live = MobileWorkTree(works: [], fleet: fleet)
-        #expect(live.liveMachines == ["away"])
+        #expect(live.machines["away"]?.stateReach == .live)
         #expect(live.machines["away"]?.registration(repository)?.foundAt == ["/work/moved"])
     }
 

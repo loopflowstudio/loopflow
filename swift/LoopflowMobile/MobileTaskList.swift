@@ -151,9 +151,6 @@ public struct MobileWorkTree: Equatable, Sendable {
     public let repositories: [WorkId]
     public let machines: [String: MachineReport]
     public var machineLabels: [String: String] { machines.mapValues(\.label) }
-    public var liveMachines: Set<String> {
-        Set(machines.compactMap { $0.value.stateReach.isLive ? $0.key : nil })
-    }
     private let summary: WorkScopes.Summary<WorkExecution>
 
     init(works: [Work], fleet: FleetState, restored: Bool = false) {

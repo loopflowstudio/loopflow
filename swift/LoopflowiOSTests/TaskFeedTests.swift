@@ -275,8 +275,10 @@ actor HeldServer: ServerCarrier {
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
+        let unavailable = kind == "machines.state" && archiveSource == .unavailable
         deliver(["type": "reading", "id": id, "resume": "fixture",
-                 "frame": ["answers": answers ?? NSNull(), "unavailable": NSNull(), "body": listBody(kind),
+                 "frame": ["answers": answers ?? NSNull(), "unavailable": unavailable ? "Fleet unavailable" : NSNull() as Any,
+                           "body": unavailable ? NSNull() : listBody(kind),
                            "read_at": ["planning": 4]] as [String: Any]])
     }
 
@@ -858,6 +860,32 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
+    func testFailedFleetReadingKeepsReportsCachedUntilTheMachineIsLive() async throws {
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        let machine = feed.client.machineID
+        await feed.start()
+        try await until { feed.liveMachines == [machine] }
+        let report = try XCTUnwrap(feed.machines[machine])
+
+        await server.showArchive(foundAt: [], source: .unavailable)
+        await feed.refresh()
+        try await until { feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines[machine], report.cached)
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .cached)
+        await feed.refresh()
+        try await until { !feed.failed }
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines[machine]?.registration(WorkId(HeldServer.archive))?.foundAt, ["/src/moved"])
+
+        await server.showArchive(foundAt: ["/src/moved"], source: .live)
+        await feed.refresh()
+        try await until { feed.liveMachines == [machine] }
+    }
+
     func testInlineReconnectWaitsForFreshTasksAndPinsTheRefusingPeer() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
         await server.showArchive(foundAt: ["/src/moved"], source: .peer)
@@ -874,17 +902,21 @@ final class TaskFeedTests: XCTestCase {
         func callout() throws -> MissingCheckoutCallout { try XCTUnwrap(feed.checkoutCallout(for: work)) }
         let live = try callout().inspect().find(button: "Reconnect")
         XCTAssertFalse(live.isDisabled())
+        let peer = try XCTUnwrap(feed.machines["mini"])
+        XCTAssertEqual(feed.liveMachines, ["mini"])
         feed.pendingChanges.linkLost()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         feed.pendingChanges.linkReturned()
+        XCTAssertTrue(feed.liveMachines.isEmpty)
+        XCTAssertEqual(feed.machines["mini"], peer.cached)
         XCTAssertTrue(try callout().inspect().find(button: "Reconnect").isDisabled())
         let paths = ["/src/copy", "/src/renamed"]
         let archive = WorkId(HeldServer.archive)
         await server.showArchive(foundAt: paths, source: .peer)
         await feed.refresh()
         try await until {
-            guard let report = feed.checkoutReport("mini"), report.stateReach.isLive else { return false }
-            return report.registration(archive)?.foundAt == paths
+            feed.liveMachines == ["mini"] && feed.machines["mini"]?.registration(archive)?.foundAt == paths
         }
         try live.tap()
         let choices = try callout().inspect().findAll(ViewType.Button.self) { try $0.labelView().text().string() == "Reconnect" }

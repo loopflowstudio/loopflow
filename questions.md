@@ -44,3 +44,9 @@ Implementation choices:
   fixture transport so that both Review and page reads experience the outage.
 - Use only the three relevant SessionChatTests selectors on the disposable
   Simulator. Reuse its window for both screenshots to preserve reader state.
+
+Compression kept the page-scoped SwiftUI state. The offline message in the
+guide applies to unlisted destinations because listed?.work still resolves
+from the last page list. The sequence test's final transition also covers an
+offline lookup with no held owner. The hosted test checks a fresh lookup
+while another reader holds that same page.

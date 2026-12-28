@@ -60,7 +60,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | How the page opens | How to reply |
 |---|---|---|
 | Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
-| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Your next **Chat** message includes answers, notes and marked screenshots. In Desktop **TUI**, click **Insert** to paste them into the prompt. |
+| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Your next **Chat** or Desktop **Steer** message includes answers and notes; in Desktop **TUI**, click **Insert** to paste them into the prompt. **Chat** and **Insert** also save marked screenshots. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
@@ -98,9 +98,11 @@ On the page:
   ```
 
   Desktop and Mobile show pending PNGs above the Chat composer. Delete the
-  last mark on a screenshot to remove its chip. **Send** and Desktop’s
-  **Insert** save images in the Session checkout. If saving fails, your
-  draft, notes and marks stay intact.
+  last mark on a screenshot to remove its chip. **Send** in **Chat** and
+  Desktop’s **Insert** save images in the Session checkout; Desktop’s **Steer**
+  field has no single checkout and refuses a queue containing marked
+  screenshots (`Marked images need a Session checkout.`). On any refusal or
+  save failure, your draft, notes and marks stay intact.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
@@ -133,8 +135,8 @@ On the page:
   queue only on success (even when a headless Graph worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
   Desktop hides the browser dock. The Work’s queue survives switching
-  **Companion** modes and clears on **Send** or **Insert**. HTML diffs in
-  **Changes** stay read-only.
+  **Companion** modes and clears on **Send** in **Chat**, **Steer**, or
+  **Insert** in **TUI**. HTML diffs in **Changes** stay read-only.
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
@@ -527,12 +529,14 @@ workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, write a note, and choose **Pin note**.
-    Draft and pinned notes tint matching lines in Changes and Chat. **Insert**
-    in **TUI** clears the pinned tint as soon as the terminal accepts the
-    paste. When the Machine saves a **Chat** message from any open Session
-    of this Work, Changes keeps the sent tint. The note text and time stay
-    in Chat. Failed or unconfirmed messages leave no tint. **Dismiss** on the
-    receipt or relaunching Desktop clears the sent tint.
+    Draft and pinned notes tint matching lines in Changes and Chat. When the
+    Machine saves a **Chat** or **Steer** message for this Work, or when
+    **Insert** in **TUI** pastes the queue into a terminal, Changes keeps the
+    sent tint in that window and every **Chat** of this Work in the window
+    shows the note with **Sent HH:MM** (confirmed message) or
+    **Inserted HH:MM** (terminal paste). Failed or unconfirmed messages leave
+    no tint. **Dismiss** on the Chat receipt, **Take it back** on a Steer, or
+    relaunching Desktop clears the sent tint.
 
     After **Refresh changes**, pinned and sent tints follow lines that moved
     and clear if the lines were rewritten or their new location is ambiguous.
@@ -560,10 +564,10 @@ workflow alongside it.
       Pages open offline. Comments, choices and confirmed actions go to the
       page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
       On a descendant page, click **Open** in the footer to switch to the
-      owning Work in the same window. **Send** in **Chat** or **Insert** in
-      **TUI** clears the count and footer. Once a landed Task’s checkout is
-      pruned, its retained pages move to its entry under **Open merged** or
-      **Landed**.
+      owning Work in the same window. **Send** in **Chat**, **Steer**, or
+      **Insert** in **TUI** clears the count and footer. Once a landed Task’s
+      checkout is pruned, its retained pages move to its entry under **Open
+      merged** or **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
       first. The section disappears when empty. Click the **Complete**
       checkmark to move a row into **Landed** in all Desktop windows.
@@ -636,6 +640,20 @@ workflow alongside it.
   Check the Task or Session before sending a new steer. If another reply
   settles the checkpoint first, the card shows the winning receipt and keeps
   your composer draft intact.
+
+  When a Work has queued Review or Changes notes, its Steer field shows one
+  quiet count line above the input—for example,
+  `1 note goes with your next message`—and enables **Steer** / **Queue** with
+  an empty input whenever a live Session is reachable (with no reachable
+  Session, the count stays visible while send stays disabled). Sending drains
+  the queue into the Steer body in the same format **Chat** uses, refusing
+  before drain if the combined text exceeds 32 KiB or if the queue contains
+  marked screenshots (`Marked images need a Session checkout.`). Once the
+  Machine saves the steer, the queue clears, pinned lines stay tinted in
+  **Changes**, and **Chat** cards in that window show **Sent HH:MM**. A
+  definite refusal restores the drained notes into the draft; an unconfirmed
+  send leaves no tint; **Take it back** (before a Session claims the steer)
+  clears the sent tint without returning the notes to the queue.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
@@ -823,8 +841,11 @@ Checkpoint · ship-review                         Steer instead
   Select a line, then Shift-click a second line on Mac or touch and hold
   it on iPhone and choose **Extend range**.
   Write a note and choose **Pin note**. It joins the pending notes from
-  **Diff** and review pages. After the Machine saves the message, the note
-  shows **Sent HH:MM**. If a snapshot was skipped (non-Git directory, missing checkout,
+  **Diff** and review pages. After the Machine saves a **Chat** or **Steer**
+  message for this Work, every **Chat** of this Work in that window shows
+  **Sent HH:MM** under the anchored lines; after **Insert** in **TUI**, it
+  shows **Inserted HH:MM** (the terminal accepted the paste, not that the
+  agent received it). If a snapshot was skipped (non-Git directory, missing checkout,
   or untracked budget exceeded), the card reads **Snapshot skipped: \<reason\>**.
   Sessions without a Task checkout show the summary header only. In the
   primary Desktop window, this also applies to companion Sessions on a
@@ -844,7 +865,9 @@ Checkpoint · ship-review                         Steer instead
   Run checkpoint in **Chat**, click its question below the notes.
 
   Once the terminal accepts the paste, the queue clears in every pane of
-  this Work in the window. The footer disappears when empty. If saving or
+  this Work in the window and the footer disappears. Pinned lines stay tinted
+  in **Changes**, and **Chat** diff cards in that window show **Inserted HH:MM**
+  under them until relaunch or until the lines are rewritten. If saving or
   pasting fails, the pane shows the reason and keeps the notes and marks.
   Switching to **Chat** or leaving the pane during a save cancels insertion.
   If the terminal asks a question, answer it to enable **Insert**.

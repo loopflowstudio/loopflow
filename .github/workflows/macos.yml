@@ -72,7 +72,10 @@ jobs:
           swift --version
           swift build -c release --package-path swift --scratch-path "$RUNNER_TEMP/swift-release"
       - name: Build CLI for Swift transport tests
-        run: /usr/bin/time -l cargo build -p loopflow --bin lf
+        env:
+          # An exact cache hit includes the locked CLI dependencies.
+          CARGO_NET_OFFLINE: ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: /usr/bin/time -l cargo build --locked -p loopflow --bin lf
       - name: Build Desktop and its tests
         # Failure locations come from #file/#line, so debug info is unnecessary.
         run: /usr/bin/time -l swift build --build-tests --package-path swift -Xswiftc -gnone

@@ -229,12 +229,17 @@ struct WorkReviewTests {
                                          app: nil, title: nil, msg: "Continue?")), incarnation: status.incarnation)
             try await eventually("Insert disabled for a question") {
                 window.layoutIfNeeded()
-                return host.axElement("Insert")?.value(forKey: "accessibilityEnabled") as? Bool == false
+                let insert = host.axElement("Insert")
+                return insert?.value(forKey: "accessibilityEnabled") as? Bool == false
+                    && insert?.value(forKey: "accessibilityHelp") as? String == "Answer the terminal prompt first"
             }
             status.receive(.reset, incarnation: status.incarnation)
             try await eventually("Insert enabled after answering") {
                 window.layoutIfNeeded()
-                return host.axElement("Insert")?.value(forKey: "accessibilityEnabled") as? Bool == true
+                let insert = host.axElement("Insert")
+                let help = insert?.value(forKey: "accessibilityHelp") as? String
+                return insert?.value(forKey: "accessibilityEnabled") as? Bool == true
+                    && (help == nil || help == "")
             }
             let pool = deck.surfaces
             let incarnation = try #require(pool.surfaceIncarnation(for: terminal))

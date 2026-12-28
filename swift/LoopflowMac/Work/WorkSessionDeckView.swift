@@ -487,7 +487,7 @@ private struct WorkSessionPane: View {
                         let blocked = deck.waitingInTerminal(for: address) != nil
                         QueuedNotesLine.terminal(comments) { insertNotes(comments) }
                             .disabled(blocked || insertion != nil)
-                            .help(blocked ? "Answer the terminal prompt first" : "Insert")
+                            .help(blocked ? "Answer the terminal prompt first" : "")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Spacing.paneInset)
                             .padding(.bottom, Spacing.xs)

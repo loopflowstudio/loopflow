@@ -312,16 +312,13 @@ final class SessionChatTests: XCTestCase {
 
     func testReviewPageForgetsAnOwnerConfirmedGone() {
         let work = WorkId("study")
-        var held: WorkId?
-        func read(_ resolved: WorkId?, confirmed: Bool) -> WorkId? {
-            held = ReviewPageOwner<EmptyView>.owner(resolved: resolved, held: held, confirmed: confirmed)
-            return held
-        }
-        XCTAssertNil(read(nil, confirmed: false))
-        XCTAssertEqual(read(work, confirmed: true), work)
-        XCTAssertEqual(read(nil, confirmed: false), work)
-        XCTAssertNil(read(nil, confirmed: true))
-        XCTAssertNil(read(nil, confirmed: false))
+        let live = reviewPageOwner(resolved: work, held: nil, machineIsLive: true)
+        XCTAssertEqual(live, work)
+        let offline = reviewPageOwner(resolved: nil, held: live, machineIsLive: false)
+        XCTAssertEqual(offline, work)
+        let gone = reviewPageOwner(resolved: nil, held: offline, machineIsLive: true)
+        XCTAssertNil(gone)
+        XCTAssertNil(reviewPageOwner(resolved: nil, held: gone, machineIsLive: false))
     }
 
     @Observable fileprivate final class ReviewSelection {

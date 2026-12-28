@@ -121,28 +121,28 @@ struct MobileReviewView: View {
             }
             .id(selected)
         } else if case .page(let machine, let workspace, let path, let fragment) = selected {
-            let current = feed.row(work)?.workspace
-            let ownPage = current?.machine == machine && current?.workspace.id == workspace
-            let pageID = selected.withoutFragment
-            let listed = review.pages.first { $0.id == pageID }
-            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
-            if let address, ReviewPageItem.isCompiledPath(path) {
-                let fileLinks = ownPage ? links
-                    : links.withFiles(.unavailable("Open this page’s Work to view files."))
-                let openLink = fileLinks.reviewHandler {
-                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
-                }
+            if let workspace, ReviewPageItem.isCompiledPath(path) {
+                let pageID = selected.withoutFragment
+                let address = WorkspaceAddress(workspace: workspace, machine: machine)
+                let listed = review.pages.first { $0.id == pageID }
                 let resolved = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work)
-                ReviewPageOwner(resolved: resolved, confirmed: feed.liveMachines.contains(machine)) { owner in
+                ReviewPageOwner(resolved: resolved, machineIsLive: feed.liveMachines.contains(machine)) { owner in
+                    let current = feed.row(work)?.workspace
+                    let ownPage = current?.machine == machine && current?.workspace.id == workspace
+                    let fileLinks = ownPage ? links
+                        : links.withFiles(.unavailable("Open this page’s Work to view files."))
+                    let selectPage: (String, String?) -> Void = { path, fragment in
+                        target = .page(machineId: machine, workspace: workspace, path: path, fragment: fragment)
+                    }
                     let comments = feed.reviewQueues[owner]
                     PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
                                message: machineConnectionMessage) { path, html in
                         MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                          interaction: (comments, {
-                            try await query.workspaceFile(address.workspace, machine: machine, path: $0)
-                        }), openLink: openLink, fragmentChanged: { live in
+                            try await query.workspaceFile(workspace, machine: machine, path: $0)
+                        }), openLink: fileLinks.reviewHandler(openPage: selectPage), fragmentChanged: { live in
                             guard review.selection(target, wide: false)?.withoutFragment == pageID else { return }
-                            target = .page(machineId: machine, workspace: workspace, path: path, fragment: live)
+                            selectPage(path, live)
                         })
                     }
                     .withQueuedNotes(comments, reviewing: work, owner: owner,
@@ -194,18 +194,14 @@ struct MobileReviewView: View {
 }
 
 /// Keep the open reader's Work until its Machine can confirm ownership again.
-struct ReviewPageOwner<Reader: View>: View {
+private struct ReviewPageOwner<Reader: View>: View {
     let resolved: WorkId?
-    let confirmed: Bool
+    let machineIsLive: Bool
     @ViewBuilder let reader: (WorkId) -> Reader
     @State private var held: WorkId?
 
-    static func owner(resolved: WorkId?, held: WorkId?, confirmed: Bool) -> WorkId? {
-        resolved ?? (confirmed ? nil : held)
-    }
-
     var body: some View {
-        let owner = Self.owner(resolved: resolved, held: held, confirmed: confirmed)
+        let owner = reviewPageOwner(resolved: resolved, held: held, machineIsLive: machineIsLive)
         Group {
             if let owner {
                 reader(owner)
@@ -215,4 +211,8 @@ struct ReviewPageOwner<Reader: View>: View {
         }
         .onChange(of: owner, initial: true) { _, next in held = next }
     }
+}
+
+func reviewPageOwner(resolved: WorkId?, held: WorkId?, machineIsLive: Bool) -> WorkId? {
+    resolved ?? (machineIsLive ? nil : held)
 }

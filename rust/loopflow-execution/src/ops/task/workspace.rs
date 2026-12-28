@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::file_store;
-use crate::git::scratch::DIRECTORY;
+use crate::git::scratch;
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -192,9 +192,7 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = paths
-        .iter()
-        .any(|path| crate::git::scratch::overlaps(Path::new(path)));
+    let scratch = paths.iter().any(|path| scratch::overlaps(Path::new(path)));
     if paths
         .iter()
         .any(|p| p == ".git" || p.starts_with(".git/") || p == ".lf/config.yaml")
@@ -222,11 +220,18 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
-    let tour = Path::new(DIRECTORY).join("tour.yaml");
-    let (paths, _) = crate::git::scratch::paths(root)?;
+    let tour = Path::new(scratch::DIRECTORY).join("tour.yaml");
+    let (paths, _) = scratch::paths(root)?;
     Ok(paths
         .into_iter()
-        .filter(|path| Path::new(path) == tour || super::find::is_scratch_page(Path::new(path)))
+        .filter(|path| {
+            let path = Path::new(path);
+            path == tour
+                || scratch::is_compiled_page(path)
+                || path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        })
         .filter_map(|path| {
             let metadata = std::fs::symlink_metadata(root.join(&path)).ok()?;
             if !metadata.is_file() {
@@ -321,21 +326,32 @@ mod tests {
             }
         );
 
-        std::fs::write(repo.path().join(".lf/scratch/page.html"), "<p>v1</p>").unwrap();
-        std::fs::write(repo.path().join(".lf/scratch/notes.tmp"), "ignore").unwrap();
-        std::fs::write(repo.path().join(".lf/scratch/tour.yaml"), "first: []\n").unwrap();
+        let scratch = repo.path().join(".lf/scratch");
+        for name in [
+            "page.html",
+            "notes.tmp",
+            "plan.md",
+            "tour.yaml",
+            "source.PAGE.HTML",
+        ] {
+            std::fs::write(scratch.join(name), "").unwrap();
+        }
         let first = scan_scratch_files(repo.path()).unwrap();
-        assert_eq!(first.len(), 2);
-        assert_eq!(first[0].path, ".lf/scratch/page.html");
-        assert_eq!(first[1].path, ".lf/scratch/tour.yaml");
+        assert_eq!(
+            first
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            [
+                ".lf/scratch/page.html",
+                ".lf/scratch/plan.md",
+                ".lf/scratch/tour.yaml"
+            ]
+        );
 
-        std::fs::write(
-            repo.path().join(".lf/scratch/page.html"),
-            "<p>v2 longer</p>",
-        )
-        .unwrap();
+        std::fs::write(scratch.join("page.html"), "<p>v2</p>").unwrap();
         let second = scan_scratch_files(repo.path()).unwrap();
-        assert_eq!(second.len(), 2);
+        assert_eq!(second.len(), first.len());
         assert_ne!(first[0].stamp, second[0].stamp);
     }
 }

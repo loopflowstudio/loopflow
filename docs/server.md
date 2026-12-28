@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 48 requires an exact match
-(`x-revision: 48`, `x-min-revision: 48`). Older clients receive `incompatible`.
+servers together. Protocol revision 49 requires an exact match
+(`x-revision: 49`, `x-min-revision: 49`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -251,6 +251,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
+| `workspace.files.find` | Returns `{ paths, truncated }`. Search includes ignored files under `.lf/scratch/`. Use `work.review` for compiled pages and `workspace.files.watch` for change stamps in `scratch_files`. |
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — `found_at`, and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |

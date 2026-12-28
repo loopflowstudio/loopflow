@@ -399,6 +399,7 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.work_id, files.diff.work_id);
     assert_eq!(files.changes.identifier, "TEST-1");
     assert_eq!(files.changes.base_commit, files.diff.base_commit);
+    assert_required_keys(&files.find, &["paths", "truncated"]);
     assert_required_keys(&files.diff, &["head_commit", "path"]);
     assert_required_keys(&files.changes.files[0], &["old_path", "lines"]);
     assert_eq!(files.changes.commits[0].parent, files.changes.base_commit);

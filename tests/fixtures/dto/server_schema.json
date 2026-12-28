@@ -16337,19 +16337,7 @@
     },
     "TaskFileInventory": {
       "properties": {
-        "latest_scratch_page": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "paths": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "scratch": {
           "items": {
             "type": "string"
           },
@@ -16361,8 +16349,6 @@
       },
       "required": [
         "paths",
-        "scratch",
-        "latest_scratch_page",
         "truncated"
       ],
       "type": "object"
@@ -22104,8 +22090,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 48,
-  "x-revision": 48,
+  "x-min-revision": 49,
+  "x-revision": 49,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

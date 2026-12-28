@@ -545,7 +545,7 @@ struct WorkOutlinerRegressionTests {
             paletteWindow.isReleasedWhenClosed = false
             defer { teardownWindow(paletteWindow) }
             workWindow.nsWindow = paletteWindow
-            let paletteQuery = RegistryQuery(serve: { _ in ReadOutput("{\"paths\":[],\"scratch\":[],\"latest_scratch_page\":null,\"truncated\":false}") })
+            let paletteQuery = RegistryQuery(serve: { _ in ReadOutput("{\"paths\":[],\"truncated\":false}") })
             let paletteHost = NSHostingView(rootView: WorkPaletteView(window: workWindow, query: paletteQuery)
                 .transaction { $0.disablesAnimations = true })
             paletteWindow.contentView = paletteHost

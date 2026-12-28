@@ -19,6 +19,13 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func fileInventoryRequiresPathsAndTruncation() throws {
+        let files = try loadFixture("task_files.json")
+        let find = try #require(files["find"] as? [String: Any])
+        _ = try roundTrip(TaskFileInventory.self, find)
+        try requireKeys(TaskFileInventory.self, in: find, ["paths", "truncated"])
+    }
+
     @Test func workChangesAndDiffShareIdentityAndRequireNullableKeys() throws {
         let files = try loadFixture("task_files.json")
         let changes = try #require(files["changes"] as? [String: Any])

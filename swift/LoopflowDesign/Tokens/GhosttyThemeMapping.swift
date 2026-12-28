@@ -3,6 +3,8 @@ import Foundation
 /// Convert terminal colors into the complete app contract at the import boundary.
 /// State selects semantic roles; ANSI values supply seeds, never activity.
 enum GhosttyThemeMapping {
+    typealias RoleOverrides = [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB]
+
     static func desk(for stage: ThemeRGB) -> ThemeRGB {
         let black = ThemeRGB(0)
         for step in 0...255 {
@@ -19,7 +21,7 @@ enum GhosttyThemeMapping {
         return ThemeRGB(gray << 16 | gray << 8 | gray).mixed(with: color, amount: amount)
     }
 
-    static func diffFill(seed: ThemeRGB, stage: ThemeRGB, inks: [ThemeRGB]) -> ThemeRGB {
+    private static func diffFill(seed: ThemeRGB, stage: ThemeRGB, inks: [ThemeRGB]) -> ThemeRGB {
         let muted = quiet(seed, retaining: 0.6)
         var fill = stage
         for step in 1...100 {
@@ -41,8 +43,7 @@ enum GhosttyThemeMapping {
     }
 
     static func palette(
-        background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool,
-        roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
+        background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool, roles: RoleOverrides
     ) -> PaletteDefinition {
         let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
@@ -87,9 +88,7 @@ enum GhosttyThemeMapping {
         let overlays = stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
         let text = foreground.readable(on: textGrounds + overlays + lines, dark: lightInk)
         let selectedRows = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
-        let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
-            stage.mixed(with: text, amount: $0)
-        }
+        let insets = PaletteDefinition.insetGrounds(stage: stage, text: text).map(\.rgb)
         let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: textGrounds + selectedRows, dark: lightInk)
         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
         // A solid control needs its own ramp; readable accent text is not its fill.

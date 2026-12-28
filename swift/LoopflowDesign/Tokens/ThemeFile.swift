@@ -84,7 +84,7 @@ public struct ThemeFile: Sendable {
         guard data.count <= maximumBytes else { throw ThemeError("Theme exceeds 256 KiB.") }
         guard let source = String(data: data, encoding: .utf8) else { throw ThemeError("Theme must be UTF-8 text.") }
         var colors: [String: ThemeRGB] = [:]
-        var roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
+        var roles = GhosttyThemeMapping.RoleOverrides()
         var indexed: [Int: ThemeRGB] = [:]
         var appearance: Bool?
         var opacity: Double?

@@ -1,15 +1,12 @@
-### Personal themes checked for text selection visibility
+### More visible text selections
 
-`loopflow-text-selection-fill` now requires at least 1.25:1 contrast across all
-six plain grounds: `desk`, `stage`, `unfocused stage`, `surface`, `code well`,
-and `request tint`. **Loopflow Light** moves its built-in fill from `#e5e5e2`
-to `#d3d3d0` so selections stay visible in code blocks and Chat messages.
+Loopflow Light darkens text selections from `#e5e5e2` to `#d3d3d0` so they
+stand out in code blocks and Chat. Personal themes now need 1.25:1 contrast
+between the selection fill and the desk, stage, unfocused stage, surface,
+code well and request tint.
 
-If a theme in `~/.lf/themes` (including a copy previously saved from
-**Customize** on Loopflow Light) fails the check, darken **Selection → Text
-selection fill** in **Settings → Appearance → Customize**, or remove the
-`loopflow-text-selection-fill` line from `~/.lf/themes/<name>` so Loopflow
-derives a readable fill automatically. Desktop names each failing ground and
-disables **Apply** until it passes. Loopflow Mobile falls back to Loopflow
-Light or Loopflow Dark for that side. Built-in and fully derived themes need no
-changes.
+If a saved theme fails, Desktop and Mobile use the preset for that appearance.
+In **Settings → Appearance → Customize → Selection**, adjust **Text selection
+fill** until **Apply** is enabled. For a saved copy of Loopflow Light, use
+`#d3d3d0`. Or remove `loopflow-text-selection-fill` from `~/.lf/themes/<name>`
+to let Loopflow choose the fill.

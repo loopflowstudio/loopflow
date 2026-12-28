@@ -518,10 +518,9 @@ actor HeldServer: ServerCarrier {
                 "memory": [Any](), "settings": [Any](),
                 "comments": [Any](), "spend": ["machines": [Any]()], "execution": NSNull()])
         case "request" where kind == "work.ls" || kind == "machines.state":
-            if kind == "machines.state", archiveSource == .unavailable { notFound(id); return }
             answer(id, result: listBody(kind))
         case "request" where kind == "repo.path":
-            answer(id, result: operation?["id"] as? String == Self.archive ? "/src/archive" : "/src/fixture")
+            answer(id, result: "/src/fixture")
         case "request" where kind == "workspace.ls":
             let work = operation?["work_id"] as? String
             let workspaces = executions.filter { $0["work_id"] as? String == work }

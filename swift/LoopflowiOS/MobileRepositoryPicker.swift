@@ -13,7 +13,7 @@ struct MobileRepositoryPicker: View {
     var body: some View {
         let destinations = model.destinations
         let repositories = destinations?.repositories
-        let selected = model.selectedRepository?.id
+        let selected = destinations?.selected?.id
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = (repositories ?? []).filter {
             query.isEmpty || $0.name.localizedStandardContains(query)

@@ -12,12 +12,8 @@ public struct MobileDestinations {
     public let machineName: String
     public let repositories: [MobileRepository]
     public let live: Bool
-
-    public init(machineName: String, repositories: [MobileRepository], live: Bool) {
-        self.machineName = machineName
-        self.repositories = repositories
-        self.live = live
-    }
+    public fileprivate(set) var selected: MobileRepository?
+    public fileprivate(set) var canCreate = false
 }
 
 /// The Task as its phone workspace shows it: from `work.create`'s answer on
@@ -72,7 +68,6 @@ public final class MobileTaskCreation: Identifiable {
     private var defaultRepository: WorkId?
     private let readDestinations: @MainActor () -> MobileDestinations?
     private let refresh: @MainActor () async throws -> Void
-    public var destinations: MobileDestinations? { readDestinations() }
     public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
     private var activity: Activity?
@@ -121,18 +116,19 @@ public final class MobileTaskCreation: Identifiable {
         }
     }
 
-    public var canCreate: Bool {
-        guard !busy, !storageUnavailable, selectedRepository?.registration.launchable == true else { return false }
-        return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !instructionsTooLong
-    }
-
-    public var selectedRepository: MobileRepository? {
-        guard let repositories = destinations?.repositories else { return nil }
+    public var destinations: MobileDestinations? {
+        guard var destinations = readDestinations() else { return nil }
+        let repositories = destinations.repositories
         if let defaultRepository, let scoped = repositories.first(where: { $0.id == defaultRepository && $0.registration.launchable }) {
-            return scoped
+            destinations.selected = scoped
+        } else if let saved = draft.repository {
+            destinations.selected = repositories.first { $0.id == saved }
+        } else {
+            destinations.selected = repositories.first { $0.registration.launchable }
         }
-        if let saved = draft.repository { return repositories.first { $0.id == saved } }
-        return repositories.first { $0.registration.launchable }
+        destinations.canCreate = !busy && !storageUnavailable && destinations.selected?.registration.launchable == true
+            && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !instructionsTooLong
+        return destinations
     }
 
     public var hasUnsavedChanges: Bool { draft != savedDraft }
@@ -147,7 +143,7 @@ public final class MobileTaskCreation: Identifiable {
     public func editText(_ text: String) {
         guard !starting, !storageUnavailable else { return }
         if defaultRepository != nil || draft.repository == nil {
-            draft.repository = selectedRepository?.id ?? draft.repository
+            draft.repository = destinations?.selected?.id ?? draft.repository
             defaultRepository = nil
         }
         draft.text = text
@@ -182,7 +178,7 @@ public final class MobileTaskCreation: Identifiable {
     }
 
     public func reconnect(_ repository: WorkId, at path: String) async {
-        guard !busy, destinations?.live == true else { return }
+        guard !busy, readDestinations()?.live == true else { return }
         activity = .reconnecting
         error = nil
         defer { activity = nil }
@@ -198,7 +194,7 @@ public final class MobileTaskCreation: Identifiable {
     }
 
     public func submit(defaultAgent: String? = nil, finish: (MobileTask?) -> Void) async {
-        guard !Task.isCancelled, canCreate, let destinations, let repository = selectedRepository else { return }
+        guard !Task.isCancelled, let destinations, destinations.canCreate, let repository = destinations.selected else { return }
         selectRepository(repository.id)
         guard saveDraft() else { return }
         activity = .starting(draft.text)
@@ -239,7 +235,7 @@ public final class MobileTaskCreation: Identifiable {
                 }
                 if refusal.checkoutRefusal != nil {
                     await refreshReading()
-                    guard error == nil, selectedRepository?.registration.launchable == true else { return }
+                    guard error == nil, self.destinations?.selected?.registration.launchable == true else { return }
                 } else if refusal.needsAgentChoice {
                     agentChoices = (try? await submissions.client.installedAgents()) ?? []
                 }

@@ -75,10 +75,7 @@ final class TaskFeed {
 
     func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
         MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
-            let machine = self.client.machineID
-            guard let reading = self.tree?.destinations(on: machine) else { return nil }
-            return MobileDestinations(machineName: reading.machineName, repositories: reading.repositories,
-                                      live: self.liveMachines.contains(machine))
+            self.tree?.destinations(on: self.client.machineID, liveMachines: self.liveMachines)
         }, refresh: {
             await self.refresh()
             if let failure = self.tasks.failure { throw RegistryQueryError(failure) }

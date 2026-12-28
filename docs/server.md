@@ -916,15 +916,10 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 To reconnect, send a matching path to `repositories.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
-`launchable` is a required boolean computed from the same checkout check used
-by `work.create` and `run.admit`. Do not infer it from `standing`: a live
-checkout outside the manual list (`not_selected`), under a temporary directory
-(`temporary`), or carrying an `earlier_id` can still report `launchable: true`,
-while an unreadable `current` checkout, a forgotten registration, or a
-`checkout_missing` row reports `launchable: false`.
-
-In `machine.state`, `sentence` explains manual exclusions, forgotten checkouts,
-and deleted temporary checkouts.
+`launchable` reports whether the checkout passes the check used by
+`work.create` and `run.admit`. Read this required boolean directly.
+An unreadable `current` checkout reports `false`. A live checkout can
+report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
 
 | Checkout | `standing` | `launchable` | `sentence` |
 |---|---|---|---|

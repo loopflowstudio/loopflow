@@ -14,6 +14,7 @@ struct MobileNewTaskView: View {
     @State private var scroll = ScrollPosition()
 
     var body: some View {
+        let destinations = model.destinations
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xxl) {
@@ -38,8 +39,8 @@ struct MobileNewTaskView: View {
                                 .font(Typography.meta).foregroundStyle(theme.palette.warning)
                         }
                     }
-                    destination
-                    if !model.agentChoices.isEmpty, let destinations = model.destinations {
+                    destination(destinations)
+                    if !model.agentChoices.isEmpty, let destinations {
                         InlineCallout("\(destinations.machineName) has no default agent.",
                                       detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
                                       tone: .neutral) {
@@ -49,7 +50,7 @@ struct MobileNewTaskView: View {
                                         .accessibilityHint("Save as the default on \(destinations.machineName) and start this Work")
                                 }
                             }
-                            .disabled(!model.canCreate)
+                            .disabled(!destinations.canCreate)
                         }
                     }
                     if let error = model.error {
@@ -63,7 +64,7 @@ struct MobileNewTaskView: View {
             .onChange(of: model.agentChoices.isEmpty) { _, empty in
                 if !empty { scroll.scrollTo(edge: .bottom) }
             }
-            .onChange(of: model.selectedRepository?.registration) { _, registration in
+            .onChange(of: destinations?.selected?.registration) { _, registration in
                 if registration?.launchable == false { scroll.scrollTo(edge: .bottom) }
             }
             .onChange(of: model.error) { _, error in
@@ -72,7 +73,7 @@ struct MobileNewTaskView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(theme.palette.background)
             .foregroundStyle(theme.palette.text)
-            .safeAreaInset(edge: .bottom) { actions }
+            .safeAreaInset(edge: .bottom) { actions(destinations) }
             .navigationTitle("New Work")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -96,14 +97,14 @@ struct MobileNewTaskView: View {
         .onDisappear { action?.cancel(); model.saveDraft() }
     }
 
-    private var destination: some View {
+    private func destination(_ destinations: MobileDestinations?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("On your Machine").font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-            Label(model.destinations?.machineName
+            Label(destinations?.machineName
                 ?? (model.busy ? "Connecting…" : "Machine unavailable"), systemImage: "desktopcomputer")
                 .font(Typography.textStrong)
-            if let destinations = model.destinations {
-                let selected = model.selectedRepository
+            if let destinations {
+                let selected = destinations.selected
                 NavigationLink {
                     MobileRepositoryPicker(model: model)
                 } label: {
@@ -141,7 +142,7 @@ struct MobileNewTaskView: View {
         action = Task { await model.submit(defaultAgent: defaultAgent, finish: onFinish) }
     }
 
-    private var actions: some View {
+    private func actions(_ destinations: MobileDestinations?) -> some View {
         VStack(spacing: Spacing.sm) {
             if let progress = model.progress {
                 ProgressView(progress)
@@ -149,8 +150,8 @@ struct MobileNewTaskView: View {
             } else {
                 Button("Create & start") { submit() }
                     .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!model.canCreate)
-                if model.destinations == nil && !model.storageUnavailable {
+                    .disabled(destinations?.canCreate != true)
+                if destinations == nil && !model.storageUnavailable {
                     Button("Retry connection") { action = Task { await model.refreshDestinations() } }
                         .buttonStyle(LoopflowButtonStyle())
                 }

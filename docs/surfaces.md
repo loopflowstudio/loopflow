@@ -1487,19 +1487,19 @@ steering and switching Work preserve the terminal grid on your Machine.
   set-aside repository, you land on the **Agents** row instead. Tap **Chat**
   or press **⌘O** again to return to Chat.
 - **Create Work.** Tap **+** in the Work list or **New Work** on an empty
-  scope. The sheet opens immediately with the paired Machine’s fleet label and
-  its registered repositories from the latest reading (live or cached). Inside
-  a repository or nested scope whose checkout is launchable on that Machine, a
-  fresh draft pre-selects that repository. Repositories without a registration
-  on the paired Machine are omitted from **New Work → Repository**; if a saved
-  draft points to one, the destination card prompts you to choose a
-  destination. Write or dictate a request, choose a repository if needed, and
-  tap **Create & start**. If no reading from the paired Machine is available
-  yet, the card shows **Machine unavailable** with **Retry connection**. A
-  cached reading still lets you tap **Create & start** (keeping your draft if
-  the Machine refuses on launch). The Task opens when the Machine answers. If
-  the reply is lost or you close the sheet first, look for your words at the
-  top of the list, named with the paired Machine’s fleet label.
+  scope. Write or dictate a request, choose a repository, and tap **Create &
+  start**. A fresh draft uses the current scope’s repository if its checkout
+  can start Work on the paired Machine.
+
+  **Repository** opens with the paired Machine’s latest list of registered
+  checkouts. If your draft names an unregistered repository, choose another
+  destination. You can submit from a cached list. Mobile keeps your draft
+  if the Machine refuses. If you see **Machine unavailable**, tap
+  **Retry connection**.
+
+  The Task opens when the Machine answers. If the reply is lost or you
+  close the sheet first, look for your words and the Machine’s name at the
+  top of the list.
 
   ```text
   Add retry metrics for webhook delivery
@@ -1523,21 +1523,17 @@ steering and switching Work preserve the terminal grid on your Machine.
     below the answer choices in **Waiting**. Tap **Reconnect** for the folder
     to keep on the named Machine, then try the action again. Reconnecting
     clears the warning for all affected Tasks in that repository on that
-    Machine, and any live report confirming the checkout is launchable hides
-    it. **Dismiss** hides the warning for this Task only.
-  - **New Work.** Removed, missing, and unreadable repositories appear greyed
-    out up front in **New Work → Repository** with the Machine’s reason
-    underneath. When the paired Machine found moved copies, tap **Reconnect**
-    beside the path to keep; the Machine updates the saved path and the row
-    updates in place. Selecting an unavailable repository (or opening a draft
-    pointing to one) shows the same reason and any **Reconnect** choices on the
-    destination card. Tap **Create & start** when you’re ready to submit.
+    Machine. The warning also disappears when a live report confirms the
+    checkout can start Work. **Dismiss** hides it for this Task only.
+  - **New Work.** Removed, missing, and unreadable checkouts appear greyed
+    out in **New Work → Repository**. The Machine’s explanation appears below
+    each name and on the destination card if your draft uses that checkout.
+    Tap **Reconnect** beside the path to keep. The row updates in place.
+    Tap **Create & start** when you’re ready to submit.
 
-  **Reconnect** requires a live report from the Machine that refused the
-  action (the paired Machine in **New Work**). Cached matches stay disabled on
-  both existing Tasks and **New Work** after launch or reconnection until the
-  Task list receives a fresh report. If the Machine can’t identify itself or
-  find the checkout, follow the instructions in the refusal to fix it in
+  **Reconnect** stays disabled until the Work list receives a fresh report
+  from the affected Machine after launch or reconnection. If the Machine
+  can’t identify itself or find the checkout, follow the refusal to fix it in
   [Desktop](#fix-or-remove-a-missing-checkout) or with
   [`lf repo --relocate`](troubleshooting.md#checkout-missing-or-removed).
 - **Retry a refused request.** If **New Work** is still open, edit your

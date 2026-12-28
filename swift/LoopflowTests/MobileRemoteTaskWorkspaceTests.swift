@@ -131,7 +131,7 @@ struct MobileRemoteTaskWorkspaceTests {
             defer { observation.close() }
             var readings = observation.readings.makeAsyncIterator()
             let reading = try await readings.next()
-            let destinations = try #require(reading?.value?.destinations(on: client.machineID))
+            let destinations = try #require(reading?.value?.destinations(on: client.machineID, liveMachines: []))
             let repository = try #require(destinations.repositories.first)
             #expect(repository.registration.launchable)
             #expect(repository.registration.path.hasSuffix(world.repo.path), "\(repository)")

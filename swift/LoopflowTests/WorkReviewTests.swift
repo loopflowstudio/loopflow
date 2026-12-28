@@ -216,10 +216,12 @@ struct WorkReviewTests {
                 return terminalViewport(view).contains("ready")
             }
             #expect(host.axElement("Insert") == nil)
-            comments.syncPage(path: "x", buildID: "1", state: .null, items: ["Check\nretry"])
+            let selection = ReviewSelection(path: "x", side: .new, revision: "a", first: 1, last: 1)
+            let note = ReviewComment(selection: selection, text: "Check\nretry", anchor: ["retry()"])
+            comments.items = [note]
             try await host.pressAX("Insert")
             try await host.waitForAX("Session input is paused or held by another viewer; no input was sent.")
-            #expect(comments.items.count == 1)
+            #expect(comments.items == [note] && comments.deliveries.isEmpty)
             let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
             defer { withExtendedLifetime(relay) {} }
             try relay.publish(generation: 1, state: "connected")
@@ -258,7 +260,9 @@ struct WorkReviewTests {
             try await host.pressAX("Insert")
             try await waitForTerminal(view) { terminalViewport(view).contains("Check retry") }
             try pool.insertText("again", terminal: terminal, surface: incarnation)
-            try await waitForTerminalLine("Check retry again", in: view)
+            try await waitForTerminalLine("`x:L1` (after, a) Check retry again", in: view)
+            #expect(comments.sent.first?.note == note)
+            #expect(comments.sent.first?.route == .terminal)
             #expect(comments.items.isEmpty)
             #expect(deck.mode(for: address) == .tui)
             #expect(window.firstResponder === view)

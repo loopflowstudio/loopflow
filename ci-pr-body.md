@@ -30,3 +30,5 @@ None. Only Swift files change; no stored data, tables, or wire shapes move.
 ## CI repair
 
 The iOS inline Reconnect test now waits for the refusing peer's live report to contain both updated checkout paths. The refresh acknowledgement can arrive before the view consumes that report. The test taps the obsolete button after its path disappears, then verifies that only the selected replacement path is sent to the refusing peer.
+
+The macOS UI job passed all 131 iOS tests but hit its 20-minute limit after a nine-minute gap between app signing and the first test. The iOS runner now boots its disposable Simulator before resolving packages, so first boot overlaps build preparation and compilation. The test selection and time limit stay the same.

@@ -519,7 +519,7 @@ struct WorkCompanionTests {
                 #expect(a.items.isEmpty && b.items.isEmpty)
                 #expect(patch.selected(by: a).isEmpty && patch.selected(by: b).isEmpty)
                 return .init(steerID: id, sentence: "Saved")
-            }, loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+            }, loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
             let composer = ChatComposerView(model: chat, session: nil, actions: actions, jumpToQuote: { _ in })
             _ = try composer.inspect().find(text: message)
             await chat.submit(using: actions.steer)

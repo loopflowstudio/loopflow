@@ -288,10 +288,13 @@ def generate(spec, dark):
         fill = readable(fill, [on], False, 4.6)
         hover, pressed = mix(fill, "#000000", 0.14), mix(fill, "#000000", 0.28)
 
+    selection_grounds = [desk, stage, mix(stage, desk, 0.5), ladder[1], *insets]
     for percent in range(36 if ratio == 7 else 18, 6, -1):
         offset = (percent if dark else -percent) / 100
         text_selection_fill = ok(L0 + offset, max(C0, 0.012) + 0.008, h0)
-        if cr(text, text_selection_fill) >= ratio and cr(text_selection_fill, ladder[1]) >= 1.25:
+        if cr(text, text_selection_fill) >= ratio and all(
+            cr(text_selection_fill, ground) >= 1.25 for ground in selection_grounds
+        ):
             break
     else:
         raise ValueError(f"{spec['name']} has no readable text selection")

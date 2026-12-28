@@ -10,6 +10,13 @@ def test_committed_themes_equal_a_fresh_run() -> None:
     assert theme_catalogue.check() == []
 
 
+def test_generated_selection_moves_when_the_desk_matches_the_fill() -> None:
+    spec = next(family["light"] for family in theme_catalogue.FAMILIES if family["family"] == "Contrast")
+    desk = theme_catalogue.generate(spec, dark=False)["roles"]["text-selection-fill"]
+    roles = theme_catalogue.generate({**spec, "desk": desk}, dark=False)["roles"]
+    assert theme_catalogue.cr(roles["text-selection-fill"], desk) >= 1.25
+
+
 def test_prototype_sidebar_selection_keeps_both_inks_readable() -> None:
     script = theme_catalogue.PROTOTYPE.read_text()
     themes = json.loads(script.split("var THEMES = ", 1)[1].strip().removesuffix(";"))

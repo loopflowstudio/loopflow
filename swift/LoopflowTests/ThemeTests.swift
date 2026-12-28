@@ -116,7 +116,7 @@ struct ThemeTests {
         #expect(light.accent.hex == 0x8B1E2D)
         #expect(light.accentHover.hex == 0x781A27)
         #expect(light.emphasisInk == light.accent)
-        #expect(light.textSelectionFill.hex == 0xE5E5E2)
+        #expect(light.textSelectionFill.hex == 0xD3D3D0)
         #expect(light.textSelectionInk == light.text)
         let dark = ThemeDefinition.dark.palette.definition
         let darkTerminal = ThemeDefinition.dark.terminal

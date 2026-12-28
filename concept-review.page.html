@@ -1,0 +1,188 @@
+<h1>Concept review: where you are in a Review page</h1>
+
+<p>Area: a compiled Review page open in Loopflow Desktop's <strong>Companion → Review</strong>, iPhone's
+<strong>Companion → Review</strong>, and an iPhone Chat sheet, while an agent rebuilds that page with
+<code>lf page build</code> in the same Workspace. Setup: one Mac running Desktop against a local or remote
+Machine, plus one iPhone. This is a plan review: the branch is at <code data-no-check>ef1c5bdf0a</code> with
+no code yet, so every excerpt below is the code the plan will change.</p>
+
+<p><strong>Verdict.</strong> The plan's central choice holds: the address owns the fragment, WebKit's published
+URL is the only observation channel, and no second cache exists. One concept was missing. A page
+<em>reporting</em> that its panel moved is a different thing from a person <em>navigating</em>, and the plan
+sent Mac reports through the navigation verb. <code>plan.md</code> now separates them on both platforms.
+No irreversible questions; nothing persisted or on the wire changes shape.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Code owner in the plan</th><th>Aligned?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Which page and panel you are on</td>
+      <td><code>ViewAddress.Target.page(…, fragment:)</code> on Mac and iPhone Companion;
+        <code>MobileSheetStack.Page.reviewPage(path:fragment:)</code> in a Chat sheet</td>
+      <td>Yes. One owner per host, already persisted in <code>WorkVisitLog</code>, already
+        <code>Codable</code> with <code>fragment</code>. No new storage.</td>
+    </tr>
+    <tr>
+      <td>Identity of the open page (what must not remount)</td>
+      <td><code>withoutFragment</code> on both address types</td>
+      <td>Yes. The sheet container currently keys on the whole page
+        (<code>MobileSheetContainerView.swift:20</code>, <code>.id(page)</code>), so the plan's
+        <code>Page.withoutFragment</code> is required, not decoration.</td>
+    </tr>
+    <tr>
+      <td>The page moved itself (panel click, <code>replaceState</code>, anchor)</td>
+      <td>Mac: <code>select(.page(…))</code> → <code>window.navigate</code>. iPhone sheet:
+        <code>showReviewPage(push: false)</code></td>
+      <td><strong>No.</strong> Biggest mismatch, below. Fixed in <code>plan.md</code>.</td>
+    </tr>
+    <tr>
+      <td>A person followed a link to a page</td>
+      <td>Mac: <code>window.navigate</code>. iPhone sheet: <code>showReviewPage(push: true)</code></td>
+      <td>Mac yes. iPhone carried both meanings on one Bool; split in <code>plan.md</code>.</td>
+    </tr>
+    <tr>
+      <td>The open page's file was rewritten</td>
+      <td><code>TaskFilesRevision.fileStamp(for:)</code> over the existing <code>scratch_files</code> stamps</td>
+      <td>Yes. The server already scans and stamps compiled pages and no Swift code reads them today
+        (<code>scratchFiles</code> has zero consumers). The plan connects an existing fact; it adds no wire field.
+        <code>lf page build</code> writes through a temp file and <code>persist</code>
+        (<code>page/build.rs:160-166</code>), so a watcher never reads a half-written page.</td>
+    </tr>
+    <tr>
+      <td>How far down the page you are</td>
+      <td>Mac only, read from the old <code>WebPage</code> at rewrite time; not in the address</td>
+      <td>Partly. Panel and scroll are one idea to a reader and two lifetimes in code. Accepted for this PR
+        (finding 4).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> had no <code>## Review targets</code> section and no code exists to hold against one.
+The fixes below are applied to the plan directly; nothing is carried as a target.</p>
+
+<h2>Biggest mismatch: a report is not a navigation</h2>
+
+<p>On Mac the plan wired <code>fragmentChanged</code> to <code>WorkReviewView.select</code>, which is
+<code>window.navigate</code>. The visit log does treat a same-canvas target change as an in-place update, so the
+plan's claim "no Back stop" is true. But <code>navigate</code> does three more things on every call, and a panel
+click would now trigger all of them:</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Plan as written:</strong> every panel click runs <code>visit</code> → <code>restore</code>.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="241-255"></lf-file>
+    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="314-328"></lf-file>
+    <p>Line 243 forces focus to <code>.companion</code> for any address with a target. Line 315 bumps
+      <code>navigationGeneration</code>; line 316 clears the Waiting item you opened the page from.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkDetailView.swift" lines="182-186"></lf-file>
+    <p>That bump moves SwiftUI focus onto the Companion container. Press Enter on a
+      <code>[data-show]</code> trigger inside the page (the runtime supports keyboard selection) and focus
+      leaves the web page, so the next key goes nowhere. If you opened Review from a Waiting row, your first
+      panel click also drops the selected checkpoint and a reply falls back to
+      <code>store.checkpointTarget(for:)</code>.</p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (not yet code):</strong> a report is recorded the way focus and scroll already are.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkWindow.swift" lines="257-263"></lf-file>
+    <p>Add a third member of this family beside them:</p>
+<pre><code>// proposed
+func noteTarget(_ target: ViewAddress.Target, on canvas: ViewAddress.Place) {
+    guard canvas == self.canvas else { return }
+    let companion = companion(for: canvas)
+    guard companion.target == .review
+        || companion.target.withoutFragment == target.withoutFragment else { return }
+    companion.select(target)
+    state.visits.noteTarget(target)   // visits[0].target = target
+}</code></pre>
+    <p>No <code>restore</code>, no generation bump, no focus write, Waiting selection untouched. The stale-page
+      guard the plan put in the view lives here once. Clicking a panel changes what quitting and reopening
+      restores, and nothing else.</p>
+  </div>
+</lf-component>
+
+<p>The iPhone sheet had the same two meanings folded into <code>showReviewPage(path:fragment:push:)</code>.
+The existing stack already separates verbs by intent:</p>
+
+<lf-file path="swift/LoopflowMobile/MobileSheetStack.swift" lines="28-36"></lf-file>
+
+<p><code>plan.md</code> now names two: <code>showReviewPage(path:fragment:)</code> for a followed link (replace the
+top if it is that path, else push) and <code>noteReviewFragment(_:path:)</code> for a report (update the top only
+if it is still that path). Same word, <code>note</code>, on both platforms for the same concept.</p>
+
+<h2>Findings</h2>
+
+<section>
+  <lf-component name="decision" id="f1" title="Mac panel reports go through navigate" recommendation="Fix here">
+    <p><em>This work.</em> Applied to <code>plan.md</code>: <code>WorkWindow.noteTarget(_:on:)</code>, and Pass 1
+      test 4 now also asserts <code>navigationGeneration</code>, <code>visitFocus</code>, and
+      <code>selectedWaitingItem</code> are unchanged after a <code>replaceState</code> report. The focus loss is
+      read from code, not observed in a running build; that test is what pins it.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="One sheet verb with a push flag carries two meanings" recommendation="Fix here">
+    <p><em>This work.</em> Applied to <code>plan.md</code>: two verbs, no Bool. Costs nothing; the test list is
+      the same cases under two names.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="fragment(of:in:) returns String??" recommendation="Drop">
+    <p><em>Note, deferred to ship-review.</em> The three states are real (fragment, same document with none,
+      another document). A double optional is easy to misread at the call site. Folding the prefix check into
+      <code>observe</code> and testing through <code>observe</code> removes the public static and the nested
+      optional. Taste, reversible, does not change behavior.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="Panel survives remount and restart; scroll does not" recommendation="File Task">
+    <p><em>Separate outcome</em>, about a day. After this PR the panel lives in the address and scroll lives in
+      the Mac web view. Leaving Review and coming back, or quitting, restores the panel at the top of the page;
+      iPhone loses scroll on every rewrite because <code>.id(html)</code> rebuilds the <code>WKWebView</code>.
+      The plan already excludes iPhone scroll. Putting scroll beside the fragment would need a place for it in
+      the address or the visit, which is a persisted-shape choice and should not ride this PR.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f5" title="An in-page anchor resets every panel, and that reset now persists" recommendation="File Task">
+    <p><em>Separate outcome</em>, small (about ten lines in <code>runtime.js</code> plus a page test). Panels and
+      anchors share one hash. Clicking <code>#some-heading</code> on a page with panels fires
+      <code>hashchange</code>, and <code>applyHash</code> re-applies every group's default
+      (<code>runtime.js:240-243</code>). Before this work that was a momentary reset; with live sync the address
+      records the anchor and the open panel is gone after the next rebuild. Existing behavior, newly durable.</p>
+    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="240-243"></lf-file>
+  </lf-component>
+
+  <lf-component name="decision" id="f6" title="A page in an iPhone Chat sheet stays stale after a rebuild" recommendation="Drop">
+    <p><em>Note.</em> <code>TaskFileView.load()</code> is one-shot, so the sheet keeps the old HTML while
+      Companion → Review reloads. The plan states this. Sheets are short-lived drill-downs; no real case yet of
+      someone holding one open across a rebuild.</p>
+  </lf-component>
+</section>
+
+<h2>Noun inventory verdicts</h2>
+
+<table>
+  <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td><code>showReviewPage(path:fragment:push:)</code></td><td>split</td>
+      <td>Becomes <code>showReviewPage(path:fragment:)</code> and <code>noteReviewFragment(_:path:)</code>.</td></tr>
+    <tr><td><code>WorkWindow.noteTarget(_:on:)</code></td><td>added</td>
+      <td>Distinct behavior from <code>navigate</code>: records, never restores. Joins <code>noteFocus</code> and
+        <code>noteScroll</code>.</td></tr>
+    <tr><td><code>TaskFilesRevision.fileStamp(for:)</code></td><td>survives</td>
+      <td>Tested the cheaper option of reloading on any change to the reading and letting
+        <code>.task(id: html)</code> discard identical HTML. It works, but re-reads the page over the Machine
+        connection on every source-file batch while an agent edits. The per-path lookup is one line and avoids
+        that.</td></tr>
+    <tr><td><code>ReviewPageLinks.fragmentChanged</code>, <code>show</code>, <code>depart</code>,
+      <code>arrive</code>, <code>observe</code></td><td>survive</td>
+      <td>One coordinator per web view lifetime replaces the per-document instance and the
+        <code>loading</code> flag. Net fewer states.</td></tr>
+    <tr><td>Remaining rows</td><td>unchanged</td><td>As recorded in <code>plan.md</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Open questions</h2>
+
+<p>None that block. No choice here is irreversible: no migration, no wire field, and
+<code>ViewAddress.Target.page</code> already encodes <code>fragment</code>.</p>

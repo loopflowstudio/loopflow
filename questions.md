@@ -2,18 +2,31 @@
 
 Assumptions taken headless; each is reversible.
 
-1. **The f1 finding text was not recoverable.** The b230e8 Workspace and its
-   ship-review page are gone; the design works from the Task brief and the
-   merged code. Assumed f1 = "an in-page panel change is lost on rewrite because
-   the address never learns it."
-2. **Live fragment changes add no Back stop on Mac** and replace the top sheet
-   page on iPhone. Assumed, matching #2324's "Desktop adds no Back stop."
-3. **A link to the page already on top of the iPhone sheet replaces its
-   fragment instead of pushing a second copy.** This changes #2324's behavior
-   for that one case. Simpler option taken; say so if stacking was intended.
-4. **iPhone scroll position across a rewrite is left as a follow-up**, though
-   #2324 listed it as a post-merge check. Include it here if "preserve" was
-   meant to cover scroll on the phone too.
-5. **`WebPage.url` publishing `replaceState` is unproven** (only `WKWebView.url`
-   was probed). Slice 1 settles it; the fallback is named in the plan.
-6. Placement: the Task sits under LOO-1270 in the `flow` Wave. Left as is.
+1. **The f1 finding text was not recoverable.** The `b230e8` Workspace and its
+   ship-review page are gone; the plan works from the Task brief, Jack's comment
+   on `b230e8`, and the merged PR #2324 code.
+2. **Live workspace file rewrites are watched while a live Review page is open.**
+   Neither `WorkReviewView` nor `MobileReviewView` previously subscribed to
+   `workspace.files.watch`, so `lf page build` in a terminal would not reload an
+   open Review page. Watching `observeFiles` / `.workspaceFilesWatch` for the
+   open page's workspace (keyed on `TaskFilesRevision.fileStamp(for:)`) makes
+   live rebuilds reload in place without touching `git diff` or disturbing other
+   sibling pages. Remove the watch task if manual/checkpoint-only reloads were
+   preferred.
+3. **Live fragment changes add no Back stop on Mac** and replace the top sheet
+   page in place on iPhone (matching #2324's "Desktop adds no Back stop").
+4. **A link to the page already on top of the iPhone sheet updates its fragment
+   in place instead of pushing a second copy.** Simpler option taken; change
+   `showReviewPage` if stacking duplicate paths was intended.
+5. **iPhone scroll position across a rewrite stays a follow-up**, as `.id(html)`
+   recreates the `WKWebView` on changed HTML.
+6. **Resolved during kickoff:** `WebPage.url` on macOS 26 was probed directly
+   (both `withObservationTracking` and SwiftUI `.onChange(of: page?.url)`) and
+   confirmed to publish `history.replaceState`, `location.hash =`, anchor
+   clicks, and hash clearing on both `about:blank` and `file://` bases.
+7. Placement: the Task sits under LOO-1270 in the `flow` Wave. Left as is.
+8. **Concept review (plan pass):** a page's report that its fragment moved is
+   recorded with `WorkWindow.noteTarget` on Mac and
+   `MobileSheetStack.noteReviewFragment` on iPhone, not through `navigate` or a
+   `push:` flag. Reversible; revert to `select(.page(...))` if moving focus to
+   the Companion on a panel click was wanted.

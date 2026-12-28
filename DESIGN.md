@@ -148,7 +148,9 @@ Signals render inside the declared slot of the smallest scope containing their c
 ### Data (`swift/LoopflowDesign/Data/`)
 
 - **`MetaLine`** joins facts with `·`, drops low-priority facts whole and truncates only the last survivor. VoiceOver reads the full list.
-- **`RowChrome`** gives the primary button and its siblings one rounded hover, selection and focus area. Selection changes only the fill. Put disclosures in `leading` and independent buttons or toggles in `actions`. Attach the primary button’s accessibility label, value, hint and help to its label view. Modifiers on the whole row also reach sibling controls.
+- **`RowChrome`** gives the primary button and its siblings one rounded hover, selection and focus area. Selection changes only the fill. The row owns the `4 pt` horizontal gutters and gaps. Labels add insets only to align columns.
+  - Clicks on gutters, gaps and status marks select once. Put disclosures in `leading` and independent controls in `actions`. Clicks on a disabled `RexIconButton` do nothing. Clicks on a disabled toggle select the row.
+  - Attach accessibility and help modifiers to the primary button’s label. Row modifiers also reach sibling controls. Use `.accessibilityElement(children: .ignore)` with an explicit label and value for composite labels like `ViewThatFits`.
 - **`RowLabel`** puts the title, optional subtitle and both accessory slots inside the primary button. A single line is `24 pt` Compact or `32 pt` Comfortable. A nonempty subtitle adds a second line (`40 pt` total in Comfortable). VoiceOver then uses the title as the label and the subtitle as the value. Include meaningful marks such as **Waiting** alongside the subtitle in `.accessibilityValue`.
 
   ```swift
@@ -157,6 +159,7 @@ Signals render inside the declared slot of the smallest scope containing their c
           .accessibilityHint("Opens the review")
   } actions: { _ in
       RexIconButton("checkmark", "Complete", action: complete)
+          .disabled(!canComplete)
   }
   ```
 
@@ -166,7 +169,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`WorkSummaryRow`** appears at **All repositories** for each immediate child of a repository that has open children of its own. Pair the branch’s strongest `StatusDot` with a `textStrong` title on `desk`. Show nonzero counts and the remote Machine on an optional second line. Inset the hairline between consecutive rows to the title. Root rows have no disclosure triangles.
 - **`WorkRow`** uses `[indent 12/level, up to 5 levels][disclosure 16][mark 8][title][facts][hover/focus actions]`. Use `palette.text` with `Typography.textStrong` for parents with open children and `Typography.text` for leaves. Filtered rows keep their title weight and reserve an empty disclosure slot. The trailing chevron changes scope.
 - **`AgentsHeading`** pairs a leading disclosure chevron and semibold **Agents** with a `MetaLine`. Show waiting in warning ink and failed in failure ink. Working and the remaining stopped count stay neutral.
-- **`AgentsDrawer`** (Desktop) puts a `1 pt` hairline above `AgentsHeading` in `RowChrome`. Expand to show one `AgentRow` per Work, scrolling after five rows. Hide the drawer when empty. Follow the title and status sentence with `harness · machine` in `textSecondary`. Drop the full harness label first when space is tight. Keep every fact available on hover and through VoiceOver.
+- **`AgentsDrawer`** (Desktop) puts a `1 pt` hairline above `AgentsHeading` in `RowChrome`. Expand to show one `AgentRow` per Work, scrolling after five rows. Hide the drawer when empty. Follow the title and status sentence with `harness · machine` in `textSecondary`. Hide the harness first when space is tight. Keep all facts on hover and in one VoiceOver button with the title as its label and `sentence · harness · machine` as its value.
 - **`AgentsGrid`** (Mobile) uses `AgentsHeading` as a full-width button. Keep tile pairs in separate, unindented `List` rows so only visible tiles load snippets. Frame each tile with `BorderedSurface(selected:)`. On working tiles, render the running agent label in single-line, tail-truncated `MetaText` (`textSecondary`) below the title and above any remote Machine line; omit it on non-working tiles. On a switcher jump, center the active tile’s row without animation, or show `AgentsHeading` if the tile is absent. Tapping the heading keeps the scroll position.
 - **`UsageButterfly`** mirrors token counts across one baseline. Heights are `176 pt` (full), `40 pt` (card) and `16 pt` (spark, without ticks or hover). Unmetered buckets stay blank.
 - **`DataTable`:** Computes column visibility once across the full dataset (zero scroll jitter), keeps empty cells blank (never `"—"`), draws one hairline under the header row only, and right-aligns `.monospacedDigit()` numeric columns.

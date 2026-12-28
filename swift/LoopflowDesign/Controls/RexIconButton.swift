@@ -26,6 +26,16 @@ public struct RexIconButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay {
+            if !enabled {
+                // Keep a second click on a just-disabled action from opening the row.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .environment(\.isEnabled, true)
+                    .accessibilityHidden(true)
+            }
+        }
         .onHover { hovering = $0 }
         .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
         .accessibilityLabel(title)

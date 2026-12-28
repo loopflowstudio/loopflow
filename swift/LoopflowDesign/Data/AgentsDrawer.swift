@@ -100,15 +100,17 @@ public struct AgentRow: View {
 
     public var body: some View {
         RowChrome(select: select) {
+            let details = MetaLine.plainText([sentence, harness, machine])
             ViewThatFits(in: .horizontal) {
                 if let harness { line(harness: harness) }
                 line(harness: nil)
             }
             .lineLimit(1)
-            .help(MetaLine.plainText([title, sentence, harness, machine]))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(details)
+            .help(MetaLine.plainText([title, details]))
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(MetaLine.plainText([sentence, harness, machine]))
     }
 
     private func line(harness: String?) -> some View {

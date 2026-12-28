@@ -321,13 +321,15 @@ public struct InputField: View {
                 .textFieldStyle(.plain)
                 .lineLimit(range)
         case .editor:
-            TextEditor(text: $text)
+            let editor = TextEditor(text: $text)
                 .scrollContentBackground(.hidden)
                 .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)
-                #if os(macOS)
-                .autocorrectionDisabled()
+            #if os(macOS)
+            editor.autocorrectionDisabled()
                 .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
-                #endif
+            #else
+            editor
+            #endif
         }
     }
 

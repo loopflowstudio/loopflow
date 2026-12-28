@@ -408,16 +408,42 @@ struct PendingChangesTests {
         await submit.value
     }
 
-    @Test func forgetDuringBackoffStopsRetryAndUndo() async {
+    @Test func recoveryRunsOncePerReturnUntilForget() {
         let changes = changes()
+        var generations: [Int] = []
+        var otherCalls = 0
+        changes.whenLinkReturns { [unowned changes] in
+            #expect(changes.link == .connected)
+            generations.append(changes.linkGeneration)
+        }
+        changes.whenLinkReturns { otherCalls += 1 }
+
+        for _ in 0..<2 {
+            changes.linkLost()
+            changes.linkReturned()
+            changes.linkReturned()
+        }
+        changes.linkLost()
+        changes.invalidate()
+        changes.linkReturned()
+
+        #expect(generations == [1, 2])
+        #expect(otherCalls == 2)
+    }
+
+    @Test func forgetDuringBackoffStopsRetryAndUndo() async throws {
+        var sends = 0
+        let changes = PendingChanges { _, _ in
+            sends += 1
+            throw URLError(.networkConnectionLost)
+        }
         let submit = complete(changes)
         let reopenTask = undo(changes)
-        await machine.fail(URLError(.networkConnectionLost))
-        #expect(changes.link == .blip)
+        try await eventually { changes.link == .blip }
         changes.invalidate()
         await submit.value
         await reopenTask.value
-        #expect(machine.sent.count == 1)
+        #expect(sends == 1)
         #expect(changes.changes.isEmpty)
         #expect(notices.current == nil)
     }

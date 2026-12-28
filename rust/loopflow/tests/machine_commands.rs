@@ -7451,7 +7451,7 @@ fn session_switch_routes_to_the_owning_machine() {
     assert_eq!(result["agent"]["label"], "Pi · openai/next");
     assert_eq!(
         result["receipt"],
-        "continues on Pi · openai/next at its next open"
+        "Continues on Pi · openai/next at its next open"
     );
     assert!(page["session"]["model_switch"].is_null());
     assert!(plan.remote.session_attachment(id).unwrap().is_none());
@@ -7809,6 +7809,10 @@ read -r answer < /dev/tty
             .unwrap();
     assert_eq!(deferred.outcome, SessionSwitchOutcome::AfterTurn);
     assert_eq!(
+        deferred.receipt.as_deref(),
+        Some("Continues on Claude · opus after its turn")
+    );
+    assert_eq!(
         store.session_attachment(&id).unwrap(),
         Some(original.clone())
     );
@@ -7885,6 +7889,10 @@ read -r answer < /dev/tty
     )
     .unwrap();
     assert_eq!(cross.outcome, SessionSwitchOutcome::Restarted);
+    assert_eq!(
+        cross.receipt.as_deref(),
+        Some("Restarted on Pi · openai/gpt-5, transcript kept")
+    );
     let current = store.session(&id).unwrap().unwrap();
     assert_ne!(current.artifact_key, capture);
     assert_eq!(current.provider.as_deref(), Some("pi"));

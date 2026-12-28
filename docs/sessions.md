@@ -387,26 +387,25 @@ switching an interactive Session's agent or model:
 ```bash
 lf restart -a claude                                             # fresh Claude thread for this scope, then attach
 lf restart LOO-12 -a codex                                       # fresh Codex thread for LOO-12, seeded from the conversation log
-lf -b restart <session> -a pi:anthropic/claude-sonnet-4-6        # live model switch on Pi without attaching
-lf -b restart <session> -a claude:sonnet                         # same harness, keeps native thread (restarts after turn)
-lf restart --on claude -a codex                                  # switch every open Claude Session in this repository (`--all` across repos)
+lf restart --on claude -a codex                                  # switch every open Claude Session in this repository
 ```
 
-Single-target interactive calls (without `--on`, `--all`, or `-b`) start a
-fresh provider thread seeded from the conversation log and attach (pass
-`--prepare` to prepare and return `SessionRecord` without attaching). Calls
-with `-b` or `--on <harness>` switch the agent or model in the background and
-print a switch report (`MoveReport`):
+A single-target restart starts a fresh provider thread seeded from the
+conversation log and attaches to it. Pass `--prepare` to prepare and return
+`SessionRecord` without attaching.
+
+Use `--on <harness[:model]>` to switch matching open Sessions in the background.
+It selects Sessions in this repository by default. Add `--all` to include
+other repositories. The switch report (`MoveReport`) shows what happened to
+each Session.
 
 ```console
-$ lf -b restart session_21fe… -a pi:anthropic/claude-sonnet-4-6
+$ lf restart --on pi -a pi:anthropic/claude-sonnet-4-6
 session_21fe…  Fix paging: Switched to Pi · anthropic/claude-sonnet-4-6, same process
-
-$ lf -b restart session_675c… -a claude:sonnet
-session_675c…  CI under five: Continues on Claude · sonnet after its turn
 
 $ lf restart --on claude -a claude:sonnet
 session_4a90…  Auth retry: Restarted on Claude · sonnet, transcript kept
+session_675c…  CI under five: Continues on Claude · sonnet after its turn
 session_8c12…  Docs cleanup: Already on Claude · sonnet (skipped)
 ```
 

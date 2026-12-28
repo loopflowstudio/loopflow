@@ -59,7 +59,7 @@ struct SessionTranscriptStreamTests {
         await stream.model.switchAgent("pi:anthropic/sonnet", confirmed: false,
                                        session: session, using: stream.switchAgent)
         #expect(stream.model.session?.agent?.model == "anthropic/sonnet")
-        #expect(stream.model.switchFeedback == .receipt("Switched to Pi · anthropic/sonnet · same process, draft kept"))
+        #expect(stream.model.switchFeedback == .receipt("Switched to Pi · anthropic/sonnet, same process"))
         #expect(stream.model.draft == "Send after changing models")
         #expect(try fixture.cache.loadDraft(sessionID).text == stream.model.draft)
         let writes = await peer.messages.filter { $0["operation"]["kind"] == .string("session.restart") }
@@ -1271,7 +1271,7 @@ private actor TranscriptPeer: ServerCarrier {
             try response(id, ["session_id": sessionID, "outcome": "switched_live",
                               "agent": ["harness": "pi", "model": "anthropic/sonnet",
                                         "harness_label": "Pi", "label": "Pi · anthropic/sonnet"],
-                              "receipt": "switched live to Pi · anthropic/sonnet, same process"])
+                              "receipt": "Switched to Pi · anthropic/sonnet, same process"])
         case (.string("request"), .string("steer.send")):
             try finishLastSteer(steerReply)
         case (.string("subscribe"), .string("steer.get")):

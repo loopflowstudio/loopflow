@@ -11647,7 +11647,7 @@
               "model": "sonnet"
             },
             "outcome": "restarted",
-            "receipt": "restarted on Claude · sonnet",
+            "receipt": "Restarted on Claude · sonnet, transcript kept",
             "session_id": "session_00000000000000000000000000000001"
           },
           "x-runs": "on_session",

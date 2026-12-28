@@ -13,3 +13,5 @@ Assumptions taken headless; each is reversible in a few lines.
 5. **Visible-reply `checkPending()` calls** in `MobileReadyView` (`:92, :172`) and `TaskWorkspaceView` (`:481, :615`) stay: they retry non-link read failures when a receipt appears and are outside this brief.
 
 6. **`SessionChatTests.testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn` keeps its `"Check status"` tap.** It runs synchronously right after `linkReturned()`, before the spawned readback `Task` sets `isChecking = true`, so it remains idempotent and continues to cover the `"Check status"` button tap.
+
+7. **Recovery test scope.** Both loss states take the same recovery path in PendingChanges.linkReturned(). Exercise two immediate returns in the callback test and leave the ten-second transition to SessionChatTests.testControlLinkDropHasOneSentenceAcrossTheDeckAndRetryRestoresChat. Check New Work recovery in the existing restart scenario, where the original request ID has to survive storage too.

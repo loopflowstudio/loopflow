@@ -21,6 +21,7 @@ struct WorkReviewView: View {
         let groups = ReviewGroups(review.landed, ended: store.ended, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
+        let waiting = Set(checkpoints.map(\.id))
         VStack(alignment: .leading, spacing: 0) {
             if !review.unavailableMachines.isEmpty {
                 let names = review.unavailableMachines.map(store.machineName).formatted()
@@ -44,13 +45,13 @@ struct WorkReviewView: View {
                 }
             } else {
                 GeometryReader { geometry in
-                    columns(groups, width: geometry.size.width)
+                    columns(groups, waiting: waiting, width: geometry.size.width)
                 }
             }
         }
         .onChange(of: reach) { reload() }
         .onChange(of: store.localMachineId) { reload() }
-        .onChange(of: Set(checkpoints.map(\.id))) { reload() }
+        .onChange(of: waiting) { reload() }
         .task(id: request) { [request] in
             loading = true
             let after = request.earlier ? groups.resumeAfter : nil
@@ -61,14 +62,14 @@ struct WorkReviewView: View {
         }
     }
 
-    @ViewBuilder private func columns(_ groups: ReviewGroups, width: CGFloat) -> some View {
+    @ViewBuilder private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>, width: CGFloat) -> some View {
         let count = review.pages.count + groups.openMerged.count + groups.landed.count
         let wide = width >= 720
         let selected = review.selection(target, wide: wide)
         HStack(spacing: 0) {
             if wide || selected == nil {
-                ReviewList(pages: review.pages, queues: window.deck.transcripts.reviewQueues, groups: groups, selected: selected,
-                           machineName: store.machineName, select: select, complete: complete,
+                ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
+                           groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
             }

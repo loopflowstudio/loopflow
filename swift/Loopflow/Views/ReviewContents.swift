@@ -9,16 +9,6 @@ public struct ReviewContents: Sendable {
     public private(set) var unavailableMachines: [String] = []
     public private(set) var hasAnswer = false
 
-    /// A retained page can outlive the checkpoint that marked it waiting.
-    public func pages(waitingOn checkpoints: Set<ViewAddress.Target>) -> [ReviewPageItem] {
-        var result = pages
-        for (index, page) in pages.enumerated() {
-            let waiting = checkpoints.contains(page.id)
-            if page.waiting != waiting { result[index].waiting = waiting }
-        }
-        return result
-    }
-
     public func selection(_ target: ViewAddress.Target, wide: Bool) -> ViewAddress.Target? {
         switch target {
         case .review:
@@ -114,14 +104,14 @@ public struct ReviewContents: Sendable {
             for row in report.pages {
                 let item = ReviewPageItem(address: .init(workspace: row.workspaceId, machine: machine),
                                           path: row.path, work: row.workId, workTitle: row.workTitle, title: row.title,
-                                          branch: row.workspaceBranch, modified: row.modifiedAt, waiting: false)
+                                          branch: row.workspaceBranch, modified: row.modifiedAt)
                 pages[item.id] = item
             }
         }
 
         // A checkpoint can name a page beyond the bounded scratch walk.
         for pointer in checkpoints where replies[pointer.address.machine] != nil {
-            pages[pointer.id, default: pointer].waiting = true
+            if pages[pointer.id] == nil { pages[pointer.id] = pointer }
         }
         return pages.values.sorted { a, b in
             let first = a.modified?.rawValue ?? .min
@@ -142,7 +132,7 @@ extension WorkExecution {
                 guard workspace.endedAt == nil else { return nil }
                 return ReviewPageItem(
                     address: .init(workspace: workspace.id, machine: machine), path: path, work: workId,
-                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil, waiting: true)
+                    workTitle: title ?? workspace.branch, title: nil, branch: workspace.branch, modified: nil)
             }
         }
     }

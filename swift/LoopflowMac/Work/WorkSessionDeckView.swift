@@ -20,18 +20,11 @@ final class WorkSessionDeckStore {
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
-    @ObservationIgnored private var comments: [WorkId: ReviewComments] = [:]
+    let reviewQueues = ReviewQueues()
 
     init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
         self.query = query
         self.transcripts = transcripts
-    }
-
-    func reviewComments(for work: WorkId) -> ReviewComments {
-        if let existing = comments[work] { return existing }
-        let review = ReviewComments()
-        comments[work] = review
-        return review
     }
 
     func transcriptKey(for address: WorkTreeProjection.SessionAddress, in projection: WorkTreeProjection) -> SessionTranscriptKey {
@@ -663,7 +656,7 @@ private struct WorkSessionPane: View {
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
             openReference: openReference,
             openLink: openLink,
-            reviewComments: work.map(deck.reviewComments),
+            reviewComments: work.map { deck.reviewQueues[$0] },
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)

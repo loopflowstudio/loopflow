@@ -67,7 +67,7 @@ struct WorkReviewView: View {
         let selected = review.selection(target, wide: wide)
         HStack(spacing: 0) {
             if wide || selected == nil {
-                ReviewList(pages: review.pages, groups: groups, selected: selected,
+                ReviewList(pages: review.pages, queues: window.deck.reviewQueues, groups: groups, selected: selected,
                            machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
@@ -115,6 +115,10 @@ struct WorkReviewView: View {
         window.navigate(to: .init(place: window.canvas, target: target))
     }
 
+    private func open(_ id: WorkId) {
+        window.navigate(to: .init(place: .work(id)))
+    }
+
     @ViewBuilder private func detail(_ selected: ViewAddress.Target) -> some View {
         if case .retainedPage(let machine, let owner, let path) = selected {
             PageReader(path: path, attempt: $pageAttempt, load: {
@@ -129,7 +133,8 @@ struct WorkReviewView: View {
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
-                reader(files, workspace: workspace, path: path, fragment: fragment, owner: owner)
+                reader(files, workspace: workspace, path: path, fragment: fragment,
+                       owner: owner, title: store.projection.work(owner)?.displayName ?? listed?.workTitle)
                     .id(pageID)
             } else {
                 unavailable("This page is no longer available")
@@ -139,9 +144,7 @@ struct WorkReviewView: View {
                 try await store.transport.workReviewPr(item.id, on: item.proofMachine)
             }, proof: {
                 try await store.transport.workProof(item.id, on: item.proofMachine)
-            }, openLink: { window.openLink($0, files: .landed) }, open: { id in
-                window.navigate(to: .init(place: .work(id)))
-            }, file: { submission in
+            }, openLink: { window.openLink($0, files: .landed) }, open: open, file: { submission in
                 let receipt = try await store.transport.fileFollowUp(submission)
                 review.record(submission, receipt: receipt)
                 window.revealChildren(of: submission.parent)
@@ -177,14 +180,15 @@ struct WorkReviewView: View {
     }
 
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
-                        fragment: String?, owner: WorkId) -> some View {
+                        fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
+        let comments = window.deck.reviewQueues[owner]
         return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
             let base = workspace.flatMap {
                 Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
             }
             let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), readImage: {
+                ? TaskHTMLBridge(comments: comments, readImage: {
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
                 }, localDirectoryOverride: {
                     if base != nil { return nil }
@@ -201,5 +205,6 @@ struct WorkReviewView: View {
                                                       workspace: files.workspace))
             }
         }
+        .withQueuedNotes(comments, reviewing: work, owner: owner, title: title, open: open)
     }
 }

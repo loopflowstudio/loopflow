@@ -1112,7 +1112,7 @@ struct SessionChatViewTests {
         #expect(links == [
             .externalScheme(URL(string: "slack://channel")!),
             .file(.init(path: "/Applications/Calculator.app", host: nil, line: nil)),
-            .defaultApp(URL(string: "https://xn--bcher-kva.example/a")!),
+            .web(URL(string: "https://xn--bcher-kva.example/a")!),
             .refused("Invalid web link."),
             .file(.init(path: "src/parser.rs", host: nil, line: 12)),
             .work(URL(string: "loopflow://open/task/LOO-1")!),

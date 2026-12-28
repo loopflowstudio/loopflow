@@ -135,6 +135,22 @@ struct PageComposite {
     let data: Data
 }
 
+/// Each window or feed shares one queue per Work between Review and Chat.
+/// Only the contents need observation, so a row can look up its queue during rendering.
+@MainActor
+public final class ReviewQueues {
+    private var queues: [WorkId: ReviewComments] = [:]
+
+    public init() {}
+
+    public subscript(work: WorkId) -> ReviewComments {
+        if let existing = queues[work] { return existing }
+        let comments = ReviewComments()
+        queues[work] = comments
+        return comments
+    }
+}
+
 @MainActor @Observable
 public final class ReviewComments {
     public init() {}
@@ -142,6 +158,10 @@ public final class ReviewComments {
     public var items: [ReviewComment] = []
     public var selection: ReviewSelection? { didSet { if oldValue != selection { draft = "" } } }
     public var draft = ""
+
+    public func queued(onPage path: String) -> Int {
+        items.count { $0.isPage(path) }
+    }
 
     var noteRanges: [ReviewSelection] {
         var ranges = items.compactMap(\.original)

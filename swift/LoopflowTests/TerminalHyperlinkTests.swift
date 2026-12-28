@@ -12,14 +12,14 @@ struct TerminalHyperlinkTests {
     func webLinksKeepTheirAddress(_ target: String) throws {
         let url = try #require(URL(string: target))
         let link = TerminalHyperlink(target: target)
-        #expect(link == .defaultApp(url))
+        #expect(link == .web(url))
         #expect(link.webURL == url)
     }
 
-    @Test func mailOpensInTheDefaultAppButHasNoWebURL() throws {
+    @Test func mailLinksHaveNoWebURL() throws {
         let target = "mailto:team@example.com?subject=Review"
         let link = TerminalHyperlink(target: target)
-        #expect(link == .defaultApp(try #require(URL(string: target))))
+        #expect(link == .mail(try #require(URL(string: target))))
         #expect(link.webURL == nil)
     }
 
@@ -32,7 +32,7 @@ struct TerminalHyperlinkTests {
     func chatOpensAnyNumberInTheWorkspacesGitHubRepository(_ number: UInt64) throws {
         let link = TerminalHyperlink(pullRequest: number, beside: "https://GitHub.com/o/r/pull/1?tab=files#comment")
         let url = try #require(URL(string: "https://github.com/o/r/pull/\(number)"))
-        #expect(link == .defaultApp(url))
+        #expect(link == .web(url))
     }
 
     @Test(arguments: [

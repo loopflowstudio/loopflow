@@ -1248,6 +1248,11 @@ final class WorkWindowSnapshotFixture {
             if scene == .reviewUnavailable && machine != local { throw RegistryQueryError("Offline") }
             return scene == .reviewEmpty ? empty : sample
         }
+        if scene == .review {
+            let page = try #require(sample.pages.first)
+            workWindow.deck.reviewQueues[page.workId].syncPage(
+                path: page.path, buildID: "1", state: .object([:]), items: ["Check retry", "Keep the draft"])
+        }
         if scene == .reviewRevert {
             let task = try #require(sample.pages.first?.workId)
             let proof = try await transport.workProof(task, on: local)
@@ -1294,7 +1299,7 @@ final class WorkWindowSnapshotFixture {
         let session = try #require(projection.chatSessions(for: window.canvas).first)
         let presentation = deck.presentation(for: session, reading: nil, in: projection)
         let chat = try #require(presentation?.transcript?.model)
-        let comments = deck.reviewComments(for: work)
+        let comments = deck.reviewQueues[work]
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
         let file = try #require(patch.file)

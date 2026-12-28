@@ -1,73 +1,46 @@
 <h1>Concept review: panel and anchor addresses on a Review page</h1>
 
-<p>Area: how a compiled Review page reads its URL fragment, for one reader with a page open in a browser tab, Desktop, or iPhone while an agent rebuilds it. This is a plan review. No code exists on the branch yet; <code>plan.md</code> was rewritten in place and is ready for <code>implement</code>.</p>
+<p>Area: how a compiled Review page reads its URL fragment, for one reader with a page open in a browser tab, Desktop, or iPhone while an agent rebuilds it. This is the built review of 275bff064. The code matches the plan line for line; the outcome holds and nothing blocks it. <code>plan.md</code> carries no <code>## Review targets</code>, and this pass adds none.</p>
 
 <h2>Domain against code</h2>
 
 <table>
   <thead><tr><th>Domain concept</th><th>In the code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
-    <tr><td>Panel address: <code>#view:b&amp;topic:2</code> names the open panel in each group</td><td><code>apply([...defaults, ...keys])</code>: reset every group, then apply the named keys</td><td>Matches. A panel address is complete, so it means the same on load and on a live page.</td></tr>
-    <tr><td>Anchor address: <code>#section</code> means "show me this element"</td><td>Read as a panel address with zero valid keys, so every group resets to its default</td><td>Mismatch. This is the bug. An anchor is relative to what is open; the code treats it as absolute.</td></tr>
-    <tr><td>Live panel state</td><td><code>active</code>, a map from group to open key</td><td>Matches, but it starts empty, which is the only reason load needed special handling in the first plan.</td></tr>
-    <tr><td>Reveal: open whatever hides an element</td><td><code>revealElement</code>, used by note jumps; it also writes the panel hash</td><td>Matches for notes. Anchors need the same walk without the hash write, so the walk becomes <code>panelKeysFor</code>.</td></tr>
-    <tr><td>One fragment per page</td><td>The browser's, mirrored by <code>ReviewPageLinks.fragment</code> in the hosts</td><td>Matches, and it is the root tension: a page is at a panel address or an anchor address, never both.</td></tr>
+    <tr><td>Panel address: <code>#view:b&amp;topic:2</code> names the open panel in each group</td><td><code>apply([...defaults.values(), ...keys])</code> when the fragment is empty or holds a known key</td><td>Matches. Complete, so it means the same on load and on a live page.</td></tr>
+    <tr><td>Anchor address: <code>#section</code> means "show me this element"</td><td><code>apply(panelKeysFor(target))</code>, then <code>scrollIntoView</code> only if a panel was hiding it</td><td>Matches. Relative to what is open; the fragment is never rewritten.</td></tr>
+    <tr><td>Live panel state</td><td><code>active = new Map(defaults)</code></td><td>Matches. One owner, and load is no longer a special case: no <code>initial</code> flag reached the code.</td></tr>
+    <tr><td>Reveal: open whatever hides an element</td><td><code>panelKeysFor</code>, used by <code>revealElement</code> (note jumps, writes the panel hash) and by <code>applyHash</code> (leaves the hash)</td><td>Matches. One walk, two callers that differ only in who owns the fragment afterward.</td></tr>
+    <tr><td>One fragment per page</td><td>The browser's; a <code>data-show</code> click after an anchor jump rewrites it to the full panel address from <code>active</code></td><td>Matches, and the root tension stays: at an anchor address the open panels are not in the address (finding 1).</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch and what changed in the plan</h2>
+<h2>Biggest mismatch, now closed</h2>
 
-<p>The first plan fixed the bug but kept two cases, load and <code>hashchange</code>, apart with an <code>initial</code> flag, a <code>hashTarget</code> helper, and a <code>revealed</code> variable choosing between two <code>apply</code> calls. They are one case. If <code>active</code> starts as the defaults, "open what hides this element, keep the rest" is correct both times.</p>
+<p>An anchor used to be read as a panel address with zero valid keys, so every group reset. The diff below is the whole fix.</p>
 
 <lf-component name="before-after">
   <slot name="before">
-    <p>HEAD. Every <code>hashchange</code>, anchor or not, resets all groups.</p>
-    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="198-208"></lf-file>
-    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="240-245"></lf-file>
+    <p>Base. Every <code>hashchange</code>, anchor or not, resets all groups.</p>
+<pre><code>const active = new Map();
+…
+function applyHash() {
+  apply([...defaults.values(), ...window.location.hash.slice(1).split("&amp;")]);
+}</code></pre>
   </slot>
   <slot name="after">
-    <p>Proposed, not yet in the tree. <code>active</code> is seeded with <code>new Map(defaults)</code>.</p>
-<pre><code>function applyHash() {
-  const hash = window.location.hash.slice(1);
-  const keys = hash.split("&amp;").filter((key) =&gt; panels.has(key));
-  if (!hash || keys.length) return apply([...defaults.values(), ...keys]);
-  let id = hash;
-  try {
-    id = decodeURIComponent(hash);
-  } catch (_) {}
-  const target = document.getElementById(id);
-  const enclosing = target ? panelKeysFor(target) : [];
-  const hidden = enclosing.some((key) =&gt; active.get(groupOf(key)) !== key);
-  apply(enclosing);
-  // The browser already tried to scroll and found the target hidden.
-  if (hidden) target.scrollIntoView();
-}
-window.addEventListener("hashchange", applyHash);
-applyHash();</code></pre>
+    <p>HEAD.</p>
+    <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="245-262"></lf-file>
   </slot>
 </lf-component>
 
-<p>Checked, not argued: <code>.lf/scratch/spike/panels.mjs</code> starts the real runtime under <code>node</code> with a 60-line fake DOM. Against HEAD it reproduces the bug. Against this shape it gives:</p>
-
-<table>
-  <thead><tr><th>Start</th><th>Fragment</th><th>HEAD</th><th>Proposed</th></tr></thead>
-  <tbody>
-    <tr><td><code>view:b topic:2</code></td><td><code>#outside</code></td><td><code>view:a topic:1</code></td><td><code>view:b topic:2</code></td></tr>
-    <tr><td><code>view:b topic:2</code></td><td><code>#inside-1</code> (in hidden <code>topic:1</code>)</td><td><code>view:a topic:1</code></td><td><code>view:b topic:1</code>, scrolled, hash still <code>#inside-1</code></td></tr>
-    <tr><td><code>view:b topic:2</code></td><td><code>#missing</code>, <code>#%zz</code>, <code>#lf-page</code></td><td><code>view:a topic:1</code></td><td><code>view:b topic:2</code></td></tr>
-    <tr><td>load</td><td><code>#inside-2</code></td><td><code>view:a topic:1</code>, target hidden</td><td><code>view:a topic:2</code>, scrolled</td></tr>
-    <tr><td>any</td><td><code>#topic:2</code></td><td><code>view:a topic:2</code></td><td><code>view:a topic:2</code></td></tr>
-    <tr><td>any</td><td>empty</td><td><code>view:a topic:1</code></td><td><code>view:a topic:1</code></td></tr>
-  </tbody>
-</table>
-
-<h2>Other plan corrections</h2>
+<h2>Evidence</h2>
 
 <ul>
-  <li><strong>The test no longer builds a page.</strong> Node cannot parse HTML, so <code>lf page build</code> contributed only the runtime text, which is <code>PAGE_RUNTIME_JS</code>. The test runs that constant against the spike's fake DOM. It keeps <code>window.webkit.messageHandlers.loopflow</code> defined so startup never opens the loopback socket.</li>
-  <li><strong>The <code>mainEl.contains</code> guard is gone.</strong> <code>panelScope</code> already returns <code>mainEl</code> for any element outside it. The spike confirms <code>#lf-page</code> changes nothing.</li>
-  <li><strong>PR #2330 is open, not on this base.</strong> The first plan described <code>ReviewPageLinks.show</code> as existing. It shares no file with this Task, so nothing stacks and either can land first.</li>
-  <li><strong>The stated limitation was too narrow.</strong> See finding 1.</li>
+  <li><code>node rust/loopflow/tests/fixtures/page_panels.mjs rust/loopflow-definitions/src/builtins/page/runtime.js</code> passes on this pass (node v24.9.0). It walks every row of the plan's transition table plus a nested, percent-encoded target (<code>#deep%20link</code> inside <code>topic:1 › detail:b</code>), and its fake <code>scrollIntoView</code> asserts no ancestor is still hidden.</li>
+  <li>The Cargo wrapper <code>page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange</code> passed in the implement pass (<code>.lf/scratch/panel-test.log</code>); the tree has not changed since.</li>
+  <li><code>.lf/scratch/check_anchor.py</code> drove headless Chromium in the implement pass: real link clicks, <code>:target</code>, viewport scroll. Not rerun here.</li>
+  <li>Deferred to CI: the <code>rust</code> and <code>architecture</code> suites.</li>
 </ul>
 
 <h2>Findings</h2>
@@ -79,12 +52,17 @@ applyHash();</code></pre>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="Nothing in CI runs the page runtime in a real DOM" recommendation="Drop">
-  <p><em>Separate outcome.</em> The new test is the first automated execution of <code>runtime.js</code>, and its DOM answers only <code>[attr]</code> selectors. It checks the panel state machine, which is what this change touches. Real <code>hashchange</code>, scroll, and <code>:target</code> stay a hand-run browser check during QA, as <code>.lf/qa/review-marks.py</code> is today. Worth a Task only if runtime regressions start escaping.</p>
+  <p><em>Separate outcome.</em> The test is the first automated execution of <code>runtime.js</code>, and its DOM answers only <code>[attr]</code> selectors. It checks the panel state machine, which is what this change touches. Real <code>hashchange</code>, scroll, and <code>:target</code> stay a hand-run browser check during QA, as <code>.lf/qa/review-marks.py</code> is today. Worth a Task only if runtime regressions start escaping.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="The runtime test needs node on PATH" recommendation="Keep">
+  <p><em>Note, this work.</em> It is the first Rust test in the repository to shell out to <code>node</code>. CI's <code>ubuntu-latest</code> and <code>macos-26</code> images ship it and no job runs in a container, so CI holds. A checkout without node fails with "run the Review page runtime in Node", which names the cause. If that bites, the fix is a toolchain line in setup docs, not a skip.</p>
 </lf-component>
 
 <h3>Notes</h3>
 
 <ul>
+  <li><em>Note.</em> A fragment that is both a panel key and an element id reads as the panel address. Panel keys always contain <code>:</code>; no page was found with such an id.</li>
   <li><em>Note.</em> No real page with an anchor into a non-default panel turned up in this repository's scratch pages. The reveal is kept: without it such a link silently does nothing, and it costs two lines once <code>panelKeysFor</code> exists.</li>
   <li><em>Note.</em> There are now two reveals. Note jumps write the panel hash; anchor addresses must not, because the hash is the anchor. They share the walk and differ only in who owns the fragment afterward.</li>
 </ul>
@@ -97,4 +75,4 @@ applyHash();</code></pre>
   <button data-value="1b links scroll without taking the address">1b. Yes. Links scroll and reveal only. Rebuilds keep panels; <code>:target</code> and anchor Back go away.</button>
 </div>
 
-<p>The plan proceeds with 1a. 1b would be a follow-up Task on top of it.</p>
+<p>HEAD ships 1a. 1b would be a follow-up Task on top of it and is reversible either way.</p>

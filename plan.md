@@ -39,7 +39,7 @@ No storage tables, migrations, CLI flags, or wire DTOs change.
 
 ## Mechanism
 
-In `rust/loopflow-definitions/src/builtins/page/runtime.js` (verified against the spike in `.lf/scratch/spike/panels.mjs`):
+In `rust/loopflow-definitions/src/builtins/page/runtime.js` (shipped in 275bff064; probe at `rust/loopflow/tests/fixtures/page_panels.mjs`):
 
 1. Extract the walk from `revealElement`:
    ```js
@@ -77,7 +77,7 @@ In `rust/loopflow-definitions/src/builtins/page/runtime.js` (verified against th
    applyHash();
    ```
 
-**Transitions (spike output with this shape, groups `view:a|b`, `topic:1|2`):**
+**Transitions (probe output, groups `view:a|b`, `topic:1|2`):**
 
 | Start | Fragment | Open panels after | Extra scroll |
 | --- | --- | --- | --- |
@@ -109,8 +109,12 @@ In `rust/loopflow-definitions/src/builtins/page/runtime.js` (verified against th
 
 Pass 1 complete in 275bff064. The focused Cargo test and headless Chromium check (.lf/scratch/check_anchor.py) passed, including hidden nested targets, real scrolling and :target.
 
+Concept review (built, pass 1): code matches the plan; no `## Review targets` raised. Node probe rerun and passing.
+
 ## Deferred findings
 
 1. **Panel state is lost when a new document opens at an anchor address** (*separate outcome*, ~15 runtime lines plus a product choice). Example with #2330 landed: open `view:b`, click `#outside`, run `lf page build`. The live page kept `view:b`; the rebuilt page shows `view:a`. The earlier draft called this a limitation of anchors outside every panel; it applies to every group that does not enclose the anchor. Recorded direction (fa3fd8 ship-review 2a: "keep currently open panels on non-panel hashchange") scopes this Task to the live document, so it stays. Alternative for later: the runtime handles `a[href^="#"]` clicks itself (reveal, scroll, leave the fragment on the panel address). Rebuilds would then restore panels, and Desktop already restores scroll. Cost: no `:target` styling and no Back-to-previous-anchor for in-page links. It builds on this Task's `hashchange` path, which host-supplied and deep-link anchors still need.
 2. **No real page was found with an anchor into a non-default panel** (note). Searched `.lf/scratch` pages in this repository and its workspaces. The reveal is kept because without it such a link silently does nothing, and it costs two lines once `panelKeysFor` exists.
 3. **Nothing in CI runs `runtime.js` in a real DOM** (*separate outcome*). The new test is the first automated execution of the runtime at all, and it uses a fake DOM. Real-browser checks live in `.lf/qa/review-marks.py` and run by hand.
+4. **The runtime test shells out to `node`** (note). First Rust test to do so. CI images (`ubuntu-latest`, `macos-26`, no containers) ship it; a checkout without node fails with a message naming the cause.
+5. **A fragment that is both a panel key and an element id reads as a panel address** (note). No such page found.

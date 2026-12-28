@@ -1,0 +1,81 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1201:24: warning: no calls to throwing functions occur within 'try' expression
+1199 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1200 |             }
+1201 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1202 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1203 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/9] Compiling LoopflowTests DesignCatalogView.swift
+[7/9] Compiling LoopflowTests SettingsWorkflowTests.swift
+[8/9] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:646:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+644 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+645 |         _ = NSApplication.shared
+646 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+647 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+648 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (10.14s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 0.635 seconds.
+✔ Suite "Design discipline" passed after 0.635 seconds.
+◇ Suite "Settings navigation and preferences" started.
+◇ Test sidebarSeparatesPersonalPreferencesFromProjectConfiguration() started.
+✔ Test sidebarSeparatesPersonalPreferencesFromProjectConfiguration() passed after 0.439 seconds.
+◇ Test codeEditorUsesMonoWithoutSpellingCorrection() started.
+✔ Test codeEditorUsesMonoWithoutSpellingCorrection() passed after 0.084 seconds.
+✔ Suite "Settings navigation and preferences" passed after 0.524 seconds.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() started.
+✔ Test outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() passed after 0.232 seconds.
+◇ Test paletteSearchesThousandPlusWorksAndRestoresFocusOnEscape() started.
+✔ Test paletteSearchesThousandPlusWorksAndRestoresFocusOnEscape() passed after 0.294 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 0.526 seconds.
+✔ Test run with 5 tests in 3 suites passed after 1.687 seconds.

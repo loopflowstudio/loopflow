@@ -21,8 +21,7 @@ Verified during kickoff probes:
 - **Compact 24 pt well height:** `HitTarget.minimum == HitTarget.control == 24`,
   `InterfaceDensity.compact.controlHeight == 24`, `InputWell` sets `flexible = false`,
   `padding(.vertical, 0)`, and `frame(minHeight: 24, maxHeight: 24)` for `.one`, and
-  `RexIconButton` is `24×24`. It will not grow the well vertically; still inspect the rendered PNG
-  for horizontal fit at `minWidth: 124`.
+  `RexIconButton` is `24×24`. The 124 pt catalog sample fits the text, magnifier and clear button in Compact.
 - **Design ratchet baseline:** Deleting `WorkMemoryView.fieldBackground` drops `LoopflowMac` by
   1 `shapeConstructor` (`15 → 14`) and 2 `paletteReference` (`107 → 105`), which
   `DesignRatchetTests` requires updating in `design_ratchet_baseline.json`.
@@ -35,7 +34,10 @@ Verified during kickoff probes:
 - **Private state is one `role`** (`plain`, `search`, `code`), not `isSearch` plus a stored font
   (concept-review; reversible, private to `Controls.swift`).
 
-Unverified, check during implementation:
+Verified during implementation:
 
-- Whether `DesignCatalogView.Page.controls` (`720×1152`) needs extra height once an
-  `InputField.code` sample is added; check the rendered catalog PNG.
+- The catalog's Controls page compressed the two-line reply in Comfortable at 720×1152.
+  At 720×1240 both lines show. The search sample now exercises the outliner's minimum width
+  of 124 pt. The catalog paints its controls on `\.desk`, so the samples name that ground.
+- Kept the command palette clear button. The companion captures show it fits alongside
+  “resume” across Loopflow Dark, Loopflow Light, and Terracotta without hiding the results.

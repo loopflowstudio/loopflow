@@ -1,0 +1,12 @@
+Another instance of SwiftPM (PID: 74913) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design discipline" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+✘ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" recorded an issue at DesignDisciplineTests.swift:116:28: Expectation failed: calls.count == 1 ? calls.first : nil → nil
+↳ Loopflow/Views/Chat/ChatComposerInputIOS.swift:34: InputField owns selection tint: .textSelectionTint(on: \.stage)
+  LoopflowMac/Views/InputGuardProbe.swift:2: use InputField: @MainActor private func rawEditor() -> some View { TextEditor(text: .constant("")) }
+✘ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" failed after 0.672 seconds with 1 issue.
+✘ Suite "Design discipline" failed after 0.672 seconds with 1 issue.
+✘ Test run with 1 test in 1 suite failed after 0.672 seconds with 1 issue.

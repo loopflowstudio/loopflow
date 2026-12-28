@@ -24,7 +24,7 @@ uv run python scripts/loopflow-dev.py screenshots
 
 **Break check:** temporarily inserting `TextEditor(text: .constant(""))` in any `LoopflowMac` view causes `everyTextInputIsAnInputField` to fail naming the file and line.
 
-**Interactive check (Dev build):** type in the outliner Work filter → clear button appears and clears back to the full tree; search in Settings → single clear button inside the field, Escape clears; open a YAML setting → mono text in a framed well with focus border; open Memory → New note → same framed well.
+**Interactive check (Dev build):** type in the outliner Work filter → clear button appears and clears back to the full tree; search in Settings → single clear button inside the field, Escape clears; open a YAML setting → mono text in a framed well with focus border; open Memory → Add note → same framed well.
 
 ## Noun inventory
 
@@ -122,15 +122,7 @@ Explicit exclusions (untouched):
 
 ## Passes
 
-1. **Core refactor, guard, ratchet, and docs.**
-   - Update `InputField` in `swift/LoopflowDesign/Controls/Controls.swift` (extend `.search` with `focus` and `onSubmit`, add `.code`, remove `leadingIcon`/`trailingHint`, replace `clearable` with `isSearch` and private `font`).
-   - Update all 9 app/design call sites (`WorkOutlinerView`, `WorkDetailView`, `WorkRoutingMatrixView`, `WorkFilesView`, `SettingsWindow`, `WorkMemoryView` ×2, `ScopedSettingRow`, `PaletteShell`) and `DesignCatalogView`, deleting `fieldBackground` and Settings' separate clear button.
-   - Extend `DesignDisciplineTests.everyTextInputIsAnInputField` to `LoopflowMac` and `Self.catalog`; update `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` (`LoopflowMac.shapeConstructor`: `14`, `LoopflowMac.paletteReference`: `105`); update `DESIGN.md`.
-   - Run `uv run python scripts/test.py --list` and `uv run python scripts/test.py swift` (plus quick break-check on the guard).
-
-2. **Visual verification.**
-   - Generate catalog and Desktop screenshots (`scripts/loopflow-dev.py screenshots --catalog` and `screenshots`) and inspect affected PNGs in Loopflow Dark, Loopflow Light, and Terracotta (specifically checking Compact 24 pt well height, `PaletteShell` clear button weight, and `InputField.code` rendering in the catalog).
-   - If the `controls` catalog page clips with the added `.code` sample, adjust `Page.controls.size` height and re-capture.
+1. Built and verified in `40bfb944eb` (docs `bfd1cb527c`). Focused Swift tests passed for Settings clear, Escape and submit, mono and spelling correction, outliner Clear, palette focus, discipline and ratchet. A temporary raw editor failed at `InputGuardProbe.swift:2`. Inspected Controls, Companion, Settings, Files and portfolio in all three themes under `.lf/scratch/screenshots/`. Controls now uses 720×1240 so Comfortable shows both reply lines, and the Compact search fits at 124 pt. Full Swift suite deferred to gate. Interactive Memory → Add note and YAML focus border remain for review.
 
 ## Deferred findings
 

@@ -225,13 +225,26 @@ final class GhosttySurfacePool {
         view.sendTerminalKey(key)
     }
 
+    func paste(_ text: String, into terminal: TerminalIdentity) throws {
+        try validateDesktopLiteralText(text)
+        let view = try liveInputView(terminal: terminal)
+        guard view.insertTerminalText(text) else {
+            throw RegistryQueryError("The terminal could not accept the paste.")
+        }
+    }
+
     private func inputView(terminal: TerminalIdentity, surface incarnation: String) throws -> GhosttyMetalView {
+        let view = try liveInputView(terminal: terminal)
+        guard view.programStatus.incarnation.uuidString.lowercased() == incarnation else {
+            throw RegistryQueryError("The terminal surface was replaced. Inspect Desktop again; no input was sent.")
+        }
+        return view
+    }
+
+    private func liveInputView(terminal: TerminalIdentity) throws -> GhosttyMetalView {
         // Never allocate, clean up, acquire a client, or fall back to focus.
         guard let view = views[terminal], let surface = view.surface else {
             throw RegistryQueryError("The retained pane has no native surface; no input was sent.")
-        }
-        guard view.programStatus.incarnation.uuidString.lowercased() == incarnation else {
-            throw RegistryQueryError("The terminal surface was replaced. Inspect Desktop again; no input was sent.")
         }
         guard !view.childExited, !ghostty_surface_process_exited(surface) else {
             throw RegistryQueryError("The terminal child exited; no input was sent or client reopened.")
@@ -1933,6 +1946,10 @@ final class GhosttySurfacePool {
     func surfaceIncarnation(for id: TerminalIdentity) -> String? { nil }
     func readText(_ request: DesktopTextRequest, terminal: TerminalIdentity) throws -> DesktopTextResult {
         .unavailable(reason: .missingSurface)
+    }
+    func paste(_ text: String, into terminal: TerminalIdentity) throws {
+        try validateDesktopLiteralText(text)
+        throw RegistryQueryError("This Desktop build has no native terminal; no input was sent.")
     }
     func insertText(_ text: String, terminal: TerminalIdentity, surface: String) throws {
         try validateDesktopLiteralText(text)

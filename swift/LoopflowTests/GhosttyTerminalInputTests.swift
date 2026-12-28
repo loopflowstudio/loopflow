@@ -680,6 +680,7 @@ struct GhosttyTerminalInputTests {
         #expect(view.acceptsFirstResponder && !view.connectionAcceptsInput)
         #expect(view.connectionLabel.stringValue == "Terminal disconnected.")
         #expect(terminalViewport(view).contains("Error: owned opening failed"))
+        #expect(throws: RegistryQueryError.self) { try pool.paste("review ", into: identity) }
     }
 
     @Test("releasing a retained terminal affects only its owning window")

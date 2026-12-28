@@ -182,11 +182,137 @@ struct WorkReviewTests {
     }
 
     @Test func queuedNotesNameTheDestinationWhenKnown() {
-        #expect(QueuedNotesLine.sentence(count: 0, destination: "Wire server") == nil)
-        #expect(QueuedNotesLine.sentence(count: 1, destination: "Wire server") ==
-                "1 note goes with your next message in Wire server")
-        #expect(QueuedNotesLine.sentence(count: 2, destination: "") == "2 notes go with your next message")
-        #expect(QueuedNotesLine.sentence(count: 1, destination: nil) == "1 note goes with your next message")
+        func sentence(_ count: Int, _ title: String?) -> String? {
+            QueuedNotesLine.sentence(count: count, place: .page(path: "notes.html", destination: title))
+        }
+        #expect(sentence(0, "Wire server") == nil)
+        #expect(sentence(1, "Wire server") == "1 note goes with your next message in Wire server")
+        #expect(sentence(2, "") == "2 notes go with your next message")
+        #expect(sentence(1, nil) == "1 note goes with your next message")
+    }
+
+    @Test func terminalInsertsOnlyIntoAReadyPrompt() async throws {
+        _ = NSApplication.shared
+        GhosttyManager.shared.initialize()
+        try await WorkWindowSnapshotFixture.use(stage: .live) { fixture in
+            let page = try #require(fixture.page)
+            await fixture.seedTranscripts(in: page)
+            let transport = try #require(page.store.transport as? WorkFixtureTransport)
+            let socket = fixture.directory.appendingPathComponent("socket")
+            await transport.setSessionScript("""
+                printf '%s' "$LF_SERVER_STATUS" > \(shellEscape(socket.path))
+                printf 'ready\\n'
+                exec /bin/cat
+                """)
+            let deck = fixture.deck
+            let work = try #require(page.store.projection.workID(for: page.canvas))
+            let address = try #require(deck.existingPanes(for: page.canvas)?.focused)
+            let terminal = TerminalIdentity.session(address.id, machineId: address.machine)
+            let comments = deck.reviewQueues[work]
+            deck.setMode(.tui, for: address, model: nil)
+            let view = deck.surfaces.view(for: terminal)
+            let (window, host) = CompanionFixture.mount(WorkPage(window: page, selection: page.canvas), width: 1120)
+            defer { window.contentView = nil; deck.surfaces.release(terminal) }
+            try await waitForTerminal(view, timeout: .seconds(5)) {
+                window.layoutIfNeeded()
+                return terminalViewport(view).contains("ready")
+            }
+            #expect(host.axElement("Insert") == nil)
+            comments.syncPage(path: "x", buildID: "1", state: .null, items: ["Check\nretry"])
+            try await host.pressAX("Insert")
+            try await host.waitForAX("Session input is paused or held by another viewer; no input was sent.")
+            #expect(comments.items.count == 1)
+            let relay = try ServerConnectionTests.Relay(path: String(contentsOf: socket, encoding: .utf8))
+            defer { withExtendedLifetime(relay) {} }
+            try relay.publish(generation: 1, state: "connected")
+            try await waitForTerminal(view) { view.connectionAcceptsInput }
+            let status = view.programStatus
+            status.receive(.report(.init(state: .blocked, id: nil, kind: .question, progress: nil,
+                                         app: nil, title: nil, msg: "Continue?")), incarnation: status.incarnation)
+            try await eventually("Insert disabled for a question") {
+                window.layoutIfNeeded()
+                return host.axElement("Insert")?.value(forKey: "accessibilityEnabled") as? Bool == false
+            }
+            status.receive(.reset, incarnation: status.incarnation)
+            try await eventually("Insert enabled after answering") {
+                window.layoutIfNeeded()
+                return host.axElement("Insert")?.value(forKey: "accessibilityEnabled") as? Bool == true
+            }
+            let pool = deck.surfaces
+            #expect(throws: RegistryQueryError.self) { try pool.paste("bad\u{9b}", into: terminal) }
+            #expect(throws: RegistryQueryError.self) {
+                try pool.insertText("wrong", terminal: terminal, surface: "replaced")
+            }
+            let range = NSRange(location: 0, length: 0)
+            view.setMarkedText("に", selectedRange: range, replacementRange: range)
+            #expect(throws: RegistryQueryError.self) { try pool.paste("busy", into: terminal) }
+            view.setMarkedText("", selectedRange: range, replacementRange: range)
+            try await host.pressAX("Insert")
+            try await waitForTerminal(view) { terminalViewport(view).contains("Check retry") }
+            let incarnation = try #require(pool.surfaceIncarnation(for: terminal))
+            try pool.insertText("again", terminal: terminal, surface: incarnation)
+            try await waitForTerminalLine("Check retry again", in: view)
+            #expect(comments.items.isEmpty)
+            #expect(deck.mode(for: address) == .tui)
+            #expect(window.firstResponder === view)
+            #expect(host.axElement("Insert") == nil)
+        }
+    }
+
+    @Test func terminalCountsBothPageAndChangesNotes() throws {
+        let comments = ReviewComments()
+        let line = QueuedNotesLine(comments: comments, place: .terminal, action: .init("Insert") {})
+        #expect((try? line.inspect().find(button: "Insert")) == nil)
+        comments.syncPage(path: "page.html", buildID: "1", state: .null, items: ["Check retry"])
+        _ = try line.inspect().find(text: "1 note ready for your next message")
+        let selection = ReviewSelection(path: "file", side: .new, revision: "abc", first: 1, last: 2)
+        comments.items.append(ReviewComment(selection: selection, text: "Check log", anchor: []))
+        _ = try line.inspect().find(text: "2 notes ready for your next message")
+        _ = try line.inspect().find(button: "Insert")
+    }
+
+    @Test func terminalLineFlattensTheEntireDraftAndLeavesRoomToType() throws {
+        let controls = (Array(0...31) + Array(127...159)).map { String(UnicodeScalar($0)!) }.joined()
+        let selection = ReviewSelection(path: "a\nb", side: .new, revision: "abc", first: 2, last: 2)
+        let note = ReviewComment.message([
+            ReviewComment(pagePath: "page.html", reference: "review\(controls)é"),
+            ReviewComment(selection: selection, text: "check\r\nlog", anchor: []),
+        ], receipts: ["ran\u{9b}this"])
+        let line = ReviewComment.line(note, images: [.image(path: "x\u{1b}y.png", byteCount: 3)])
+        #expect(line == "x y.png (1) review é (2) `a b:L2` (after, abc) check log [already ran: ran this] ")
+        try validateDesktopLiteralText(line)
+    }
+
+    @Test func onlyAcceptedInsertionsConsumeNotesAndMarks() async throws {
+        let comments = ReviewComments()
+        let state = JSONValue.object(["nextMark": .integer(3), "pending": .bool(true)])
+        comments.syncPage(path: "a", buildID: "1", state: state, items: ["#2"],
+                          composites: [.init(name: "marked.png", data: Data([1]))])
+        let original = comments.items
+        comments.insert { _ in false }
+        #expect(comments.items == original)
+        #expect(throws: RegistryQueryError.self) {
+            try comments.insert { _ in throw RegistryQueryError("Paused") }
+        }
+        #expect(comments.items == original)
+        #expect(comments.savedPageState(path: "a") == state)
+        #expect(comments.composites.count == 1)
+
+        let cancelled = Task {
+            try await comments.savedImages { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return .image(path: "marked.png", byteCount: 1)
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(comments.items == original)
+        #expect(comments.composites.count == 1)
+
+        let images = try await comments.savedImages { _ in .image(path: "marked.png", byteCount: 1) }
+        comments.insert { note in ReviewComment.line(note, images: images) == "marked.png #2 " }
+        #expect(comments.items.isEmpty)
+        #expect(comments.composites.isEmpty)
+        #expect(comments.savedPageState(path: "a") == .object(["nextMark": .integer(3)]))
     }
 
     @Test(arguments: [true, false])
@@ -229,6 +355,7 @@ struct WorkReviewTests {
                 #expect(workWindow.canvas == place)
             } else {
                 #expect(host.axElement(message) == nil)
+                #expect(host.axElement("1 note goes with your next message") == nil)
                 #expect(host.axElement("Open") == nil)
             }
             workWindow.deck.reviewQueues[page.workId].insert { $0.contains("Check retry") }

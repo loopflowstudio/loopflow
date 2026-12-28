@@ -773,27 +773,19 @@ public final class SessionChatModel {
         let id = draftID ?? UUID().uuidString
         let original = composerDraft
         var draft = original
-        let images = comments?.composites ?? []
-        if let comments, !images.isEmpty {
-            guard let attachImage else {
-                imageError = "Marked images need a Session checkout."
-                return
-            }
-            let items = comments.items
+        if let comments, !comments.composites.isEmpty {
             savingReviewID = id
             defer { if savingReviewID == id { savingReviewID = nil } }
             do {
-                for image in images {
-                    let attachment = try await attachImage(.data(image.data, suggestedName: image.name))
-                    guard savingReviewID == id, !Task.isCancelled else { return }
-                    guard items == comments.items, original == composerDraft else {
-                        imageError = "Draft changed while saving images. Check the message and send again."
-                        return
-                    }
-                    draft.attachments.append(attachment)
+                let images = try await comments.savedImages(using: attachImage)
+                guard savingReviewID == id else { return }
+                guard original == composerDraft else {
+                    imageError = "Draft changed while saving images. Check the message and send again."
+                    return
                 }
+                draft.attachments.append(contentsOf: images)
             } catch {
-                if savingReviewID == id { imageError = error.localizedDescription }
+                if savingReviewID == id && !Task.isCancelled { imageError = error.localizedDescription }
                 return
             }
         }

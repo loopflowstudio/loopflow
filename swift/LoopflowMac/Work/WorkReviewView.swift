@@ -205,6 +205,7 @@ struct WorkReviewView: View {
                                                       workspace: files.workspace))
             }
         }
-        .withQueuedNotes(comments, reviewing: work, owner: owner, title: title, open: open)
+        .withQueuedNotes(comments, destination: owner == work ? nil : title,
+                         action: owner == work ? nil : .init("Open") { open(owner) })
     }
 }

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -207,8 +209,14 @@ def _check_workflows(root: Path) -> list[str]:
                 continue
             steps = job.get("steps") or []
             runs = "\n".join(str(step.get("run", "")) for step in steps if isinstance(step, dict))
-            needs_history = "check_migrations.py" in runs or (
-                "cargo " in runs and "cargo fetch" not in runs and "--binaries-metadata" not in runs
+            needs_history = (
+                "check_repo_rules.py" in runs
+                or "check_migrations.py" in runs
+                or (
+                    "cargo " in runs
+                    and "cargo fetch" not in runs
+                    and "--binaries-metadata" not in runs
+                )
             )
             if not needs_history:
                 continue
@@ -222,8 +230,7 @@ def _check_workflows(root: Path) -> list[str]:
                 (step.get("with") or {}).get("fetch-depth") == 0 for step in checkouts
             ):
                 errors.append(
-                    f"workflow job {rel}::{job_name} compiles Rust or checks migrations "
-                    "without fetch-depth: 0"
+                    f"workflow job {rel}::{job_name} runs history-dependent checks without fetch-depth: 0"
                 )
     return errors
 
@@ -393,7 +400,99 @@ def check_commit_message(message: str) -> list[str]:
     return []
 
 
-def check_repository(root: Path = REPO_ROOT) -> list[str]:
+SERVER_SCHEMA = "tests/fixtures/dto/server_schema.json"
+_SCHEMA_ANNOTATIONS = {
+    "description",
+    "examples",
+    "title",
+    "x-result-example",
+    "x-revision",
+    "x-min-revision",
+}
+_SCHEMA_MAPS = {"properties", "$defs", "patternProperties", "dependentSchemas"}
+
+
+def _wire_shape(value: object) -> object:
+    if isinstance(value, list):
+        return [_wire_shape(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    shape = {}
+    for key, child in value.items():
+        if key in _SCHEMA_ANNOTATIONS:
+            continue
+        if key in _SCHEMA_MAPS and isinstance(child, dict):
+            # Names here belong to the protocol, even when called "description".
+            shape[key] = {name: _wire_shape(schema) for name, schema in child.items()}
+        elif key in {"const", "enum", "default"}:
+            shape[key] = child
+        else:
+            shape[key] = _wire_shape(child)
+    return shape
+
+
+def _check_protocol_revision_bump(root: Path, base: str | None) -> list[str]:
+    fixture = root / SERVER_SCHEMA
+    if not fixture.is_file() or not (root / ".git").exists():
+        return []
+
+    env = os.environ.copy()
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(name, None)
+
+    def git(*args: str) -> str | None:
+        result = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    ref = base if base is not None else "origin/main"
+    commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+    if not commit:
+        return [] if base is None else [f"cannot resolve protocol revision base {ref!r}"]
+
+    def parse(source: str, label: str) -> dict:
+        try:
+            schema = json.loads(source)
+        except ValueError as error:
+            raise ValueError(f"{label}: invalid JSON ({error})") from error
+        if not isinstance(schema, dict) or type(schema.get("x-revision")) is not int:
+            raise ValueError(f"{label}: expected an integer x-revision")
+        return schema
+
+    try:
+        current = parse(fixture.read_text(), SERVER_SCHEMA)
+        previous = git("show", f"{commit}:{SERVER_SCHEMA}")
+        if previous is None:
+            return []
+        target = parse(previous, f"{ref}:{SERVER_SCHEMA}")
+        revision, baseline = current["x-revision"], target["x-revision"]
+        if revision > baseline or current == target:
+            return []
+        shape = _wire_shape(current)
+        if shape == _wire_shape(target):
+            return []
+
+        # A stale branch may differ only because the base advanced after the fork.
+        fork = git("merge-base", "HEAD", commit)
+        if fork and fork != commit:
+            original = git("show", f"{fork}:{SERVER_SCHEMA}")
+            if original is not None and shape == _wire_shape(
+                parse(original, f"{fork}:{SERVER_SCHEMA}")
+            ):
+                return []
+    except ValueError as error:
+        return [str(error)]
+
+    return [
+        f"{SERVER_SCHEMA} changes the wire shape without bumping x-revision above "
+        f"{ref} ({revision} <= {baseline}); bump REVISION/MIN_REVISION in "
+        "rust/loopflow-execution/src/machine/wire.rs, revision/minRevision in "
+        "swift/Loopflow/Services/ServerProtocol.swift, and regenerate with "
+        f"`cargo run -p loopflow --bin lf -- server describe --json > {SERVER_SCHEMA}`"
+    ]
+
+
+def check_repository(root: Path = REPO_ROOT, base: str | None = None) -> list[str]:
     checks = (
         _check_empty_init_py,
         _check_no_use_super_star,
@@ -407,6 +506,7 @@ def check_repository(root: Path = REPO_ROOT) -> list[str]:
         _check_skills_and_qa_hygiene,
     )
     errors: list[str] = []
+    errors.extend(_check_protocol_revision_bump(root, base))
     for check in checks:
         errors.extend(check(root))
     return errors
@@ -414,6 +514,7 @@ def check_repository(root: Path = REPO_ROOT) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", help="protocol revision base (default: origin/main)")
     parser.add_argument("--json", action="store_true", help="emit JSON report")
     parser.add_argument(
         "--check-commit-msg",
@@ -424,7 +525,7 @@ def main() -> int:
     if args.check_commit_msg is not None:
         errors = check_commit_message(args.check_commit_msg.read_text(errors="replace"))
     else:
-        errors = check_repository()
+        errors = check_repository(base=args.base)
     if args.json:
         print(json.dumps({"ok": not errors, "errors": errors}, indent=2))
     elif errors:

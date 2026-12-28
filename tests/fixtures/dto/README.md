@@ -50,3 +50,5 @@ Edits limited to schema-level `description`, `examples`, `x-result-example`, or
 `title` pass without a revision bump; wire properties named `description` or
 `title` are still checked. Pass `--base <ref>` to check a stacked branch against
 its parent before the parent merges.
+An explicit base must resolve. A clone without `origin/main` skips the
+revision check when you omit `--base`.

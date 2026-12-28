@@ -906,14 +906,15 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
 fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let registry = Registry::open(BUILD, Default::default()).unwrap();
-    let terminal = registry
+    let first = Registry::open(BUILD, Default::default()).unwrap();
+    let terminal = first
         .start(shell(
             None,
             "request-1",
             "head -c 3000000 /dev/zero | tr '\\0' x; printf 'end\\n'; read line",
         ))
         .unwrap();
+    first.close();
     wait_until("the ring to pass its start", || {
         crate::terminal_holder::client::Client::connect(&place)
             .unwrap()
@@ -922,6 +923,8 @@ fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
             .iter()
             .any(|held| held.ring_start > 0 && held.written > 3_000_000)
     });
+    // A registry taking up this terminal waits for replay before admitting viewers.
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut view = View::attach_from(&terminal, Some(1));
     view.wait_for(LIVE);
     assert!(view.tags.contains(&Tag::Snapshot), "{:?}", view.tags);
@@ -939,7 +942,7 @@ fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
     let mut view = View::attach_from(&terminal, Some(u64::MAX / 2));
     view.wait_for(LIVE);
     assert!(view.tags.contains(&Tag::Snapshot), "{:?}", view.tags);
-    registry.close();
+    second.close();
     kill(&place, &terminal);
 }
 

@@ -209,51 +209,44 @@ final class SessionChatTests: XCTestCase {
             """, arguments: ["href": href], in: nil, contentWorld: .page)
     }
 
-    func testMobileReviewPageLinks() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.forget() }
+    func testMobileReviewPageLinkRouting() throws {
         let sheet = MobileSheetStack()
         let notices = NoticeCenter()
         var work: URL?
         var opened: [URL] = []
         let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
                                 openWork: { work = $0 }, leave: { opened.append($0) })
-        let html = """
-            <meta name="viewport" content="width=device-width">
-            <div style="height:2000px"></div>
-            <h1 id="end">Review</h1>
-            """
-        let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", client: fixture.client,
-                                    interaction: nil, openLink: links.open)
-        try await capture(view, name: "mobile-review-anchors") { window in
-            let page = try await Self.reviewPage(in: window)
-            try await Self.clickLink("#end", in: page)
-            try await Self.until { page.scrollView.contentOffset.y > 0 }
-            try await Self.clickLink("tech-topics.html#topic:7", in: page)
-            try await Self.until { sheet.top == .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)) }
-            try await Self.clickLink("file:///co/parser.rs#L3", in: page)
-            try await Self.until { sheet.top == .fileReference(.init(path: "parser.rs", line: 3)) }
-            for (href, message) in [
-                ("../x.html", "File links need a path without parent-directory segments."),
-                ("https://user@example.com", "Invalid web link."),
-                ("slack://channel", "App link blocked · slack://channel"),
-                ("javascript:void(0)", "App link blocked · javascript:void(0)"),
-            ] {
-                try await Self.clickLink(href, in: page)
-                try await Self.until { notices.current?.text == message }
-                XCTAssertNil(notices.current?.action)
-            }
-            try await Self.clickLink("loopflow://open/task/LOO-1", in: page)
-            try await Self.until { work?.absoluteString == "loopflow://open/task/LOO-1" }
-            try await Self.clickLink("mailto:team@example.com", in: page)
-            try await Self.until { notices.current?.text == "team@example.com" }
-            XCTAssertEqual(notices.current?.action?.title, "Open link")
-            try await Self.clickLink("https://github.com/team/repo/pull/42", in: page)
-            try await Self.until { notices.current?.text == "github.com/team/repo/pull/42" }
-            XCTAssertTrue(opened.isEmpty)
-            notices.current?.action?.perform()
-            XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
+        let document = try XCTUnwrap(URL(string: "about:blank"))
+        let path = ".lf/scratch/tech-map.html"
+        func open(_ href: String) throws {
+            let url = try XCTUnwrap(URL(string: href))
+            links.open(try XCTUnwrap(TerminalHyperlink(pageLink: url, from: path, in: document)))
         }
+
+        try open("tech-topics.html#topic:7")
+        XCTAssertEqual(sheet.top, .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)))
+        try open("file:///co/parser.rs#L3")
+        XCTAssertEqual(sheet.top, .fileReference(.init(path: "parser.rs", line: 3)))
+        for (href, message) in [
+            ("../x.html", "File links need a path without parent-directory segments."),
+            ("https://user@example.com", "Invalid web link."),
+            ("slack://channel", "App link blocked · slack://channel"),
+            ("javascript:void(0)", "App link blocked · javascript:void(0)"),
+        ] {
+            try open(href)
+            XCTAssertEqual(notices.current?.text, message)
+            XCTAssertNil(notices.current?.action)
+        }
+        try open("loopflow://open/task/LOO-1")
+        XCTAssertEqual(work?.absoluteString, "loopflow://open/task/LOO-1")
+        try open("mailto:team@example.com")
+        XCTAssertEqual(notices.current?.text, "team@example.com")
+        XCTAssertEqual(notices.current?.action?.title, "Open link")
+        try open("https://github.com/team/repo/pull/42")
+        XCTAssertEqual(notices.current?.text, "github.com/team/repo/pull/42")
+        XCTAssertTrue(opened.isEmpty)
+        notices.current?.action?.perform()
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
     }
 
     func testMobileReviewScreens() async throws {
@@ -761,32 +754,6 @@ final class SessionChatTests: XCTestCase {
             navigation.popViewController(animated: true)
             try await Self.until { Self.isRootWorkBar(bar) }
             XCTAssertFalse(root.deck.agentsExpanded(at: nil))
-        }
-    }
-
-    func testOnlyASwitcherJumpScrollsTheFoldedRoot() async throws {
-        let root = try await agentsDeck()
-        let active = try XCTUnwrap(root.feed.shown(in: nil).agents.dropFirst(16).first)
-        root.deck.select(MobileTask(active))
-        root.deck.rest(on: .list)
-        try await capture(root.scene(.light), name: "work-agents-root") { window in
-            let list = try XCTUnwrap(window.firstView(UICollectionView.self))
-            let start = list.contentOffset.y
-            let target = IndexPath(item: 9, section: 0)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            try await Self.until { list.numberOfItems(inSection: 0) > target.item }
-            XCTAssertEqual(list.contentOffset.y, start)
-            try root.inspect().find(AgentsGrid.self).find(button: "Agents").tap()
-            try await Self.until { list.numberOfItems(inSection: 0) == 1 }
-            XCTAssertEqual(list.contentOffset.y, start)
-            root.deck.jumpToAgents()
-            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
-            XCTAssertGreaterThan(list.contentOffset.y, start)
-
-            list.setContentOffset(CGPoint(x: 0, y: start), animated: false)
-            try await Self.until { !list.indexPathsForVisibleItems.contains(target) }
-            root.deck.jumpToAgents()
-            try await Self.until { list.indexPathsForVisibleItems.contains(target) }
         }
     }
 

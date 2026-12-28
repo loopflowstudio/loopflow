@@ -69,8 +69,7 @@ public struct MarkdownBlocks: View, Equatable {
         let blocks = Self.blocks(source, referencePrefixes: referencePrefixes)
         VStack(alignment: .leading, spacing: Spacing.sm) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                Row(block: block.highlighted(highlight, index: index, color: palette.keyboardFocus.opacity(0.45)),
-                    style: style)
+                Row(block: block.highlighted(highlight, index: index, color: palette.findMatch), style: style)
                     .id(Self.anchor(index))
             }
         }
@@ -119,13 +118,13 @@ public struct MarkdownBlocks: View, Equatable {
         private var content: some View {
             switch block.kind {
             case .heading(let level):
-                HighlightedText(styled(block.text))
+                inlineText(block.text)
                     .font(heading(level))
                     .padding(.top, Spacing.xs)
             case .paragraph:
-                HighlightedText(styled(block.text))
+                inlineText(block.text)
             case .quote:
-                HighlightedText(styled(block.text))
+                inlineText(block.text)
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
             case .code:
@@ -135,14 +134,14 @@ public struct MarkdownBlocks: View, Equatable {
             case .row(let header):
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     ForEach(Array(block.cells.enumerated()), id: \.offset) { _, cell in
-                        HighlightedText(styled(cell)).frame(maxWidth: .infinity, alignment: .leading)
+                        inlineText(cell).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .fontWeight(header ? .semibold : .regular)
             }
         }
 
-        private func styled(_ text: AttributedString) -> AttributedString {
+        private func inlineText(_ text: AttributedString) -> HighlightedText {
             var result = text
             for run in text.runs {
                 if run.inlinePresentationIntent?.contains(.code) == true {
@@ -157,7 +156,7 @@ public struct MarkdownBlocks: View, Equatable {
                     result[run.range].underlineStyle = .single
                 }
             }
-            return result
+            return HighlightedText(result)
         }
     }
 
@@ -245,16 +244,13 @@ private struct MarkdownCodeWell: View {
     @State private var hovered = false
     @FocusState private var focused: Bool
 
-    private var codeText: some View {
-        #if os(macOS)
-        HighlightedText(text).codeFont()
-        #else
-        HighlightedText(text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
-        #endif
-    }
-
     var body: some View {
-        codeText
+        HighlightedText(text)
+            #if os(macOS)
+            .codeFont()
+            #else
+            .font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+            #endif
             .padding(.vertical, Spacing.sm)
             .padding(.trailing, copyText == nil ? Spacing.sm : HitTarget.control)
             .frame(maxWidth: .infinity, alignment: .leading)

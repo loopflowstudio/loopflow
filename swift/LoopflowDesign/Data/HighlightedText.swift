@@ -3,19 +3,14 @@ import SwiftUI
 /// TextKit drops run backgrounds inside a selection. Keep them on a
 /// non-selectable copy with the same fonts and line breaks as the ink.
 public struct HighlightedText: View {
-    private let ink: AttributedString
-    private let wash: AttributedString?
+    private var ink: AttributedString
+    private var wash: AttributedString?
 
     public init(_ text: AttributedString) {
-        guard text.runs.contains(where: { $0.backgroundColor != nil }) else {
-            ink = text
-            wash = nil
-            return
-        }
+        ink = text
+        guard text.runs.contains(where: { $0.backgroundColor != nil }) else { return }
 
-        var foreground = text
-        foreground.backgroundColor = nil
-        ink = foreground
+        ink.backgroundColor = nil
 
         var background = text
         background.foregroundColor = .clear

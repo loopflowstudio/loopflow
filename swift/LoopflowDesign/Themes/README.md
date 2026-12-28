@@ -91,9 +91,9 @@ loopflow-text-selection-ink = #171615
 **Desktop** uses the lowest opacity that reproduces the fill on the stage.
 In Loopflow Light, the example paints `#002850` at 20%, giving `#ccd4dc` on
 white and deepening added words from `#a5ddae` to `#84b99b`. macOS can round
-each channel by one step. In **Changes**, diff colors and notes show through;
-in Markdown and Chat tool output, inline code wells and find highlights show
-through too.
+each channel by one step. The tint lets diff colors and notes in **Changes**,
+inline code wells in Markdown, and find matches in Markdown and Chat tool
+output show through.
 
 Reselect text after changing themes or editing a draft. Inactive windows use
 macOS gray. Terminal cells use `selection-background` and `selection-foreground`.

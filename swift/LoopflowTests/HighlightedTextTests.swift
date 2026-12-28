@@ -18,29 +18,23 @@ struct HighlightedTextTests {
         var code = AttributedString("read.swift")
         code.inlinePresentationIntent = .code
         code.font = TypographyScale().code
+        code.backgroundColor = .yellow
+        var expectedWash = AttributedString("See ") + code
+        expectedWash.foregroundColor = .clear
+
         code.link = URL(string: "https://example.com/read.swift")
         code.foregroundColor = .blue
         code.underlineStyle = .single
         code.strikethroughStyle = .single
-        code.backgroundColor = .yellow
-        let text = AttributedString("See ") + code
+        var text = AttributedString("See ") + code
         let ink = try HighlightedText(text).inspect().text()
-        var expected = text
-        expected.backgroundColor = nil
-        #expect(try ink.attributedString() == expected)
+        text.backgroundColor = nil
+        #expect(try ink.attributedString() == text)
 
         let layer = try ink.background().find(ViewType.Text.self)
         #expect(!layer.allowsHitTesting())
         #expect(try layer.accessibilityHidden())
-        let wash = try layer.attributedString()
-        #expect(wash.characters.elementsEqual(text.characters))
-        #expect(wash.runs.allSatisfy {
-            $0.foregroundColor == .clear && $0.link == nil && $0.underlineStyle == nil && $0.strikethroughStyle == nil
-        })
-        let run = try #require(wash.runs.first { $0.backgroundColor == .yellow })
-        #expect(String(wash.characters[run.range]) == "read.swift")
-        #expect(run.font == code.font)
-        #expect(run.inlinePresentationIntent == .code)
+        #expect(try layer.attributedString() == expectedWash)
     }
 
     @Test func markdownWellsYieldOnlyTheMatchedCharactersToFind() throws {
@@ -76,42 +70,42 @@ struct HighlightedTextTests {
     @Test(arguments: [150, 197, 280], [false, true])
     func wrappedHighlightsMatchSingleLayer(width: Int, linked: Bool) throws {
         LoopflowDesign.bootstrapLoopflowApp()
-        let theme = try #require(OffscreenSnapshot.themes("Loopflow Dark").first)
+        let palette = LoopflowPalette.dark
         let scale = TypographyScale()
-        // AppKit positions underline and strike strokes differently in linked
-        // paragraphs. Include them in the box check below for both backends.
-        var text = try AttributedString(markdown: linked ? "**Read** *the* old" : "**Read** *the* ~~old~~")
-        var code = AttributedString("some_long_inline_code(with: arguments)")
-        code.inlinePresentationIntent = .code
-        code.font = scale.code
-        code.foregroundColor = theme.palette.text
-        code.backgroundColor = theme.palette.codeWell
-        text += AttributedString(" ") + code
-        text += AttributedString(" and look for the ")
-        var match = AttributedString("needle")
-        match.backgroundColor = theme.palette.keyboardFocus.opacity(0.45)
-        text += match
-        text += AttributedString(" in the haystack.")
+        // AppKit positions decorations differently on linked text. Compare
+        // those paragraphs with decorations only in the background check.
+        let old = linked ? "old" : "~~old~~"
+        let token = "some_long_inline_code(with: arguments)"
+        var text = try AttributedString(markdown: "**Read** *the* \(old) `\(token)` and look for the needle in the haystack.")
+        let code = try #require(text.range(of: token))
+        text[code].font = scale.code
+        text[code].foregroundColor = palette.text
+        text[code].backgroundColor = palette.codeWell
+        text[try #require(text.range(of: "needle"))].backgroundColor = palette.findMatch
+        let link = try #require(text.range(of: "haystack"))
         if linked {
-            let range = try #require(text.range(of: "haystack"))
-            text[range].link = URL(string: "https://example.com")
-            text[range].foregroundColor = theme.palette.linkInk
+            text[link].link = URL(string: "https://example.com")
+            text[link].foregroundColor = palette.linkInk
         }
 
         func render(_ view: some View) throws -> [UInt8] {
             let bitmap = try OffscreenSnapshot.render(
                 view.font(scale.content).lineSpacing(MarkdownBlocks.lineSpacing)
-                    .foregroundStyle(theme.palette.text).tint(theme.palette.linkInk).textSelection(.enabled),
-                size: CGSize(width: width, height: 180), theme: theme, density: .compact)
+                    .foregroundStyle(palette.text).tint(palette.linkInk).textSelection(.enabled),
+                size: CGSize(width: width, height: 180), theme: .dark, density: .compact)
             let data = try #require(bitmap.bitmapData)
             return Array(UnsafeBufferPointer(start: data, count: bitmap.bytesPerRow * bitmap.pixelsHigh))
         }
 
         // A single linked Text extends the wells into the line spacing.
-        var reference = text
-        reference.link = nil
+        func reference(_ text: AttributedString) throws -> [UInt8] {
+            var unlinked = text
+            unlinked.link = nil
+            return try render(Text(unlinked))
+        }
+
         let actual = try render(HighlightedText(text))
-        let expected = try render(Text(reference))
+        let expected = try reference(text)
         // Antialiasing composites against a separate layer under the glyphs.
         var delta = 0
         for index in actual.indices {
@@ -120,14 +114,12 @@ struct HighlightedTextTests {
         #expect(Double(delta) / 255 <= 0.05)
 
         if linked {
-            text[try #require(text.range(of: "haystack"))].underlineStyle = .single
+            text[link].underlineStyle = .single
             text[try #require(text.range(of: "old"))].inlinePresentationIntent = .strikethrough
         }
         text.foregroundColor = .clear
-        reference = text
-        reference.link = nil
         let boxes = try render(HighlightedText(text))
-        let expectedBoxes = try render(Text(reference))
+        let expectedBoxes = try reference(text)
         #expect(!boxes.elementsEqual(actual))
         #expect(boxes.elementsEqual(expectedBoxes))
     }

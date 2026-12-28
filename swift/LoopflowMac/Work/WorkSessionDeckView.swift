@@ -798,7 +798,7 @@ private struct WorkSessionPane: View {
                 let images = try await comments.savedImages(using: attachImage(in: localDirectory))
                 guard !Task.isCancelled, deck.mode(for: address) == .tui,
                       deck.waitingInTerminal(for: address) == nil else { return }
-                try comments.insert { note in
+                try comments.insert(route: .terminal) { note in
                     let line = ReviewComment.line(note, images: images)
                     try deck.surfaces.insertText(line, terminal: terminal, surface: surface)
                     return true

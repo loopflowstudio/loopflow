@@ -34,6 +34,7 @@ final class WorkComposer {
     @ObservationIgnored private var editRevision = 0
     private static let dropSeparator = "\n\n"
     private var steerMachine: String?
+    @ObservationIgnored private var forgetReview: (() -> Void)?
     @ObservationIgnored private var retracting = false {
         didSet { updateBusy() }
     }
@@ -102,22 +103,46 @@ final class WorkComposer {
         transcript.draftFile.flush()
     }
 
-    func submit(to window: WorkWindow, delivery: SteerDeliveryMode = .immediate) async {
-        guard !busy, let target = draftTarget, hasDraft else { return }
+    func canSubmit(including comments: ReviewComments?) -> Bool {
+        !busy && (hasDraft || comments?.items.isEmpty == false)
+    }
+
+    func submit(to window: WorkWindow, target: WorkSteerTarget, delivery: SteerDeliveryMode = .immediate,
+                including comments: ReviewComments? = nil) async {
+        guard canSubmit(including: comments) else { return }
+        let requestID = UUID().uuidString
+        if let comments, !comments.items.isEmpty {
+            do {
+                _ = try await comments.savedImages(using: nil)
+                // Stage before draining so the byte limit includes notes and a refusal keeps the entire draft.
+                try comments.insert(as: requestID, route: .message) { note in
+                    try stage(note, to: target)
+                    return true
+                }
+            } catch {
+                window.notices.post(Notice(error.localizedDescription))
+                return
+            }
+        }
         let text = draft
         let revision = editRevision
         let previous = receipt
         receipt = .sending(text)
         do {
             let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
-                                                         delivery: delivery, requestID: UUID().uuidString)
+                                                         delivery: delivery, requestID: requestID)
+            comments?.confirm(requestID)
+            forgetReview = { [weak comments] in comments?.forget(requestID) }
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
-        } catch let error as ServerError where error.isDefiniteRefusal {
-            receipt = previous
-            window.notices.post(Notice(error.localizedDescription))
-            return
         } catch {
+            comments?.forget(requestID)
+            if let error = error as? ServerError, error.isDefiniteRefusal {
+                receipt = previous
+                window.notices.post(Notice(error.localizedDescription))
+                return
+            }
+            forgetReview = nil
             receipt = .unconfirmed(text)
         }
         guard editRevision == revision else { return }
@@ -129,7 +154,12 @@ final class WorkComposer {
         do {
             for try await update in await window.store.observeSteer(id, on: steerMachine) {
                 guard !Task.isCancelled, steerID == id else { return }
-                if update.id == id { receipt = .steer(update) }
+                guard update.id == id else { continue }
+                if update.retractedAt != nil {
+                    forgetReview?()
+                    forgetReview = nil
+                }
+                receipt = .steer(update)
             }
         } catch {
             if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }
@@ -175,11 +205,16 @@ struct WorkSessionComposerView: View {
                             resolved: resolved,
                             showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
                         )
+                        let comments = window.store.projection.workID(for: selection).map { window.deck.reviewQueues[$0] }
+                        if let comments, let sentence = QueuedNotesLine.sentence(count: comments.items.count, destination: nil) {
+                            MetaText(sentence).monospacedDigit()
+                        }
                         WorkSteerInputRow(
                             window: window,
                             selection: selection,
                             composer: composer,
                             target: target,
+                            comments: comments,
                             canSend: resolved.canSend,
                             focusRequest: focusRequest
                         )
@@ -322,6 +357,7 @@ private struct WorkSteerInputRow: View {
     let selection: ViewAddress.Place
     let composer: WorkComposer
     let target: WorkSteerTarget
+    let comments: ReviewComments?
     let canSend: Bool
     let focusRequest: Int
 
@@ -342,7 +378,7 @@ private struct WorkSteerInputRow: View {
             .keyboardShortcut(.return, modifiers: .command)
             .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
             .accessibilityLabel(queued ? "Queue" : "Steer")
-            .disabled(composer.busy || !composer.hasDraft || !canSend)
+            .disabled(!canSend || !composer.canSubmit(including: comments))
         }
         .onChange(of: window.navigationGeneration, initial: true) { _, _ in
             if window.canvas.selection == selection, window.visitFocus == .composer {
@@ -357,7 +393,9 @@ private struct WorkSteerInputRow: View {
 
     private func submit() {
         guard canSend, window.store.canSteer(target.destination, on: target.machine) else { return }
-        Task { await composer.submit(to: window, delivery: queued ? .afterTurn : .immediate) }
+        Task {
+            await composer.submit(to: window, target: target, delivery: queued ? .afterTurn : .immediate, including: comments)
+        }
     }
 }
 

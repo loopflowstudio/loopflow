@@ -394,10 +394,10 @@ struct WorkCompanionTests {
         let added = removed + 1
         #expect(patch.anchor(at: 0) == nil)
         comments.select(path: "other.swift", side: .new, revision: "def", line: 4, extend: false)
-        #expect(patch.selected(by: comments, sent: []).isEmpty)
+        #expect(patch.selected(by: comments).isEmpty)
         patch.anchor(at: removed - 1)?.select(in: comments, extend: false)
         patch.anchor(at: added + 1)?.select(in: comments, extend: true)
-        let selected = patch.selected(by: comments, sent: [])
+        let selected = patch.selected(by: comments)
         #expect(selected == [removed - 1, added, added + 1])
 
         let palette = LoopflowPalette.dark
@@ -419,16 +419,17 @@ struct WorkCompanionTests {
         comments.draft = "Check both awaits."
         comments.pin(in: file)
         #expect(comments.selection == nil)
-        #expect(patch.selected(by: comments, sent: []) == selected)
+        #expect(patch.selected(by: comments) == selected)
         patch.anchor(at: removed)?.select(in: comments, extend: false)
-        #expect(patch.selected(by: comments, sent: []) == selected.union([removed]))
-        let old = try #require(comments.selection)
-        let sent = ReviewComment(selection: old, text: "Keep this call.", anchor: old.excerpt(in: file))
-        comments.selection = nil
-        #expect(patch.selected(by: comments, sent: [sent]) == selected.union([removed]))
+        #expect(patch.selected(by: comments) == selected.union([removed]))
+        comments.draft = "Keep this call."
+        comments.pin(in: file)
+        comments.insert(route: .terminal) { _ in true }
+        #expect(comments.items.isEmpty)
+        #expect(patch.selected(by: comments) == selected.union([removed]))
         let otherBase = try await Fixture.query().workDiff(work: Fixture.work, path: Fixture.path, base: "other",
                                                            head: "def", machine: files.machine)
-        #expect(CompanionPatch(otherBase).selected(by: comments, sent: [sent]) == selected)
+        #expect(CompanionPatch(otherBase).selected(by: comments) == selected)
     }
 
     private func workingPatch(_ lines: [String]) throws -> CompanionPatch {
@@ -453,9 +454,9 @@ struct WorkCompanionTests {
         patch.anchor(at: 3)?.select(in: comments, extend: true)
         comments.draft = "Wait for the handshake."
         comments.pin(in: try #require(patch.file))
-        #expect(patch.selected(by: comments, sent: []) == [1, 2, 3])
-        #expect(shifted.selected(by: comments, sent: []) == [2, 3, 4])
-        #expect(rewritten.selected(by: comments, sent: []).isEmpty)
+        #expect(patch.selected(by: comments) == [1, 2, 3])
+        #expect(shifted.selected(by: comments) == [2, 3, 4])
+        #expect(rewritten.selected(by: comments).isEmpty)
         comments.reconcile(path: "data", revision: shifted.after, file: shifted.file)
         #expect(ReviewComment.message(comments.items).contains("data:L2-4"))
 
@@ -465,14 +466,13 @@ struct WorkCompanionTests {
         #expect(comments.items.isEmpty)
         let request = try #require(chat.submissions.last)
         guard case .unconfirmed = request.state else { Issue.record("Expected unconfirmed delivery"); return }
-        #expect(patch.selected(by: comments, sent: chat.sentLineNotes.map(\.0)).isEmpty)
+        #expect(patch.selected(by: comments).isEmpty)
         chat.apply(.init(steerID: "stored", sentence: "Saved"), forRequest: request.id)
-        let sent = chat.sentLineNotes.map(\.0)
-        #expect(patch.selected(by: comments, sent: sent) == [1, 2, 3])
-        #expect(shifted.selected(by: comments, sent: sent) == [2, 3, 4])
-        #expect(rewritten.selected(by: comments, sent: sent).isEmpty)
+        #expect(patch.selected(by: comments) == [1, 2, 3])
+        #expect(shifted.selected(by: comments) == [2, 3, 4])
+        #expect(rewritten.selected(by: comments).isEmpty)
         chat.dismiss(request.id)
-        #expect(patch.selected(by: comments, sent: chat.sentLineNotes.map(\.0)).isEmpty)
+        #expect(patch.selected(by: comments).isEmpty)
     }
 
     @Test func repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() throws {
@@ -484,31 +484,31 @@ struct WorkCompanionTests {
         comments.pin(in: try #require(patch.file))
         comments.reconcile(path: "data", revision: patch.after, file: patch.file)
         #expect(!ReviewComment.message(comments.items).contains("lines since changed"))
-        #expect(patch.selected(by: comments, sent: []) == [1])
+        #expect(patch.selected(by: comments) == [1])
         comments.reconcile(path: "data", revision: moved.after, file: moved.file)
         #expect(ReviewComment.message(comments.items).contains("`data:L1` (after, working tree) · lines since changed"))
-        #expect(moved.selected(by: comments, sent: []).isEmpty)
+        #expect(moved.selected(by: comments).isEmpty)
     }
 
-    @Test func changesGathersSentNotesFromEverySessionOfThisWork() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let registry = SessionTranscriptRegistry(directory: directory)
-        let patch = try workingPatch(["first", "second", "other"])
-        let comments = ReviewComments()
-        for row in 1...3 {
-            let work = row == 3 ? WorkId("other") : Fixture.work
-            let key = SessionTranscriptKey(machineId: row == 2 ? "peer" : nil, sessionId: "s\(row)", task: work.rawValue)
-            let chat = await registry.open(key, query: Fixture.query()).model
-            chat.apply(.available(ChatTranscript(source: .read)))
-            patch.anchor(at: row)?.select(in: comments, extend: false)
-            comments.draft = "Check line \(row)"
+    @Test func sharedChatKeepsEachWindowsDeliveriesSeparate() async throws {
+        let patch = try workingPatch(["first", "second"])
+        let chat = SessionChatModel()
+        chat.apply(.available(ChatTranscript(source: .read)))
+        let windows = [ReviewQueues(), ReviewQueues()]
+        for (index, queues) in windows.enumerated() {
+            let comments = queues[Fixture.work]
+            patch.anchor(at: index + 1)?.select(in: comments, extend: false)
+            comments.draft = "Check this"
             comments.pin(in: try #require(patch.file))
             await chat.submit(including: comments) { _, id, _ in .init(steerID: id, sentence: "Saved") }
         }
-        #expect(comments.items.isEmpty)
-        #expect(patch.selected(by: comments, sent: registry.sentLineNotes(for: Fixture.work)) == [1, 2])
-        #expect(patch.selected(by: comments, sent: registry.sentLineNotes(for: WorkId("other"))) == [3])
+        #expect(patch.selected(by: windows[0][Fixture.work]) == [1])
+        #expect(patch.selected(by: windows[1][Fixture.work]) == [2])
+        chat.dismiss(try #require(chat.submissions.first?.id))
+        #expect(windows[0][Fixture.work].deliveries.isEmpty)
+        #expect(patch.selected(by: windows[1][Fixture.work]) == [2])
+        chat.resetComposer()
+        #expect(windows[1][Fixture.work].deliveries.isEmpty)
     }
 
     @Test func wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() async throws {

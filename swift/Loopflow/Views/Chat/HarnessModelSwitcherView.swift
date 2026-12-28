@@ -197,9 +197,8 @@ struct HarnessModelPicker: View {
     @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var keyboard
     @State private var filter = ""
-    @FocusState private var focus: Focus?
-
-    private enum Focus { case filter, list }
+    @FocusState private var filterFocused: Bool
+    @FocusState private var listFocused: Bool
 
     private var harnesses: [HarnessDetail] { catalog.value?.harnesses ?? [] }
     private var hasFilter: Bool { harnesses.reduce(0) { $0 + $1.models.count } > 16 }
@@ -210,10 +209,7 @@ struct HarnessModelPicker: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             header
             if hasFilter {
-                InputField("Filter models", text: $filter, style: .bare, onSubmit: selectHighlighted)
-                    .padding(Spacing.sm)
-                    .ground(\.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                    .focused($focus, equals: .filter)
+                InputField.search("Filter models", text: $filter, focus: $filterFocused, onSubmit: selectHighlighted)
                     .disabled(selection.confirming != nil)
                     .onKeyPress(keys: [.upArrow, .downArrow, .escape], action: key)
                     .onChange(of: filter) { selection.highlighted = rows.first?.id }
@@ -266,7 +262,7 @@ struct HarnessModelPicker: View {
                 }
             }
             .focusable()
-            .focused($focus, equals: .list)
+            .focused($listFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape], action: key)
             .onChange(of: selection.highlighted) { if let id = selection.highlighted { scroll.scrollTo(id) } }
         }
@@ -354,7 +350,10 @@ struct HarnessModelPicker: View {
     }
 
     private func focusPicker() {
-        if keyboard { focus = hasFilter && selection.confirming == nil ? .filter : .list }
+        guard keyboard else { return }
+        let focusFilter = hasFilter && selection.confirming == nil
+        filterFocused = focusFilter
+        listFocused = !focusFilter
     }
 
     private func select(_ choice: HarnessModelChoice) {

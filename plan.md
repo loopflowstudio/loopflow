@@ -32,21 +32,9 @@ uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionChatTest
 
 Pass 1 complete in `fc6f876ebe`. Shared PageReader watches workspace.files.watch on both platforms via RegistryQuery. Mac records live panels without navigating. Debouncing inside the load cancelled arrival and lost clicks, so the timer now runs separately. Nine focused tests and a two-build WebKit probe using lf page build passed.
 
-### Pass 2: iPhone `MobileReviewPage`, `MobileReviewView`, and Chat sheets
-- In `swift/LoopflowiOS/MobileReviewPage.swift` retain a WKWebView.url KVO observation in Coordinator. Forward to `links.observe(view.url, report: fragmentChanged)` using MainActor.assumeIsolated and weak self. Keep callbacks fresh in updateUIView. The shared ReviewPageLinks handles didFinish, arrival suppression, about:blank%23 and file:// parsing, clears, and echo suppression. updateUIView already calls show(fragment). Retained pages default to no-op. No new page-world script.
-- Wire `fragmentChanged` in `MobileReviewView.detail` only while the bound target still resolves to the same machine, workspace and path. PageReader already watches the file. Keep .id(html) and existing comment ownership, link refusals, and reconnect reloads.
-- Add `MobileSheetStack.Page.withoutFragment`, `MobileSheetStack.showReviewPage(path:fragment:)`, and `MobileSheetStack.noteReviewFragment(_:path:)`; key `MobileSheetContainerView` by `page.withoutFragment`; update `TaskWorkspaceView` and `TaskFileView` to pass `fragmentChanged` (→ `noteReviewFragment`) and route links through `showReviewPage`.
-- Extend `HeldServer` in `TaskFeedTests.swift` to support `workspace.files.watch` subscriptions and dynamic file content updates.
-- Tests (`SessionLinksTests` + `SessionChatTests`):
-  5. `MobileSheetStack`: `showReviewPage` replaces the same path in place and pushes another path; `noteReviewFragment` updates the top page and ignores a path that is not on top; `pop` restores earlier page with its last live fragment, `Page.withoutFragment` ignores fragment.
-  6. iPhone Simulator (`SessionChatTests`): `replaceState` in sibling `tech-topics.html` updates bound `target` to `topic:8`; emitting a `workspace.files.watch` rewrite for `tech-topics.html` reloads the rewritten HTML at `topic:8` and captures a Simulator screenshot for visual verification.
-- Run:
-  `cd swift && swift test --disable-sandbox --filter 'SessionLinksTests'`
-  `uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionChatTests/testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner`
+Pass 2 complete in `60a7d50cc7`. iPhone observes live Review URLs, preserves same-page sheet identity and restores the last fragment on Back. Seven SessionLinks tests and the focused Simulator rewrite and ownership test passed.
 
-### Pass 3: Docs & visual verification
-- Already covered by `889e312088` in `docs/surfaces.md` (live Review reload/panel/scroll/relaunch behavior in **Review pages**, and Mobile sheet same-page link and **Back** behavior in the Mobile links table).
-- Run `uv run python scripts/loopflow-dev.py screenshots` and inspect affected Desktop PNGs across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` plus the iPhone Simulator rewrite capture.
+Pass 3 complete with `889e312088` and `60a7d50cc7`. Reread docs/surfaces.md and inspected the narrow and wide Desktop Review captures in all three requested themes plus the Simulator capture showing Topic 8 on Build 2 in .lf/scratch/inspection/.
 
 ## Deferred findings
 
@@ -54,4 +42,4 @@ For `ship-review`. From the concept review of the plan (`.lf/scratch/concept-rev
 
 - **Panel is in the address; scroll is view-local.** Leaving Review and returning, or quitting, restores the panel at the top of the page; iPhone loses scroll on every rewrite (`.id(html)`). Carrying scroll beside the fragment changes a persisted shape, so it is a separate outcome (~1 day).
 - **An in-page `#anchor` resets every panel, and live sync makes that durable.** `runtime.js:240-243` re-applies group defaults on any `hashchange`; the address now records the anchor, so the panel is gone after the next rebuild. Existing runtime behavior; separate outcome (~10 lines in `runtime.js` plus a page test).
-- **A page in an iPhone Chat sheet stays stale after a rebuild** (`TaskFileView.load()` is one-shot). Stated in the surfaces table; no real case yet.
+- **A page in an iPhone Chat sheet stays stale after a rebuild** (`TaskFileView.load()` is one-shot). The documented live reload applies to Companion → Review.

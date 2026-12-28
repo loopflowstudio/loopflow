@@ -1,0 +1,84 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/7] Compiling LoopflowMobile MobileSheetStack.swift
+[5/7] Emitting module LoopflowMobile
+[6/8] Compiling LoopflowMobile SessionLinks.swift
+[7/11] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/fa3fd8-preserve-active-review/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[8/11] Compiling LoopflowTests MobileSheetStackTests.swift
+[9/11] Compiling LoopflowTests SessionLinksTests.swift
+[9/11] Write Objects.LinkFileList
+[10/11] Linking LoopflowSwiftPackageTests
+Build complete! (7.06s)
+Test Suite 'Selected tests' started at 2026-12-27 20:50:16.514.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 20:50:16.514.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 20:50:16.514.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 20:50:16.514.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionLinksTests started.
+◇ Test terminalFilesCarryBothCheckoutPathsToTheSheet() started.
+◇ Test unavailableFilesExplainWhereToGo(_:) started.
+◇ Test workAndFilesStayInAppAndRefusalsHaveNoAction() started.
+◇ Test confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test retainedPagesOnlyChangeFileHandling() started.
+◇ Test diffRowsFollowNewLineNumbersAcrossHunks() started.
+◇ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() started.
+◇ Test case passing 1 argument reason → "Choose Open Work to view files." to unavailableFilesExplainWhereToGo(_:) started.
+◇ Test case passing 2 arguments target → "https://github.com/team/repo/pull/42?tab=files#L1", name → "github.com/team/repo/pull/42" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "mailto:team@example.com?subject=Review", name → "team@example.com" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 1 argument reason → "No Workspace yet." to unavailableFilesExplainWhereToGo(_:) started.
+◇ Test case passing 2 arguments target → "http://localhost:8080/", name → "localhost:8080" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "https://xn--bcher-kva.example/", name → "xn--bcher-kva.example" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+✔ Test diffRowsFollowNewLineNumbersAcrossHunks() passed after 0.001 seconds.
+✔ Test workAndFilesStayInAppAndRefusalsHaveNoAction() passed after 0.001 seconds.
+✔ Test terminalFilesCarryBothCheckoutPathsToTheSheet() passed after 0.001 seconds.
+✔ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() passed after 0.001 seconds.
+✔ Test unavailableFilesExplainWhereToGo(_:) with 2 test cases passed after 0.001 seconds.
+✔ Test retainedPagesOnlyChangeFileHandling() passed after 0.001 seconds.
+✔ Test confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) with 4 test cases passed after 0.001 seconds.
+✔ Suite SessionLinksTests passed after 0.002 seconds.
+✔ Test run with 7 tests in 1 suite passed after 0.002 seconds.

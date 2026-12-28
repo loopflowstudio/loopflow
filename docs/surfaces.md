@@ -1043,12 +1043,20 @@ Desktop’s bottom Notice bar.
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
-Relative paths start at the checkout root or, in a Review page, at the
-page’s directory. Links to sibling pages open their source. Include a slash in
-plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept
-`AGENTS.md:12`. In Markdown, wrap paths with spaces in angle brackets, as in
-`[notes](<doc set/my file.md>)`. Loopflow uses the starting line and ignores
-the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20` both open at line 12.
+Chat and Brief resolve relative paths from the checkout root. Review pages
+use the page’s directory. Links to sibling pages open their source.
+
+Local and remote **TUI** and **Shell** panes use the last working directory
+reported via OSC 7. From `swift/`, ⌘-click `./Package.swift:4` to open
+`swift/Package.swift` at line 4. If the directory is unknown or outside the
+checkout, or the file is missing there, Loopflow tries the checkout root.
+That keeps paths from `git diff --stat` working in subdirectories.
+
+Include a slash in plain terminal output (`./AGENTS.md:12`). OSC 8 and Markdown
+links also accept `AGENTS.md:12`. In Markdown, wrap paths with spaces in angle
+brackets, as in `[notes](<doc set/my file.md>)`. Loopflow uses the starting
+line and ignores the column, so `src/lib.rs:12:3` and `src/lib.rs#L12-L20`
+both open at line 12.
 
 Desktop refuses malformed links, `..` segments, `~/…`, mixed `:line` and `#L`
 suffixes, `file://other-host/…` links in a local Session, web URLs with
@@ -1596,11 +1604,16 @@ steering and switching Work preserve the terminal grid on your Machine.
   | File link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
-  Relative paths start at the checkout root or, in a Review page, at the
-  page’s directory. Links to sibling pages open their source in the file sheet.
-  Include a slash in plain terminal output
-  (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`. Both
-  `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
+  Chat and Brief resolve relative paths from the checkout root. Review pages
+  use the page’s directory. A raw Session or **Companion → Shell** first tries
+  the working directory reported via OSC 7, then the checkout root if the
+  directory is unknown or outside the checkout, or the file is missing there.
+  See [terminal link examples](#links-in-chat-and-terminal-panes).
+
+  Links to sibling pages open their source in the file sheet. Include a slash
+  in plain terminal output (`./AGENTS.md:12`). Markdown and OSC 8 links also
+  accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump
+  to line 12.
 
   In a raw Session or **Companion → Shell**, tapping a link sends nothing to
   the running program. Links work when a program captures clicks. They pause

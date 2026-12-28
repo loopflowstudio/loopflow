@@ -64,6 +64,17 @@ real surface on the Simulator: grid size, the status query reply, cursor-key
 modes, held scroll position and reset. Both apps link the same archive:
 `swift/ios.yml` takes the copy SwiftPM resolves from `Package.swift`.
 
+## Remote working directories
+
+`0008-osc7-any-host.patch` lets an embedder set `osc7-any-host = true` when
+the terminal runs on another Machine. Ghostty still parses the host and accepts
+only `file` and `kitty-shell-cwd` reports. The default keeps the local host
+check. The `osc7` Zig test covers both settings.
+
+Copy `GHOSTTY_ACTION_PWD` during the callback. An empty string clears the
+directory. Treat the path as untrusted and resolve links within the active
+checkout on the Machine that owns it.
+
 ## Theme readback
 
 `0005-terminal-color-readback.patch` extends `ghostty_config_get` to read RGB
@@ -80,8 +91,8 @@ reject changes to every managed color key and unresolved cursor colors.
 
 ## Combined artifact
 
-`Package.swift` selects `GhosttyKit-a60e9e2-lf8.xcframework.zip` (SHA-256
-`306d53ebe8604121ca0e371f01d5f7eeabf788a78e615ff21572eb25bfaaaa99`, 38 MB): every
+`Package.swift` selects `GhosttyKit-a60e9e2-lf10.xcframework.zip` (SHA-256
+`9fe1d78084edafa23ce77f67d614ae60157534ce27fbf64948df627e40c2812e`, 38 MB): every
 patch here, with macOS, iOS and iOS Simulator slices. It builds with
 `-Di18n=false`; `0007-no-libintl-without-i18n.patch` stops upstream linking GNU
 libintl on Apple targets regardless, and nothing calls it with i18n off. Each

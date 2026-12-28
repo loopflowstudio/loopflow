@@ -5,6 +5,16 @@ public enum TerminalHyperlink: Equatable, Sendable {
         public let path: String
         public let host: String?
         public let line: Int?
+        var directory: String?
+
+        public func reference(in checkout: String) -> CheckoutFileReference? {
+            guard let direct = checkoutRelativePath(path, in: checkout) else { return nil }
+            guard let directory, let subdir = checkoutRelativePath(directory, in: checkout),
+                  let nested = checkoutRelativePath(subdir + "/" + direct, in: checkout) else {
+                return CheckoutFileReference(path: direct, line: line)
+            }
+            return CheckoutFileReference(path: nested, fallback: direct, line: line)
+        }
     }
 
     case defaultApp(URL)
@@ -80,12 +90,17 @@ public enum TerminalHyperlink: Equatable, Sendable {
         self = Self.fileLink(path: path, host: nil, line: line)
     }
 
-    public init(target: String?) {
+    public init(target: String?, directory: String? = nil) {
         guard let target, !target.isEmpty, !Self.hasUnsafeCharacters(target) else {
             self = .refused("Invalid link.")
             return
         }
         self = Self.rawFileLink(target) ?? Self.urlLink(target)
+        if case .file(var file) = self, !file.path.hasPrefix("/"),
+           let directory, directory.hasPrefix("/"), !Self.hasUnsafeCharacters(directory) {
+            file.directory = directory
+            self = .file(file)
+        }
     }
 
     // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
@@ -140,6 +155,11 @@ public enum TerminalHyperlink: Equatable, Sendable {
     public var refusal: String? {
         if case .refused(let reason) = self { return reason }
         return nil
+    }
+
+    public static func copyDirectory(_ bytes: UnsafePointer<CChar>?) -> String? {
+        guard let bytes, let path = String(validatingCString: bytes), !path.isEmpty else { return nil }
+        return path
     }
 
     public static func copyTarget(_ bytes: UnsafePointer<CChar>?, count: Int) -> String? {
@@ -204,6 +224,26 @@ public enum TerminalHyperlink: Equatable, Sendable {
         let endText = parts[1].hasPrefix("L") ? parts[1].dropFirst() : parts[1]
         guard let end = parseNumber(endText), end >= start else { return nil }
         return start
+    }
+}
+
+/// A terminal may print a path relative to its prompt or to the checkout (e.g. git diff).
+public struct CheckoutFileReference: Hashable, Sendable {
+    public let path: String
+    public let fallback: String?
+    public let line: Int?
+
+    public init(path: String, fallback: String? = nil, line: Int? = nil) {
+        self.path = path
+        self.fallback = fallback
+        self.line = line
+    }
+
+    public nonisolated(nonsending) func resolvedPath(
+        state: (String) async throws -> TaskFileState
+    ) async rethrows -> String {
+        guard let fallback, try await state(path) == .missing else { return path }
+        return fallback
     }
 }
 

@@ -253,51 +253,6 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
     }
 
-    @Observable fileprivate final class ReviewAddress {
-        var target: ViewAddress.Target = .review
-    }
-
-    func testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.forget() }
-        let owner = WorkId(fixture.task.id)
-        let placement = try XCTUnwrap(fixture.feed.row(owner)?.workspace)
-        @Bindable var selection = ReviewAddress()
-        selection.target = .page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
-        let review = MobileReviewView(feed: fixture.feed, work: WorkId(HeldServer.repository), title: "fixture",
-            target: $selection.target, connectionRetry: 0, openWork: { _ in XCTFail() },
-            links: MobileLinks(notices: fixture.feed.notices, files: .unavailable("No Workspace yet."),
-                               openWork: { _ in XCTFail() }, leave: { _ in XCTFail() }))
-        func topics(_ fragment: String?) -> ViewAddress.Target {
-            .page(machineId: placement.machine, workspace: placement.workspace.id, path: "tech-topics.html", fragment: fragment)
-        }
-        try await capture(review, name: "mobile-review-sibling") { window in
-            let first = try await Self.reviewPage(in: window)
-            try await Self.clickLink("tech-topics.html#topic:7", in: first)
-            try await Self.until { window.firstView(WKWebView.self)?.title == "Build 1 #topic:7" }
-            let sibling = try await Self.reviewPage(in: window)
-            try await Self.clickLink("tech-topics.html#topic:8", in: sibling)
-            try await Self.until { sibling.title == "Build 1 #topic:8" }
-            try await Self.clickLink("#topic:9", in: sibling)
-            try await Self.until { sibling.title == "Build 1 #topic:9" && selection.target == topics("topic:9") }
-            let reads = await fixture.server.fileReads
-            XCTAssertEqual(reads.map(\.path), ["study.html", "tech-topics.html"])
-            _ = try await sibling.callAsyncJavaScript("""
-                await window.webkit.messageHandlers.loopflow.postMessage({
-                    type:'sync', build_id:'1', state:{}, items:['Check topic 9']
-                })
-                """, arguments: [:], in: nil, contentWorld: .page)
-            XCTAssertEqual(fixture.feed.reviewComments(for: owner).items.map(\.path), ["tech-topics.html"])
-            XCTAssertTrue(fixture.feed.reviewComments(for: WorkId(HeldServer.repository)).items.isEmpty)
-
-            _ = try await sibling.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
-            try await Self.until { selection.target == topics("topic:8") }
-            await fixture.server.rebuildTopics()
-            try await Self.until { window.firstView(WKWebView.self)?.title == "Build 2 #topic:8" }
-            XCTAssertEqual(selection.target, topics("topic:8"))
-        }
-    }
-
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

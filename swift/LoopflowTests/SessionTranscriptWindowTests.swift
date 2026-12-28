@@ -3,6 +3,27 @@ import Loopflow
 import Testing
 
 struct SessionTranscriptWindowTests {
+    @Test func onlyEightDistinctToolDirectoriesAreProbed() {
+        let transcript = transcriptWithDirectories("a", "b", "c", "d", "e", "f", "g", "h", "i", "h")
+        #expect(transcript.toolWorkingDirectories() == ["h", "i", "g", "f", "e", "d", "c", "b"])
+    }
+
+    @Test func recordedDirectoriesFollowTheClickedItemAcrossPages() throws {
+        var window = SessionTranscriptWindow()
+        window.replaceTail(try page(before: "older", turns: [turn([
+            tool(4, name: "bash", directory: "swift"), item(5, "Package.swift"),
+            tool(6, name: "bash", directory: "/repo"), tool(7, name: "bash"),
+        ], key: 3)]))
+        #expect(window.prepend(try page(turns: [turn([
+            tool(1, name: "bash", directory: "swift"), tool(2, name: "bash", directory: "rust"),
+        ])]), before: "older"))
+        let transcript = try #require(window.transcript)
+        #expect(transcript.toolWorkingDirectories(before: chatKey(4)) == ["rust", "swift"])
+        #expect(transcript.toolWorkingDirectories(before: chatKey(5)) == ["swift", "rust"])
+        #expect(transcript.toolWorkingDirectories() == ["/repo", "swift", "rust"])
+        #expect(transcript.toolWorkingDirectories(before: chatKey(99)).isEmpty)
+    }
+
     @Test func metadataComesFromTheTailWithOrWithoutAProviderConversation() throws {
         var window = SessionTranscriptWindow()
         let awaiting = try page(content: nil, interactive: false)
@@ -304,10 +325,10 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
      "content": ["kind": "message", "phase": NSNull(), "body": wireText(text, more: more, total: total)]]
 }
 
-private func tool(_ id: Int, name: String, effect: String = "runs", durationMs: Int? = nil,
+private func tool(_ id: Int, name: String, effect: String = "runs", durationMs: Int? = nil, directory: String? = nil,
                   subject: [String: String]? = nil, input: [String: Any]? = nil, output: [String: Any]? = nil) -> [String: Any] {
     ["key": wireKey(id, "gen"), "native_id": NSNull(), "at": NSNull(),
-     "content": ["kind": "tool", "name": name, "effect": effect, "status": "completed", "subject": subject as Any? ?? NSNull(),
+     "content": ["kind": "tool", "working_directory": directory as Any? ?? NSNull(), "name": name, "effect": effect, "status": "completed", "subject": subject as Any? ?? NSNull(),
                  "input": input as Any? ?? NSNull(), "output": output as Any? ?? NSNull(),
                  "duration_ms": durationMs as Any? ?? NSNull(), "exit_code": NSNull()]]
 }

@@ -301,7 +301,7 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
         .clone();
     tool["subject"] = Value::Null;
     assert_exact::<TranscriptItemContent>(&tool);
-    for key in ["subject", "exit_code"] {
+    for key in ["subject", "working_directory", "exit_code"] {
         let mut missing = tool.clone();
         missing.as_object_mut().unwrap().remove(key);
         assert!(serde_json::from_value::<TranscriptItemContent>(missing).is_err());

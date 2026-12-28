@@ -1,0 +1,158 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Compiling LoopflowMac TaskHTMLView.swift
+[5/10] Emitting module LoopflowMac
+[5/10] Write Objects.LinkFileList
+[6/10] Linking LoopflowMac
+[7/10] Applying LoopflowMac
+[9/12] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:638:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 636 |                                alsoVisible: String? = nil,
+ 637 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 638 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 639 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 640 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1076:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1074 |             return nil
+1075 |         }
+1076 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1077 |     }
+1078 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[10/12] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1108:24: warning: no calls to throwing functions occur within 'try' expression
+1106 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1107 |             }
+1108 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1109 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1110 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:227:13: warning: no calls to throwing functions occur within 'try' expression
+225 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+226 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+227 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+228 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+229 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:232:13: warning: no calls to throwing functions occur within 'try' expression
+230 |         }
+231 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+232 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+233 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+234 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[10/12] Write Objects.LinkFileList
+[11/12] Linking LoopflowSwiftPackageTests
+Build complete! (8.61s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-27 17:48:38.022.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:48:38.023.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:48:38.023.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:48:38.023.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") true (0.0, 0.0, 650.0, 760.0)
+probe load startedProvisionalNavigation
+probe load committed
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(file:///var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/EF0DB76B-C478-432A-8F7B-602ED5467D99.html) Optional("") false (0.0, 0.0, 650.0, 760.0)
+✘ Test pageArrivesAtFragmentAndChangesItInPlace(local:) recorded an issue with 1 argument local → true at OffscreenSnapshotHarnessTests.swift:19:29: Expectation failed: (ContinuousClock.now → Instant(_value: 952561.8667618331 seconds)) < (deadline → Instant(_value: 952561.8475119161 seconds))
+↳ Timed out: embedded review page 
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+probe error CancellationError()
+probe load startedProvisionalNavigation
+probe load committed
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+probe web Optional(about:blank) Optional("") false (0.0, 0.0, 650.0, 760.0)
+✘ Test pageArrivesAtFragmentAndChangesItInPlace(local:) recorded an issue with 1 argument local → false at OffscreenSnapshotHarnessTests.swift:19:29: Expectation failed: (ContinuousClock.now → Instant(_value: 952566.903940083 seconds)) < (deadline → Instant(_value: 952566.879734291 seconds))
+↳ Timed out: embedded review page 
+✘ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases failed after 10.121 seconds with 2 issues.
+✘ Suite WorkReviewTests failed after 10.122 seconds with 2 issues.
+✘ Test run with 1 test in 1 suite failed after 10.122 seconds with 2 issues.

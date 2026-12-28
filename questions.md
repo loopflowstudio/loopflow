@@ -37,3 +37,8 @@ Probe settled:
 
 Undecided, left open: whether Chat links to compiled HTML should also render
 (follow-up C).
+
+- The local WebKit test writes a real temporary HTML file. A probe found
+  that a nonexistent file URL silently ignores location.hash changes even
+  after loadHTMLString succeeds. The repository navigation fixture uses
+  its peer Machine because its local /checkout paths are fictitious.

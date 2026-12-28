@@ -1,0 +1,94 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Emitting module Loopflow
+[6/10] Compiling Loopflow ReviewPageRules.swift
+[7/14] Compiling LoopflowMac TaskHTMLView.swift
+[8/14] Compiling LoopflowMac WorkReviewView.swift
+[9/14] Emitting module LoopflowMac
+[9/14] Write Objects.LinkFileList
+[10/14] Linking LoopflowMac
+[11/14] Applying LoopflowMac
+[13/17] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:227:13: warning: no calls to throwing functions occur within 'try' expression
+225 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+226 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+227 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+228 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+229 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:232:13: warning: no calls to throwing functions occur within 'try' expression
+230 |         }
+231 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+232 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+233 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+234 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[14/17] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:637:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 635 |                                alsoVisible: String? = nil,
+ 636 |                                capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+ 637 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 638 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+ 639 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1075:44: warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1073 |             return nil
+1074 |         }
+1075 |         store.expandedReply = try #require(replies.first)
+     |                                            `- warning: '#require(_:_:)' is redundant because 'replies.first' never equals 'nil' (from macro 'require')
+1076 |     }
+1077 | 
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[15/17] Compiling LoopflowTests WorkReviewTests.swift
+[15/17] Write Objects.LinkFileList
+[16/17] Linking LoopflowSwiftPackageTests
+Build complete! (11.36s)
+Test Suite 'Selected tests' started at 2026-12-27 17:47:27.454.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:47:27.455.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:47:27.455.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:47:27.455.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.846 seconds.
+◇ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() started.
+✔ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() passed after 1.419 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 0.427 seconds.
+✔ Suite WorkReviewTests passed after 2.694 seconds.
+✔ Test run with 3 tests in 1 suite passed after 2.694 seconds.

@@ -1,0 +1,219 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-27 17:50:54.449.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:50:54.450.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:50:54.450.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:50:54.450.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileSheetStackTests started.
+◇ Test backPopsOnePageAndCloseClearsTheStack() started.
+✔ Test backPopsOnePageAndCloseClearsTheStack() passed after 0.001 seconds.
+◇ Test backReturnsToTheLinkingPagesArrivalFragment() started.
+✔ Test backReturnsToTheLinkingPagesArrivalFragment() passed after 0.001 seconds.
+◇ Test aResolvedReferenceReplacesItsPageWithoutAddingABackStep() started.
+✔ Test aResolvedReferenceReplacesItsPageWithoutAddingABackStep() passed after 0.001 seconds.
+◇ Test onlyTheTopPageShowsAChildConversation() started.
+✔ Test onlyTheTopPageShowsAChildConversation() passed after 0.001 seconds.
+✔ Suite MobileSheetStackTests passed after 0.001 seconds.
+◇ Suite SessionLinksTests started.
+◇ Test diffRowsFollowNewLineNumbersAcrossHunks() started.
+✔ Test diffRowsFollowNewLineNumbersAcrossHunks() passed after 0.001 seconds.
+◇ Test confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "https://github.com/team/repo/pull/42?tab=files#L1", name → "github.com/team/repo/pull/42" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "http://localhost:8080/", name → "localhost:8080" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "https://xn--bcher-kva.example/", name → "xn--bcher-kva.example" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+◇ Test case passing 2 arguments target → "mailto:team@example.com?subject=Review", name → "team@example.com" to confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) started.
+✔ Test confirmationNamesTheDestinationAndKeepsTheFullURL(_:_:) with 4 test cases passed after 0.001 seconds.
+◇ Test workAndFilesStayInAppAndRefusalsHaveNoAction() started.
+✔ Test workAndFilesStayInAppAndRefusalsHaveNoAction() passed after 0.001 seconds.
+◇ Test terminalFilesCarryBothCheckoutPathsToTheSheet() started.
+✔ Test terminalFilesCarryBothCheckoutPathsToTheSheet() passed after 0.001 seconds.
+◇ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() started.
+✔ Test siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() passed after 0.001 seconds.
+◇ Test retainedPagesOnlyChangeFileHandling() started.
+✔ Test retainedPagesOnlyChangeFileHandling() passed after 0.001 seconds.
+◇ Test unavailableFilesExplainWhereToGo(_:) started.
+◇ Test case passing 1 argument reason → "No Workspace yet." to unavailableFilesExplainWhereToGo(_:) started.
+◇ Test case passing 1 argument reason → "Choose Open Work to view files." to unavailableFilesExplainWhereToGo(_:) started.
+✔ Test unavailableFilesExplainWhereToGo(_:) with 2 test cases passed after 0.001 seconds.
+✔ Suite SessionLinksTests passed after 0.001 seconds.
+◇ Suite "Terminal links" started.
+◇ Test webAndMailLinksOpenInTheDefaultApp(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/pr#discussion" to webAndMailLinksOpenInTheDefaultApp(_:) started.
+◇ Test case passing 1 argument target → "https://example.com:8080" to webAndMailLinksOpenInTheDefaultApp(_:) started.
+◇ Test case passing 1 argument target → "http://localhost:8080/" to webAndMailLinksOpenInTheDefaultApp(_:) started.
+◇ Test case passing 1 argument target → "mailto:team@example.com?subject=Review" to webAndMailLinksOpenInTheDefaultApp(_:) started.
+✔ Test webAndMailLinksOpenInTheDefaultApp(_:) with 4 test cases passed after 0.001 seconds.
+◇ Test externalSchemesCannotLaunchApps(_:) started.
+◇ Test case passing 1 argument target → "slack://channel?id=C123" to externalSchemesCannotLaunchApps(_:) started.
+◇ Test case passing 1 argument target → "tel:911" to externalSchemesCannotLaunchApps(_:) started.
+◇ Test case passing 1 argument target → "localhost:8080" to externalSchemesCannotLaunchApps(_:) started.
+✔ Test externalSchemesCannotLaunchApps(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "https:relative" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "//tmp/file" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "/tmp/../file" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "/tmp/file#other" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "." to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "./" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "../x.py:3" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "~/x.md:1" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "src/../test.py:1" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "a.rs:0" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "a.rs:42:0" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "a.rs:1#L2" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "/tmp/a.rs:1:9#L2" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "a.rs:9223372036854775807" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "a.rs:42:92233720368547758070" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file://host" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file://host//etc/passwd" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "src/‮file:2" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "src/fi◇ Test case passing 1 argument target → "https://example.com/‮test" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/%E2%80%AEtest" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/%00" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/%zz" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "https://user@example.com" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:relative" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/%2e%2e/note" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#other" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L0" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L+1" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L12-" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L12-L0" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L20-L12" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "file:///tmp/note#L9223372036854775807" to invalidTargetsAreRefused(_:) started.
+◇ Test case passing 1 argument target → "loopflow://repo/task/%00" to invalidTargetsAreRefused(_:) started.
+✔ Test invalidTargetsAreRefused(_:) with 35 test cases passed after 0.002 seconds.
+◇ Test workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://open/task/LOO-1" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://my%20repo/wave/my%20wave" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://repo?session=a%2Bb%26c&machine=home_11111111111111111111111111111111" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://update" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://open?repo=/tmp" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "LOOPFLOW://SESSIONS" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+◇ Test case passing 1 argument target → "loopflow://repo/task/LOO-1#fragment" to workAddressesGoOnlyToTheWorkLinkr(_:) started.
+✔ Test workAddressesGoOnlyToTheWorkLinkr(_:) with 7 test cases passed after 0.001 seconds.
+◇ Test markdownPathsDecodeOnce(_:_:) started.
+◇ Test case passing 2 arguments encoded → "doc%20set/my%20file.md", target → "doc set/my file.md" to markdownPathsDecodeOnce(_:_:) started.
+◇ Test case passing 2 arguments encoded → "src/a%2520b.rs", target → "src/a%20b.rs" to markdownPathsDecodeOnce(_:_:) started.
+◇ Test case passing 2 arguments encoded → "file:///tmp/a%2520b.rs", target → "/tmp/a%20b.rs" to markdownPathsDecodeOnce(_:_:) started.
+◇ Test case passing 2 arguments encoded → "README.md#L8", target → "README.md:8" to markdownPathsDecodeOnce(_:_:) started.
+◇ Test case passing 2 arguments encoded → "AGENTS.md:12", target → "AGENTS.md:12" to markdownPathsDecodeOnce(_:_:) started.
+✔ Test markdownPathsDecodeOnce(_:_:) with 5 test cases passed after 0.001 seconds.
+◇ Test unsafeMarkdownPathsAreRefused(_:) started.
+◇ Test case passing 1 argument encoded → "src/%2e%2e/x.rs" to unsafeMarkdownPathsAreRefused(_:) started.
+◇ Test case passing 1 argument encoded → "src/a%00b.rs" to unsafeMarkdownPathsAreRefused(_:) started.
+◇ Test case passing 1 argument encoded → "src/%E2%80%AE.rs" to unsafeMarkdownPathsAreRefused(_:) started.
+◇ Test case passing 1 argument encoded → "https%3A//example.com" to unsafeMarkdownPathsAreRefused(_:) started.
+✔ Test unsafeMarkdownPathsAreRefused(_:) with 4 test cases passed after 0.001 seconds.
+◇ Test onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank%23end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:blank#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/page.html", target → "file:///co/page.html#end" to onlyPageAnchorsStayInWebKit(_:_:) started.
+✔ Test onlyPageAnchorsStayInWebKit(_:_:) with 3 test cases passed after 0.001 seconds.
+◇ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "file:///co/.lf/scratch/tech-map.html", target → "file:///co/.lf/scratch/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+◇ Test case passing 2 arguments base → "about:blank", target → "about:/tech-topics.html#topic:7" to siblingPagesResolveBesideThePageOnEveryHost(_:_:) started.
+✔ Test siblingPagesResolveBesideThePageOnEveryHost(_:_:) with 3 test cases passed after 0.001 seconds.
+◇ Test pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "./tech-topics.html#topic%3A7", path → "tech-topics.html", fragment → "topic:7" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#Links", path → "map.html", fragment → "Links" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#L12", path → "map.html", fragment → "L12" to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "map.html#", path → "map.html", fragment → nil to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+◇ Test case passing 3 arguments href → "sub/other.html", path → "sub/other.html", fragment → nil to pageFragmentsBelongToTheRenderedDocument(_:_:_:) started.
+✔ Test pageFragmentsBelongToTheRenderedDocument(_:_:_:) with 5 test cases passed after 0.001 seconds.
+◇ Test sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "notes.txt#topic:7" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#x" to sourceLinksKeepOnlyLineNumbers(_:) started.
+◇ Test case passing 1 argument href → "map.page.html#L12" to sourceLinksKeepOnlyLineNumbers(_:) started.
+✔ Test sourceLinksKeepOnlyLineNumbers(_:) with 3 test cases passed after 0.001 seconds.
+◇ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/a%20b.rs#L3" to pageFilesKeepTheirLineAcrossAnchorJumps(_:) started.
+✔ Test pageFilesKeepTheirLineAcrossAnchorJumps(_:) with 2 test cases passed after 0.001 seconds.
+◇ Test pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://user@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "https://example.com/#end" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "mailto:team@example.com" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "loopflow://open/task/LOO-1" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "slack://x" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "data:text/plain,hello" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/other.rs#L3" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "../outside.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "sub/%2e%2e/file.rs" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "notes.txt#L0" to pageLinksKeepTheSharedChecks(_:) started.
+◇ Test case passing 1 argument target → "about:blanket%23end" to pageLinksKeepTheSharedChecks(_:) started.
+✔ Test pageLinksKeepTheSharedChecks(_:) with 11 test cases passed after 0.001 seconds.
+◇ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/https://example.com" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/file.md#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file:///co/file.md?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "../other.html#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:blank%23%0a" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "map.html?query#topic:7" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "file://user@host/map.html" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "page.html#%E2%80%AE" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "about:/sub/%2e%2e/file.rs" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+◇ Test case passing 1 argument target → "//host/file.md" to pageResolutionCannotTurnInvalidPathsIntoLinks(_:) started.
+✔ Test pageResolutionCannotTurnInvalidPathsIntoLinks(_:) with 10 test cases passed after 0.001 seconds.
+◇ Test printedPathsStayLiteralAndUseTheSameFileChecks() started.
+✔ Test printedPathsStayLiteralAndUseTheSameFileChecks() passed after 0.001 seconds.
+◇ Test filesStayInTheTaskCheckout() started.
+✔ Test filesStayInTheTaskCheckout() passed after 0.001 seconds.
+◇ Test terminalPathsTryOnlyDirectoriesInsideTheCheckout() started.
+✔ Test terminalPathsTryOnlyDirectoriesInsideTheCheckout() passed after 0.001 seconds.
+◇ Test onlyMissingFilesFallBackToTheCheckoutRoot() started.
+✔ Test onlyMissingFilesFallBackToTheCheckoutRoot() passed after 0.001 seconds.
+◇ Test checkoutFileLinksKeepTheirLineAndHostname() started.
+✔ Test checkoutFileLinksKeepTheirLineAndHostname() passed after 0.001 seconds.
+◇ Test fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "swift/Foo.swift:42", path → "swift/Foo.swift", line → 42 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "./AGENTS.md:12", path → "./AGENTS.md", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "AGENTS.md:12", path → "AGENTS.md", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "rust/x/src/lib.rs:42:10", path → "rust/x/src/lib.rs", line → 42 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "scripts/test.py#L12", path → "scripts/test.py", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "doc set/my file.md:12", path → "doc set/my file.md", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "/tmp/file:42", path → "/tmp/file", line → 42 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "/tmp/file#L12", path → "/tmp/file", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "file:///tmp/file#L12-L20", path → "/tmp/file", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "/tmp/file#L12-20", path → "/tmp/file", line → 12 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "example.com:8080", path → "example.com", line → 8080 to fileLinksKeepTheStartingLine(_:_:_:) started.
+◇ Test case passing 3 arguments target → "127.0.0.1:8080", path → "127.0.0.1", line → 8080 to fileLinksKeepTheStartingLine(_:_:_:) started.
+✔ Test fileLinksKeepTheStartingLine(_:_:_:) with 12 test cases passed after 0.001 seconds.
+◇ Test relativeLinksNeverResolveAgainstTheAppsWorkingDirectory() started.
+✔ Test relativeLinksNeverResolveAgainstTheAppsWorkingDirectory() passed after 0.011 seconds.
+◇ Test localDocumentsOpenAfterResolvingSymlinks() started.
+✔ Test localDocumentsOpenAfterResolvingSymlinks() passed after 0.003 seconds.
+◇ Test localFileLinksRefuseLaunchers() started.
+✔ Test localFileLinksRefuseLaunchers() passed after 0.002 seconds.
+◇ Test filesNamedOnAnotherMachineDoNotOpenHere() started.
+✔ Test filesNamedOnAnotherMachineDoNotOpenHere() passed after 0.001 seconds.
+✔ Suite "Terminal links" passed after 0.027 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 0.001 seconds.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 0.041 seconds.
+◇ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.235 seconds.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.359 seconds.
+◇ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() started.
+✔ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() passed after 1.196 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 0.406 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 0.781 seconds.
+✔ Suite WorkReviewTests passed after 3.022 seconds.
+◇ Suite MobileWorkTreeTests started.
+◇ Test reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() started.
+✔ Test reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() passed after 0.003 seconds.
+✔ Suite MobileWorkTreeTests passed after 0.003 seconds.
+✔ Test run with 42 tests in 5 suites passed after 3.057 seconds.

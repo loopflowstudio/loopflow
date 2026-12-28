@@ -255,57 +255,13 @@ Migration-only pieces: none.
 
 ## Passes
 
-### Pass 1 — Link policy & WebKit fragment delivery (riskiest first)
-- `swift/Loopflow/Models/TerminalHyperlink.swift`: add `.page(path: String, fragment: String?)`,
-  extract `static func isDocumentAnchor(_ url: URL, in document: URL) -> Bool`,
-  keep compiled-page decoded non-empty fragments (including `#Links` / `#L12`),
-  and normalize resolved paths with `checkoutRelativePath(_:in: "")`.
-- `swift/Loopflow/Views/ReviewPageRules.swift`: add `showFragment`, `fragment`
-  property on `ReviewPageLinks`, iOS `decidePolicyFor` anchor allowance via
-  `isDocumentAnchor`, and iOS `webView(_:didFinish:)` fragment execution.
-- `swift/LoopflowMac/Views/TaskHTMLView.swift` & `swift/LoopflowiOS/MobileReviewPage.swift`:
-  add `fragment: String? = nil`, apply on load and on `fragment` change, and
-  preserve scroll-restore semantics on Mac rewrite reloads.
-- Verify with focused `TerminalHyperlinkTests`, `WorkReviewTests` (`TaskHTMLView`
-  `hashchange` on `file://` and `about:blank`), and `SessionChatTests`
-  (`MobileReviewPage` with `fragment` on `about:blank`).
+Passes 1–3 built together in `56f7b62e0d` (docs `f795dffa4f`). The new enum cases required migrating both platforms together. All 42 focused headless tests and three Simulator tests passed. Inspected Review screenshots in all three themes. Full suites and the real tech-map walkthrough remain for gate and review.
 
-### Pass 2 — Target address & Mac Review wiring
-- `swift/Loopflow/Models/ViewAddress.swift`: add `fragment: String? = nil` to
-  `Target.page`, `decodeIfPresent`, and `Target.withoutFragment`.
-- `swift/Loopflow/Views/ReviewContents.swift` & `swift/Loopflow/Views/ReviewList.swift`:
-  preserve `fragment` in `selection(_:wide:)` and match via `withoutFragment` in
-  `ReviewList.pageRow`.
-- `swift/LoopflowMac/Work/WorkWindow.swift` & `swift/LoopflowMac/Work/WorkReviewView.swift`:
-  handle `.page` in `openLink` (staying in `canvas` for `.workspace`, posting
-  `ReviewLanding.filesUnavailable` for `.landed`), match `listed` and key
-  `reader` by `selected.withoutFragment`, pass `fragment` to `TaskHTMLView`.
-- Verify with `WorkReviewTests` (Codable round-trip + legacy decode,
-  `selection` preserving fragment, repository Review sibling click staying in
-  repository Review while file link jumps to owning Work).
+## Verification findings
 
-### Pass 3 — iPhone openers, sheet stack, docs & full verification
-- `swift/LoopflowMobile/SessionLinks.swift`: add `withPages` and `.page`
-  handling with file-link fallback (`open(TerminalHyperlink(path: path, line: nil))`).
-- `swift/LoopflowMobile/MobileSheetStack.swift`,
-  `swift/LoopflowiOS/MobileSheetContainerView.swift`,
-  `swift/LoopflowiOS/TaskWorkspaceView.swift`: add `fragment: String? = nil` to
-  `.reviewPage`, wire `links.withPages` for sheet pages, drop duplicate stamp
-  check in `TaskFileView`.
-- `swift/LoopflowMobile/MobileTaskList.swift`: add
-  `MobileWorkTree.reviewOwner(of address: WorkspaceAddress, in root: WorkId) -> WorkId?`
-  — the Work in `scopes.subtree(of: root)` with a live placement
-  (`cachedAt == nil`) on `address.machine` whose `execution.workspaces` holds
-  `address.workspace` with `endedAt == nil`. Same question Mac's
-  `WorkReviewView.linkedOwner` asks of `workspace.workId`.
-- `swift/LoopflowiOS/MobileReviewView.swift`: wire `withPages` for live pages,
-  derive `linkedOwner` from `reviewOwner(of:in:)`, match `listed` and key `PageReader` by
-  `selected.withoutFragment`, forward `fragment` to `MobileReviewPage`.
-- `docs/surfaces.md` and `docs/view-ontology.md` (written in `write-docs`;
-  re-check against final behavior before publishing).
-- Update `SessionLinksTests`, `MobileSheetStackTests`, and `SessionChatTests`,
-  run `uv run python scripts/test.py --swift --ios`, and inspect rendered
-  Desktop + iOS screenshots before publishing.
+- Under `scripts/test_desktop.sh`, WebKit committed and reported `isLoading == false` but never finished its navigation sequence. SwiftUI also missed scroll geometry updates even when JavaScript read `scrollY == 400`. Desktop now waits for DOM readiness after commit and samples the old document once per rewrite. Both headless and ordinary Swift tests restored the offset.
+- A local file URL must exist for WebKit to apply the hash. The local test writes a temporary file. The repository fixture uses its peer Machine since its sample local checkout does not exist.
+- The iPhone repository test followed an unlisted sibling, changed topic 7 to 8 without a third file read, and synced a comment on the sibling path to the child Work.
 
 ## Deferred findings
 
@@ -321,4 +277,4 @@ blocks the outcome; `ship-review` decides what becomes its own Work.
   difference (the stamp gate); merging the readers is a separate outcome.
 - **Note:** the fragment is applied after load, so a large page may paint its
   default panel first. Look for it in the walkthrough before acting.
-- **Note:** `ReviewPageLinks.fragment` is read only on iPhone.
+

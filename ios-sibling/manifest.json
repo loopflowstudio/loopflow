@@ -1,0 +1,32 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "B0957798-2CA1-40C9-93F2-BC11D56043C0",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "DC6D70F3-CC02-4197-8875-7B61BB0213BD.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "mobile-review-anchors_0_43ECA5CA-F6C3-4B33-BCE1-5E0567814A54.png",
+        "timestamp" : 1798422322.885
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testMobileReviewPageLinks()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testMobileReviewPageLinks"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "B0957798-2CA1-40C9-93F2-BC11D56043C0",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "AE5A3D40-7579-414F-84F2-7E23401434D6.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "mobile-review-sibling_0_24977E95-233C-4FA8-8C1F-FC11AF158365.png",
+        "timestamp" : 1798422327.706
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner"
+  }
+]

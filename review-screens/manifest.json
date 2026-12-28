@@ -1,0 +1,68 @@
+[
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-narrow-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-narrow-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-narrow-terracotta.png",
+    "group" : "desktop",
+    "height" : 1440,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 1800
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-wide-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-wide-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 2880
+  },
+  {
+    "density" : "compact",
+    "file" : "desktop-work-review-wide-terracotta.png",
+    "group" : "desktop",
+    "height" : 1800,
+    "host" : "appkit",
+    "surface" : "desktop-work-review",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.WorkWindowView · Review",
+    "width" : 2880
+  }
+]

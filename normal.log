@@ -1,0 +1,21 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-27 17:51:05.601.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:51:05.602.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:51:05.602.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:51:05.602.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.541 seconds.
+◇ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() started.
+✔ Test rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() passed after 1.294 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 0.391 seconds.
+✔ Suite WorkReviewTests passed after 2.228 seconds.
+✔ Test run with 3 tests in 1 suite passed after 2.228 seconds.

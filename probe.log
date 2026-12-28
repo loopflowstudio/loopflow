@@ -1,0 +1,76 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Compiling LoopflowMac TaskHTMLView.swift
+[5/10] Emitting module LoopflowMac
+[5/10] Write Objects.LinkFileList
+[6/10] Linking LoopflowMac
+[7/10] Applying LoopflowMac
+[9/12] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1107:24: warning: no calls to throwing functions occur within 'try' expression
+1105 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1106 |             }
+1107 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1108 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1109 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:227:13: warning: no calls to throwing functions occur within 'try' expression
+225 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+226 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+227 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+228 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+229 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b230e8-open-sibling-compiled/swift/LoopflowTests/TerminalFeedbackTests.swift:232:13: warning: no calls to throwing functions occur within 'try' expression
+230 |         }
+231 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+232 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+233 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+234 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[10/12] Compiling LoopflowTests WorkReviewTests.swift
+[10/12] Write Objects.LinkFileList
+[11/12] Linking LoopflowSwiftPackageTests
+Build complete! (8.99s)
+Test Suite 'Selected tests' started at 2026-12-27 17:42:31.196.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-27 17:42:31.197.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-27 17:42:31.197.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-27 17:42:31.197.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+probe fragment .lf/scratch/tech-topics.html Optional("topic:7") Optional(file:///checkout/studio-record-run/.lf/scratch/tech-topics.html)
+probe false WorkVisit(id: 9EA37169-2A21-448A-B169-CFA2EC5F01A4, canvas: Loopflow.ViewAddress.Place.work(Loopflow.WorkId(rawValue: "repo_00000000000000000000000000000002")), scope: nil, target: Optional(Loopflow.ViewAddress.Target.page(machineId: "home_00000000000000000000000000000002", workspace: Optional(Loopflow.WorkspaceId(rawValue: "ws_00000000000000000000000000000001")), path: ".lf/scratch/tech-topics.html", fragment: Optional("topic:7"))), focus: Optional(LoopflowMac.PaneFocus.companion), scrollOffsetY: 0.0, portfolioCursor: nil) Optional(<__NSArrayM 0xcafc9d410>(
+file:///checkout/studio-record-run/.lf/scratch/tech-topics.html,
+Reconnect review,
+1
+)
+) nil
+✘ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() recorded an issue at OffscreenSnapshotHarnessTests.swift:19:29: Expectation failed: (ContinuousClock.now → Instant(_value: 952195.48223125 seconds)) < (deadline → Instant(_value: 952195.41812325 seconds))
+↳ Timed out: embedded review page 
+✘ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() failed after 5.532 seconds with 1 issue.
+✘ Suite WorkReviewTests failed after 5.532 seconds with 1 issue.
+✘ Test run with 1 test in 1 suite failed after 5.532 seconds with 1 issue.

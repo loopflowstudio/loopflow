@@ -1,0 +1,92 @@
+<h1>Ship review: Preserve active Review panels on in-page anchor navigation</h1>
+
+<p>Clicking an in-page <code>#anchor</code> link on a compiled Review page now keeps every open <code>data-panel</code> open in the live document. If the anchor target sits inside a hidden panel, that panel and its ancestor panels open before scrolling to the target, while other panel groups stay untouched and <code>location.hash</code> stays <code>#anchor</code>. PR #2332 (head <code>6f40592d0</code>, reading order in <code>.lf/scratch/tour.yaml</code>).</p>
+
+<h2>What changes</h2>
+
+<p>Previously, <code>applyHash()</code> read every fragment as a panel address, so an anchor like <code>#outside</code> or <code>#deep%20link</code> matched zero panel keys and reset every panel group to its default. Now:</p>
+
+<table>
+  <thead>
+    <tr><th>Start state</th><th>Fragment</th><th>Open panels after</th><th>Extra scroll</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Fresh load</td><td><code>""</code></td><td><code>view:a topic:1 detail:a</code></td><td>no</td></tr>
+    <tr><td>Fresh load</td><td><code>#topic:2&amp;view:b</code></td><td><code>view:b topic:2 detail:a</code></td><td>no</td></tr>
+    <tr><td>Fresh load</td><td><code>#inside-2</code></td><td><code>view:a topic:2 detail:a</code></td><td>yes</td></tr>
+    <tr><td><code>view:b topic:2 detail:a</code></td><td><code>#outside</code>, <code>#missing</code>, <code>#%zz</code>, <code>#lf-page</code>, <code>#inside-2</code></td><td><code>view:b topic:2 detail:a</code></td><td>no</td></tr>
+    <tr><td><code>view:b topic:2 detail:a</code></td><td><code>#inside-1</code></td><td><code>view:b topic:1 detail:a</code> (hash stays <code>#inside-1</code>)</td><td>yes</td></tr>
+    <tr><td><code>view:b topic:2 detail:a</code></td><td><code>#deep%20link</code></td><td><code>view:b topic:1 detail:b</code> (hash stays <code>#deep%20link</code>)</td><td>yes</td></tr>
+    <tr><td><code>view:b topic:1 detail:a</code></td><td><code>#topic:2</code></td><td><code>view:a topic:2 detail:a</code></td><td>no</td></tr>
+    <tr><td>Any</td><td><code>""</code></td><td><code>view:a topic:1 detail:a</code></td><td>no</td></tr>
+  </tbody>
+</table>
+
+<p>Try the state-machine probe directly against the runtime, or run the Cargo wrapper:</p>
+
+<pre><code>node rust/loopflow/tests/fixtures/page_panels.mjs rust/loopflow-definitions/src/builtins/page/runtime.js
+cargo test -p loopflow --test integration page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange</code></pre>
+
+<p>Real-browser verification against headless Chromium (<code>.lf/scratch/check_anchor.py</code> at <code>6f40592d0</code>): clicking <code>#outside</code> kept <code>view:b</code> and <code>topic:2</code> visible with <code>:target</code> matched; clicking <code>#deep%20link</code> opened nested <code>topic:1 › detail:b</code>, kept <code>view:b</code> visible, scrolled into viewport, and logged zero page errors:</p>
+
+<pre><code>http://review.test/#deep%20link 1575 []</code></pre>
+
+<h2>How it works</h2>
+
+<p>One runtime change in <code>rust/loopflow-definitions/src/builtins/page/runtime.js</code> covers browser tabs, Desktop, and Mobile (<code>ReviewPageLinks</code> keeps <code>#…</code> links inside WebKit and applies host fragments via <code>location.hash = '#' + fragment</code>). No Swift, storage, CLI, or wire DTO files change, and PR #2330 (host fragment persistence across rebuilds) touches disjoint files so either PR can land first.</p>
+
+<lf-diff path="rust/loopflow-definitions/src/builtins/page/runtime.js">
+  <lf-note line="175">Shared ancestor walk: <code>revealElement</code> (note jumps) still writes the panel hash, while <code>applyHash</code> opens the same chain without touching <code>location.hash</code>.</lf-note>
+  <lf-note line="203">Seeding <code>active</code> from <code>defaults</code> removes any load-vs-<code>hashchange</code> branch; both paths run the same rule.</lf-note>
+  <lf-note line="249">Empty fragment and known panel keys remain complete addresses: every group resets to its default before named keys apply.</lf-note>
+  <lf-note line="260"><code>apply(enclosing)</code> always runs (idempotent, and ensures initial load hides non-default panels), while <code>scrollIntoView()</code> fires only when a panel had been hiding the target.</lf-note>
+</lf-diff>
+
+<p>Automated coverage lives in <code>rust/loopflow/tests/fixtures/page_panels.mjs</code> (a 108-line Node probe with a minimal DOM stub whose <code>scrollIntoView()</code> asserts every ancestor is unhidden) invoked from <code>rust/loopflow/tests/page_tests.rs</code>:</p>
+
+<lf-diff path="rust/loopflow/tests/page_tests.rs">
+  <lf-note line="794">Runs Node directly against the source file embedded by <code>PAGE_RUNTIME_JS</code> rather than copying it to a temp file.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Fragment ownership stays with the browser:</strong> rewriting <code>location.hash</code> back to <code>#panel:key</code> after an anchor jump was rejected because it breaks <code>:target</code> styling and browser Back-to-anchor history.</li>
+  <li><strong>Hidden targets reveal instead of no-oping:</strong> ignoring anchors inside closed panels would make valid links silently fail; reusing <code>panelKeysFor</code> adds two lines.</li>
+  <li><strong>Node probe over Swift WebKit test:</strong> <code>scripts/test.py</code> does not trigger the <code>swift</code> suite for <code>rust/loopflow-definitions/</code> edits, so wiring the probe into <code>page_tests.rs</code> puts it on the <code>rust</code> CI path.</li>
+  <li><strong>Security &amp; contracts:</strong> no <code>lf security-review</code> or <code>lf tech-review</code> needed — fragments can only select author-declared <code>data-panel</code> keys and scroll to existing element IDs, malformed percent-escapes fall back to the raw string, and no schemas, auth paths, or wire formats change.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="Rebuilding a page while at an anchor address loses unrelated open panels" recommendation="File Task">
+  <p>With PR #2330 landed: open <code>view:b</code>, click <code>#outside</code>, then run <code>lf page build</code>. The live page kept <code>view:b</code>, and clicking any <code>data-show</code> control afterward restores a panel hash that survives rebuilds — but rebuilding <em>while</em> the fragment is <code>#outside</code> opens the new document at <code>#outside</code>, which carries no panel state, so every non-enclosing group falls back to its default (<code>view:a</code>).</p>
+  <p>This PR follows the recorded scope from fa3fd8 ship-review 2a (live document). Closing the rebuild gap (~15 lines in <code>runtime.js</code>) means intercepting <code>a[href^="#"]</code> clicks to reveal and scroll without changing <code>location.hash</code>, keeping the panel address across rebuilds at the cost of <code>:target</code> styling and Back-to-anchor history for in-page links.</p>
+  <p><button data-lf='{"kind":"work.create","title":"Preserve Review panel address across rebuilds after in-page anchor clicks"}'>File follow-up Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="No CI job runs runtime.js in a real browser DOM" recommendation="Drop">
+  <p><code>page_panels.mjs</code> is the first automated test of <code>runtime.js</code>, and its DOM stub answers only <code>[attr]</code> selectors. Real <code>hashchange</code>, viewport scroll, and <code>:target</code> stay hand-run Playwright checks (<code>.lf/qa/review-marks.py</code>, <code>.lf/scratch/check_anchor.py</code>). Worth a CI Task only if real-DOM regressions start escaping.</p>
+</lf-component>
+
+<h3>Dropped</h3>
+
+<ul>
+  <li><strong>No existing scratch page anchors into a non-default panel:</strong> dropped as a concern; revealing enclosing panels is two lines via <code>panelKeysFor</code> and stops future links into closed panels from silently failing.</li>
+  <li><strong><code>page_tests.rs</code> requires <code>node</code> on <code>PATH</code>:</strong> dropped; CI runners (<code>ubuntu-latest</code>, <code>macos-26</code>) ship Node, and missing Node fails loudly with <code>"run the Review page runtime in Node"</code>.</li>
+  <li><strong>Fragment matching both a panel key and an element ID reads as a panel address:</strong> dropped; panel keys always contain <code>:</code> and no page collides.</li>
+</ul>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="In-page #anchor links and rebuild persistence">
+  <p>1. Should clicking an in-page <code>#section</code> link keep the panel URL fragment so rebuilds preserve unrelated open panels?</p>
+  <button data-value="1a Keep anchor in location.hash (ships here)">1a. No — keep standard <code>#anchor</code> fragments (<code>:target</code> and anchor Back work; rebuilding while parked at an anchor resets unrelated panel groups to defaults).</button>
+  <button data-value="1b File follow-up Task to intercept anchor clicks">1b. Yes — file a follow-up Task to handle <code>a[href^="#"]</code> in <code>runtime.js</code> (reveal + scroll while keeping the panel fragment across rebuilds; trades away <code>:target</code> and anchor Back).</button>
+</div>
+
+<div data-choice="q2" data-label="Real-DOM CI for runtime.js">
+  <p>2. Should CI run <code>runtime.js</code> in a real browser DOM?</p>
+  <button data-value="2a Drop (keep Node probe + manual browser QA)">2a. Drop (recommended) — keep the fast Node state-machine probe in <code>cargo test</code> and hand-run Playwright checks until real-DOM regressions appear.</button>
+  <button data-value="2b File follow-up Task for headless browser CI">2b. File a follow-up Task to run <code>runtime.js</code> under headless Chromium in CI.</button>
+</div>

@@ -73,6 +73,18 @@ final class TaskFeed {
     var tree: MobileWorkTree? { tasks.value }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
 
+    func creation(retrying: MobileTaskSubmission? = nil, defaultRepository: WorkId? = nil) -> MobileTaskCreation {
+        MobileTaskCreation(submissions: submissions, retrying: retrying, defaultRepository: defaultRepository, destinations: {
+            let machine = self.client.machineID
+            guard let reading = self.tree?.destinations(on: machine) else { return nil }
+            return MobileDestinations(machineName: reading.machineName, repositories: reading.repositories,
+                                      live: self.liveMachines.contains(machine))
+        }, refresh: {
+            await self.refresh()
+            if let failure = self.tasks.failure { throw RegistryQueryError(failure) }
+        })
+    }
+
     func workTitle(_ work: WorkId) -> String? {
         ready.titles[work] ?? tree?.rows[work]?.title
     }
@@ -471,7 +483,7 @@ struct TaskListView: View {
 
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(submissions: feed.submissions, defaultRepository: current?.repository)
+        creation = feed.creation(defaultRepository: current?.repository)
     }
 
     @ViewBuilder private func emptyState(_ title: String) -> some View {
@@ -497,7 +509,7 @@ struct TaskListView: View {
         let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
         return Group {
             if case .refused = item.state {
-                row.opening { creation = MobileTaskCreation(submissions: feed.submissions, retrying: request) }
+                row.opening { creation = feed.creation(retrying: request) }
                     .swipeActions {
                         Button("Delete", role: .destructive) { feed.submissions.discard(item.id) }
                     }

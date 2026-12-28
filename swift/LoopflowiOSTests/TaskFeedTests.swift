@@ -248,8 +248,12 @@ actor HeldServer: ServerCarrier {
         if !archivePaths.isEmpty { sentence += " Found at " + archivePaths.joined(separator: " and ") + "." }
         let state: [String: Any] = [
             "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-            "repositories": [["repository_id": Self.archive, "path": "/src/archive",
-                              "launchable": false, "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence]],
+            "repositories": [
+                ["repository_id": Self.repository, "path": "/src/fixture", "launchable": true,
+                 "found_at": [String](), "standing": "temporary", "sentence": "Temporary checkout at /src/fixture."],
+                ["repository_id": Self.archive, "path": "/src/archive", "launchable": false,
+                 "found_at": archivePaths, "standing": "checkout_missing", "sentence": sentence],
+            ],
             "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
             "provider_limits": [Any](), "disk": NSNull(),
         ]
@@ -330,7 +334,10 @@ actor HeldServer: ServerCarrier {
             endpoint: endpoint, openTerminal: openTerminal)
     }
 
+    private(set) var messages = 0
+
     func send(_ message: Data) async throws {
+        messages += 1
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
         let id = json["id"] as? String
         let operation = json["operation"] as? [String: Any]

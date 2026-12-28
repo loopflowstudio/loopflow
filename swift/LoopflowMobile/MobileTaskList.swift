@@ -203,6 +203,16 @@ public struct MobileWorkTree: Equatable, Sendable {
         }
     }
 
+    /// Set-aside repositories still have checkouts to explain or reconnect.
+    public func destinations(on machine: String) -> (machineName: String, repositories: [MobileRepository])? {
+        guard let report = machines[machine], let state = report.state else { return nil }
+        let repositories = state.repositories.compactMap { registration -> MobileRepository? in
+            guard let work = scopes.works[registration.repositoryId], work.isRepository, work.ended == nil else { return nil }
+            return MobileRepository(name: work.displayName, registration: registration)
+        }
+        return (report.label, repositories)
+    }
+
     public func rows(in scope: WorkId?) -> [MobileTaskRow] {
         let ids = scope.map { scopes.children[$0] ?? [] } ?? repositories
         return ids.compactMap { rows[$0] }

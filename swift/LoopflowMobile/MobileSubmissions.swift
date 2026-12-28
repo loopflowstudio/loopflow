@@ -5,7 +5,6 @@ import Observation
 @MainActor
 public protocol MobileTaskCreationClient {
     var machineID: String { get }
-    func creationContext() async throws -> MobileCreationContext
     func reconnect(_ repository: WorkId, at path: String, on machine: String?) async throws
     func installedAgents() async throws -> [HarnessDetail]
     func setDefaultAgent(_ harness: String) async throws

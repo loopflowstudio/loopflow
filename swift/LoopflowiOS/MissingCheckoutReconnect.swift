@@ -6,22 +6,22 @@ import SwiftUI
 struct MissingCheckoutReconnect: View {
     let model: MobileTaskCreation
     let repository: MobileRepository
+    let live: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if case .unavailable(let message, let paths) = repository.checkout {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(verbatim: message)
-                    .font(Typography.text)
-                    .foregroundStyle(theme.palette.warning)
-                    .textSelection(.enabled)
-                ReconnectChoices(paths) { path in
-                    Task { await model.reconnect(repository.id, at: path) }
-                }
-                .disabled(model.busy)
+        let registration = repository.registration
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(verbatim: registration.sentence)
+                .font(Typography.text)
+                .foregroundStyle(theme.palette.warning)
+                .textSelection(.enabled)
+            ReconnectChoices(registration.foundAt) { path in
+                Task { await model.reconnect(repository.id, at: path) }
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .disabled(!live || model.busy)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

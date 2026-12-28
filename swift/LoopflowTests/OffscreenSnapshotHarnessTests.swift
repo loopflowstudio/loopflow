@@ -774,7 +774,7 @@ struct OffscreenSnapshotHarnessTests {
                 let card = make([request, message, sent], visible: "This draft was already sent.",
                                 alsoVisible: "Jump to quote: \(quote)")
                 let machine = ContinuityMachine()
-                machine.admitted.insert(id)
+                try machine.send(id)
                 let controller = SessionContinuityController(model: model, query: machine.query(), session: machine.session,
                     task: machine.route, seat: ContinuitySeat(id: "desktop", device: "Mac"))
                 controller.start()

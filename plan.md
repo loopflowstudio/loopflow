@@ -84,6 +84,10 @@ When one seat claims and sends a Chat draft while another seat is offline or qui
 
 - Passes 1 and 2 committed together in `e813cde51` for the exact-match protocol. Nine Rust tests passed (`dto_fixtures` belongs to `--test integration`), as did Swift parsing, boundary checks and standalone fixture and legacy file checks. Run the focused Desktop tests above in CI with Swift 6.2, as this Machine has 6.1.2.
 
+## Review targets
+
+None open. Built concept review of `e813cde51` traced the five demo cases through `reconcileTransfer`, `clear_sent_draft`, and `savedDraft` and found the code matches the model.
+
 ## Docs written
 
 Verified against the implementation:
@@ -100,3 +104,5 @@ For `ship-review`. None of these block the passes above.
 - **Alternative passed over: name the claimer on the wire** (`claimed_draft: {id, holder_id}`), so the rule is "taken by someone else" rather than relying on the claimer's stray copy being unconfirmed. More wire for a case the unconfirmed rule already makes lossless. Revisit if a new path needs a confirmed draft without the Machine holding it.
 - **Note: sent draft hidden behind a newer remote draft.** B claims and sends `D1`, then types `D2` before A returns. A keeps the sent `D1` text with no notice until `D2` clears, because A saves only when no remote draft exists. Same as the post-restart behavior from PR #2303. Sending it from A reuses key `D1`.
 - **Note: `SessionDraft.revision` has one remaining reader** (`expected_draft_revision` on `session.reading.handoff`). Whether `(id, holder, updated_at)` could replace it is a separate question.
+- **Note: notice wording after an edited send.** B claims `D1`, edits, sends. An unedited A shows `This draft was already sent.` though the sent text differed from A's copy. The notice describes the draft, not its text.
+- **Deferred check:** the focused Desktop Swift suites have not run (this Machine has Swift 6.1; the package needs 6.2). CI owns them.

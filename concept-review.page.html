@@ -1,64 +1,71 @@
 <h1>Concept review: Chat draft claims between two seats</h1>
 
-<p>Area: Chat draft continuity for one Session on one Machine, used from Loopflow Desktop and Loopflow Mobile. This is a plan review. No code exists on the branch yet, so every excerpt below is <code>HEAD</code> and every change is proposed.</p>
+<p>Area: Chat draft continuity for one Session on one Machine, used from Loopflow Desktop and Loopflow Mobile. This is a built review of <code>e813cde51</code> against <code>main</code>.</p>
 
-<p><strong>Verdict:</strong> the plan's direction holds, with two changes now written into <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code matches the plan's model. <code>.lf/scratch/plan.md</code> had no <code>## Review targets</code>, and this pass adds none. Two challenges to recorded direction stay under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>After the plan</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code on this branch</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A draft, the same thing on every seat</td><td><code>SessionDraft.id</code>. Matches.</td><td>Unchanged.</td></tr>
-<tr><td>"This draft was sent"</td><td>Durable: <code>is_steer_admitted(draft_id)</code> answers <code>draft_sent</code>. Matches, and survives a restart.</td><td>Unchanged.</td></tr>
-<tr><td>"Another seat took this draft"</td><td>Two signals: a live holder with the same ID, and <code>claimed_draft_revision</code>, which names the <em>loser's copy</em>. The marker outlives a send, so an unedited returning seat clears silently unless the server restarted.</td><td>One ID signal. <code>claimed_draft_id</code> is cleared by the send, so the receipt always answers.</td></tr>
-<tr><td>"My composer text is what the Machine has"</td><td><code>confirmedDraftRevision: String?</code>, also copied onto held submissions and into the draft file.</td><td><code>isDraftConfirmed: Bool</code> on the composer and the file only.</td></tr>
+<tr><td>A draft, the same thing on every seat</td><td><code>SessionDraft.id</code>, also the <code>steer.send</code> key.</td><td>Yes.</td></tr>
+<tr><td>"This draft was sent"</td><td>One durable answer: <code>is_steer_admitted(draft_id)</code> returns <code>draft_sent</code>. A send now also clears the claim marker, so a returning seat always reaches that answer.</td><td>Yes. Same path with and without a restart.</td></tr>
+<tr><td>"Another seat took this draft"</td><td>One ID check in <code>reconcileTransfer</code>: not the live holder, and the ID equals <code>claimedDraftId</code> or the remote draft's ID.</td><td>Yes, with one caveat below.</td></tr>
+<tr><td>"My composer text is what the Machine has"</td><td><code>isDraftConfirmed: Bool</code> on the composer and <code>confirmed</code> in the draft file. Set true only by a save reply or a claim reply. Held submissions carry nothing.</td><td>Yes.</td></tr>
+<tr><td>Concurrency token for a reading handoff</td><td><code>SessionDraft.revision</code>, read only by <code>expected_draft_revision</code>.</td><td>Yes. It no longer doubles as claim identity.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: an ID names both sides of a transfer</h2>
+<h2>Biggest mismatch, and why it is safe as built</h2>
 
-<p>The outgoing revision identified one seat's copy. The draft ID is shared by the seat that lost the draft and the seat that took it. The plan covers this with a guard: skip when this seat is the Machine's current holder of that ID. That guard stops working once the claimer has emptied the Machine's draft but still has the text locally.</p>
-
-<p>Real case. On iPhone, tap <strong>Continue here</strong>, then send while the Machine is still waking. The message is held, the composer empties, and the Machine's draft clears. The marker stays, because nothing was sent. If the wake is abandoned or the app relaunches, the text returns to the composer under the same ID. The plan as written carried the confirmation flag through the held message, so the iPhone would match its own claim marker and clear the text it just claimed.</p>
+<p>The marker names a draft, and a draft ID is shared by the seat that lost it and the seat that took it. So the marker cannot say <em>who</em> lost. The code handles this with two rules instead of one field: the live holder is skipped, and text can be cleared only when it is confirmed.</p>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><code>HEAD</code>: a held message remembers its confirmation and hands it back.</p>
-<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="872-882"></lf-file>
+<p><code>main</code>: two signals. The revision named the loser's copy, and it outlived a send, so an unedited returning seat cleared with no notice unless the server had restarted.</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="202-211" rev="base"></lf-file>
 </div>
 <div slot="after">
-<p>Proposed: delete <code>Submission.confirmedRevision</code> with no boolean replacement. A held send already saved <code>""</code>, so the Machine does not hold that text and "confirmed" is false. Relinquishing an unconfirmed draft keeps the text under a new ID.</p>
-<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="224-229"></lf-file>
-<p>The marker rule can then fire for the claimer without loss. The plan records the invariant: confirmed becomes true only from a save reply or a claim reply.</p>
+<p>This branch: one ID check, guarded by "am I the holder".</p>
+<lf-file path="swift/Loopflow/Views/Chat/SessionContinuityController.swift" lines="202-211"></lf-file>
 </div>
 </lf-component>
 
-<p>The store side of the plan is sound. This is the function that gains the marker clear:</p>
-<lf-file path="rust/loopflow/src/server/continuity.rs" lines="133-151"></lf-file>
+<p>The send clears the marker even if the sender already emptied or replaced the Machine's draft:</p>
+<lf-diff path="rust/loopflow/src/server/continuity.rs" lines="132-158"></lf-diff>
 
-<h2>Changes applied to the plan</h2>
+<p>Traced against real use:</p>
+<ul>
+<li><strong>Quit Desktop, continue on iPhone, send, reopen Desktop.</strong> Marker and draft are both gone. Desktop re-saves its confirmed draft, gets <code>draft_sent</code>, clears the text and shows <code>This draft was already sent.</code> A restarted server reaches the same state. Covered by <code>reconnectAfterClaimClearsOnlyTheConfirmedEdit</code> for <code>sent</code> and <code>sentThenRestarted</code>.</li>
+<li><strong>Same, but Desktop was edited while away.</strong> Text kept under a new ID, re-saved, <code>An earlier version of this draft was already sent.</code></li>
+<li><strong>iPhone claims, then deletes the text.</strong> Marker stays. Desktop clears silently (or re-IDs local edits). No notice.</li>
+<li><strong>iPhone claims, sends while the Machine wakes, then abandons the wake or relaunches.</strong> The marker matches the iPhone's own ID and the holder guard no longer applies. The text returns unconfirmed, so it is re-IDed and kept. Covered by <code>restoringHeldClaimKeepsTheClaimersText</code> for both paths.</li>
+<li><strong>Stash and unstash on the claimer.</strong> Unstash restores unconfirmed, so the same rule keeps the text.</li>
+</ul>
 
-<ol>
-<li><strong>Held submissions carry no confirmation</strong> (this work). Noun deleted, demo line and two tests added: claimer keeps its text after claim, held send, then (a) the wake is abandoned and a continuity frame arrives before the re-save, (b) relaunch from the draft file.</li>
-<li><strong>No legacy <code>confirmedRevision</code> decode</strong> (this work). The decoder ignores unknown keys, so a PR #2303 file reads as unconfirmed with no warning. Cost: once per saved draft on upgrade, a draft that was claimed or sent elsewhere keeps its text under a new ID instead of clearing. The <code>LegacyCodingKeys</code> fallback and its test are gone from the plan.</li>
-</ol>
+<p>The held submission no longer carries a confirmation, which is what makes the fourth case lossless:</p>
+<lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="116-124"></lf-diff>
+
+<h2>Checks not run here</h2>
+
+<p>The Swift suites did not run on this Machine. Its toolchain is Swift 6.1 and the package needs 6.2. CI owns <code>scripts/test_desktop.sh --filter "DTOFixtureTests|ServerProtocolTests|ChatDraftFileTests|SessionContinuityControllerTests|SessionTranscriptStoreTests|SessionTranscriptStreamTests|WorkDesktopNavigationTests"</code>. The Rust contract, store and served-read tests passed in the implement pass.</p>
 
 <h2>Findings left open</h2>
 
-<lf-component name="decision" id="f1" title="Does the claim marker earn its place at all?" recommendation="Drop">
+<lf-component name="decision" id="f1" title="1. Does the claim marker earn its place at all?" recommendation="Keep for this Task">
 <p><em>Separate outcome, small. Challenges recorded direction.</em> Without <code>claimed_draft_id</code>, one rule remains: another seat holding your ID takes the draft, and the receipt covers sent drafts. Every case would then behave the same with and without a restart.</p>
-<p>What you would see: claim on iPhone, delete the text there, reopen Desktop. The old text is back in Desktop's composer and iPhone shows it as a draft to continue. With the marker, Desktop clears quietly, but only until a server restart or 24 idle hours. So this one case still differs across a restart after this Task.</p>
-<p>PR #2303 chose the marker to prevent that return. The plan keeps it.</p>
+<p>What you would see without it: claim on iPhone, delete the text there, reopen Desktop. The old text is back in Desktop's composer. With the marker Desktop clears quietly, but only until a server restart or 24 idle hours, so this one case still differs across a restart after this Task.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Name the claiming seat on the wire" recommendation="Drop">
-<p><em>Separate outcome. Alternative to change 1.</em> <code>claimed_draft: {id, holder_id}</code> would make the rule "taken by someone else". It costs more wire to fix a case that the unconfirmed rule already makes lossless. Worth revisiting only if a new path needs a confirmed draft that the Machine does not hold.</p>
+<lf-component name="decision" id="f2" title="2. Name the claiming seat on the wire" recommendation="Drop">
+<p><em>Separate outcome. Alternative to the unconfirmed rule.</em> <code>claimed_draft: {id, holder_id}</code> would make the rule "taken by someone else". More wire for a case the built code already makes lossless. Revisit only if a new path needs a confirmed draft that the Machine does not hold.</p>
 </lf-component>
 
 <h3>Notes</h3>
 <ul>
-<li>iPhone claims and sends <code>D1</code>, then types a new draft before Desktop returns. Desktop keeps the sent text with no notice until the new draft clears. Same as the post-restart behavior today. Sending it from Desktop reuses key <code>D1</code>.</li>
-<li><code>SessionDraft.revision</code> keeps one reader, <code>expected_draft_revision</code> on a reading handoff. It stays.</li>
-<li>The protocol revision bump 46 → 47 is the only compatibility cost. It is reversible by another bump.</li>
+<li>iPhone claims and sends <code>D1</code>, then types a new draft before Desktop returns. Desktop keeps the sent text with no notice until the new draft clears. Same as the post-restart behavior before this Task.</li>
+<li>iPhone claims, edits, then sends. An unedited Desktop still shows <code>This draft was already sent.</code>, though the sent text differed from Desktop's copy. The notice is about the draft, not its exact text.</li>
+<li>A draft file written by PR #2303 loads unconfirmed. Once per saved draft on upgrade, a draft claimed or sent elsewhere keeps its text under a new ID.</li>
+<li>Protocol revision 46 → 47 is the only compatibility cost, and another bump reverses it.</li>
 </ul>

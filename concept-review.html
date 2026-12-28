@@ -1144,109 +1144,149 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: Chat draft claims between two seats</h1>
 
-<p>Area: Chat draft continuity for one Session on one Machine, used from Loopflow Desktop and Loopflow Mobile. This is a plan review. No code exists on the branch yet, so every excerpt below is <code>HEAD</code> and every change is proposed.</p>
+<p>Area: Chat draft continuity for one Session on one Machine, used from Loopflow Desktop and Loopflow Mobile. This is a built review of <code>e813cde51</code> against <code>main</code>.</p>
 
-<p><strong>Verdict:</strong> the plan's direction holds, with two changes now written into <code>.lf/scratch/plan.md</code>. No <code>## Review targets</code> section existed. Nothing needs a decision before <code>implement</code>.</p>
+<p><strong>Verdict: advance.</strong> The code matches the plan's model. <code>.lf/scratch/plan.md</code> had no <code>## Review targets</code>, and this pass adds none. Two challenges to recorded direction stay under <code>## Deferred findings</code> for <code>ship-review</code>.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>After the plan</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code on this branch</th><th>Aligned?</th></tr></thead>
 <tbody>
-<tr><td>A draft, the same thing on every seat</td><td><code>SessionDraft.id</code>. Matches.</td><td>Unchanged.</td></tr>
-<tr><td>"This draft was sent"</td><td>Durable: <code>is_steer_admitted(draft_id)</code> answers <code>draft_sent</code>. Matches, and survives a restart.</td><td>Unchanged.</td></tr>
-<tr><td>"Another seat took this draft"</td><td>Two signals: a live holder with the same ID, and <code>claimed_draft_revision</code>, which names the <em>loser's copy</em>. The marker outlives a send, so an unedited returning seat clears silently unless the server restarted.</td><td>One ID signal. <code>claimed_draft_id</code> is cleared by the send, so the receipt always answers.</td></tr>
-<tr><td>"My composer text is what the Machine has"</td><td><code>confirmedDraftRevision: String?</code>, also copied onto held submissions and into the draft file.</td><td><code>isDraftConfirmed: Bool</code> on the composer and the file only.</td></tr>
+<tr><td>A draft, the same thing on every seat</td><td><code>SessionDraft.id</code>, also the <code>steer.send</code> key.</td><td>Yes.</td></tr>
+<tr><td>"This draft was sent"</td><td>One durable answer: <code>is_steer_admitted(draft_id)</code> returns <code>draft_sent</code>. A send now also clears the claim marker, so a returning seat always reaches that answer.</td><td>Yes. Same path with and without a restart.</td></tr>
+<tr><td>"Another seat took this draft"</td><td>One ID check in <code>reconcileTransfer</code>: not the live holder, and the ID equals <code>claimedDraftId</code> or the remote draft's ID.</td><td>Yes, with one caveat below.</td></tr>
+<tr><td>"My composer text is what the Machine has"</td><td><code>isDraftConfirmed: Bool</code> on the composer and <code>confirmed</code> in the draft file. Set true only by a save reply or a claim reply. Held submissions carry nothing.</td><td>Yes.</td></tr>
+<tr><td>Concurrency token for a reading handoff</td><td><code>SessionDraft.revision</code>, read only by <code>expected_draft_revision</code>.</td><td>Yes. It no longer doubles as claim identity.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: an ID names both sides of a transfer</h2>
+<h2>Biggest mismatch, and why it is safe as built</h2>
 
-<p>The outgoing revision identified one seat's copy. The draft ID is shared by the seat that lost the draft and the seat that took it. The plan covers this with a guard: skip when this seat is the Machine's current holder of that ID. That guard stops working once the claimer has emptied the Machine's draft but still has the text locally.</p>
-
-<p>Real case. On iPhone, tap <strong>Continue here</strong>, then send while the Machine is still waking. The message is held, the composer empties, and the Machine's draft clears. The marker stays, because nothing was sent. If the wake is abandoned or the app relaunches, the text returns to the composer under the same ID. The plan as written carried the confirmation flag through the held message, so the iPhone would match its own claim marker and clear the text it just claimed.</p>
+<p>The marker names a draft, and a draft ID is shared by the seat that lost it and the seat that took it. So the marker cannot say <em>who</em> lost. The code handles this with two rules instead of one field: the live holder is skipped, and text can be cleared only when it is confirmed.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><code>HEAD</code>: a held message remembers its confirmation and hands it back.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:872-882</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>    public func dismiss(_ id: String) {</td></tr>
-<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>        guard let index = submissions.firstIndex(where: { $0.id == id }), submissions[index].state != .submitting else { return }</td></tr>
-<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>        let removed = submissions.remove(at: index)</td></tr>
-<tr class="lf-code-row" data-line="875"><td class="lf-ln lf-ln-single">875</td><td>        if removed.state == .held {</td></tr>
-<tr class="lf-code-row" data-line="876"><td class="lf-ln lf-ln-single">876</td><td>            heldSteer = nil</td></tr>
-<tr class="lf-code-row" data-line="877"><td class="lf-ln lf-ln-single">877</td><td>            draftID = removed.id</td></tr>
-<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>            composerDraft.prepend(removed.draft)</td></tr>
-<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>            if draft.utf8.elementsEqual(removed.draft.text.utf8) { confirmedDraftRevision = removed.confirmedRevision }</td></tr>
-<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>        draftFile?.resolve(id)</td></tr>
-<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>        delivery?.refresh()</td></tr>
+<p><code>main</code>: two signals. The revision named the loser's copy, and it outlived a send, so an unedited returning seat cleared with no notice unless the server had restarted.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionContinuityController.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionContinuityController.swift</span><span class="lf-codeblock-range">:202-211 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="202"><td class="lf-ln lf-ln-single">202</td><td>    private func reconcileTransfer() {</td></tr>
+<tr class="lf-code-row" data-old-line="203"><td class="lf-ln lf-ln-single">203</td><td>        // The watch can report a claim before the save reply confirms which edit moved.</td></tr>
+<tr class="lf-code-row" data-old-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard isAvailable, saving == nil, !isTransferring, let model, !model.draft.isEmpty else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="205"><td class="lf-ln lf-ln-single">205</td><td>        if let revision = model.confirmedDraftRevision, revision == continuity?.claimedDraftRevision {</td></tr>
+<tr class="lf-code-row" data-old-line="206"><td class="lf-ln lf-ln-single">206</td><td>            relinquishDraft(model)</td></tr>
+<tr class="lf-code-row" data-old-line="207"><td class="lf-ln lf-ln-single">207</td><td>        } else if let remoteDraft, remoteDraft.id == model.draftID {</td></tr>
+<tr class="lf-code-row" data-old-line="208"><td class="lf-ln lf-ln-single">208</td><td>            relinquishDraft(model)</td></tr>
+<tr class="lf-code-row" data-old-line="209"><td class="lf-ln lf-ln-single">209</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="210"><td class="lf-ln lf-ln-single">210</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="211"><td class="lf-ln lf-ln-single">211</td><td></td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed: delete <code>Submission.confirmedRevision</code> with no boolean replacement. A held send already saved <code>""</code>, so the Machine does not hold that text and "confirmed" is false. Relinquishing an unconfirmed draft keeps the text under a new ID.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionContinuityController.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionContinuityController.swift</span><span class="lf-codeblock-range">:224-229</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        model.restoreDraft(local, id: nil, revision: nil)</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        editRevision += 1</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        dirty = !local.text.isEmpty</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td></td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    private func scheduleSave() {</td></tr>
+<p>This branch: one ID check, guarded by "am I the holder".</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionContinuityController.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionContinuityController.swift</span><span class="lf-codeblock-range">:202-211</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>    private func reconcileTransfer() {</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        // The watch can report a claim before the save reply confirms which edit moved.</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard isAvailable, saving == nil, !isTransferring, let model, !model.draft.isEmpty,</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>              let id = model.draftID, let continuity else { return }</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        // A claim preserves the ID on both seats, including the new holder.</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        if continuity.draft?.id == id &amp;&amp; continuity.draft?.holder.id == seat.id { return }</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        if continuity.claimedDraftId == id || remoteDraft?.id == id {</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>            relinquishDraft(model)</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>    }</td></tr>
 </tbody></table></div></div>
-<p>The marker rule can then fire for the claimer without loss. The plan records the invariant: confirmed becomes true only from a save reply or a claim reply.</p>
 
   </div>
 </div>
 
 
-<p>The store side of the plan is sound. This is the function that gains the marker clear:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/continuity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/continuity.rs</span><span class="lf-codeblock-range">:133-151</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        let mut entries = lock(&amp;self.entries);</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        let Some(entry) = entries.get_mut(session) else {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            return;</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        if entry</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            .state</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            .borrow()</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            .draft</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            .is_some_and(|draft| draft.id == key)</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            entry.text.0 = String::new();</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>            entry.publish(SystemTime::now(), |state| state.draft = None);</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            if entry.is_empty() &amp;&amp; entry.state.receiver_count() == 0 {</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>                entries.remove(session);</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td></td></tr>
+<p>The send clears the marker even if the sender already emptied or replaced the Machine's draft:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/continuity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/continuity.rs</span><span class="lf-codeblock-range">:132-158</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -134,18 +134,26 @@ impl SessionContinuityStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>        let Some(entry) = entries.get_mut(session) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>            return;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if entry</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .state</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .borrow()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .draft</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .is_some_and(|draft| draft.id == key)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            entry.text.0 = String::new();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            entry.publish(SystemTime::now(), |state| state.draft = None);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if entry.is_empty() &amp;&amp; entry.state.receiver_count() == 0 {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                entries.remove(session);</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        let state = entry.state.borrow();</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        let sent_draft = state.draft.as_ref().is_some_and(|draft| draft.id == key);</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>        let sent_claim = state.claimed_draft_id.as_deref() == Some(key);</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>        drop(state);</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>        if !sent_draft &amp;&amp; !sent_claim {</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>            return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        if sent_draft {</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>            entry.text.0.clear();</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        entry.publish(SystemTime::now(), |state| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>            if sent_draft {</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>                state.draft = None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="150"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            if sent_claim {</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>                state.claimed_draft_id = None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>        if entry.is_empty() &amp;&amp; entry.state.receiver_count() == 0 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>            entries.remove(session);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="157"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="158"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="159"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
 
-<h2>Changes applied to the plan</h2>
+<p>Traced against real use:</p>
+<ul>
+<li><strong>Quit Desktop, continue on iPhone, send, reopen Desktop.</strong> Marker and draft are both gone. Desktop re-saves its confirmed draft, gets <code>draft_sent</code>, clears the text and shows <code>This draft was already sent.</code> A restarted server reaches the same state. Covered by <code>reconnectAfterClaimClearsOnlyTheConfirmedEdit</code> for <code>sent</code> and <code>sentThenRestarted</code>.</li>
+<li><strong>Same, but Desktop was edited while away.</strong> Text kept under a new ID, re-saved, <code>An earlier version of this draft was already sent.</code></li>
+<li><strong>iPhone claims, then deletes the text.</strong> Marker stays. Desktop clears silently (or re-IDs local edits). No notice.</li>
+<li><strong>iPhone claims, sends while the Machine wakes, then abandons the wake or relaunches.</strong> The marker matches the iPhone's own ID and the holder guard no longer applies. The text returns unconfirmed, so it is re-IDed and kept. Covered by <code>restoringHeldClaimKeepsTheClaimersText</code> for both paths.</li>
+<li><strong>Stash and unstash on the claimer.</strong> Unstash restores unconfirmed, so the same rule keeps the text.</li>
+</ul>
 
-<ol>
-<li><strong>Held submissions carry no confirmation</strong> (this work). Noun deleted, demo line and two tests added: claimer keeps its text after claim, held send, then (a) the wake is abandoned and a continuity frame arrives before the re-save, (b) relaunch from the draft file.</li>
-<li><strong>No legacy <code>confirmedRevision</code> decode</strong> (this work). The decoder ignores unknown keys, so a PR #2303 file reads as unconfirmed with no warning. Cost: once per saved draft on upgrade, a draft that was claimed or sent elsewhere keeps its text under a new ID instead of clearing. The <code>LegacyCodingKeys</code> fallback and its test are gone from the plan.</li>
-</ol>
+<p>The held submission no longer carries a confirmation, which is what makes the fourth case lossless:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:116-124</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -119,13 +118,9 @@ public final class SessionChatModel {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="118"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>    func savedDraft(pending: [PendingSessionSteer]) -&gt; SavedChatDraft {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="119"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>        let held = heldSubmission</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="120"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>        var value = composerDraft</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var revision = confirmedDraftRevision</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let held {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            revision = draft.isEmpty ? held.confirmedRevision : nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        if let held { value.prepend(held.draft) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="122"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>        return SavedChatDraft(id: held?.id ?? draftID, text: value.text, attachments: value.attachments,</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>                              confirmed: held == nil &amp;&amp; isDraftConfirmed, pending: pending)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="124"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<h2>Checks not run here</h2>
+
+<p>The Swift suites did not run on this Machine. Its toolchain is Swift 6.1 and the package needs 6.2. CI owns <code>scripts/test_desktop.sh --filter "DTOFixtureTests|ServerProtocolTests|ChatDraftFileTests|SessionContinuityControllerTests|SessionTranscriptStoreTests|SessionTranscriptStreamTests|WorkDesktopNavigationTests"</code>. The Rust contract, store and served-read tests passed in the implement pass.</p>
 
 <h2>Findings left open</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Does the claim marker earn its place at all?</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">1. Does the claim marker earn its place at all?</span>
+    <span class="lf-decision-rec">Recommended: Keep for this Task</span>
   </div>
   <div class="lf-decision-body">
 <p><em>Separate outcome, small. Challenges recorded direction.</em> Without <code>claimed_draft_id</code>, one rule remains: another seat holding your ID takes the draft, and the receipt covers sent drafts. Every case would then behave the same with and without a restart.</p>
-<p>What you would see: claim on iPhone, delete the text there, reopen Desktop. The old text is back in Desktop's composer and iPhone shows it as a draft to continue. With the marker, Desktop clears quietly, but only until a server restart or 24 idle hours. So this one case still differs across a restart after this Task.</p>
-<p>PR #2303 chose the marker to prevent that return. The plan keeps it.</p>
+<p>What you would see without it: claim on iPhone, delete the text there, reopen Desktop. The old text is back in Desktop's composer. With the marker Desktop clears quietly, but only until a server restart or 24 idle hours, so this one case still differs across a restart after this Task.</p>
 </div>
-  <div data-choice="f1" data-label="Does the claim marker earn its place at all?">
+  <div data-choice="f1" data-label="1. Does the claim marker earn its place at all?">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1256,13 +1296,13 @@ button.lf-mark-number {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Name the claiming seat on the wire</span>
+    <span class="lf-decision-title">2. Name the claiming seat on the wire</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome. Alternative to change 1.</em> <code>claimed_draft: {id, holder_id}</code> would make the rule "taken by someone else". It costs more wire to fix a case that the unconfirmed rule already makes lossless. Worth revisiting only if a new path needs a confirmed draft that the Machine does not hold.</p>
+<p><em>Separate outcome. Alternative to the unconfirmed rule.</em> <code>claimed_draft: {id, holder_id}</code> would make the rule "taken by someone else". More wire for a case the built code already makes lossless. Revisit only if a new path needs a confirmed draft that the Machine does not hold.</p>
 </div>
-  <div data-choice="f2" data-label="Name the claiming seat on the wire">
+  <div data-choice="f2" data-label="2. Name the claiming seat on the wire">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1272,12 +1312,13 @@ button.lf-mark-number {
 
 <h3>Notes</h3>
 <ul>
-<li>iPhone claims and sends <code>D1</code>, then types a new draft before Desktop returns. Desktop keeps the sent text with no notice until the new draft clears. Same as the post-restart behavior today. Sending it from Desktop reuses key <code>D1</code>.</li>
-<li><code>SessionDraft.revision</code> keeps one reader, <code>expected_draft_revision</code> on a reading handoff. It stays.</li>
-<li>The protocol revision bump 46 → 47 is the only compatibility cost. It is reversible by another bump.</li>
+<li>iPhone claims and sends <code>D1</code>, then types a new draft before Desktop returns. Desktop keeps the sent text with no notice until the new draft clears. Same as the post-restart behavior before this Task.</li>
+<li>iPhone claims, edits, then sends. An unedited Desktop still shows <code>This draft was already sent.</code>, though the sent text differed from Desktop's copy. The notice is about the draft, not its exact text.</li>
+<li>A draft file written by PR #2303 loads unconfirmed. Once per saved draft on upgrade, a draft claimed or sent elsewhere keeps its text under a new ID.</li>
+<li>Protocol revision 46 → 47 is the only compatibility cost, and another bump reverses it.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft","work":{"kind":"task","issue":"2c973c"},"steer":{"kind":"work","work_id":"2c973ced-5004-868b-ae2b-dfce6c667700"},"operations":[],"images":[],"base":"2dc2837f166c8d42687f5625dc9837005d915709","head":"2dc2837f1","path":".lf/scratch/concept-review.html","build_id":"39da066ca3823bcc","controls":[{"kind":"choice","id":"f1","label":"Does the claim marker earn its place at all?","reference":"`.lf/scratch/concept-review.html` § Does the claim marker earn its place at all?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Name the claiming seat on the wire","reference":"`.lf/scratch/concept-review.html` § Name the claiming seat on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":46,"min_revision":46}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/2c973c-replace-claimed-draft","work":{"kind":"task","issue":"2c973c"},"steer":{"kind":"work","work_id":"2c973ced-5004-868b-ae2b-dfce6c667700"},"operations":[],"images":[],"base":"2dc2837f166c8d42687f5625dc9837005d915709","head":"e813cde51","path":".lf/scratch/concept-review.html","build_id":"a70dd52085bdc4c0","controls":[{"kind":"choice","id":"f1","label":"1. Does the claim marker earn its place at all?","reference":"`.lf/scratch/concept-review.html` § 1. Does the claim marker earn its place at all?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Name the claiming seat on the wire","reference":"`.lf/scratch/concept-review.html` § 2. Name the claiming seat on the wire: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":46,"min_revision":46}}</script>
 <script>
 (function () {
   "use strict";

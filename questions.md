@@ -41,3 +41,7 @@ Verified during implementation:
   of 124 pt. The catalog paints its controls on `\.desk`, so the samples name that ground.
 - Kept the command palette clear button. The companion captures show it fits alongside
   “resume” across Loopflow Dark, Loopflow Light, and Terracotta without hiding the results.
+
+During compression:
+
+- Both `InputField.trigger` callers open search and pass the same magnifier. Let the trigger own it, as `InputField.search` does. The shortcut and title still come from each caller.

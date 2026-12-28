@@ -33,7 +33,7 @@ uv run python scripts/loopflow-dev.py screenshots
 | `InputField` | survives | Single SwiftUI text input owner across Desktop and Mobile (`Controls.swift`). |
 | `InputField.search(_:text:on:focus:onSubmit:)` | survives | Extended with optional `focus` and `onSubmit` so every Desktop and Mobile search field uses it. |
 | `InputField.code(_:text:on:)` | survives | New static factory for the YAML editor: `.editor` + `.well` + `Typography.mono` + `.autocorrectionDisabled()` (+ `.textInputAutocapitalization(.never)` on iOS). Distinct behavior that keeps it: the mono face, which no caller can set from outside because the well sets its own font. It does **not** promise verbatim bytes on macOS (see Boundaries). |
-| `InputField.trigger(_:leadingIcon:shortcut:action:)` | survives | Button-shaped search trigger (`Search ⌘K`); replaces the catalog's `trailingHint` specimen. |
+| `InputField.trigger(_:shortcut:action:)` | survives | Button-shaped search trigger (`Search ⌘K`); replaces the catalog's `trailingHint` specimen. |
 | `Keycap` / `InputTrigger` | survives | Still used by `InputField.trigger`, shortcuts, and checkpoints. |
 | `InputField.init(leadingIcon:trailingHint:)` | deleted | Only callers after folding search fields are the catalog sample (`trailingHint`) and internal `.search`. Removing `leadingIcon` makes hand-rolled magnifier fields uncompilable, beating a regex rule. |
 | `InputField.clearable` | collapsed | Replaced by one private `role: Role = .plain` (`private enum Role { case plain, search, code }`). `.search` owns the leading magnifier and trailing clear button; `.code` picks `Typography.mono`. One field, so a mono search field cannot be spelled; no separate `isSearch` flag or stored `font`. |
@@ -76,7 +76,7 @@ public static func code(_ label: String, text: Binding<String>,
 | `swift/LoopflowMac/Views/WorkMemoryView.swift:203` | `InputField("Note", text: editing.body, lines: .editor, on: \.background).frame(height: 100)`; delete `fieldBackground` | `\.background` |
 | `swift/LoopflowMac/Views/ScopedSettingRow.swift:183` | `InputField.code(definition.title, text: input).frame(minHeight: 65)` | `\.stage` (default) |
 | `swift/LoopflowDesign/Layers/PaletteShell.swift:46` | `InputField.search(placeholder, text: search, focus: $focused)` (keep `.onAppear { focused = true }`) | `\.stage` (default) |
-| `swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift:198` | Replace `leadingIcon`/`trailingHint` sample with `InputField.trigger("Search Work", leadingIcon: "magnifyingglass", shortcut: "⌘K") {}`; add one `InputField.code` sample on the Controls page (check `Page.controls.size` for clipping) | `\.stage` (default) |
+| `swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift:198` | Replace `leadingIcon`/`trailingHint` sample with `InputField.trigger("Search Work", shortcut: "⌘K") {}`; add one `InputField.code` sample on the Controls page (check `Page.controls.size` for clipping) | `\.stage` (default) |
 | `swift/LoopflowTests/DesignDisciplineTests.swift:108` | Add `"LoopflowMac"` and `Self.catalog` to `targets` in `everyTextInputIsAnInputField`; retitle to `"InputField owns SwiftUI text input; Mobile selection tint has one outside caller"` | — |
 | `swift/LoopflowTests/Fixtures/design_ratchet_baseline.json` | Update `LoopflowMac`: `shapeConstructor` `15 → 14`, `paletteReference` `107 → 105` | — |
 | `DESIGN.md:190–203` | Updated in `write-docs`: covers all SwiftUI targets, documents `InputField.search` (`focus`/`onSubmit`, Escape left to callers) and `InputField.code`, removes `leadingIcon`/`trailingHint` | — |
@@ -123,6 +123,8 @@ Explicit exclusions (untouched):
 ## Passes
 
 1. Built and verified in `40bfb944eb` (docs `bfd1cb527c`). Focused Swift tests passed for Settings clear, Escape and submit, mono and spelling correction, outliner Clear, palette focus, discipline and ratchet. A temporary raw editor failed at `InputGuardProbe.swift:2`. Inspected Controls, Companion, Settings, Files and portfolio in all three themes under `.lf/scratch/screenshots/`. Controls now uses 720×1240 so Comfortable shows both reply lines, and the Compact search fits at 124 pt. Full Swift suite deferred to gate. Interactive Memory → Add note and YAML focus border remain for review.
+
+2. Compression removed the redundant trigger icon argument from the sidebar and catalog. The Settings sidebar test now shares the lookup across navigation changes. Focused Settings, palette focus and input discipline tests passed.
 
 ## Deferred findings
 

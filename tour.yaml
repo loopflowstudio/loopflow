@@ -1,4 +1,28 @@
 at: 7ea69e969da0fd20a41e907ea5ec127d148b813d
 first:
+  - path: DESIGN.md
+    why: Updated InputField, search, code, and trigger contract
+  - path: swift/README.md
+    why: Points macOS contributors to InputField factories
   - path: swift/LoopflowDesign/Controls/Controls.swift
-    why: InputField.search/code factories, trigger owns magnifier
+    why: Private Role enum, InputField.search/code, trigger owns magnifier
+  - path: swift/LoopflowDesign/Layers/PaletteShell.swift
+    why: Command palette adopts InputField.search with focus
+  - path: swift/LoopflowMac/Views/SettingsWindow.swift
+    why: Drops standalone Clear button, keeps Escape clear
+  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
+    why: Adopts search and well editor, deletes fieldBackground
+  - path: swift/LoopflowMac/Views/ScopedSettingRow.swift
+    why: YAML TextEditor becomes InputField.code
+  - path: swift/LoopflowMac/Work/
+    why: Four Desktop search fields and sidebar trigger
+  - path: swift/LoopflowTests/DesignDisciplineTests.swift
+    why: Expands raw text-input ban to LoopflowMac and catalog
+  - path: swift/LoopflowTests/SettingsWorkflowTests.swift
+    why: Tests clear button, Escape, submit, mono, spelling off
+  - path: swift/LoopflowTests/WorkOutlinerRegressionTests.swift
+    why: Outliner clears through the search Clear button
+  - path: swift/LoopflowTests/DesignCatalog/DesignCatalogView.swift
+    why: Adds trigger, 124 pt search, and code specimens
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: Lowered LoopflowMac ratchet counts after deleting fieldBackground

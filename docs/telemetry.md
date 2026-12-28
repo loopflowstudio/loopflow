@@ -2,7 +2,7 @@
 
 Your agents have been working: launched by hand, running Tasks, landing PRs.
 This Machine keeps local turn history, transcripts collected from rentals, and
-daily and hourly usage rollups synced from your other Machines over the
+hourly usage rollups synced from your other Machines over the
 Personal hub channel. Telemetry shows what each conversation cost, what each
 command did, what is running, and whether Loopflow's own records are sound.
 Desktop's [Go → Repositories](surfaces.md#repositories) window plots these
@@ -43,26 +43,23 @@ and any recording gaps (`GAPS`).
 ### Cross-Machine usage rollups
 
 Before syncing the Personal channel, each Machine summarizes its own turns from
-`~/.lf/history.db` into daily (`(machine, UTC day, work, skill, agent)`) and
-hourly (`(machine, UTC hour, work, skill, agent)`) rollups in a single snapshot
-and sends only its own rows through the hub (including turns drained from a
-rental before it returns). Hourly rollup sync requires plan protocol v5: upgrade
-the Hub and every Machine together. Raw repository paths are normalized to
-canonical repository IDs so local paths never leave the Machine.
-Turns without a usable start time are still local evidence, but cannot go in a
-daily or hourly bucket. Each `~/.lf/history.db` carries a generation ID. If you
+`~/.lf/history.db` into UTC hourly rollups (`(machine, UTC hour, work, skill, agent)`)
+in a single snapshot and sends only its own rows through the hub (including turns
+drained from a rental before it returns). Hourly-only rollup sync requires plan
+protocol v7: upgrade the Hub and every Machine together. Raw repository paths
+are normalized to canonical repository IDs so local paths never leave the Machine.
+Turns without a usable start time are still local evidence, but cannot go in an
+hourly bucket. Each `~/.lf/history.db` carries a generation ID. If you
 remove the file while Loopflow is stopped, the recreated file starts a new
-generation. Buckets absent from that generation keep their previously synced
-spend. A Work detail combines live local history with any preserved
+generation. Hourly buckets absent from that generation keep their previously
+synced spend. A Work detail combines live local history with any preserved
 prior-generation local rollups and shows synced spend from other Machines as
-cached. New turns in the same bucket replace that bucket's previous measurement.
-A date correction within one generation retracts the old bucket when it is empty.
+cached. New turns in the same hour replace that bucket's previous measurement.
+A timestamp correction within one generation retracts the old bucket when it is empty.
 
-[Repository usage](server.md#repositories-and-usage) reads synced
-rollups even when `history.db` is unavailable. If a Machine last synced before
-protocol v5 or retained daily buckets from a lost history generation, its
-seven-day view may lack hourly turns. Check `missing_hourly_turns` before
-comparing short windows with the monthly total.
+[Repository usage](server.md#repositories-and-usage) reads synced hourly
+rollups even when `history.db` is unavailable, deriving the 24-hour, 7-day,
+and 30-day windows from the same hourly buckets.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),
@@ -395,7 +392,7 @@ defaults to 90 days.
 Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
-recreating `history.db` preserves prior synced daily and hourly rollups under their earlier
+recreating `history.db` preserves prior synced hourly rollups under their earlier
 generation instead of zeroing them out.
 
 Replay any captured request as new work (same prompt, model, and permissions,

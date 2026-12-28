@@ -272,7 +272,7 @@ next: lf session transcript session_675c · lf session steers session_675c
   live in the main store separately from `~/.lf/history.db`, so deleting or
   locking `history.db` degrades missing live usage to `null` (never `0`) without
   preventing Session resume, Run admission, checkpoint replies, or steers, and
-  recreating `history.db` starts a new generation so prior synced daily rollups
+  recreating `history.db` starts a new generation so prior synced hourly rollups
   stay intact instead of being retracted to zero. A saved conversation always
   resumes its thread; if the provider refuses, the Session stays as it was.
 

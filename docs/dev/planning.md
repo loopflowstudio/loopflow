@@ -69,7 +69,7 @@ action. Tracker confirmation comes later.
 
 The [Hub protocol](../../rust/loopflow-model/src/plan.rs) carries `Work`,
 `WorkLink`, `WorkSetting`, `WorkMemory`, and `Comment` records. The Personal
-channel also carries `UsageDailyRollup`. Each record has a `kind`, an `id`,
+channel also carries `UsageHourlyRollup`. Each record has a `kind`, an `id`,
 and typed `fields`. Ingress validates every record before applying the page.
 A mismatched ID or field kind, an empty field list, or a repeated field
 rejects the page with the offending kind and ID. Stateful conflicts such as

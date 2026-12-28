@@ -27,7 +27,7 @@ implement         codex          Shared project  312 14200000   $64.10   44.9%  
 ```
 
 Bare `lf config` pairs each Skill's effective agent and winning layer with its
-usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
+usage from `usage_hourly_rollups` — per-Skill turns, tokens, spend, share, and
 fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
 in the selected window (`7d`, `30d`, or `all`).
 
@@ -49,7 +49,7 @@ in the selected window (`7d`, `30d`, or `all`).
   output_tokens, cost_usd }`). A removed Skill can still appear in usage
   without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
-  `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
+  `usage_hourly_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
   `null` cost/share/average (never `$0.00`), and a window where no turn
   recorded its routed agent reports `fallbacks: null` (never `0`).
@@ -841,7 +841,7 @@ take effect on the next read. The default is 90 days. Zero disables expiry.
 The server applies this window hourly to Session history in `history.db`,
 legacy observations in `loopflow.db`, captures in `$LF_HOME/runs/` and
 `$LF_HOME/machines/*/runs/`, and retained review pages in `$LF_HOME/review/`.
-It keeps turns and daily spend rollups permanently and protects captures
+It keeps turns and hourly spend rollups permanently and protects captures
 referenced by live or dormant Sessions. If the policy is unreadable, expiry
 pauses and `lf doctor` warns on the `history` check.
 

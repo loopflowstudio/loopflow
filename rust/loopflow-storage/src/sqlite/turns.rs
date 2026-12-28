@@ -1093,7 +1093,7 @@ mod tests {
 
         store.refresh_local_usage_rollups().unwrap();
         let output: i64 = store.conn.lock().unwrap().query_row(
-            "SELECT SUM(output_tokens) FROM usage_daily_rollups WHERE work_id=?1 AND day='1970-01-01'",
+            "SELECT SUM(output_tokens) FROM usage_hourly_rollups WHERE work_id=?1 AND hour='1970-01-01T00:00:00Z'",
             [task_id.as_str()],
             |row| row.get(0),
         ).unwrap();

@@ -105,10 +105,11 @@ public struct AgentRow: View {
                 line(harness: nil)
             }
             .lineLimit(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(MetaLine.plainText([sentence, harness, machine]))
             .help(MetaLine.plainText([title, sentence, harness, machine]))
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(MetaLine.plainText([sentence, harness, machine]))
     }
 
     private func line(harness: String?) -> some View {

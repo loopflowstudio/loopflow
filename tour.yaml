@@ -1,0 +1,8 @@
+at: 75980b35e2a9b1db36aa0391375ce891b2df7049
+first:
+  - path: swift/Loopflow/Services/PendingChanges.swift
+    why: link-return callback registration
+  - path: swift/LoopflowMobile/
+    why: models register their own recovery
+  - path: swift/LoopflowiOS/MobileDeckView.swift
+    why: hooks removed from the view

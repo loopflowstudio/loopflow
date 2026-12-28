@@ -11,7 +11,7 @@ struct SessionChatViewTests {
     @Test func interactiveComposerShowsTheAgentAndDisablesThePickerOffline() throws {
         let model = SessionChatModel()
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in },
+                                         loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in },
                                          modelSwitcher: ("mac", { _ in throw CancellationError() },
                                                           { _, _ in throw CancellationError() }))
         let identifier = "harness-model-switcher"
@@ -779,11 +779,11 @@ struct SessionChatViewTests {
         let call = item(1, .tool(name: name, effect: .reads, status: .completed,
                                  subject: .init(kind: web ? .url : .file, text: target),
                                  input: ChatText(input), output: ChatText("contents"), duration: .milliseconds(18)))
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([call])])))
-        var references: [MarkdownReference] = []
+        let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
+                                input: nil, output: nil, duration: nil, workingDirectory: "swift"))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([run, call])])))
         var links: [TerminalHyperlink] = []
-        let chat = SessionChatView(model: model, actions: actions(
-            openReference: { references.append($0) }, openLink: { links.append($0) }))
+        let chat = SessionChatView(model: model, actions: actions(openLink: { links.append($0) }))
         let window = host(chat.environment(\.openURL, OpenURLAction {
             Issue.record("Tool chip escaped Chat: \($0)")
             return .handled
@@ -794,8 +794,7 @@ struct SessionChatViewTests {
         }
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
         try press(target, in: window)
-        #expect(references == (web ? [] : [.file(path: target, line: nil)]))
-        #expect(links == (web ? [TerminalHyperlink(target: target)] : []))
+        #expect(links == [TerminalHyperlink(target: target, directories: ["swift"])])
         #expect(!model.isExpanded(call.key))
         try press(title, in: window)
         #expect(throws: InspectionError.self) { try chat.inspect().find(text: name) }
@@ -1092,29 +1091,34 @@ struct SessionChatViewTests {
             cat README.md
             ~~~
             """)))
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
-        var references: [MarkdownReference] = []
+        let run = item(0, .tool(name: "bash", effect: .runs, status: .completed,
+                                input: nil, output: nil, duration: nil, workingDirectory: "swift"))
+        let later = item(3, .tool(name: "bash", effect: .runs, status: .completed,
+                                  input: nil, output: nil, duration: nil, workingDirectory: "rust"))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([run, prompt, reply]), turn([later])])))
+        var tasks: [String] = []
         var opened: [URL] = []
         var links: [TerminalHyperlink] = []
         var copied: [String] = []
         let view = SessionChatView(model: model, actions: actions(
-            openReference: { references.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
+            openTask: { tasks.append($0) }, openLink: { links.append($0) }), referencePrefixes: ["LOO"])
         .environment(\.copyText, { copied.append($0) })
         .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
         let chat = try view.inspect().find(ViewType.VStack.self)
-        let action = try chat.environment(\.openURL)
-        let prose = try chat.find(text: "See README.md:8 for LOO-12.").attributedString()
-        for url in prose.runs.compactMap(\.link) { action(url) }
+        let prose = try chat.find(text: "See README.md:8 for LOO-12.")
+        let action = try prose.environment(\.openURL)
+        for url in try prose.attributedString().runs.compactMap(\.link) { action(url) }
         let markdown = try chat.find(text: "docs notes books invalid parser work").attributedString()
         for url in markdown.runs.compactMap(\.link) { action(url) }
         action(try #require(URL(string: "loopflow-ref://pr?number=0")))
-        #expect(references == [.file(path: "README.md", line: 8), .task("LOO-12")])
+        #expect(tasks == ["LOO-12"])
         #expect(links == [
+            .file(.init(path: "README.md", host: nil, line: 8, directories: ["swift"])),
             .externalScheme(URL(string: "slack://channel")!),
             .file(.init(path: "/Applications/Calculator.app", host: nil, line: nil)),
             .web(URL(string: "https://xn--bcher-kva.example/a")!),
             .refused("Invalid web link."),
-            .file(.init(path: "src/parser.rs", host: nil, line: 12)),
+            .file(.init(path: "src/parser.rs", host: nil, line: 12, directories: ["swift"])),
             .work(URL(string: "loopflow://open/task/LOO-1")!),
         ])
         #expect(opened.isEmpty)
@@ -1599,7 +1603,7 @@ struct SessionChatViewTests {
         loadMore: @escaping (ChatItemKey) -> Void = { _ in },
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
-        openReference: @escaping (MarkdownReference) -> Void = { _ in },
+        openTask: @escaping (String) -> Void = { _ in },
         openLink: @escaping @MainActor (TerminalHyperlink) -> Void = { _ in },
         steer: @escaping SessionChatModel.Steer = { _, _, _ in
             Issue.record("Unexpected steer")
@@ -1611,7 +1615,7 @@ struct SessionChatViewTests {
     ) -> SessionChatActions {
         SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
-                           openTerminal: openTerminal, openReference: openReference, openLink: openLink,
+                           openTerminal: openTerminal, openTask: openTask, openPullRequest: { _ in }, openLink: openLink,
                            readTurnDiffs: readTurnDiffs, readPatch: readPatch,
                            completions: completions, attachImage: attachImage, runShell: runShell)
     }

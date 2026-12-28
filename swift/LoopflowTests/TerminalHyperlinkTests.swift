@@ -259,7 +259,9 @@ struct TerminalHyperlinkTests {
     @Test func orderedDirectoriesResolveAllRelativeLinkForms() async throws {
         let bases = ["swift", "/repo/swift/.", "/repo", "rust", "../outside", "/repo/bad\u{202e}"]
         let url = try #require(URL(string: "./README.md#L4"))
+        let nameWithLine = try #require(URL(string: "README.md:4"))
         for link in [TerminalHyperlink(target: "./README.md:4", directories: bases),
+                     TerminalHyperlink(url: nameWithLine, directories: bases),
                      TerminalHyperlink(url: url, directories: bases),
                      TerminalHyperlink(path: "README.md", line: 4, directories: bases)] {
             guard case .file(let file) = link else {

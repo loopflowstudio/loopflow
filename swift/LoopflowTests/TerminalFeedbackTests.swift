@@ -92,7 +92,9 @@ struct TerminalFeedbackTests {
         view.setMouseShape(GHOSTTY_MOUSE_SHAPE_TEXT)
         view.showLinkTarget("../AGENTS.md:12")
         #expect(view.terminalCursor == .operationNotAllowed)
-        view.reportedDirectory = "/checkout/swift"
+        let model = SessionChatModel()
+        view.chatModel = model
+        model.apply(.available(transcriptWithDirectories("swift")))
         view.showLinkTarget("../AGENTS.md:12")
         #expect(view.hoveredLinkFeedback == "../AGENTS.md:12")
         #expect(view.terminalCursor == .pointingHand)
@@ -183,14 +185,18 @@ struct TerminalFeedbackTests {
             manager.tick()
         }
         opened = nil
-        output("\u{1b}]7;file://remote.invalid/checkout/swift/\u{7}\u{1b}[2J\u{1b}[HLoopflow/Foo.swift:42")
+        let model = SessionChatModel()
+        view.chatModel = model
+        model.apply(.available(transcriptWithDirectories("swift")))
+        output("\u{1b}]7;file://remote.invalid/checkout/\u{7}\u{1b}[2J\u{1b}[HLoopflow/Foo.swift:42")
         view.mouseMoved(with: try mouse(.mouseMoved, command))
         view.mouseDown(with: try mouse(.leftMouseDown, command))
         view.mouseUp(with: try mouse(.leftMouseUp, command))
+        model.apply(.available(transcriptWithDirectories("rust")))
         output("\u{1b}]7;file://remote.invalid/checkout/rust/\u{7}")
         #expect(view.reportedDirectory == "/checkout/rust/")
         try await eventually { opened != nil }
-        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directories: ["/checkout/swift/"]))
+        #expect(opened == TerminalHyperlink(target: "Loopflow/Foo.swift:42", directories: ["swift", "/checkout/"]))
     }
 
     @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)

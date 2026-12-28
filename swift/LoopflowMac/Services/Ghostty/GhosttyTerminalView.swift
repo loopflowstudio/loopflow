@@ -21,6 +21,7 @@ struct GhosttyTerminalView {
     var onSurfaceFailed: (String) -> Void = { _ in }
     var recoveryAction: (title: String, perform: () -> Void)?
     var onFocus: () -> Void = {}
+    var chatModel: SessionChatModel? = nil
     var onOpenLink: TerminalLinkAction = { _ in }
 
     #if GHOSTTY_ENABLED
@@ -99,6 +100,7 @@ extension GhosttyTerminalView: NSViewRepresentable {
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.recoveryAction = recoveryAction
             nsView.onFocus = onFocus
+            nsView.chatModel = chatModel
             nsView.onOpenLink = onOpenLink
             if case .failed(let reason) = manager.state { onSurfaceFailed(reason) }
             nsView.updateFocus(isFocused: isFocused, isEnabled: enabled)
@@ -446,6 +448,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
+    weak var chatModel: SessionChatModel?
     var onOpenLink: TerminalLinkAction = { _ in }
     private var hoveredLink: (target: String, refusal: String?)?
     var hoveredLinkFeedback: String? { hoveredLink?.refusal ?? hoveredLink?.target }
@@ -1499,6 +1502,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: - Mouse Input
 
+    func hyperlink(_ target: String?) -> TerminalHyperlink {
+        TerminalHyperlink(target: target, transcript: chatModel?.reading.value, reportedDirectory: reportedDirectory)
+    }
+
     func openLink(_ link: TerminalHyperlink) async {
         guard window != nil, surface != nil else { return }
         clearLinkHover()
@@ -1513,7 +1520,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func showLinkTarget(_ target: String?) {
-        hoveredLink = target.map { ($0, TerminalHyperlink(target: $0, directories: reportedDirectory.map { [$0] } ?? []).refusal) }
+        hoveredLink = target.map { ($0, hyperlink($0).refusal) }
         updateTerminalCursor()
     }
 

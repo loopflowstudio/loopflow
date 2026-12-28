@@ -383,8 +383,10 @@ struct WorkDesktopNavigationTests {
                 #expect(read == .workspaceFileRead(workspace, machine: machine, path: path, at: nil, maxBytes: 0))
                 let state: TaskFileState
                 switch path {
-                case "swift/Loopflow/Foo.swift": state = .truncated
-                case "swift/rust/loopflow/src/main.rs": state = .missing
+                case "swift/Loopflow/Foo.swift", "swift/README.md", "swift/Package.swift", "rust/Cargo.toml":
+                    state = .truncated
+                case "swift/rust/loopflow/src/main.rs", "rust/rust/loopflow/src/main.rs", "swift/Cargo.toml":
+                    state = .missing
                 case "swift/offline.txt": throw RegistryQueryError("Machine unavailable")
                 default: throw RegistryQueryError("Unexpected path \(path)")
                 }
@@ -395,10 +397,14 @@ struct WorkDesktopNavigationTests {
             })
             let window = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
             @MainActor func click(_ target: String) {
-                let link = TerminalHyperlink(target: target, directories: [remote.value.path + "/swift"])
+                let link = TerminalHyperlink(target: target, transcript: transcriptWithDirectories("rust", "swift"),
+                                             reportedDirectory: remote.value.path)
                 window.openLink(link, files: .workspace(place: .work(work), machine: machine, workspace: workspace))
             }
             for (target, path) in [("../AGENTS.md:42", "AGENTS.md"),
+                                   ("./README.md:42", "swift/README.md"),
+                                   ("./Package.swift:42", "swift/Package.swift"),
+                                   ("Cargo.toml:42", "rust/Cargo.toml"),
                                    ("Loopflow/Foo.swift:42", "swift/Loopflow/Foo.swift"),
                                    ("rust/loopflow/src/main.rs:42", "rust/loopflow/src/main.rs")] {
                 click(target)

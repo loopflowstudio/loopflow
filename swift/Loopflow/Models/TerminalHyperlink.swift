@@ -92,7 +92,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.
     public init(url: URL, directories: [String] = []) {
         if url.scheme != nil {
-            self.init(target: url.absoluteString)
+            self.init(target: url.absoluteString, directories: directories)
         } else if let path = url.absoluteString.removingPercentEncoding, !path.isEmpty,
                   !Self.hasUnsafeCharacters(path), let link = Self.rawFileLink(path, directories: directories) {
             self = link
@@ -125,6 +125,13 @@ public enum TerminalHyperlink: Equatable, Sendable {
         }
         self.init(url: github.appending(component: parts[1]).appending(component: parts[2])
             .appending(path: "pull/\(number)"))
+    }
+
+    /// Capture the loaded Session and OSC 7 at activation, before dispatching the link.
+    public init(target: String?, transcript: ChatTranscript?, reportedDirectory: String?) {
+        var directories = transcript?.toolWorkingDirectories() ?? []
+        if let reportedDirectory { directories.append(reportedDirectory) }
+        self.init(target: target, directories: directories)
     }
 
     public init(target: String?, directories: [String] = []) {

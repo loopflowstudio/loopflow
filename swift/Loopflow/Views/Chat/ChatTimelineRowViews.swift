@@ -56,6 +56,7 @@ struct ChatTimelineRowView: View {
     let copyShortcut: String?
     let citeShortcut: String?
     let workItemVisibility: (ChatItemKey, Bool) -> Void
+    let linkAction: (ChatItemKey) -> OpenURLAction
 
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -287,6 +288,7 @@ struct ChatTimelineRowView: View {
             tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
                                                              subject: subject, duration: duration),
                  input: input, output: output)
+                .environment(\.openURL, linkAction(item.key))
         case .omittedRecord(let reason, let sourceBytes):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Record not shown (\(sourceBytes) bytes)")
@@ -404,6 +406,7 @@ struct ChatTimelineRowView: View {
     ) -> some View {
         let markdown = MarkdownBlocks(source: body.text, highlight: model.find?.proseHighlight(for: key),
                                       referencePrefixes: referencePrefixes, style: style).equatable()
+            .environment(\.openURL, linkAction(key))
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             if selectableCitation {
                 markdown.chatSelectionCitation(source: key, model: model)

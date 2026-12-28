@@ -3,6 +3,17 @@ import Loopflow
 import LoopflowMobile
 import Testing
 
+func transcriptWithDirectories(_ directories: String...) -> ChatTranscript {
+    let tools = directories.enumerated().map { index, directory in
+        ChatItem(key: .init(sourceGen: "test", recordLocator: String(index), partOrdinal: 0),
+                 content: .tool(name: "bash", effect: .runs, status: .completed, input: nil, output: nil,
+                                duration: nil, workingDirectory: directory))
+    }
+    let turn = ChatTurn(key: tools.first?.key, conversation: .init(harness: "claude", agentSessionID: "test"),
+                        state: .ended, items: tools)
+    return ChatTranscript(source: .read, turns: [turn])
+}
+
 struct SessionLinksTests {
     @Test func diffRowsFollowNewLineNumbersAcrossHunks() {
         let rows = PatchLine.parse("""
@@ -95,7 +106,7 @@ struct SessionLinksTests {
         ])
     }
 
-    @MainActor @Test func terminalFilesCarryBothCheckoutPathsToTheSheet() {
+    @MainActor @Test func terminalFilesCarryOrderedCheckoutPathsToTheSheet() {
         let sheet = MobileSheetStack()
         let notices = NoticeCenter()
         let links = MobileLinks(notices: notices, files: .workspace(checkout: "/repo", sheet: sheet),
@@ -106,8 +117,10 @@ struct SessionLinksTests {
         #expect(notices.current?.text == "This file reference is outside the Workspace.")
         #expect(sheet.pages == [.fileReference(.init(path: "AGENTS.md", line: 12))])
         let target = "Loopflow/Foo.swift:42"
-        links.open(.init(target: target, directories: ["/repo/swift"]))
-        #expect(sheet.top == .fileReference(.init(path: "swift/Loopflow/Foo.swift", fallbacks: ["Loopflow/Foo.swift"], line: 42)))
+        links.open(.init(target: target, transcript: transcriptWithDirectories("rust", "/repo/swift"),
+                         reportedDirectory: "/repo"))
+        #expect(sheet.top == .fileReference(.init(path: "swift/Loopflow/Foo.swift",
+            fallbacks: ["rust/Loopflow/Foo.swift", "Loopflow/Foo.swift"], line: 42)))
         links.open(.init(target: target, directories: ["/repo-other/swift"]))
         #expect(sheet.top == .fileReference(.init(path: "Loopflow/Foo.swift", line: 42)))
     }

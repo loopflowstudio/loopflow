@@ -48,7 +48,7 @@ final class MachineThemeTests: XCTestCase {
         let model = SessionChatModel()
         model.draft = "Review the changes before merging"
         let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-            loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+            loadEarlier: {}, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
         let composer = ChatComposerControls(model: model, actions: actions, canSend: true, modelSwitcher: nil)
         func chat(_ theme: ThemeDefinition) -> some View {
             themed(composer.padding().background(theme.palette.surface).tint(theme.palette.text), theme)

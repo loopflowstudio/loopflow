@@ -671,7 +671,8 @@ private struct WorkSessionPane: View {
             loadMore: { key in Task { await transcript.loadMore(key) } },
             retry: transcript.retry,
             openTerminal: presentation.canOpenTerminal ? { switchMode(.tui) } : nil,
-            openReference: openReference,
+            openTask: openTask,
+            openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: checkout?.pullRequest?.url)) },
             openLink: openLink,
             reviewComments: reviewComments,
             readPage: files.map { files in
@@ -763,20 +764,13 @@ private struct WorkSessionPane: View {
                                                 workspace: presentation.reading?.workspaceId))
     }
 
-    private func openReference(_ reference: MarkdownReference) {
-        switch reference {
-        case .task(let id):
-            var link = URLComponents()
-            link.scheme = "loopflow"
-            link.host = "work"
-            link.path = "/task/\(id)"
-            link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
-            if let url = link.url { window.openDeepLink(url, using: deck.query) }
-        case .pullRequest(let number):
-            openLink(TerminalHyperlink(pullRequest: number, beside: checkout?.pullRequest?.url))
-        case .file(let path, let line):
-            openLink(TerminalHyperlink(path: path, line: line))
-        }
+    private func openTask(_ id: String) {
+        var link = URLComponents()
+        link.scheme = "loopflow"
+        link.host = "work"
+        link.path = "/task/\(id)"
+        link.queryItems = repository.map { [URLQueryItem(name: "repository", value: $0.rawValue)] }
+        if let url = link.url { window.openDeepLink(url, using: deck.query) }
     }
 
     private func cancelInsertion() {
@@ -823,7 +817,7 @@ private struct WorkSessionPane: View {
                         }
                     },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
-                    onOpenLink: openLink)
+                    chatModel: presentation.transcript?.model, onOpenLink: openLink)
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)

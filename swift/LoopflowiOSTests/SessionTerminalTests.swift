@@ -186,16 +186,17 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     func testTerminalTapChoosesFileOrDiffFromTheReportedDirectory() async throws {
-        let cases: [(String, String, MobileSheetStack.Page?, [String])] = [
-            ("swift", "Loopflow/Foo.swift:2", .file(path: "swift/Loopflow/Foo.swift", line: 2), ["swift/Loopflow/Foo.swift"]),
-            ("swift", "src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), ["swift/src/changed.swift"]),
-            ("swift", "../src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
-            ("swift", "../../outside.swift", nil, []),
-            ("src", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+        let cases: [(MobilePanelDeck.Panel, String, String, MobileSheetStack.Page?, [String])] = [
+            (.chat, "", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+            (.companion, "swift", "Loopflow/Foo.swift:2", .file(path: "swift/Loopflow/Foo.swift", line: 2), ["swift/Loopflow/Foo.swift"]),
+            (.companion, "swift", "src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), ["swift/src/changed.swift"]),
+            (.companion, "swift", "../src/changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
+            (.companion, "swift", "../../outside.swift", nil, []),
+            (.companion, "src", "./changed.swift:42", .diff(path: "src/changed.swift", line: 42), []),
         ]
-        for (subdir, target, destination, probes) in cases {
+        for (panel, subdir, target, destination, probes) in cases {
             let carrier = HeldTerminal()
-            let (server, root, workspace) = try await terminalDeck(carrier, panel: .companion)
+            let (server, root, workspace) = try await terminalDeck(carrier, panel: panel)
             defer { workspace.terminal.close(); root.feed.stop() }
             let view = root.environment(\.scenePhase, .active)
             try await capture(view, name: "terminal-\(subdir)-\(target)") { window in
@@ -208,6 +209,17 @@ final class SessionTerminalTests: XCTestCase {
                 surface.feed(Data("\u{1b}]7;kitty-shell-cwd://remote.example\(directory)\u{7}\u{1b}[5;1H\(target)".utf8))
                 surface.prepareFrame()
                 try await self.until { surface.reportedDirectory == directory }
+                if panel == .chat {
+                    let model = try XCTUnwrap(controller.chatModel)
+                    let tool = ChatItem(key: .init(sourceGen: "test", recordLocator: "1", partOrdinal: 0),
+                        content: .tool(name: "bash", effect: .runs, status: .completed, input: nil, output: nil,
+                                       duration: nil, workingDirectory: "src"))
+                    let turn = ChatTurn(key: tool.key, conversation: .init(harness: "claude", agentSessionID: "test"),
+                                        state: .ended, items: [tool])
+                    model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+                } else {
+                    XCTAssertNil(controller.chatModel)
+                }
                 self.tap(controller, row: 4)
                 guard let destination else {
                     XCTAssertEqual(root.feed.notices.current?.text, "This file reference is outside the Workspace.")

@@ -35,7 +35,7 @@ final class SessionChatTests: XCTestCase {
             }
             show(20...99)
             let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
-                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openReference: { _ in }, openLink: { _ in })
+                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openPullRequest: { _ in }, openLink: { _ in })
             let chat = SessionChatView(model: model, actions: actions)
                 .background(theme.palette.surface)
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
@@ -1270,21 +1270,20 @@ final class SessionChatTests: XCTestCase {
     func testTranscriptFileLinksOpenADiffOrTheWholeFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
-        let changed = "\(Fixture.checkout)/src/changed.swift:42"
         let unchanged = "\(Fixture.checkout)/src/unchanged.swift"
-        let message = "\(changed) and src/changed.swift:2 and \(unchanged)"
-        try fixture.save(fixture.page(message: message))
+        let message = "changed.swift:42 and changed.swift:2 and \(unchanged)"
+        try fixture.save(fixture.page(message: message, directory: "src"))
         let workspace = try fixture.openWorkspace()
         let sheet = workspace.sheet
         let chat = try workspace.inspect().find(SessionChatView.self).actualView()
-        let reply = try chat.inspect().find(text: message).attributedString()
-        let urls = reply.runs.compactMap(\.link)
+        let reply = try chat.inspect().find(text: message)
+        let urls = try reply.attributedString().runs.compactMap(\.link)
         XCTAssertEqual(urls.compactMap(MarkdownReference.init(url:)), [
-            .file(path: "\(Fixture.checkout)/src/changed.swift", line: 42),
-            .file(path: "src/changed.swift", line: 2),
+            .file(path: "changed.swift", line: 42),
+            .file(path: "changed.swift", line: 2),
             .file(path: unchanged, line: nil),
         ])
-        let openURL = try chat.body.inspect().vStack().environment(\.openURL)
+        let openURL = try reply.environment(\.openURL)
         let chrome = MobileSheetContainerView(stack: sheet) { _ in EmptyView() }
 
         try await ViewHosting.host(workspace) {
@@ -1307,6 +1306,8 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { sheet.top == .file(path: "src/unchanged.swift") }
             XCTAssertEqual(sheet.pages, [.file(path: "src/unchanged.swift")])
         }
+        let probes = await fixture.server.fileReads.filter { $0.maxBytes == 0 }
+        XCTAssertTrue(probes.isEmpty)
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
     }
@@ -1942,7 +1943,8 @@ final class SessionChatTests: XCTestCase {
             return pending
         }
 
-        func page(message: String = "Check the retry", session: TranscriptSession? = nil, sessionID: String? = nil) throws -> SessionTranscriptPage {
+        func page(message: String = "Check the retry", directory: String? = nil,
+                  session: TranscriptSession? = nil, sessionID: String? = nil) throws -> SessionTranscriptPage {
             let url = try XCTUnwrap(Bundle(for: SessionChatTests.self)
                 .url(forResource: "session_transcript_answer", withExtension: "json", subdirectory: "server"))
             let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -1955,7 +1957,15 @@ final class SessionChatTests: XCTestCase {
             reply["content"] = ["kind": "message", "phase": NSNull(), "body": [
                 "text": message, "total_bytes": message.utf8.count, "more": NSNull(),
             ]]
-            ended["items"] = [reply]
+            var pageItems = [reply]
+            if let directory {
+                var tool = try XCTUnwrap(items.first { ($0["content"] as? [String: Any])?["name"] as? String == "shell" })
+                var call = try XCTUnwrap(tool["content"] as? [String: Any])
+                call["working_directory"] = directory
+                tool["content"] = call
+                pageItems.insert(tool, at: 0)
+            }
+            ended["items"] = pageItems
             content["turns"] = [ended]
             conversation["content"] = content
             page["conversation"] = conversation

@@ -1,0 +1,14 @@
+at: 2d427b2406c85e3115cd81ad557a5eb2696eb1b4
+first:
+  - path: docs/surfaces.md
+    why: behavior in words
+  - path: swift/Loopflow/Views/ReviewPageRules.swift
+    why: shared fragment and reload rules
+  - path: swift/Loopflow/Views/PageReader.swift
+    why: live file watch reload
+  - path: swift/LoopflowMac/Views/TaskHTMLView.swift
+    why: Mac page reports its fragment
+  - path: swift/LoopflowiOS/MobileReviewPage.swift
+    why: iPhone page reports its fragment
+  - path: swift/LoopflowTests/WorkReviewTests.swift
+    why: main behavior tests

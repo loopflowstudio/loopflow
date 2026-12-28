@@ -260,6 +260,7 @@ struct PendingChangesTests {
         let predicted = try #require(changes.apply(to: [row], readAt: initial.readAt).first)
         #expect(predicted.state == .stopped)
         #expect(predicted.status?.word == "Stopped")
+        #expect(predicted.status?.mark == .muted)
         #expect(predicted.status?.tone == nil)
         await pause.value
         if reply == .refused {

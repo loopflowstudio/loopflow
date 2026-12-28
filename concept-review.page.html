@@ -1,0 +1,161 @@
+<h1>Concept review: sibling pages in Review</h1>
+
+<p>Area: links between compiled Review pages, on Loopflow Desktop and Loopflow Mobile, for one
+laptop plus one always-on Machine (so pages load both from a local checkout at <code>file://</code>
+and from a remote Machine at <code>about:blank</code>). This is a plan review. The branch has no
+code yet; everything under "proposed" comes from <code>.lf/scratch/plan.md</code>, and existing code
+is quoted at <code>ea9796df76</code>.</p>
+
+<p><strong>Verdict:</strong> the plan's model holds. One concept was split three ways and is
+now fixed in the plan (finding 1). Nothing irreversible is open. The plan has no
+<code>## Review targets</code> section, so there are none to mark.</p>
+
+<h2>Domain against code</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>In code, after the plan</th><th>Aligned?</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A link from one page to another page, at a view</td>
+      <td><code>TerminalHyperlink.page(path:fragment:)</code>, produced only by
+        <code>init(pageLink:)</code>, decided by the one existing rule
+        <code>ReviewPageItem.isCompiledPath</code></td>
+      <td>Yes. A file link carries a line; a page link carries a view. Folding the fragment into
+        <code>.file</code> would overload <code>line</code>.</td>
+    </tr>
+    <tr>
+      <td>Where you are in Review: a page, and a view inside it</td>
+      <td><code>ViewAddress.Target.page(machineId:workspace:path:fragment:)</code>, with
+        <code>withoutFragment</code> for "which page"</td>
+      <td>Mostly. See finding 2: the address records where you arrived, and the page itself owns
+        the view after that.</td>
+    </tr>
+    <tr>
+      <td>Which Work a page belongs to (where comments and Send go)</td>
+      <td>Mac asks the Workspace. iPhone asked "is it my own Workspace?", and the plan added
+        "borrow the owner from a listed neighbour"</td>
+      <td><strong>No. Fixed in the plan</strong>, finding 1.</td>
+    </tr>
+    <tr>
+      <td>History: does following a link leave a stop to go back to?</td>
+      <td>Mac replaces the target inside the same Place, iPhone Review replaces the page, iPhone
+        sheets push</td>
+      <td>Yes, and consistent with picking a row in the Review list. Now stated in the plan.</td>
+    </tr>
+    <tr>
+      <td>Pages that have landed</td>
+      <td>Retained pages and landed summaries keep
+        <code>"This Work landed. View files in the PR."</code></td>
+      <td>Deliberate scope line (follow-up A). Not challenged.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: who owns a page</h2>
+
+<p>The outcome says comments, choices and Send "attach to the page's owning Work". In the domain
+that has one answer: a page lives in a Workspace, and a Workspace belongs to one Work. Mac already
+derives it that way. iPhone only knew its own Workspace, and the plan patched the gap with a third
+rule, <code>ownPage ? work : sameWorkspace</code>, which finds the owner by looking for some other
+listed page in the same Workspace.</p>
+
+<p>That rule gives the right owner whenever it finds one, so nobody's reply would go to the wrong
+Chat. The cost is conceptual: the same fact would be derived three ways, and the iPhone answer
+would depend on what the bounded scratch walk happened to list. iPhone already holds the data Mac
+uses. <code>MobileWorkTree.reviewCheckpoints(in:)</code> walks the same live placements and their
+Workspaces to build checkpoint rows.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Mac today:</strong> the Workspace names its Work, and the Work must sit under the Review being read.</p>
+    <lf-file path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="164-170"></lf-file>
+    <p><strong>iPhone today:</strong> only the Review's own Workspace counts. The plan added a
+      <code>sameWorkspace</code> lookup beside it.</p>
+    <lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="122-128"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (now in the plan):</strong> iPhone asks the same question Mac asks, next to
+      the function that already walks these placements.</p>
+    <pre><code>// swift/LoopflowMobile/MobileTaskList.swift, proposed
+extension MobileWorkTree {
+    /// The Work under `root` whose live Workspace holds this page.
+    public func reviewOwner(of address: WorkspaceAddress, in root: WorkId) -> WorkId?
+}
+
+// swift/LoopflowiOS/MobileReviewView.swift, proposed
+let linkedOwner = ReviewPageItem.isCompiledPath(path)
+    ? workspace.flatMap { tree?.reviewOwner(of: .init(workspace: $0, machine: machine), in: work) }
+    : nil</code></pre>
+    <p><code>ownPage</code> stays, but only for what it really decides: whether file links from
+      this page can open in this Work's Files sheet.</p>
+    <lf-file path="swift/LoopflowMobile/MobileTaskList.swift" lines="231-241"></lf-file>
+  </div>
+</lf-component>
+
+<p>What someone sees: on iPhone, in a Repository or Wave Review, following a link from a child
+Work's page to a sibling that the list does not show opens the sibling with its comments wired to
+that child Work. It no longer depends on another page from that Workspace being listed.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. One owner rule for pages on both platforms" recommendation="Fix here">
+  <p><em>This work.</em> Applied to the plan: Pass 3 adds
+  <code>MobileWorkTree.reviewOwner(of:in:)</code> with a test, and it replaces both the existing
+  <code>ownPage ? work : nil</code> owner and the planned <code>sameWorkspace</code> fallback. About
+  ten lines and one test. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The address records arrival; the page owns the view afterwards" recommendation="Drop">
+  <p><em>Separate outcome (the plan's follow-up B), kept as planned.</em> After arrival the page
+  moves its own hash and Loopflow never hears about it. Three things follow, none worse than today:</p>
+  <ul>
+    <li>When an agent rewrites the page you are reading, it reloads at the fragment you arrived
+      with. Today it reloads at the default panels. Neither is where you were.</li>
+    <li>At <code>about:blank</code> (every iPhone page, and Mac pages from another Machine) the
+      runtime's <code>replaceState</code> can fail, so a page that links to itself by file name
+      at the fragment you arrived with does nothing once you have moved to another panel.</li>
+    <li>Mac saves the target, so reopening the Work's Review returns to the arrival view.</li>
+  </ul>
+  <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="210-220"></lf-file>
+  <p>Note, cheaper than the runtime hook follow-up B assumes: on Mac, reading
+  <code>location.hash</code> just before a rewrite reload and applying it afterwards would fix the
+  first case for local pages with no change to built pages. Recorded under deferred findings.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Following a link does not add a Back stop on Mac" recommendation="Drop">
+  <p><em>This work, wording only.</em> A target change inside the same Place overwrites the current
+  visit, so Back leaves Review instead of returning to the linking page. That matches picking
+  another row in the Review list, and the walkthrough already returns through the page's own
+  link. The plan now says so, and it is listed in <code>questions.md</code> as a reversible
+  assumption.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkVisitLog.swift" lines="72-77"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. iPhone has two hosts for one rendered page" recommendation="Drop">
+  <p><em>Separate outcome, small.</em> Review reads pages through <code>PageReader</code>; sheets
+  read them through <code>TaskFileView</code> with a <code>review</code> argument. The plan removes
+  the one behavioural difference in the area it touches (the duplicate stamp gate), so both now
+  render unstamped pages. Merging the two readers is outside this change. Recorded under deferred
+  findings.</p>
+</lf-component>
+
+<h2>Notes (speculative, not fixes)</h2>
+<ul>
+  <li>The fragment is applied after load, so a large page can paint its default panel for a
+    moment before switching. Check this in the walkthrough before deciding it matters.</li>
+  <li><code>ReviewPageLinks.fragment</code> is read only on iPhone (Mac applies the fragment in
+    <code>TaskHTMLView</code> after <code>page.load</code>). Fine as planned; worth a glance in
+    <code>ship-review</code> if the property reads as shared state.</li>
+</ul>
+
+<h2>Noun inventory verdicts</h2>
+<p>Every surviving noun in the plan's table does distinct work. Two changes: the planned
+<code>sameWorkspace</code> owner fallback is deleted before it exists, and iPhone's
+<code>ownPage</code>-as-owner collapses into <code>MobileWorkTree.reviewOwner(of:in:)</code>. No
+column, flag or mode is added to keep an old name alive.</p>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. Whether Chat links to compiled HTML should also render in Review
+(follow-up C) stays open and outside this change.</p>

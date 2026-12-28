@@ -227,7 +227,7 @@ their sent state).
   colors, pills, dots, cards, or leading stripes across all 24 bundled themes.
 - **Visual verification.** Run `uv run python scripts/loopflow-dev.py screenshots` and inspect
   the rendered PNGs directly across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` for:
-  - `stage-4-review` (Changes sent tint, now seeded through `comments.sent`),
+  - `stage-4-mid-task-checkpoint-diff` (Changes sent tint, now seeded through `comments.sent`),
   - `pinned-diff` (Desktop + Mobile Chat diff card),
   - `work-area` (or a dedicated queued-Steer scene) showing `WorkSessionComposerView` with a
     queued note and enabled send button.
@@ -260,30 +260,11 @@ Exclusions:
 - No saving marked screenshots from the Steer field.
 - No new Mobile Steer/Insert surfaces.
 
-## Passes (one PR, riskiest first)
+## Implementation
 
-1. **Move sent state onto `ReviewComments` and delete old paths.**
-   Add `ReviewDelivery` (`Route`), `deliveries`, `sent`, `insert(as:route:into:)`, `confirm`,
-   and `forget` on `ReviewComments`. Wire `SessionChatModel` via weak queue closures across
-   `submit`, `send`, `apply(_:forRequest:)`, `dismiss`, and `resetComposer`. Switch
-   `WorkChangesView`, `CompanionPatch.selected(by:)`, `ChatTurnDiffCard`, and `ChatTurnDiffFile`
-   to read `comments.sent`. Delete `Submission.lineNotes`, `Submission.savedAt`,
-   `SessionChatModel.sentLineNotes`, and `SessionTranscriptRegistry.sentLineNotes(for:)`.
-   Update all existing callers and tests (`WorkCompanionTests`, `ChatTurnDiffTests`,
-   `WorkReviewTests`, `SessionChatTests`, `OffscreenSnapshotHarnessTests`).
-2. **TUI Insert keeps tint + `Inserted HH:MM` status.**
-   Update `WorkSessionPane.insertNotes` to pass `route: .terminal`. Render `Inserted HH:MM`
-   vs `Sent HH:MM` in `ChatTurnDiffFile`. Add `insertKeepsPinnedTint` in `WorkCompanionTests`
-   (or `WorkReviewTests`) and status-label assertions in `ChatTurnDiffTests`.
-3. **Drain queue from `WorkSessionComposerView`, update docs, and visually verify.**
-   Pass `comments` and `target` in `WorkSessionComposerView` / `WorkSteerInputRow` /
-   `WorkComposer.submit`; render the `MetaText` count line; enforce composite refusal, 32 KiB
-   limit before drain, refusal draft recovery, unconfirmed forget, taken-back forget, and
-   empty-draft drop safety. `submit` takes a required `target`.
-   Add unit/view tests beside `DesktopCheckpointSteerTests`. Update `docs/surfaces.md` and
-   `docs/view-ontology.md`. Add/update snapshot coverage in `OffscreenSnapshotHarnessTests`,
-   run `uv run python scripts/test.py --swift --ios`, and inspect screenshots in Loopflow
-   Dark, Loopflow Light, and Terracotta.
+Built all three passes in fe17d8ba4f, 22bd0e7032 and 8761c5c159. Steer stages notes in the existing draft before drain, so the same byte limit and refusal handling cover later drops too.
+
+20 distinct focused Swift tests passed including the Ghostty prompt and the notes-only Steer button. Inspected Dark, Light and Terracotta screenshots in `.lf/scratch/screenshots/` for `desktop-stage-4-mid-task-checkpoint-diff`, `desktop-work-area`, and `desktop-pinned-diff` / `mobile-pinned-diff`. Full Swift and iOS suites deferred to CI.
 
 ## Deferred findings
 

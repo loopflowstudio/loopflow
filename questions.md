@@ -27,3 +27,7 @@ Each has a default taken in plan.md; all are reversible.
    filter each card to its own Session.
 8. **A taken-back Steer does not return its notes to the queue** (typed Steer text is not
    restored today either). Default: the delivery is forgotten and the notes are gone.
+9. **Draft during a Steer send.** Stage notes through WorkComposer.stage before the request.
+   The disabled field shows the full message while waiting, so a refused send naturally
+   leaves the notes and later drops in order. The existing byte limit applies to that draft
+   even when a drop arrives mid-send.

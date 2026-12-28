@@ -1,0 +1,74 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/7] Emitting module LoopflowMac
+[4/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1203:24: warning: no calls to throwing functions occur within 'try' expression
+1201 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1202 |             }
+1203 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1204 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1205 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[5/7] Compiling LoopflowTests WorkReviewTests.swift
+[5/7] Write Objects.LinkFileList
+[6/7] Linking LoopflowSwiftPackageTests
+Build complete! (10.25s)
+Test Suite 'Selected tests' started at 2026-12-28 04:00:38.699.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 04:00:38.700.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 04:00:38.700.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 04:00:38.700.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite DesktopCheckpointSteerTests started.
+◇ Suite WorkReviewTests started.
+◇ Suite SessionChatModelTests started.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+◇ Test heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() started.
+◇ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test heldAndRejectedNotesReturnAsTextWithoutLeavingADelivery() passed after 0.087 seconds.
+✔ Suite SessionChatModelTests passed after 0.087 seconds.
+✔ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() passed after 0.350 seconds.
+◇ Test idleSteerCountsNotesWithoutEnablingSendOrShowingThemInTheReceiptSlot() started.
+✔ Test idleSteerCountsNotesWithoutEnablingSendOrShowingThemInTheReceiptSlot() passed after 0.032 seconds.
+✔ Suite DesktopCheckpointSteerTests passed after 0.382 seconds.
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 1.514 seconds.
+✔ Suite WorkReviewTests passed after 1.514 seconds.
+✔ Test run with 4 tests in 3 suites passed after 1.514 seconds.

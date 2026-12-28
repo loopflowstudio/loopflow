@@ -617,7 +617,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         main_checkout(&path);
         let permissions = fs::metadata(&path).unwrap().permissions();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
         if let Err(error) = fs::metadata(path.join(".git")) {
             assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
             check(error);

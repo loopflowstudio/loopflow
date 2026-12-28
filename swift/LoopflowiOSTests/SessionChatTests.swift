@@ -266,24 +266,37 @@ final class SessionChatTests: XCTestCase {
         let links = MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
                                 openWork: { _ in XCTFail() }, leave: { _ in XCTFail() })
         let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
-                                      connectionRetry: 0, openWork: fixture.root.deck.select, links: links)
-        let own = MobileReviewView(feed: feed, work: owner, title: title, target: .constant(target),
-                                   connectionRetry: 0, openWork: { _ in XCTFail() }, links: links)
+                                      connectionRetry: 0, openWork: fixture.root.deck.select, showChat: { XCTFail() }, links: links)
         let detail = review.detail(target)
         XCTAssertNil(try? detail.inspect().find(button: "Open"))
 
         let comments = feed.reviewQueues[owner]
         comments.syncPage(path: path, buildID: "1", state: .object([:]), items: ["Check retry"])
         _ = try detail.inspect().find(text: "1 note goes with your next message in \(title)")
-        XCTAssertNil(try? own.detail(target).inspect().find(button: "Open"))
         try detail.inspect().find(button: "Open").tap()
         XCTAssertEqual(fixture.root.deck.task?.id, fixture.task.id)
         XCTAssertEqual(fixture.root.deck.resting, .chat)
         XCTAssertEqual(feed.reviewQueues[owner].items.map(\.path), [path])
         XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
 
+        let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        workspace.deck.mode = .review
+        let own = try workspace.inspect().find(MobileReviewView.self).actualView()
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        try menu.find(button: "Use terminal here").tap()
+        try workspace.inspect().find(ViewType.ConfirmationDialog.self).find(button: "Open terminal").tap()
+        XCTAssertNotNil(workspace.terminal.link)
+        workspace.deck.rest(on: .companion)
+        XCTAssertNil(try? own.detail(target).inspect().find(button: "Open"))
+        _ = try own.detail(target).inspect().find(text: "1 note goes with your next message")
+        try own.detail(target).inspect().find(button: "Chat").tap()
+        XCTAssertNil(workspace.terminal.link)
+        XCTAssertEqual(fixture.root.deck.resting, .chat)
+        XCTAssertEqual(comments.queued(onPage: path), 1)
+
         comments.insert { _ in true }
         XCTAssertNil(try? detail.inspect().find(button: "Open"))
+        XCTAssertNil(try? own.detail(target).inspect().find(button: "Chat"))
     }
 
     func testMobileReviewScreens() async throws {
@@ -308,9 +321,11 @@ final class SessionChatTests: XCTestCase {
         for theme in [ThemeDefinition.light, .dark, terracotta] {
             comments.syncPage(path: page.path, buildID: "1", state: .object([:]), items: ["Check retry", "Keep draft"])
             for (scene, target) in [("list", ViewAddress.Target.review), ("landing", landing.target),
-                                    ("page", live), ("retained", retained)] {
-                let review = MobileReviewView(feed: feed, work: root, title: "fixture", target: .constant(target),
-                                              connectionRetry: 0, openWork: { _ in }, links: links)
+                                    ("page", live), ("retained", retained), ("own", live), ("own-plural", live)] {
+                let own = scene == "own" || scene == "own-plural"
+                let review = MobileReviewView(feed: feed, work: own ? page.work : root,
+                                              title: own ? "Session input study" : "fixture", target: .constant(target),
+                                              connectionRetry: 0, openWork: { _ in }, showChat: {}, links: links)
                 feed.notices.clear(key: "link")
                 let view = review.background(theme.palette.stage)
                     .overlay(alignment: .top) {
@@ -341,15 +356,22 @@ final class SessionChatTests: XCTestCase {
                     let bridge = "window.webkit?.messageHandlers?.loopflow"
                     let registered = try await page.evaluateJavaScript("Boolean(\(bridge))")
                     XCTAssertEqual(registered as? Bool, target == live)
-                    try await Self.clickLink("notes.txt", in: page)
-                    let refusal = target == live ? "Open this page’s Work to view files."
-                        : ReviewLanding.filesUnavailable
-                    try await Self.until { feed.notices.current?.text == refusal }
-                    if target == live {
-                        _ = try await page.callAsyncJavaScript("""
-                            await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:['Check retry']})
-                            """, arguments: [:], in: nil, contentWorld: .page)
-                        XCTAssertEqual(comments.items.count, 1)
+                    if !own {
+                        try await Self.clickLink("notes.txt", in: page)
+                        let refusal = target == live ? "Open this page’s Work to view files."
+                            : ReviewLanding.filesUnavailable
+                        try await Self.until { feed.notices.current?.text == refusal }
+                    }
+                    guard target == live else { return }
+                    let items = scene == "own-plural" ? ["Check retry", "Keep draft"] : ["Check retry"]
+                    _ = try await page.callAsyncJavaScript("""
+                        await \(bridge).postMessage({type:'sync', build_id:'1', state:{}, items:items})
+                        """, arguments: ["items": items], in: nil, contentWorld: .page)
+                    XCTAssertEqual(comments.items.count, items.count)
+                    if own {
+                        let label = items.count == 1 ? "1 note goes" : "2 notes go"
+                        _ = try review.detail(target).inspect().find(text: "\(label) with your next message")
+                    } else {
                         XCTAssertTrue(feed.reviewQueues[root].items.isEmpty)
                         _ = try await page.evaluateJavaScript("document.links[0].click()")
                         try await Self.until { feed.notices.current?.text == "github.com/team/repo/pull/42" }

@@ -109,9 +109,13 @@ public struct ReviewComment: Equatable, Sendable, Identifiable {
     public static func oneLine(_ text: String) -> String {
         let space = UnicodeScalar(" ")
         let cleaned = String(String.UnicodeScalarView(text.unicodeScalars.map { scalar in
-            (scalar.value < 0x20 || scalar.value == 0x7f) ? space : scalar
+            (scalar.value < 0x20 || (0x7f...0x9f).contains(scalar.value)) ? space : scalar
         }))
         return cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    public static func line(_ note: String, images: [ChatAttachment]) -> String {
+        oneLine(ChatDraft(text: note, attachments: images).wire) + " "
     }
 
     public static func message(_ comments: [ReviewComment], receipts: [String] = []) -> String {
@@ -135,7 +139,7 @@ struct PageComposite {
     let data: Data
 }
 
-/// Each window or feed shares one queue per Work between Review and Chat.
+/// Each window or feed shares one queue per Work across Review, Changes, Chat and TUI.
 /// Only the contents need observation, so a row can look up its queue during rendering.
 @MainActor
 public final class ReviewQueues {
@@ -181,6 +185,7 @@ public final class ReviewComments {
         pageStates.sorted { $0.key < $1.key }.map(\.value)
     }
 
+    var hasComposites: Bool { pageStates.values.contains { !$0.composites.isEmpty } }
     var composites: [PageComposite] { orderedPages.flatMap(\.composites) }
 
     public func select(path: String, side: ReviewSelection.Side, revision: String, line: Int, extend: Bool) {
@@ -229,9 +234,26 @@ public final class ReviewComments {
         }
     }
 
-    public func insert(into conversation: (String) -> Bool) {
+    static let draftChanged = RegistryQueryError("Draft changed while saving images. Check the message and send again.")
+
+    public func savedImages(using save: SessionChatActions.AttachImage?) async throws -> [ChatAttachment] {
+        try Task.checkCancellation()
+        let images = composites
+        guard !images.isEmpty else { return [] }
+        guard let save else { throw RegistryQueryError("Marked images need a Session checkout.") }
+        let original = items
+        var saved: [ChatAttachment] = []
+        for image in images {
+            saved.append(try await save(.data(image.data, suggestedName: image.name)))
+            try Task.checkCancellation()
+            guard items == original else { throw Self.draftChanged }
+        }
+        return saved
+    }
+
+    public func insert(into conversation: (String) throws -> Bool) rethrows {
         guard !items.isEmpty else { return }
-        guard conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }
+        guard try conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }
         items.removeAll()
         pageStates = pageStates.compactMapValues(Self.sentPageState)
     }

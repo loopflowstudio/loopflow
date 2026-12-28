@@ -113,6 +113,8 @@ struct OffscreenSnapshotHarnessTests {
         case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
         case reviewUnavailable = "LoopflowMac.WorkWindowView · Review with an unavailable Machine"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
+        case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
+        case queuedCheckpointTUI = "LoopflowMac.WorkWindowView · Queued notes and checkpoint in TUI"
         case staleTUI = "LoopflowMac.WorkWindowView · Reconnecting Session"
         case staleShell = "LoopflowMac.WorkWindowView · Reconnecting Shell"
         case endedShell = "LoopflowMac.WorkWindowView · Ended Shell"
@@ -148,8 +150,8 @@ struct OffscreenSnapshotHarnessTests {
             case .fresh: .fresh
             case .work, .themeBanner, .indexAll, .repoScope, .workScope, .nestedScope, .collapsedScope, .workArea, .live, .files, .palette, .shell, .staleShell, .endedShell, .staleTUI: .live
             case .kickoff, .clean: .kickoff
-            case .changes, .workflow, .review, .reviewRevert, .staleChanges: .review
-            case .reviewEmpty: .live
+            case .changes, .workflow, .review, .reviewRevert, .staleChanges, .queuedCheckpointTUI: .review
+            case .reviewEmpty, .queuedTUI: .live
             case .land: .land
             default: nil
             }
@@ -219,6 +221,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.palette, "work-palette"),
             desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell"),
+            desktop(.queuedTUI, "tui-queued-notes"),
+            desktop(.queuedCheckpointTUI, "tui-queued-notes-checkpoint"),
             desktop(.staleTUI, "stale-tui"),
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
@@ -348,8 +352,8 @@ struct OffscreenSnapshotHarnessTests {
             case .indexAll:
                 try await fixture.seedSidebarUsage()
                 fixture.page?.navigate(to: .init(place: .portfolio))
-            case .changes:
-                try await fixture.seedSentNote()
+            case .changes, .queuedTUI, .queuedCheckpointTUI:
+                try await fixture.seedNotes(surface.scene)
             case .overview:
                 let window = try #require(fixture.page)
                 let repository = try #require(window.store.projection.catalog.first { $0.work.isRepository })
@@ -471,8 +475,8 @@ struct OffscreenSnapshotHarnessTests {
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
                             density: density, page: page, alsoVisible: showsList ? "Landed" : nil)
-                    } else if [.staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
-                        bitmap = try await reconnect(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
+                    } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
+                        bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
                         let workWindow = try #require(fixture.page)
                         await fixture.seedTranscripts(in: workWindow)
@@ -547,18 +551,20 @@ struct OffscreenSnapshotHarnessTests {
         return bitmap
     }
 
-    private func reconnect(_ scene: Scene, fixture: WorkWindowSnapshotFixture,
-                           size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+    private func connectionSnapshot(_ scene: Scene, fixture: WorkWindowSnapshotFixture,
+                                    size: NSSize, theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
         let workWindow = try #require(fixture.page)
         await fixture.seedTranscripts(in: workWindow)
         let deck = fixture.deck
         let transport = try #require(workWindow.store.transport as? WorkFixtureTransport)
         let checkout = try #require(workWindow.store.projection.checkouts(for: workWindow.canvas).first)
         let window = WorkWindowView(window: workWindow)
+        let queued = scene == .queuedTUI || scene == .queuedCheckpointTUI
+        let line = "    return try await connection.handshake()"
+        // Brief repeats the checkpoint question. Only the TUI footer should match it here.
+        workWindow.showCompanion(queued || scene == .staleChanges ? .changes : .brief)
         if scene == .staleChanges {
             let state = try #require(workWindow.store.machines[checkout.machine]?.state)
-            workWindow.showCompanion(.changes)
-            let line = "    return try await connection.handshake()"
             let bitmap = try await renderMounted(window, press: nil, visible: line,
                                                  size: size, theme: theme, density: density, capture: { host in
                 await transport.disconnect(checkout.machine)
@@ -581,8 +587,9 @@ struct OffscreenSnapshotHarnessTests {
         let waitForExit = scene == .endedShell
             ? "while [ -e \(shellEscape(socket.path)) ]; do sleep 0.05; done"
             : "exec /bin/cat"
-        let output = scene == .staleTUI ? """
-            Checked the reconnect path in Sources/Connection.swift.
+        let isTUI = queued || scene == .staleTUI
+        let output = isTUI ? """
+            Checked the reconnect path in Sources/Transport.swift.
 
             The saved draft stays in the composer until the handshake
             succeeds. A dropped connection leaves the draft intact.
@@ -600,9 +607,8 @@ struct OffscreenSnapshotHarnessTests {
             printf '\\n\\n%s\\n' \(shellEscape(output))
             \(waitForExit)
             """
-        workWindow.showCompanion(.brief)
         let id: TerminalIdentity
-        if scene == .staleTUI {
+        if isTUI {
             await transport.setSessionScript(script)
             let address = try #require(deck.existingPanes(for: workWindow.canvas)?.focused)
             deck.setMode(.tui, for: address, model: nil)
@@ -616,7 +622,8 @@ struct OffscreenSnapshotHarnessTests {
         }
         let view = deck.surfaces.view(for: id)
         defer { deck.surfaces.release(id) }
-        return try await renderMounted(window, press: nil, visible: scene == .staleTUI ? WorkflowStage.live.brief : "Workspace shell",
+        let visible = queued ? line : (isTUI ? WorkflowStage.live.brief : "Workspace shell")
+        return try await renderMounted(window, press: nil, visible: visible,
                                        size: size, theme: theme, density: density, capture: { host in
             let lastLine = try #require(output.components(separatedBy: "\n").last)
             try await waitForTerminal(view, timeout: .seconds(5)) {
@@ -627,6 +634,15 @@ struct OffscreenSnapshotHarnessTests {
             defer { withExtendedLifetime(relay) {} }
             try relay.publish(generation: 1, state: "connected")
             try await waitForTerminal(view) { view.connectionAcceptsInput }
+            if queued {
+                try await host.waitForAX("2 notes ready for your next message")
+                let insert = try await host.waitForAX("Insert")
+                try #require(insert.value(forKey: "accessibilityEnabled") as? Bool == true)
+                let checkpoint = host.axElement(WorkflowStage.review.question)
+                try #require((checkpoint != nil) == (scene == .queuedCheckpointTUI))
+                try #require(view.connectionBar.isHidden)
+                return try composited(await terminalImage(view), over: view, in: host)
+            }
             if scene == .endedShell {
                 try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
                     nativeReady: false, message: "Shell ended"))
@@ -1291,14 +1307,10 @@ final class WorkWindowSnapshotFixture {
         await seedTranscripts(in: workWindow)
     }
 
-    func seedSentNote() async throws {
+    fileprivate func seedNotes(_ scene: OffscreenSnapshotHarnessTests.Scene) async throws {
         let window = try #require(page)
-        await seedTranscripts(in: window)
         let projection = window.store.projection
         let work = try #require(projection.workID(for: window.canvas))
-        let session = try #require(projection.chatSessions(for: window.canvas).first)
-        let presentation = deck.presentation(for: session, reading: nil, in: projection)
-        let chat = try #require(presentation?.transcript?.model)
         let comments = deck.reviewQueues[work]
         let snapshot = try await deck.query.workDiff(work: work, path: CompanionFixture.path)
         let patch = CompanionPatch(snapshot)
@@ -1306,6 +1318,14 @@ final class WorkWindowSnapshotFixture {
         comments.selection = ReviewSelection(path: file.path, side: .new, revision: patch.after, first: 4, last: 5)
         comments.draft = "Keep the handshake on reconnect."
         comments.pin(in: file)
+        if scene != .changes {
+            comments.syncPage(path: "review.html", buildID: "1", state: .null, items: ["Keep the draft"])
+            return
+        }
+        await seedTranscripts(in: window)
+        let session = try #require(projection.chatSessions(for: window.canvas).first)
+        let presentation = deck.presentation(for: session, reading: nil, in: projection)
+        let chat = try #require(presentation?.transcript?.model)
         await chat.submit(including: comments) { _, _, _ in .init(steerID: "steer_reconnect", sentence: "Saved") }
         try #require(deck.transcripts.sentLineNotes(for: work).count == 1)
     }

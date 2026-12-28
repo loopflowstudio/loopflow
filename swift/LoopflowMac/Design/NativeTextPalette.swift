@@ -100,14 +100,36 @@ struct OutlinerTablePalette {
 }
 
 extension NSTextView {
-    func applyPalette(_ palette: LoopflowPalette) {
-        backgroundColor = NSColor(palette.background)
+    func applyInputPalette(_ palette: LoopflowPalette) {
         textColor = NSColor(palette.text)
         insertionPointColor = NSColor(palette.keyboardFocus)
-        selectedTextAttributes = [
-            .backgroundColor: NSColor(palette.textSelectionFill),
-            .foregroundColor: NSColor(palette.textSelectionInk),
-        ]
-        linkTextAttributes = [.foregroundColor: NSColor(palette.linkInk)]
+        backgroundColor = NSColor(palette.surface)
+    }
+}
+
+/// SwiftUI resets field editor colors on focus. Apply the current theme when
+/// AppKit reports the selection, before it draws the highlight.
+@MainActor
+final class TextSelectionPainter: NSObject {
+    private let palette: () -> LoopflowPalette
+
+    init(palette: @escaping () -> LoopflowPalette) {
+        self.palette = palette
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged(_:)),
+                                               name: NSTextView.didChangeSelectionNotification, object: nil)
+    }
+
+    @objc private func selectionChanged(_ notification: Notification) {
+        guard let editor = notification.object as? NSTextView else { return }
+        let colors = palette().definition
+        let fill = colors.textSelectionFill.nsColor
+        let ink = colors.textSelectionInk.nsColor
+        var attributes = editor.selectedTextAttributes
+        guard attributes[.backgroundColor] as? NSColor != fill ||
+              attributes[.foregroundColor] as? NSColor != ink else { return }
+        attributes[.backgroundColor] = fill
+        attributes[.foregroundColor] = ink
+        editor.selectedTextAttributes = attributes
     }
 }

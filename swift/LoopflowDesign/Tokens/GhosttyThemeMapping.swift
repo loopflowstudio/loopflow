@@ -95,12 +95,11 @@ enum GhosttyThemeMapping {
             }
             return ThemeTone(inkRGB: seed.readable(on: grounds + [fill], dark: lightInk), fillRGB: fill)
         }
-        // Keep the former row's accent contrast target to preserve existing selection colors.
-        let textSelectionFill = stride(from: 18, through: 7, by: -1).lazy
-            .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
-            .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surface) >= 1.25 }
-            // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
-            ?? stage.readable(on: [surface], dark: lightInk, ratio: 1.25)
+        let highlight = stage.mixed(with: textEnd, amount: 0.18)
+        // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
+        let textSelectionFill = highlight.contrast(surface) >= 1.25
+            ? highlight
+            : stage.readable(on: [surface], dark: lightInk, ratio: 1.25)
         let textSelectionInk = foreground.readable(on: [textSelectionFill], dark: textSelectionFill.prefersLightText)
         return PaletteDefinition(
             isDark: dark, desk: desk, background: background, surface: surface, surfaceMuted: muted, surfaceElement: element,

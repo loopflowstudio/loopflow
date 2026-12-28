@@ -28,7 +28,9 @@ struct WorkPaletteTests {
         for tone in [WorkTone.available, .warning, .failure, .stopped] {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
         }
-        #expect(ratio(rgb(palette.textSelectionInk, environment), rgb(palette.textSelectionFill, environment)) >= 4.5)
+        let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
+        let colors = palette.definition
+        #expect(colors.textSelectionInk.contrast(colors.textSelectionFill) >= minimum)
         #expect(definition.terminal.readabilityErrors.isEmpty)
         for surface in surfaces {
             let base = rgb(surface, environment)
@@ -59,7 +61,6 @@ struct WorkPaletteTests {
             let line = composite(rgb(noted.fill, environment), over: base)
             #expect(ratio(rgb(noted.gutter, environment), line) >= 4.5, "\(theme): selected diff line")
         }
-        let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
         let added = DiffSurface.Row(old: nil, new: 1, text: "added")
         let removed = DiffSurface.Row(old: 1, new: nil, text: "removed")
         for (row, highlight) in [(added, palette.diffAdded), (removed, palette.diffRemoved)] {

@@ -60,7 +60,7 @@ lf page show .lf/scratch/ship-review.html --host browser   # force the browser
 | Where you work | How the page opens | How to reply |
 |---|---|---|
 | Browser beside Rex or any terminal | `lf page show` opens and prints `http://127.0.0.1:<port>/<token>/f/<path>` | `⌘↩` uploads marked screenshots and calls `steer.send` through `lf server`. The dock shows the delivery result. |
-| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Send your next Chat message to include card answers, full-page notes, and marked screenshots. |
+| Loopflow Desktop or Mobile | Open a card in **Chat** or a full page in **Companion → Review** | Your next **Chat** message includes answers, notes and marked screenshots. In Desktop **TUI**, click **Insert** to paste them into the prompt. |
 | Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | `⌘↩` copies the text reply and reports any omitted images |
 
@@ -98,8 +98,9 @@ On the page:
   ```
 
   Desktop and Mobile show pending PNGs above the Chat composer. Delete the
-  last mark on a screenshot to remove its chip. Send saves the images in the
-  Session checkout. If saving fails, Chat keeps your draft and marks.
+  last mark on a screenshot to remove its chip. **Send** and Desktop’s
+  **Insert** save images in the Session checkout. If saving fails, your
+  draft, notes and marks stay intact.
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
   switch `data-panel` views in place. Active non-default selections sync to the
@@ -131,10 +132,9 @@ On the page:
   toggleable steer preview, and the server's delivery sentence, clearing the
   queue only on success (even when a headless Graph worker built the page,
   `steer.send` reaches the Task's active work or primary interactive Session).
-  In Desktop, the browser dock stays hidden so Desktop's comments strip and
-  conversation input remain the single queue; drafts survive switching
-  **Companion** modes and clear when sent. HTML diffs in **Changes** stay
-  read-only.
+  Desktop hides the browser dock. The Work’s queue survives switching
+  **Companion** modes and clears on **Send** or **Insert**. HTML diffs in
+  **Changes** stay read-only.
 - **Direct action buttons.** A button wired to a Loopflow operation (for
   example, **File Task now**) is separate from the reply queue. Clicking it
   shows the operation kind and fields inline in the browser or in a native
@@ -527,11 +527,12 @@ workflow alongside it.
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
     line, Shift-click the end of the range, write a note, and choose **Pin note**.
-    Draft and pinned notes tint matching lines in Changes and Chat. Changes
-    also shows the tint for notes the Machine saves from any open Session of
-    this Work. The note text and time stay in Chat. Failed or unconfirmed
-    messages leave no tint. **Dismiss** on the receipt or relaunching Desktop
-    clears the sent tint.
+    Draft and pinned notes tint matching lines in Changes and Chat. **Insert**
+    in **TUI** clears the pinned tint as soon as the terminal accepts the
+    paste. When the Machine saves a **Chat** message from any open Session
+    of this Work, Changes keeps the sent tint. The note text and time stay
+    in Chat. Failed or unconfirmed messages leave no tint. **Dismiss** on the
+    receipt or relaunching Desktop clears the sent tint.
 
     After **Refresh changes**, pinned and sent tints follow lines that moved
     and clear if the lines were rewritten or their new location is ambiguous.
@@ -559,8 +560,8 @@ workflow alongside it.
       Pages open offline. Comments, choices and confirmed actions go to the
       page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
       On a descendant page, click **Open** in the footer to switch to the
-      owning Work in the same window. Sending your next **Chat** message
-      there clears the count and footer. Once a landed Task’s checkout is
+      owning Work in the same window. **Send** in **Chat** or **Insert** in
+      **TUI** clears the count and footer. Once a landed Task’s checkout is
       pruned, its retained pages move to its entry under **Open merged** or
       **Landed**.
     - **Open merged** counts and lists open Work with merged PRs, newest
@@ -676,7 +677,9 @@ Run status, and any saved transcript. Sending a message from **Chat** starts
 or wakes its provider. Choosing **TUI** connects the terminal, unmounts the
 composer and moves the harness and model switcher into the Session header.
 For a live checkpoint, a one-row pointer jumps to **Chat** and focuses the
-answering card. Returning to **Chat** saves **Chat** as
+answering card. For queued Review or Changes notes, one quiet line under the
+terminal offers **Insert** to paste them into the prompt without switching
+modes. Returning to **Chat** saves **Chat** as
 the pane's mode, restores your draft, syncs your reading place, and detaches
 Desktop's terminal viewer (cancelling any attach still in progress), with
 keyboard input going to Chat.
@@ -826,6 +829,25 @@ Checkpoint · ship-review                         Steer instead
   Sessions without a Task checkout show the summary header only. In the
   primary Desktop window, this also applies to companion Sessions on a
   Machine other than the Work’s checkout Machine.
+- **Insert queued notes in TUI.** Mark a screenshot in **Companion → Review**
+  and pin a line in **Changes**. The terminal footer counts both notes across
+  the Work.
+
+  ```text
+  2 notes ready for your next message                                  Insert
+  ```
+
+  **Insert** saves marked images under `.lf/scratch/attachments/` in the
+  Session checkout. It pastes the paths followed by the notes on one line,
+  removes control characters and leaves a space for you to keep typing.
+  The terminal takes focus. **Press Return to send.** To answer a waiting
+  Run checkpoint in **Chat**, click its question below the notes.
+
+  Once the terminal accepts the paste, the queue clears in every pane of
+  this Work in the window. The footer disappears when empty. If saving or
+  pasting fails, the pane shows the reason and keeps the notes and marks.
+  Switching to **Chat** or leaving the pane during a save cancels insertion.
+  If the terminal asks a question, answer it to enable **Insert**.
 - **Fork a turn.** An expanded card with a captured end snapshot offers
   **Fork**. It files a child Work of the Session's Work, starts its checkout at
   the HEAD the turn was captured on, and restores the captured tree there as
@@ -1457,8 +1479,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   [pages and merged PRs](work.md#review-pages-and-landed-work) for the open
   Work and its descendants across Machines. Each row shows the page title
   or filename and a count of queued notes, marks and answers. Tap a live
-  page to annotate it. On a descendant page, tap **Open** in the footer
-  to send your notes from the owning Work’s **Chat**.
+  page to annotate it. The footer counts notes on that page. Tap **Chat**
+  to close any raw terminal and jump to the composer. On a descendant page,
+  tap **Open** to go to the owning Work’s **Chat**.
   Under **Open merged**, tap **Complete** to move a row into **Landed**.
   If children are open, choose **Move Children Up** or **Abandon Children**.
   Reopening the Work returns it to **Open merged** without reloading Review.
@@ -1892,8 +1915,9 @@ record says `working`. For interactive Sessions, `idle` also makes the Session
 available, as does `done` when no record says `working`. A shell prompt or
 exit clears `blocked`, `working`, and `idle`. Typing dismisses `done` and `error`.
 
-- **Desktop** shows **Waiting in terminal** with **Open TUI** in Chat when
-  a live interactive Session's terminal reports `blocked`. Other states
+- When a live interactive Session reports `blocked`, **Desktop** shows
+  **Waiting in terminal** with **Open TUI** in Chat. In TUI, **Insert** is
+  disabled with the hint **Answer the terminal prompt first**. Other states
   have no banner. A standalone Shell pane has no Session to update.
 - **Mobile** displays no Program Status reports. On both platforms, Work
   rows reflect Run state.

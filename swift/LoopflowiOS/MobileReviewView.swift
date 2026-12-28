@@ -10,6 +10,7 @@ struct MobileReviewView: View {
     @Binding var target: ViewAddress.Target
     let connectionRetry: Int
     let openWork: (MobileTask) -> Void
+    let showChat: () -> Void
     let links: MobileLinks
 
     @State private var review = ReviewContents()
@@ -144,7 +145,7 @@ struct MobileReviewView: View {
                     })
                 }
                 .withQueuedNotes(comments, reviewing: work, owner: owner,
-                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open)
+                                 title: feed.workTitle(owner) ?? listed?.workTitle, open: open, showChat: showChat)
                 .id(pageID)
             } else {
                 StateView("This page is no longer available")

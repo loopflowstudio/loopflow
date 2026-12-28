@@ -18,9 +18,11 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
     lazy var workStore = WorkStore(
         transport: LiveWorkTransport(),
         attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
+    private var selectionPainter: TextSelectionPainter?
     private var workObservation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        selectionPainter = TextSelectionPainter { AppearanceStore.shared.effectiveTheme.palette }
         guard !AppTestMode.shouldBypassRegistry else { return }
         if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
         workObservation = Task { [workStore] in await workStore.observe() }

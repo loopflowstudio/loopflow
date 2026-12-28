@@ -811,6 +811,74 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn three_nested_loops_each_return_to_their_own_first_step() {
+        let repo = fixture_repo().unwrap();
+        let graph = crate::graph::parse_inline_graph(
+            "- loop:
+    - step: {name: work, id: outer}
+    - loop:
+        - step: {name: work, id: middle}
+        - loop:
+            - step: {name: work, id: inner}
+            - loop-or-next
+        - loop-or-next
+    - loop-or-next",
+            repo.path(),
+        )
+        .unwrap();
+        let steps = crate::graph::compile_graph(&graph, repo.path()).unwrap();
+        assert_eq!(
+            (0..steps.len())
+                .map(|index| crate::graph::return_target(&steps, index))
+                .collect::<Vec<_>>(),
+            [None, None, None, Some(2), Some(1), Some(0)]
+        );
+
+        // The inner loop returns first, then the middle, then the outer.
+        let (iterate, advance) = (GraphDecision::Iterate, GraphDecision::Advance);
+        let outcomes = [
+            iterate, advance, iterate, advance, advance, iterate, advance, advance, advance,
+        ]
+        .into_iter()
+        .map(|verdict| decision(verdict, "Scripted loop decision"))
+        .collect();
+        let executor = RecordingExecutor::default().with_outcomes("loop-or-next", outcomes);
+        assert_eq!(
+            GraphRunner::new(executor.clone())
+                .run(&steps, 0)
+                .await
+                .unwrap(),
+            GraphOutcome::Completed
+        );
+
+        // Deciding steps also checkpoint before their verdict moves the cursor.
+        let visited: Vec<_> = std::iter::once(0)
+            .chain(
+                executor
+                    .checkpoints
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|cursor| cursor.progress.verdict.is_none())
+                    .map(|cursor| cursor.index),
+            )
+            .collect();
+        assert_eq!(
+            visited,
+            [0, 1, 2, 3, 2, 3, 4, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(
+            executor.saved_cursor().progress.repeats,
+            [
+                ("3".to_owned(), 1),
+                ("4".to_owned(), 1),
+                ("5".to_owned(), 1)
+            ]
+            .into()
+        );
+    }
+
+    #[tokio::test]
     async fn overlapping_loops_revisit_work_until_their_decisions_advance() {
         let items = vec![
             step("start", None),

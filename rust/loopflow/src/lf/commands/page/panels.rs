@@ -8,7 +8,7 @@ use super::html::{Site, Tag};
 
 #[derive(Default)]
 pub(super) struct Bindings<'a> {
-    map_groups: HashMap<String, Vec<usize>>,
+    maps: Vec<(String, usize)>,
     panels: Vec<(String, Site<'a>)>,
     triggers: Vec<(String, Site<'a>)>,
 }
@@ -21,7 +21,7 @@ impl<'a> Bindings<'a> {
             if !valid_key(key) {
                 bail!("{site} data-panel must be one group:key, got {key:?}");
             }
-            self.panel(key.clone(), site);
+            self.panels.push((key.clone(), site));
         }
         if let Some(keys) = attrs.get("data-show") {
             let mut keys = keys.split_ascii_whitespace().peekable();
@@ -43,15 +43,8 @@ impl<'a> Bindings<'a> {
         Ok(())
     }
 
-    pub(super) fn map_group(&mut self, group: &str, line: usize) {
-        self.map_groups
-            .entry(group.to_owned())
-            .or_default()
-            .push(line);
-    }
-
-    pub(super) fn panel(&mut self, key: String, site: Site<'a>) {
-        self.panels.push((key, site));
+    pub(super) fn map_group(&mut self, group: String, line: usize) {
+        self.maps.push((group, line));
     }
 
     pub(super) fn trigger(&mut self, key: String, site: Site<'a>) {
@@ -67,12 +60,14 @@ impl<'a> Bindings<'a> {
                     previous.line
                 );
                 let (group, _) = key.split_once(':').expect("validated group:key");
-                if let Some(lines) = self.map_groups.get(group).filter(|lines| lines.len() > 1) {
-                    let lines = lines
-                        .iter()
-                        .map(usize::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                let lines: Vec<_> = self
+                    .maps
+                    .iter()
+                    .filter(|(name, _)| name == group)
+                    .map(|(_, line)| line.to_string())
+                    .collect();
+                if lines.len() > 1 {
+                    let lines = lines.join(", ");
                     bail!(
                         r#"{message}. The <lf-map> blocks on lines {lines} share group {group:?}. Give independent maps distinct group="..." values and update their data-panel keys"#
                     );

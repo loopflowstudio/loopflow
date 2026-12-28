@@ -141,6 +141,18 @@ extension PaletteDefinition {
         ground.mixed(with: textSelectionFill, amount: 1 / (isDark ? 0.35 : 0.20))
     }
 
+    static let textSelectionVisibility = 1.25
+    var textSelectionGrounds: [(name: String, rgb: ThemeRGB)] {
+        [
+            ("desk", desk),
+            ("stage", stage),
+            ("unfocused stage", stageUnfocused),
+            ("surface", surface),
+            ("code well", stage.mixed(with: text, amount: Self.wellOpacity)),
+            ("request tint", stage.mixed(with: text, amount: Self.requestOpacity)),
+        ]
+    }
+
     static let selectedLineOpacity = 0.24
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
@@ -180,6 +192,9 @@ extension PaletteDefinition {
         }
         for opacity in [Self.wellOpacity, Self.requestOpacity] {
             check("inset text", textTertiary, on: stage.mixed(with: text, amount: opacity))
+        }
+        for (name, ground) in textSelectionGrounds {
+            check("text selection on \(name)", textSelectionFill, on: ground, ratio: Self.textSelectionVisibility)
         }
         check("selected text", textSelectionInk, on: textSelectionFill)
         check("button text", accentText, on: accent)

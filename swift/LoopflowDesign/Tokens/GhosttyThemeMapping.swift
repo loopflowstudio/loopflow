@@ -31,7 +31,19 @@ enum GhosttyThemeMapping {
         return fill
     }
 
-    static func palette(background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool) -> PaletteDefinition {
+    private static func textSelectionFill(for palette: PaletteDefinition) -> ThemeRGB {
+        let stage = palette.stage
+        let grounds = palette.textSelectionGrounds.map(\.rgb)
+        let ratio = PaletteDefinition.textSelectionVisibility
+        let highlight = stage.mixed(with: stage.contrastingText, amount: 0.18)
+        if grounds.allSatisfy({ highlight.contrast($0) >= ratio }) { return highlight }
+        return stage.readable(on: grounds, dark: stage.prefersLightText, ratio: ratio)
+    }
+
+    static func palette(
+        background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool,
+        roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
+    ) -> PaletteDefinition {
         let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
         let opacity = PaletteDefinition.selectionOpacity(dark: dark)
@@ -67,8 +79,7 @@ enum GhosttyThemeMapping {
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
         let lines = PaletteDefinition.selectedDiffLines(stage: stage, desk: desk, text: textEnd, accentInk: accentInk)
-        // Reserve contrast for highlights before deriving text. ThemeFile fits
-        // missing fills to the final inks after applying any explicit colors.
+        // Reserve contrast for highlights before deriving text.
         let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
         let diffRemoved = diffFill(seed: indexed[1], stage: stage, inks: [textEnd])
         let textGrounds = grounds + [diffAdded, diffRemoved]
@@ -95,25 +106,38 @@ enum GhosttyThemeMapping {
             }
             return ThemeTone(inkRGB: seed.readable(on: grounds + [fill], dark: lightInk), fillRGB: fill)
         }
-        let highlight = stage.mixed(with: textEnd, amount: 0.18)
-        // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
-        let textSelectionFill = highlight.contrast(surface) >= 1.25
-            ? highlight
-            : stage.readable(on: [surface], dark: lightInk, ratio: 1.25)
-        let textSelectionInk = foreground.readable(on: [textSelectionFill], dark: textSelectionFill.prefersLightText)
-        return PaletteDefinition(
+        var palette = PaletteDefinition(
             isDark: dark, desk: desk, background: background, surface: surface, surfaceMuted: muted, surfaceElement: element,
             border: background.mixed(with: secondary, amount: 0.22),
             borderStrong: background.mixed(with: secondary, amount: 0.4), borderActive: accentInk,
             text: text, textSecondary: secondary, textTertiary: tertiary, linkInk: text,
             accent: accent, accentHover: accentHover, accentPressed: accentPressed, accentInk: accentInk,
             accentText: accentText, emphasisInk: text,
-            textSelectionFill: textSelectionFill, textSelectionInk: textSelectionInk,
+            textSelectionFill: stage, textSelectionInk: text,
             shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
             availableTone: tone(indexed[5]),
             failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary),
             diffAdded: diffAdded, diffRemoved: diffRemoved
         )
+
+        // Fit omitted roles once, against the colors the theme will actually paint.
+        for (path, value) in roles { palette[keyPath: path] = value }
+        if roles[\.desk] == nil, palette.stage != stage { palette.desk = Self.desk(for: palette.stage) }
+        if roles[\.linkInk] == nil { palette.linkInk = palette.text }
+        if roles[\.selectionFill.rgb] == nil { palette.selectionFill.rgb = palette.text }
+        let inks = [palette.text, palette.textSecondary]
+        if roles[\.diffAdded] == nil {
+            palette.diffAdded = diffFill(seed: indexed[2], stage: palette.stage, inks: inks)
+        }
+        if roles[\.diffRemoved] == nil {
+            palette.diffRemoved = diffFill(seed: indexed[1], stage: palette.stage, inks: inks)
+        }
+        if roles[\.textSelectionFill] == nil { palette.textSelectionFill = textSelectionFill(for: palette) }
+        if roles[\.textSelectionInk] == nil {
+            let fill = palette.textSelectionFill
+            palette.textSelectionInk = palette.text.readable(on: [fill], dark: fill.prefersLightText)
+        }
+        return palette
     }
 }

@@ -524,27 +524,9 @@ has code `not_found`, `data.reason` set to `checkout_missing`,
 action sends its own ID, or `null` if it cannot read its saved identity.
 Older revision-49 peers may omit `machine_id`.
 
-When an I/O error prevents resolving the saved path or inspecting `.git`
-(such as `EACCES` or a symlink loop), the refusal uses the same `not_found`
-code and `data.reason: "checkout_missing"`. Its `message` opens with the
-same `Checkout unreadable at <path>.` sentence as `machine.state`, appends
-the OS error, skips scanning `repo_root`, and omits **Locate…** and
-`git clone` guidance:
-
-```json
-{
-  "type": "error",
-  "id": "run-1",
-  "code": "not_found",
-  "message": "Checkout unreadable at /Users/you/src/payments. Permission denied (os error 13). Fix the path or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from another checkout.",
-  "data": {
-    "reason": "checkout_missing",
-    "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
-    "machine_id": "home_00000000000000000000000000000001"
-  },
-  "revisions": null
-}
-```
+If the Machine cannot resolve the path or inspect `.git` due to an I/O error,
+`message` begins with `Checkout unreadable at <path>.` followed by the OS error.
+The Machine skips the `repo_root` scan and omits **Locate…** and `git clone` guidance.
 
 Display `message` for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
 When the Machine finds a moved checkout under `repo_root`, the message lists
@@ -956,9 +938,8 @@ report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
 | Deleted temporary checkout (either mode) | `temporary` | `false` | `Temporary checkout at <path> is gone.` |
 
 Starting a Run against a removed or unreadable registration still returns a
-[`checkout_missing` error](#missing-or-removed-checkout); even when manual
-mode hides the reason behind `Not in the manual list (<path>).`, the refusal
-opens with `Checkout unreadable at <path>.`.
+[`checkout_missing` error](#missing-or-removed-checkout). The refusal reports
+an unreadable path even when the row says `Not in the manual list (<path>).`
 
 See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set_relocate.json),
 [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/repositories_set.json)

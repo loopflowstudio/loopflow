@@ -319,23 +319,11 @@ missing.
   [Mobile’s New Work](surfaces.md#loopflow-mobile).
 - If the moved folder isn’t listed, choose **Locate…** in Desktop. You can
   also run `lf repo --relocate <repo-id>` from any moved checkout.
-- For an unreadable checkout (`Checkout unreadable at <path>.`), the refusal
-  names the OS error (such as `Permission denied` or
-  `Too many levels of symbolic links`) and skips scanning `repo_root`. Fix the
-  permissions or symlink loop (on macOS, also check
-  [macOS file access](#macos-file-access)), or run
-  `lf repo --relocate <repo-id>` from another checkout. Unlike a removed
-  registration, making the saved path readable again restores it on the next
-  reading without relocating:
-
-  ```text
-  $ lf run LOO-12
-  Checkout unreadable at /Users/you/src/payments. Permission denied (os error 13). Fix the path or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from another checkout.
-
-  $ chmod u+rx /Users/you/src/payments
-  $ lf run LOO-12
-  ```
-
+- If the error starts with `Checkout unreadable at <path>.`, use the OS error
+  to fix permissions or a symlink loop. On macOS, check
+  [file access](#macos-file-access). Loopflow recognizes the checkout as soon
+  as it can read it again. To use another checkout, run
+  `lf repo --relocate <repo-id>` there.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.
 - For a deleted checkout, run the suggested `git clone` command if available.

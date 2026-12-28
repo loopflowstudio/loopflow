@@ -103,17 +103,21 @@ pub(crate) fn repository_registrations(
         .iter()
         .map(|plan| {
             let path = &plan.path;
-            let removed = plan.removed_at.is_some();
-            let checkout = checkouts
-                .entry((path, removed))
-                .or_insert_with(|| location::observe_checkout(path, removed));
-            let (standing, sentence) = match &plan.selected_instead {
-                Some(id) => (
+            let checkout = plan.removed_at.is_none().then(|| {
+                checkouts
+                    .entry(path)
+                    .or_insert_with(|| location::observe_checkout(path))
+            });
+            let launchable = checkout
+                .as_ref()
+                .is_some_and(|c| matches!(c.live, Ok(Some(_))));
+            let (standing, sentence) = match (&plan.selected_instead, checkout) {
+                (Some(id), _) => (
                     EarlierId,
                     format!("Earlier ID at {path}. Checkout selects {id}."),
                 ),
-                None if removed => (NotSelected, location::removed_sentence(path)),
-                None => {
+                (None, None) => (NotSelected, location::removed_sentence(path)),
+                (None, Some(checkout)) => {
                     registered.insert(PathBuf::from(path));
                     if let Some(canonical) = &checkout.canonical {
                         registered.insert(canonical.clone());
@@ -125,7 +129,7 @@ pub(crate) fn repository_registrations(
                 repository_id: plan.id.clone(),
                 path: path.clone(),
                 standing,
-                launchable: matches!(checkout.live, Ok(Some(_))),
+                launchable,
                 found_at: Vec::new(),
                 sentence,
             }
@@ -915,12 +919,7 @@ mod tests {
         let path = alias.to_str().unwrap();
         let canonical = checkout.canonicalize().unwrap();
         let standing = |manual, roots: TemporaryRoots| {
-            checkout_standing(
-                path,
-                &location::observe_checkout(path, false),
-                manual,
-                &roots,
-            )
+            checkout_standing(path, &location::observe_checkout(path), manual, &roots)
         };
         let manual = BTreeSet::from([canonical.clone()]);
         assert_eq!(

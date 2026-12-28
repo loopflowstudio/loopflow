@@ -248,14 +248,8 @@ impl CheckoutObservation {
     }
 }
 
-/// A removed registration cannot launch even if its directory has returned.
-pub(crate) fn observe_checkout(path: &str, removed: bool) -> CheckoutObservation {
-    let resolved = if removed {
-        Ok(None)
-    } else {
-        observe::try_canonicalize(Path::new(path))
-    };
-    match resolved {
+pub(crate) fn observe_checkout(path: &str) -> CheckoutObservation {
+    match observe::try_canonicalize(Path::new(path)) {
         Ok(canonical) => CheckoutObservation {
             live: live_checkout(canonical.as_deref()),
             canonical,
@@ -267,11 +261,15 @@ pub(crate) fn observe_checkout(path: &str, removed: bool) -> CheckoutObservation
     }
 }
 
+fn observe_registration(record: &RepositoryCheckoutRecord) -> Option<CheckoutObservation> {
+    if record.removed {
+        return None;
+    }
+    record.path.as_deref().map(observe_checkout)
+}
+
 pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<CanonicalRepo> {
-    observe_checkout(record.path.as_deref()?, record.removed)
-        .live
-        .ok()
-        .flatten()
+    observe_registration(record)?.live.ok().flatten()
 }
 
 pub fn checkout_refusal(
@@ -321,7 +319,7 @@ fn checkout_refusal_in(
         ),
         Some(path) if record.removed => (removed_sentence(path), "Add repo", "relocate", vec![]),
         Some(path) => {
-            let checkout = observed.unwrap_or_else(|| observe_checkout(path, false));
+            let checkout = observed.unwrap_or_else(|| observe_checkout(path));
             let standing = checkout.sentence(path);
             if let Err(error) = &checkout.live {
                 return refusal(format!(
@@ -374,10 +372,7 @@ fn require_registered_checkout(
     id: &RepositoryId,
     record: &RepositoryCheckoutRecord,
 ) -> Result<CanonicalRepo> {
-    let observed = record
-        .path
-        .as_deref()
-        .map(|path| observe_checkout(path, record.removed));
+    let observed = observe_registration(record);
     if let Some(CheckoutObservation {
         live: Ok(Some(repo)),
         ..
@@ -417,7 +412,7 @@ pub fn checkout_of(
     if let Some(repo) = record
         .path
         .as_deref()
-        .and_then(|path| observe_checkout(path, false).live.ok().flatten())
+        .and_then(|path| observe_checkout(path).live.ok().flatten())
     {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
@@ -836,7 +831,7 @@ mod tests {
         }
         let alias = base.join("alias");
         assert_eq!(
-            observe_checkout(alias.to_str().unwrap(), false)
+            observe_checkout(alias.to_str().unwrap())
                 .live
                 .unwrap()
                 .unwrap()

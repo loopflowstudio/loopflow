@@ -1,0 +1,277 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Compiling LoopflowDesign DiffSurface.swift
+[6/10] Emitting module LoopflowDesign
+[7/16] Compiling Loopflow ChatTimelineRowViews.swift
+[8/16] Compiling Loopflow MarkdownBlocks.swift
+[9/16] Compiling Loopflow ChatTurnDiffCard.swift
+[10/16] Emitting module Loopflow
+[11/16] Compiling Loopflow DiffSurface+Review.swift
+[12/18] Compiling LoopflowMac WorkChangesView.swift
+[13/18] Emitting module LoopflowMac
+[13/18] Write Objects.LinkFileList
+[14/18] Linking LoopflowMac
+[15/18] Applying LoopflowMac
+[17/25] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/WorkCompanionTests.swift:611:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+609 | enum CompanionFixture {
+610 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+611 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+612 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+613 |                               styleMask: .borderless, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[18/25] Compiling LoopflowTests HighlightedTextTests.swift
+[19/25] Compiling LoopflowTests SessionChatViewTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/SessionChatViewTests.swift:1532:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1530 |     private func host(_ view: some View, width: CGFloat = 680) -> NSWindow {
+1531 |         _ = NSApplication.shared
+1532 |         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+1533 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 540),
+1534 |                               styleMask: .titled, backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[20/25] Compiling LoopflowTests DesignCatalogView.swift
+[21/25] Compiling LoopflowTests WorkPaletteTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/WorkPaletteTests.swift:98:40: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    |                                        `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/WorkPaletteTests.swift:99:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+101 |         #expect(rest == palette.surface)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/WorkPaletteTests.swift:100:41: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+ 99 |         let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+100 |         let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+    |                                         `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+101 |         #expect(rest == palette.surface)
+102 |         #expect(hover == palette.surfaceMuted)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+macro expansion #expect:1:52: warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/WorkPaletteTests.swift:104:103: note: expanded code originates here
+ 94 | 
+ 95 |     @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+ 96 |     func neutralPressRamp(theme: String) throws {
+    |          `- note: add '@MainActor' to make instance method 'neutralPressRamp(theme:)' part of global actor 'MainActor'
+ 97 |         let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+ 98 |         let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+    :
+102 |         #expect(hover == palette.surfaceMuted)
+103 |         #expect(press == palette.surfaceElement)
+104 |         #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+    |         `- note: in expansion of macro 'expect' here
+    +--- macro expansion #expect ---------------------------------------
+    |1 | Testing.__checkBinaryOperation(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true),{ $0 == $1() },press,expression: .__fromBinaryOperation(.__fromSyntaxNode("LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true)"),"==",.__fromSyntaxNode("press")),comments: [],isRequired: false,sourceLocation: Testing.SourceLocation.__here()).__expected()
+    |  |                                                    `- warning: call to main actor-isolated static method 'neutralFill(in:hovering:pressed:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+    +-------------------------------------------------------------------
+105 |         #expect(0 < abs(hover.luminance - rest.luminance))
+106 |         #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowDesign/Controls/LoopflowButtonStyle.swift:69:17: note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+67 |     }
+68 | 
+69 |     static func neutralFill(in palette: PaletteDefinition, hovering: Bool, pressed: Bool) -> ThemeRGB {
+   |                 `- note: calls to static method 'neutralFill(in:hovering:pressed:)' from outside of its actor context are implicitly asynchronous
+70 |         if pressed { return palette.surfaceElement }
+71 |         return hovering ? palette.surfaceMuted : palette.surface
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[22/25] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1201:24: warning: no calls to throwing functions occur within 'try' expression
+1199 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1200 |             }
+1201 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1202 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1203 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[23/25] Compiling LoopflowTests ChatTurnDiffTests.swift
+[23/25] Write Objects.LinkFileList
+[24/25] Linking LoopflowSwiftPackageTests
+Build complete! (13.88s)
+Test Suite 'Selected tests' started at 2026-12-28 12:39:58.296.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 12:39:58.297.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 12:39:58.297.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 12:39:58.297.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MarkdownReferenceTests started.
+◇ Suite ChatTurnDiffTests started.
+◇ Suite WorkCompanionTests started.
+◇ Suite HighlightedTextTests started.
+◇ Suite SessionChatViewTests started.
+◇ Test recordedRetryHidesOnlyThePromptUntilOpened() started.
+◇ Test latePageCannotOverwriteANewerTree() started.
+◇ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() started.
+◇ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() started.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+◇ Test findsWholeReferencesAcrossInlineFormatting() started.
+◇ Test keepsAuthoredLinksAndLeavesCodeAndUnknownTrackersAlone() started.
+◇ Test highlightTargetsOneCellWithoutReplacingItsFormatting() started.
+◇ Test folderRetriesTheFailedPageAndRetainsVisibleRows() started.
+◇ Test privateLinksRoundTripAndRejectAmbiguousCoordinates() started.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+◇ Test linksBareAndAuthoredWorkAddressesThroughTheSameURL() started.
+◇ Test compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() started.
+◇ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() started.
+◇ Test wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() started.
+◇ Test markdownWellsYieldOnlyTheMatchedCharactersToFind() started.
+◇ Test extendingAcrossSidesOrRevisionsStartsANewRange() started.
+◇ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() started.
+◇ Test modeShortcutsAndPinnedTurnsStayInOneVisit() started.
+◇ Test referencesAreOptInForExistingReaders() started.
+◇ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() started.
+◇ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() started.
+◇ Test wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() started.
+◇ Test unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+◇ Test onlyInkCarriesInteractiveAndVisibleFormatting() started.
+◇ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() started.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+◇ Test forkOutcomeOpensTheAnsweredURL() started.
+◇ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() started.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+◇ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() started.
+◇ Test sentNotesFollowTheirLinesInChangesUntilDismissed() started.
+◇ Test changesChoosesMachinesAndRefusesSiblingRepositories() started.
+◇ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() started.
+◇ Test case passing 2 arguments width → 197, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 1 argument string → "" to unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test case passing 2 arguments width → 197, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 150, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 150, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 280, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 1 argument string → "plain text" to unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test case passing 2 arguments width → 280, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+◇ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.214 seconds.
+✔ Test sentNotesFollowTheirLinesInChangesUntilDismissed() passed after 0.564 seconds.
+✔ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() passed after 0.664 seconds.
+✔ Test recordedRetryHidesOnlyThePromptUntilOpened() passed after 0.800 seconds.
+✔ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() passed after 1.138 seconds.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 1.791 seconds.
+✔ Test keepsAuthoredLinksAndLeavesCodeAndUnknownTrackersAlone() passed after 1.794 seconds.
+✔ Test highlightTargetsOneCellWithoutReplacingItsFormatting() passed after 1.794 seconds.
+✔ Test markdownWellsYieldOnlyTheMatchedCharactersToFind() passed after 1.794 seconds.
+✔ Test findsWholeReferencesAcrossInlineFormatting() passed after 1.794 seconds.
+✔ Test privateLinksRoundTripAndRejectAmbiguousCoordinates() passed after 1.794 seconds.
+✔ Test referencesAreOptInForExistingReaders() passed after 1.794 seconds.
+✔ Test linksBareAndAuthoredWorkAddressesThroughTheSameURL() passed after 1.794 seconds.
+✔ Suite MarkdownReferenceTests passed after 1.794 seconds.
+✔ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() passed after 1.794 seconds.
+✔ Test compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() passed after 1.795 seconds.
+✔ Test onlyInkCarriesInteractiveAndVisibleFormatting() passed after 1.795 seconds.
+✔ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() passed after 1.795 seconds.
+✔ Test joinedDiffsFollowTurnAndUnjoinedDiffsStayInTimeOrder() passed after 1.795 seconds.
+✔ Test extendingAcrossSidesOrRevisionsStartsANewRange() passed after 1.795 seconds.
+✔ Test forkOutcomeOpensTheAnsweredURL() passed after 1.795 seconds.
+✘ Test wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() recorded an issue at ChatTurnDiffTests.swift:112:6: Caught error: View for Optional<ModifiedContent<ModifiedContent<ModifiedContent<Text, TextSelectabilityModifier<DisabledTextSelectability>>, _AllowsHitTestingModifier>, AccessibilityAttachmentModifier>> is absent
+✘ Test wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() failed after 1.795 seconds with 1 issue.
+✘ Suite ChatTurnDiffTests failed after 1.795 seconds with 1 issue.
+✔ Test unhighlightedTextHasOnlyOneLayer(_:) with 2 test cases passed after 1.796 seconds.
+✔ Test changesChoosesMachinesAndRefusesSiblingRepositories() passed after 1.796 seconds.
+✔ Test wrappedHighlightsMatchSingleLayer(width:linked:) with 6 test cases passed after 1.796 seconds.
+✔ Suite HighlightedTextTests passed after 1.796 seconds.
+✔ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() passed after 1.796 seconds.
+✔ Suite SessionChatViewTests passed after 1.796 seconds.
+✔ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() passed after 1.800 seconds.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 1.805 seconds.
+✔ Test latePageCannotOverwriteANewerTree() passed after 1.805 seconds.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 1.904 seconds.
+✔ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() passed after 1.905 seconds.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 2.012 seconds.
+✔ Test modeShortcutsAndPinnedTurnsStayInOneVisit() passed after 2.113 seconds.
+✔ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() passed after 2.166 seconds.
+✔ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() passed after 2.230 seconds.
+✔ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() passed after 2.327 seconds.
+✔ Test folderRetriesTheFailedPageAndRetainsVisibleRows() passed after 2.336 seconds.
+✔ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() passed after 2.440 seconds.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 2.602 seconds.
+✔ Suite WorkCompanionTests passed after 2.603 seconds.
+✘ Test run with 38 tests in 5 suites failed after 2.603 seconds with 1 issue.

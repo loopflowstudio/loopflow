@@ -1,0 +1,16 @@
+Fetching https://github.com/nalexn/ViewInspector.git from cache
+Fetching https://github.com/sparkle-project/Sparkle from cache
+Fetched https://github.com/nalexn/ViewInspector.git from cache (0.88s)
+Fetched https://github.com/sparkle-project/Sparkle from cache (0.95s)
+Computing version for https://github.com/sparkle-project/Sparkle
+Computed https://github.com/sparkle-project/Sparkle at 2.10.1 (1.53s)
+Computing version for https://github.com/nalexn/ViewInspector.git
+Computed https://github.com/nalexn/ViewInspector.git at 0.10.5 (0.44s)
+Creating working copy for https://github.com/sparkle-project/Sparkle
+Working copy of https://github.com/sparkle-project/Sparkle resolved at 2.10.1
+Creating working copy for https://github.com/nalexn/ViewInspector.git
+Working copy of https://github.com/nalexn/ViewInspector.git resolved at 0.10.5
+Fetching binary artifact https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache
+Fetching binary artifact https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip from cache
+Fetched https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache (0.74s)
+Fetched https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf10.xcframework.zip from cache (1.11s)

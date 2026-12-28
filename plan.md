@@ -15,7 +15,7 @@ uv run python scripts/check_swift_multiplatform_boundaries.py
 
 `HighlightedTextTests` proves:
 1. Run splitting removes `backgroundColor` from the selectable top `Text` and preserves highlights on an inkless, non-selectable background `Text` (and omits the background layer when no run carries `backgroundColor`).
-2. Highlight rects match single-layer `Text` **0-diff pixel-for-pixel** across 150, 197, and 280 pt widths with body font, inline code font, bold/italic/strikethrough, and `MarkdownBlocks.lineSpacing`, and full-ink composited bitmaps match within CoreGraphics layer antialiasing tolerance (`<= 0.05` channel delta). The reference for every case is single-layer `Text` of the same string **with `.link` removed**: single-layer linked text inflates wells into the line-spacing gap (see probe facts), so a linked paragraph is expected to differ from its own single-layer render and to equal the unlinked one.
+2. Highlight rects match single-layer `Text` **0-diff pixel-for-pixel** across 150, 197, and 280 pt widths with body font, inline code font, bold/italic/strikethrough, and `MarkdownBlocks.lineSpacing`, and composited bitmaps (excluding linked decoration strokes, see implementation findings) match within CoreGraphics layer antialiasing tolerance (`<= 0.05` channel delta). The reference for every case is single-layer `Text` of the same string **with `.link` removed**: single-layer linked text inflates wells into the line-spacing gap (see probe facts), so a linked paragraph is expected to differ from its own single-layer render and to equal the unlinked one.
 3. All four call sites (`MarkdownBlocks.Row`, `MarkdownCodeWell`, `ChatTimelineRowViews.payload`, `DiffSurface`/`ChatTurnDiffFile`) render run backgrounds through `HighlightedText` with zero `backgroundColor` on the top layer.
 
 **The rule is unconditional.** Every `Text` built from an `AttributedString` that may carry `backgroundColor` goes through `HighlightedText`, whether or not selection is on. `ChatTurnDiffFile.lineLabel` has no `.textSelection(.enabled)` today and Mobile has no range selection, so neither strictly needs the wash; they take it anyway so there is one render path and one resting look to verify.
@@ -131,18 +131,16 @@ public struct HighlightedText: View {
 
 ## Passes
 
-Land as one coherent PR in three passes (riskiest first):
-
-1. **Primitive & pixel proof (`HighlightedText` + `HighlightedTextTests`).** Add `swift/LoopflowDesign/Data/HighlightedText.swift` and unit + offscreen pixel-parity tests (split invariants, no-wash fast path, empty string preservation, 0-diff highlight-box match + `<= 0.05` composited match at 150/197/280 pt with inline code, bold/italic/strikethrough, and links, each against the unlinked single-layer reference). Run `swift test --filter HighlightedTextTests`.
-2. **All four call sites + delete old `DiffSurface` split.** Switch `MarkdownBlocks` (`Row.content`, `MarkdownCodeWell`), `ChatTimelineRowViews.payload`, `DiffSurface`, and `ChatTurnDiffCard` onto `HighlightedText`; reshape `DiffSurface.Row` + `palette.diffLine` and delete `plainCode` / `highlightedCode`. Update `WorkCompanionTests` and `ChatTurnDiffTests`, and add caller coverage to `HighlightedTextTests`. Run the focused Swift suites and `scripts/check_swift_multiplatform_boundaries.py`.
-3. **Visual verification & discipline checks.** Render and inspect screenshots (`uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots`) across Loopflow Dark, Loopflow Light, and Terracotta; confirm `DesignDisciplineTests` and `DesignRatchetTests` pass (docs in `DESIGN.md` and `swift/LoopflowDesign/Themes/README.md` are already updated).
+1. Built in `4500250cf6` — shared `HighlightedText`, empty/plain fast path and pixel tests at 150/197/280 pt. See the linked decoration finding below.
+2. Built in `39b64ab194` — switched all four callers and removed the separate diff renderer. Tool find coverage extends `SessionChatViewTests.findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows`.
+3. Verified `39b64ab194` — focused Swift, design and boundary checks passed. Inspected Chat, pinned diffs and Changes in all three themes under `.lf/scratch/screenshots/` and `catalog/`. Active-window demo remains for review.
 
 ## Visual Intent
 
 - **Chrome budget.** None added, none removed. Zero changes to `WindowHeader`, `PaneHeader`, `Composer`, or controls.
 - **Hierarchy.** Unchanged at rest (with a minor cleanup on paragraphs containing both a link and inline code: wells now stay flush to the glyph line box instead of bleeding into the `4.5 pt` `lineSpacing` gap). Under a selection, inline code wells and find matches remain below body ink and above the translucent selection tint; nothing new competes in a one-second squint.
 - **Surfaces and themes.** Introduces `LoopflowDesign`'s `HighlightedText`; reuses existing `codeWell`, `keyboardFocus` at 45%, `diffAdded.word` / `diffRemoved.word`, and `.codeWell()`. Zero new colors, zero changes to the 24 bundled themes.
-- **Visual verification.** Render and inspect `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots` on Loopflow Dark, Loopflow Light, and Terracotta to verify resting chat prose, tool bodies, diff cards, and Changes rows match `main` (apart from cleaner non-bleeding wells on linked paragraphs). Active selection compositing is verified interactively in the Dev app per the demo across the same three themes.
+- **Visual verification.** Render and inspect `uv run python scripts/loopflow-dev.py screenshots --catalog` and `uv run python scripts/loopflow-dev.py screenshots` on Loopflow Dark, Loopflow Light, and Terracotta to verify resting chat prose, tool bodies, diff cards, and Changes rows match `main` (apart from cleaner non-bleeding wells on linked paragraphs). Check active selection compositing interactively in the Dev app per the demo across the same three themes.
 
 ## Deferred findings
 
@@ -153,3 +151,9 @@ For `ship-review`. None blocks the outcome.
 - **Blank diff-row `" "` fallback may be dead.** Note, not a fix: delete it in `Row.code(wordFill:)`, render Changes and a Chat turn diff with an empty context line, and keep the deletion if row height and baseline hold.
 - **Find-match fill has two owners.** Separate outcome, about 10 lines: one `LoopflowPalette` member replaces both `keyboardFocus.opacity(0.45)` spellings.
 - **`<= 0.05` composited tolerance tests CoreGraphics as much as the view.** Note: the 0-diff highlight-box comparison and the attribute invariants carry the proof; if the tolerance ever flakes across macOS versions, drop that assertion before widening it.
+
+## Implementation findings
+
+The initial all-ink parity assumption failed for decorated links. AppKit positions underline and strike strokes differently with a link than the single-layer unlinked reference (up to 178/255 at the underline). With Loopflow Dark colors, other ink differed by at most 8/255. Keep the 0.05 tolerance on linked ink without these strokes and on unlinked ink with strikethrough. Compare decorated linked backgrounds exactly and verify decorations remain on the selectable text. Artificial high-contrast purple ink against red exceeded 0.05 too, so use the real palette.
+
+Offscreen drag evidence in `.lf/scratch/probe/` uses the built MarkdownBlocks and ChatTimelineRowView. Synthetic drags selected each string once (87 and 50 UTF-16 units). The offscreen window paints macOS opaque inactive gray even with the theme in selectedTextAttributes. For the six `*-simulated-tint.png` captures only, the scratch probes replaced that gray on the selection layers with each theme’s textSelectionPaint. Inline code aligned on both lines and both find matches showed through in Loopflow Dark, Loopflow Light and Terracotta. This isolates compositing. Verify actual active-window tint delivery in the Dev app during review.

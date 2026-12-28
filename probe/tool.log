@@ -1,0 +1,255 @@
+ThemePaint(rgb: LoopflowDesign.ThemeRGB(hex: 16646140), opacity: 0.16666666666666666)
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xb808dea00> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.168627 0.176471 0.188235 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xb808dea70> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.960784 0.945098 0.917647 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil nil
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1]
+drag {0, 50} active true true
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xb808dea00> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.168627 0.176471 0.188235 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xb808dea70> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.960784 0.945098 0.917647 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.992157 1 0.988235 0.166667, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.960784 0.945098 0.917647 1]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xb808dea00> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.168627 0.176471 0.188235 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xb808dea70> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.960784 0.945098 0.917647 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.992157 1 0.988235 0.166667, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.960784 0.945098 0.917647 1]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xb808df8e0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 ))), (NSViewBackingLayer, Optional(<CGColor 0xb808dfbf0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xb808df8e0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xb808dfbf0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xb808dea00> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.168627 0.176471 0.188235 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xb808dea70> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.960784 0.945098 0.917647 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.992157 1 0.988235 0.166667, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.960784 0.945098 0.917647 1]
+selection {1, 6} he req true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xb808dfbf0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 )))])
+_NSTextViewportSelectionLineView (9.2, 0.0, 43.2, 15.0) Optional(<CGColor 0xb808df480> [<CGColorSpace 0x102dc79d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xb808dfbf0> [<CGColorSpace 0xb808ddd50> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.992157 1 0.988235 0.166667 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.22239 0.232546 0.246553 1]
+ThemePaint(rgb: LoopflowDesign.ThemeRGB(hex: 1052672), opacity: 0.1843137254901961)
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xc3cd5a8b0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 1 1 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xc3cd5a920> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0901961 0.0862745 0.0823529 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil nil
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1]
+drag {0, 50} active true true
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xc3cd5a8b0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 1 1 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xc3cd5a920> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0901961 0.0862745 0.0823529 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0627451 0.0627451 0 0.184314, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0901961 0.0862745 0.0823529 1]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xc3cd5a8b0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 1 1 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xc3cd5a920> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0901961 0.0862745 0.0823529 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0627451 0.0627451 0 0.184314, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0901961 0.0862745 0.0823529 1]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xc3cd5b800> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 ))), (NSViewBackingLayer, Optional(<CGColor 0xc3cd5baa0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xc3cd5b800> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xc3cd5baa0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xc3cd5a8b0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 1 1 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xc3cd5a920> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0901961 0.0862745 0.0823529 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0627451 0.0627451 0 0.184314, __C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.0901961 0.0862745 0.0823529 1]
+selection {1, 6} he req true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xc3cd5baa0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 )))])
+_NSTextViewportSelectionLineView (9.2, 0.0, 43.2, 15.0) Optional(<CGColor 0xc3cd5a840> [<CGColorSpace 0x106e039d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.862745 0.862745 0.862745 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xc3cd5baa0> [<CGColorSpace 0xc3cd59c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.0627451 0.0627451 0 0.184314 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1, sRGB IEC61966-2.1 colorspace hdrm(1) 1 1 1 1]
+ThemePaint(rgb: LoopflowDesign.ThemeRGB(hex: 16766150), opacity: 0.18181818181818177)
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xbc4940000> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.223529 0.117647 0.0862745 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xbc49428b0> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.937255 0.886275 0.847059 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil nil
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1]
+drag {0, 50} active true true
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xbc4940000> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.223529 0.117647 0.0862745 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xbc49428b0> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.937255 0.886275 0.847059 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.937255 0.886275 0.847059 1, __C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 1 0.831373 0.776471 0.181818]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xbc4940000> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.223529 0.117647 0.0862745 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xbc49428b0> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.937255 0.886275 0.847059 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.937255 0.886275 0.847059 1, __C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 1 0.831373 0.776471 0.181818]
+selection {0, 50} The requested line has a needle inside a haystack. true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xbc4943790> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 ))), (NSViewBackingLayer, Optional(<CGColor 0xbc4943720> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 )))])
+_NSTextViewportSelectionLineView (2.0, 0.0, 165.0, 30.0) Optional(<CGColor 0xbc4943790> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xbc4943720> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1]
+NSHostingView<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ModifiedContent<ChatTimelineRowView, _FrameLayout>, _PaddingLayout>, _BackgroundStyleModifier<Color>>, _EnvironmentKeyWritingModifier<ThemeDefinition>>, _EnvironmentKeyWritingModifier<LoopflowPalette>>, _EnvironmentKeyWritingModifier<ColorScheme>>> (0.0, 0.0, 221.0, 179.0) nil Optional([(CALayer, Optional(<CGColor 0xbc4940000> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.223529 0.117647 0.0862745 1 ))), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (SwiftUI.ImageLayer, nil), (NSViewBackingLayer, nil), (CALayer, Optional(<CGColor 0xbc49428b0> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 0.937255 0.886275 0.847059 0.05 ))), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (SwiftUI.(unknown context at $235230328).CGDrawingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+KeyViewProxy (12.0, 20.0, 197.0, 24.0) nil nil
+KeyViewProxy (184.5, 4.0, 24.5, 24.0) nil nil
+KeyViewProxy (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<ChatTurnHoverRegion>> (12.0, 12.0, 197.0, 117.0) nil Optional([(NSViewBackingLayer, nil)])
+TrackingView (0.0, 0.0, 197.0, 117.0) nil nil
+_FocusRingView (12.0, 20.0, 197.0, 24.0) nil nil
+_FocusRingView (12.0, 48.0, 197.0, 24.0) nil nil
+AppKitPlatformViewHost<PlatformViewRepresentableAdaptor<SelectionOverlay>> (28.0, 80.0, 165.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+field The requested line has a needle inside a haystack. (26.0, 54.0, 169.0, 45.0) true
+SelectionTextField (-2.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+false Catalog color: System textBackgroundColor [__C.NSAttributedStringKey(_rawValue: NSColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 0.937255 0.886275 0.847059 1, __C.NSAttributedStringKey(_rawValue: NSBackgroundColor): sRGB IEC61966-2.1 (extended) colorspace hdrm(1) 1 0.831373 0.776471 0.181818]
+selection {1, 6} he req true
+NSTextView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil), (NSViewBackingLayer, nil), (NSViewBackingLayer, nil)])
+_NSTextSelectionView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 ))), (NSViewBackingLayer, Optional(<CGColor 0xbc4943720> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 )))])
+_NSTextViewportSelectionLineView (9.2, 0.0, 43.2, 15.0) Optional(<CGColor 0xbc49432c0> [<CGColorSpace 0x10249f9d0> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1)] headroom = 1.000000 ( 0.27451 0.27451 0.27451 1 )) nil
+_NSTextViewportSelectionLineView (2.0, 30.0, 64.80000000000001, 15.0) Optional(<CGColor 0xbc4943720> [<CGColorSpace 0xbc4941c70> (kCGColorSpaceICCBased; kCGColorSpaceModelRGB; sRGB IEC61966-2.1; extended range)] headroom unknown ( 1 0.831373 0.776471 0.181818 )) nil
+_NSTextRenderingSurfacesGroupView (0.0, 0.0, 169.0, 45.0) nil nil
+_NSTextContentView (0.0, 0.0, 169.0, 45.0) nil Optional([(NSViewBackingLayer, nil)])
+_NSTextViewportElementView (1.0, 0.0, 181.0, 46.0) nil Optional([(AppKit.NSViewBackingLayerContents.(unknown context at $18c7009d0).ContentLayer, nil)])
+_NSGraphicsView (184.5, 4.0, 24.5, 24.0) nil Optional([(NSViewBackingLayer, nil)])
+_FocusRingView (0.0, 0.0, 24.5, 24.0) nil nil
+colors [sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1, sRGB IEC61966-2.1 colorspace hdrm(1) 0.271834 0.16396 0.123789 1]

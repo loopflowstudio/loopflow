@@ -1,0 +1,112 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Compiling LoopflowTests HighlightedTextTests.swift
+[4/6] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1201:24: warning: no calls to throwing functions occur within 'try' expression
+1199 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1200 |             }
+1201 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1202 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1203 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/e1f2ac-preserve-inline-code/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/6] Write Objects.LinkFileList
+[5/6] Linking LoopflowSwiftPackageTests
+Build complete! (8.26s)
+Test Suite 'Selected tests' started at 2026-12-28 12:40:22.904.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 12:40:22.905.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 12:40:22.905.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 12:40:22.905.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite DesignRatchetTests started.
+◇ Suite "Design discipline" started.
+◇ Suite ChatTurnDiffTests started.
+◇ Suite HighlightedTextTests started.
+◇ Test countsMatchReviewedBaselines() started.
+◇ Test "Work frame composition uses the scaffold and framed panes" started.
+◇ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" started.
+◇ Test "Desktop and Mobile Work views compose strictly from shared Design controls" started.
+◇ Test "The design module owns visuals independently of app and renderer modules" started.
+◇ Test "LoopflowiOS draws buttons, states and spacing from the shared design" started.
+◇ Test "Shared and app views set every font from the ramp" started.
+◇ Test "Serif is reserved for reading pages and repository titles" started.
+◇ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" started.
+◇ Test "Surfaces publish the ground behind their content" started.
+◇ Test "LoopflowMac draws every empty or failed pane as StateView" started.
+◇ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" started.
+◇ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" started.
+◇ Test wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() started.
+◇ Test "No view draws a leading-edge stripe" started.
+◇ Test unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test onlyInkCarriesInteractiveAndVisibleFormatting() started.
+◇ Test markdownWellsYieldOnlyTheMatchedCharactersToFind() started.
+◇ Test wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 1 argument string → "" to unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test case passing 1 argument string → "plain text" to unhighlightedTextHasOnlyOneLayer(_:) started.
+◇ Test case passing 2 arguments width → 150, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 150, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 197, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 197, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 280, linked → false to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+◇ Test case passing 2 arguments width → 280, linked → true to wrappedHighlightsMatchSingleLayer(width:linked:) started.
+✔ Test "Ghostty routes terminal focus through GhosttyMetalView.requestFocus" passed after 0.055 seconds.
+✔ Test countsMatchReviewedBaselines() passed after 0.061 seconds.
+✔ Suite DesignRatchetTests passed after 0.061 seconds.
+✔ Test "The design module owns visuals independently of app and renderer modules" passed after 0.094 seconds.
+✔ Test "LoopflowMac draws every empty or failed pane as StateView" passed after 0.112 seconds.
+✔ Test "LoopflowiOS draws buttons, states and spacing from the shared design" passed after 0.115 seconds.
+✔ Test wrappedLinesCutAtWholeCharactersWithoutShorteningNotes() passed after 0.139 seconds.
+✔ Suite ChatTurnDiffTests passed after 0.140 seconds.
+✔ Test "Desktop and Mobile Work views compose strictly from shared Design controls" passed after 0.167 seconds.
+✔ Test "Serif is reserved for reading pages and repository titles" passed after 0.202 seconds.
+✔ Test "Loopflow, LoopflowMac and LoopflowiOS draw buttons from LoopflowButtonStyle" passed after 0.209 seconds.
+✔ Test "Surfaces publish the ground behind their content" passed after 0.213 seconds.
+✔ Test onlyInkCarriesInteractiveAndVisibleFormatting() passed after 0.839 seconds.
+✔ Test unhighlightedTextHasOnlyOneLayer(_:) with 2 test cases passed after 0.839 seconds.
+✔ Test markdownWellsYieldOnlyTheMatchedCharactersToFind() passed after 1.000 seconds.
+✔ Test wrappedHighlightsMatchSingleLayer(width:linked:) with 6 test cases passed after 1.001 seconds.
+✔ Suite HighlightedTextTests passed after 1.001 seconds.
+✔ Test "Shared and app views set every font from the ramp" passed after 1.098 seconds.
+✔ Test "Loopflow and LoopflowMac take every font size, padding, spacing and radius from the design system" passed after 1.241 seconds.
+✔ Test "No view draws a leading-edge stripe" passed after 1.334 seconds.
+✔ Test "InputField owns SwiftUI text input with one external Mobile selection tint caller" passed after 1.407 seconds.
+✔ Test "Work frame composition uses the scaffold and framed panes" passed after 1.816 seconds.
+✔ Suite "Design discipline" passed after 1.817 seconds.
+✔ Test run with 19 tests in 4 suites passed after 1.817 seconds.

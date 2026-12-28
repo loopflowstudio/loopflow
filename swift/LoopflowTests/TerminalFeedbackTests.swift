@@ -175,7 +175,7 @@ struct TerminalFeedbackTests {
         view.mouseDown(with: try mouse(.leftMouseDown, command))
         view.mouseUp(with: try mouse(.leftMouseUp, command))
         try await eventually { opened != nil }
-        #expect(opened == .defaultApp(try #require(URL(string: "https://example.com"))))
+        #expect(opened == .web(try #require(URL(string: "https://example.com"))))
 
         // A prompt arriving between mouse-up and delivery cannot move the link.
         func output(_ text: String) {
@@ -262,7 +262,7 @@ struct TerminalFeedbackTests {
             try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click under mouse capture.")
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(opened == .defaultApp(try #require(URL(string: "https://github.com/loopflowstudio/loopflow/pull/2061"))))
+        #expect(opened == .web(try #require(URL(string: "https://github.com/loopflowstudio/loopflow/pull/2061"))))
     }
 
     @Test("Host Copy, Paste and Find do not consume modified TUI shortcuts")

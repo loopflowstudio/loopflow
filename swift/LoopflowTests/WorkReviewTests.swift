@@ -285,7 +285,7 @@ struct WorkReviewTests {
         try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" && reports == ["end"] }
         let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
         try await web.clickLink(link.absoluteString)
-        try await eventually("web link handoff") { opened == [.defaultApp(link)] }
+        try await eventually("web link handoff") { opened == [.web(link)] }
     }
 
     @Test(arguments: [true, false])
@@ -827,7 +827,7 @@ struct WorkReviewTests {
         let tap = try summary.environment(\.openURL)
         for url in text.runs.compactMap(\.link) { tap(url) }
         let guide = try #require(URL(string: "https://example.org/guide"))
-        #expect(opened == [.defaultApp(guide), .refused("Invalid web link.")])
+        #expect(opened == [.web(guide), .refused("Invalid web link.")])
         #expect(direct.isEmpty)
 
         guard valid else {

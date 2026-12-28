@@ -38,11 +38,6 @@ def _terminate(signum: int, _frame: object) -> None:
 
 def main() -> int:
     env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
-    # The project links the GhosttyKit archive Package.swift pins.
-    subprocess.run(["swift", "package", "resolve"], cwd=ROOT / "swift", env=env, check=True)
-    subprocess.run(
-        ["xcodegen", "generate", "--spec", "swift/ios.yml"], cwd=ROOT, env=env, check=True
-    )
     result = subprocess.run(
         ["xcrun", "simctl", "list", "runtimes", "--json"],
         stdout=subprocess.PIPE,
@@ -62,6 +57,14 @@ def main() -> int:
     print(f"Test Simulator: {device}", flush=True)
     signal.signal(signal.SIGTERM, _terminate)
     try:
+        # Start the cold boot while resolving packages and building. Xcode waits
+        # for the device before running the tests.
+        subprocess.run(["xcrun", "simctl", "boot", device], env=env, check=True)
+        # The project links the GhosttyKit archive Package.swift pins.
+        subprocess.run(["swift", "package", "resolve"], cwd=ROOT / "swift", env=env, check=True)
+        subprocess.run(
+            ["xcodegen", "generate", "--spec", "swift/ios.yml"], cwd=ROOT, env=env, check=True
+        )
         return subprocess.run(
             [
                 "xcodebuild",

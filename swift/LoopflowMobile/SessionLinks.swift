@@ -55,9 +55,11 @@ public struct MobileLinks {
             }
         case .work(let url):
             openWork(url)
-        case .defaultApp(let url):
-            let action = Notice.Action("Open link") { [leave] in leave(url) }
-            notices.post(Notice(Self.destination(url), key: "link", action: action))
+        case .web(let url):
+            confirmLeave(url, named: Self.webDestination(url))
+        case .mail(let url):
+            let recipient = URLComponents(url: url, resolvingAgainstBaseURL: false)?.path
+            confirmLeave(url, named: recipient ?? url.absoluteString)
         case .externalScheme(let url):
             notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "link"))
         case .refused(let reason):
@@ -65,11 +67,15 @@ public struct MobileLinks {
         }
     }
 
-    /// Name the destination before leaving the app. Keep international hosts in ASCII.
-    private static func destination(_ url: URL) -> String {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
-        if parts.scheme?.lowercased() == "mailto" { return parts.path }
-        guard let host = parts.encodedHost, !host.isEmpty else { return url.absoluteString }
+    private func confirmLeave(_ url: URL, named destination: String) {
+        let action = Notice.Action("Open link") { [leave] in leave(url) }
+        notices.post(Notice(destination, key: "link", action: action))
+    }
+
+    /// Keep international hosts in ASCII.
+    private static func webDestination(_ url: URL) -> String {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = parts.encodedHost, !host.isEmpty else { return url.absoluteString }
         let port = parts.port.map { ":\($0)" } ?? ""
         return host + port + (parts.path == "/" ? "" : parts.path)
     }

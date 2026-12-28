@@ -87,11 +87,7 @@ Pass 1 complete in `2355d9d54` — rev 52, schema regenerated with `lf server de
 
 Pass 2 complete in `70d7983fd` — strict Swift DTO, transcript history, ordered candidates and platform probes migrated. Seven isolated Swift 6.1 smoke checks passed including fixture round-trip and real README collision, with nonisolated(nonsending) removed only in scratch. Package tests require Swift 6.2 and remain deferred. Pass 3 must supply tool directories to Chat and both terminal hosts.
 
-### Pass 3 — Desktop & Mobile Chat + TUI wiring, end-to-end tests, and docs
-- Route Chat links in `SessionChatView` / `ChatTimelineRowViews` with `toolWorkingDirectories(before: item.key)` for `MarkdownReference.file`, Markdown links, and `.file` tool subjects.
-- Wire `directories` (`toolWorkingDirectories() + [reportedDirectory]`) from `presentation.transcript` into Desktop `GhosttyTerminalView` / `GhosttyManager` (both hover and ⌘-click) and update `WorkWindow.openFileLink` to probe multi-candidate `CheckoutFileReference` (preserving local folder reveal and zero-RPC fast path).
-- Wire the same `directories` from `sessionStream` into Mobile `TerminalView` / `SessionTerminal` and update `SessionFileReferenceView` to resolve across `reference.candidates` checking `changes.files` before `client.file`.
-- Add end-to-end tests in `WorkDesktopNavigationTests`, `SessionChatViewTests`, `SessionLinksTests`, `TerminalFeedbackTests`, `SessionTerminalTests`, and `SessionChatTests`.
+Pass 3 complete in `bd7439186` — Chat item routing and Desktop/Mobile Session terminal activation use the loaded transcript, with tests covering earlier turns, collisions, fallback and diff shortcuts. Isolated Swift 6.1 routing passed with the 6.2-only isolation annotation removed in scratch. Package, display and Simulator checks deferred to CI/review.
 
 ## Docs updated
 

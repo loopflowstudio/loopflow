@@ -18,3 +18,5 @@
 6. **Provider coverage in pass 1.** Verified structured Codex `exec_command` keys `cmd` and `workdir` on a local rollout. Recent Codex `exec` custom scripts are opaque JavaScript, so the reader only interprets structured arguments. No local OpenCode store found. Used native-format SQLite fixtures for normal and oversized rows. Collected turns preserve tool input but lose the Claude record envelope, so copied pages can only recover explicit arguments and literal leading `cd`.
 
 7. **Probe predicate.** Used resolvedPath(isMissing:) so a local directory or a Mobile diff can stop the search without assigning it a fictional TaskFileState. Both hosts compare actual Machine reads to .missing.
+
+8. **Session models at activation.** Passed the existing SessionChatModel to each terminal host and kept a weak reference on the native view/controller. This captures the current transcript alongside OSC 7 on click without refreshing SwiftUI on every transcript push. Chat handles file references once, leaving Task and PR actions to the hosts.

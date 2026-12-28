@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use loopflow::server::wire::{
     ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
-use loopflow_definitions::builtins::PAGE_DEFAULT_THEME_CSS;
+use loopflow_definitions::builtins::{PAGE_DEFAULT_THEME_CSS, PAGE_RUNTIME_JS};
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -787,6 +787,22 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         }
         let _ = ws.close(None).await;
     });
+}
+
+#[test]
+fn page_runtime_preserves_active_panels_on_anchor_hashchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime.js");
+    fs::write(&runtime, PAGE_RUNTIME_JS).unwrap();
+    let status = Command::new("node")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/page_panels.mjs"
+        ))
+        .arg(runtime)
+        .status()
+        .expect("run the Review page runtime in Node");
+    assert!(status.success());
 }
 
 #[test]

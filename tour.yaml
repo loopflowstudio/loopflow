@@ -1,13 +1,21 @@
-at: b20e70e99687caae89ab84fcd8a2ff935ac736aa
+at: 55b7196645fdfb503ee8a89aabce2bf1dc79489a
 first:
   - path: release/unreleased/claimed-draft-id.md
-    why: upgrade note and outcome
-  - path: rust/loopflow-server-contract/src/contract/session_continuity.rs
-    why: wire field rename
+    why: upgrade note and protocol 47 outcome
+  - path: docs/surfaces.md
+    why: updated sent-draft notice behavior
+  - path: docs/server.md
+    why: wire contract and fencing rules
+  - path: rust/loopflow-model/src/contract/session_continuity.rs
+    why: wire field rename to claimed_draft_id
   - path: rust/loopflow/src/server/continuity.rs
-    why: claim and clear-on-send logic
+    why: claim marker and independent clear-on-send
   - path: swift/Loopflow/Views/Chat/SessionContinuityController.swift
-    why: seat-side sent-draft notice
+    why: unified ID check and sent-draft notices
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: boolean confirmation and unconfirmed held sends
+  - path: swift/Loopflow/Views/Chat/ChatDraftFile.swift
+    why: persisted confirmed flag and legacy decode
 hide:
   - path: tests/fixtures/dto/
     why: regenerated wire fixtures

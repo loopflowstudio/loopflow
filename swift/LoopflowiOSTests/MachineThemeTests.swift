@@ -107,6 +107,32 @@ final class MachineThemeTests: XCTestCase {
         }
     }
 
+    func testDiffNoteSelectionIncludesTheCodeWell() async throws {
+        let file = try XCTUnwrap(ReviewDiff.parse("""
+        diff --git a/main.swift b/main.swift
+        --- a/main.swift
+        +++ b/main.swift
+        @@ -1 +1 @@
+        -let version = 1
+        +let version = 2
+
+        """).files.first)
+        let comments = ReviewComments()
+        comments.select(path: file.path, side: .new, revision: "head", line: 1, extend: false)
+        comments.draft = "Check the version number"
+        for theme in try captureThemes() {
+            let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
+                .padding().background(theme.palette.codeWell).padding().background(theme.palette.stage)
+            let image = try await capture(themed(diff, theme), name: "selection-note-\(theme.name)") { window in
+                let field = try XCTUnwrap(window.firstView(UITextView.self))
+                XCTAssertTrue(field.becomeFirstResponder())
+                await Task.yield()
+                field.selectAll(nil)
+            }
+            try checkSelection(image, theme: theme)
+        }
+    }
+
     func testComposerSelectionFollowsTheMachineTheme() async throws {
         let model = SessionChatModel()
         model.draft = "Review the changes before merging"

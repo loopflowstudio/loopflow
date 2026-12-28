@@ -202,7 +202,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 
   - `lines:` defaults to `.one` for single-line submit. `.growing(ClosedRange<Int>)` grows up to the line limit, then scrolls. Both show prompts in `textSecondary`. In a scrollable `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
   - `style:` defaults to `.well` with `palette.codeWell`, a 1 pt `border`/`keyboardFocus` ring, `CornerRadius.control` and optional `leadingIcon`/`trailingHint`. Mobile and multiline wells have a minimum height of `HitTarget.control`. `.bare` leaves framing to the caller and preserves outer focus bindings.
-  - `on:` names the ground beneath the input. Use `\.stage` by default and `\.background` on pages that paint the theme background.
+  - `on:` names the ground beneath the input. Use `\.stage` by default, `\.stageWell` inside a code well on the stage and `\.background` on pages that paint the theme background.
   - On Mobile lists, host `InputField.search(_:text:on:)` in `.safeAreaInset(edge: .top, spacing: 0)` with `.scrollDismissesKeyboard(.interactively)`. The magnifier and clear button keep `textSecondary` outside the field’s tint. `InputField.trigger` provides a matching button-backed search trigger.
 - **Switches, menus & settings (`SegmentedSwitch`, `DropdownMenu`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **`SectionHeading`** pairs a quiet section title with an optional trailing detail.

@@ -133,6 +133,8 @@ public extension EnvironmentValues {
 
 extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
+    /// The ground inside a code well painted over the stage, including expanded Chat diffs.
+    public var stageWell: ThemeRGB { well(on: stage) }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
 
     /// UIKit overlays its tint at 35% in dark appearance and 20% in light.

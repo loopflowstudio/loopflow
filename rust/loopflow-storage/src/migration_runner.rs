@@ -2007,7 +2007,7 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "retire_daily_usage_rollups";
+        let &(boundary, epoch) = super::PLANNING_EPOCH_MIGRATIONS.last().unwrap();
         apply_before_migration(&observers(), &build(), &conn, boundary);
         // If boundaries ship in one batch, its ledger row marks all of them.
         let before = super::PLANNING_EPOCH_MIGRATIONS
@@ -2018,7 +2018,7 @@ mod tests {
             .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(7));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(epoch));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -2026,7 +2026,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(7));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(epoch));
     }
 
     #[test]

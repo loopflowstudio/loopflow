@@ -309,13 +309,15 @@ impl SqliteStore {
         for (key, state) in changed.into_iter().chain(current) {
             save(&tx, &key, &state, WriteOrigin::Local, Some(generation))?;
         }
-        for key in stamps {
+        if !stamps.is_empty() {
             let mut stamp = tx.prepare_cached(&format!(
                 "UPDATE {HOURLY} SET history_generation=?6
                  WHERE {BY_KEY} AND history_generation IS NOT ?6"
             ))?;
-            let [machine, hour, work, skill, agent] = key.parts();
-            stamp.execute(params![machine, hour, work, skill, agent, generation])?;
+            for key in stamps {
+                let [machine, hour, work, skill, agent] = key.parts();
+                stamp.execute(params![machine, hour, work, skill, agent, generation])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -1553,7 +1555,11 @@ mod tests {
 
     #[test]
     fn usage_rollups_recreated_history_preserves_uncovered_buckets_on_spoke_and_hub() {
-        for offset in [0, HOUR_SECONDS, DAY_SECONDS] {
+        for (offset, first_day_cost, combined_cost) in [
+            (0, 2.5, 2.5),
+            (HOUR_SECONDS, 3.5, 3.5),
+            (DAY_SECONDS, 3.0, 3.5),
+        ] {
             let root = tempfile::tempdir().unwrap();
             let spoke = open(root.path(), "spoke");
             let hub = open(root.path(), "hub");
@@ -1612,30 +1618,20 @@ mod tests {
 
             seed(&history_conn, "new", "implement", day + offset, 0.5);
             drop(history_conn);
-            let combined_cost = if offset == 0 { 2.5 } else { 3.5 };
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             spoke.refresh_local_usage_rollups().unwrap();
             assert_eq!(thread_opens(), opened + 2, "one replacement reader per job");
             assert_eq!(sync(&spoke), 1, "no retraction for uncovered keys");
             assert_eq!(spoke.work_cost(&work).unwrap(), Some(combined_cost));
             let (from, before) = days();
-            let report = |path: &Path, before| {
-                usage_report(path, None, from, before)
+            let hub_path = hub.path().unwrap();
+            let report = |end| {
+                usage_report(&hub_path, None, from, end)
                     .unwrap()
                     .total_cost_usd
             };
-            assert_eq!(
-                report(&hub.path().unwrap(), before),
-                Some(if offset == DAY_SECONDS {
-                    3.0
-                } else {
-                    combined_cost
-                })
-            );
-            assert_eq!(
-                report(&hub.path().unwrap(), before.next_day().unwrap()),
-                Some(combined_cost)
-            );
+            assert_eq!(report(before), Some(first_day_cost));
+            assert_eq!(report(before.next_day().unwrap()), Some(combined_cost));
             drop(spoke);
             let peer = open(root.path(), "peer");
             bootstrap(&peer, &hub);
@@ -1706,14 +1702,12 @@ mod tests {
     }
 
     #[test]
-    fn repository_usage_reconciles_utc_windows_and_partial_machines() {
+    fn repository_usage_reconciles_utc_windows_and_machine_status() {
         let (_dir, store, task) = crate::test_fixture::store_with_task();
         let repository = crate::test_fixture::repository(&store, "/repo");
         let idle = crate::test_fixture::repository(&store, "/idle");
         let local = store.saved_local_machine().unwrap().id;
-        let peer = MachineId::new();
         let silent = MachineId::new();
-        store.register_machine(&peer).unwrap();
         store.register_machine(&silent).unwrap();
         let midnight = 1796428800;
         // Both sides of each half-open window. The turn at -163h is on
@@ -1741,15 +1735,7 @@ mod tests {
             .unwrap();
         store.refresh_local_usage_rollups().unwrap();
         {
-            let conn = Connection::open(store.path().unwrap()).unwrap();
-            conn.execute(
-                "INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,turn_count,
-                 priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,
-                 output_tokens,reasoning_tokens,cost_usd,updated_at)
-                 VALUES(?1,'2026-12-05','','','',3,0,0,0,0,0,0,0,NULL,17)",
-                [peer.as_str()],
-            )
-            .unwrap();
+            let conn = store.conn.lock().unwrap();
             conn.execute("INSERT INTO plan_carriers(repo,carrier,peer,error) VALUES('personal','hub','peer','offline')", []).unwrap();
         }
         let path = store.path().unwrap();
@@ -1765,11 +1751,8 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(machine(&local).status, UsageMachineStatus::Complete);
-        assert_eq!(machine(&peer).status, UsageMachineStatus::NeverReported);
-        assert_eq!(machine(&peer).missing_hourly_turns, 0);
-        assert_eq!(machine(&peer).daily_synced_at, None);
-        assert_eq!(machine(&peer).hourly_synced_at, None);
         assert_eq!(machine(&silent).status, UsageMachineStatus::NeverReported);
+        assert_eq!(machine(&silent).hourly_synced_at, None);
         let empty = report
             .repositories
             .iter()
@@ -1813,9 +1796,9 @@ mod tests {
         let old = later
             .machines
             .iter()
-            .find(|m| m.machine_id == peer)
+            .find(|m| m.machine_id == local)
             .unwrap();
-        assert_eq!(old.status, UsageMachineStatus::NeverReported);
+        assert_eq!(old.status, UsageMachineStatus::Complete);
         assert!(later
             .repositories
             .iter()

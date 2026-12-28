@@ -1,0 +1,52 @@
+#if os(macOS)
+import AppKit
+import Loopflow
+import LoopflowDesign
+import Testing
+@testable import LoopflowMac
+
+@MainActor
+struct WorkMemoryViewTests {
+    @Test func savingAFocusedEditorKeepsTheNoteVerbatim() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let created = try await fixture.json(["work", "create", "--name", "probe", "--json"])
+        let id = try #require((created["task"] as? [String: Any])?["id"] as? String)
+        let server = LocalServerFixture(fixture.lf)
+        do {
+            let view = WorkMemoryView(directory: fixture.repo.path, target: .task(id), name: "Probe",
+                                      query: fixture.lf.query(server))
+            let size = NSSize(width: 620, height: 560)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            let host = OffscreenSnapshot.host(view, size: size, theme: .dark, density: .compact)
+            window.contentView = host
+            defer { window.contentView = nil }
+            func press(_ label: String) async throws {
+                try await eventually("enabled \(label)") {
+                    window.layoutIfNeeded()
+                    return host.axElement(label)?.value(forKey: "accessibilityEnabled") as? Bool == true
+                }
+                try await host.pressAX(label)
+            }
+
+            try await press("Add note")
+            try await host.waitForAX("Save note")
+            let editor = try #require(host.firstDescendant(ofType: NSTextView.self) { $0.isEditable && !$0.isFieldEditor })
+            try #require(window.makeFirstResponder(editor))
+            let command = #"lf worktree create "auth probe" --stack"#
+            editor.insertText(command, replacementRange: editor.selectedRange())
+            try await press("Save note")
+            try await host.waitForAX("Add note")
+            try await host.waitForAX(command)
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+}
+#endif

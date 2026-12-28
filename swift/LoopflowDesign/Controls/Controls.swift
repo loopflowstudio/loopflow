@@ -321,9 +321,15 @@ public struct InputField: View {
                 .textFieldStyle(.plain)
                 .lineLimit(range)
         case .editor:
-            TextEditor(text: $text)
+            let editor = TextEditor(text: $text)
                 .scrollContentBackground(.hidden)
                 .accessibilityLabel(placeholder, isEnabled: !placeholder.isEmpty)
+            #if os(macOS)
+            editor.autocorrectionDisabled()
+                .background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
+            #else
+            editor
+            #endif
         }
     }
 
@@ -338,15 +344,14 @@ public struct InputField: View {
         #endif
     }
 
-    /// A monospaced editor with spelling correction off for structured text such as YAML.
+    /// A monospaced editor for structured text such as YAML.
     public static func code(_ label: String, text: Binding<String>) -> some View {
         var field = InputField(label, text: text, lines: .editor)
         field.role = .code
-        let editor = field.autocorrectionDisabled()
-        #if os(macOS)
-        return editor.background { VerbatimTyping().allowsHitTesting(false).accessibilityHidden(true) }
+        #if os(iOS)
+        return field.textInputAutocapitalization(.never).autocorrectionDisabled()
         #else
-        return editor.textInputAutocapitalization(.never)
+        return field
         #endif
     }
 

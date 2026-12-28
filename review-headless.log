@@ -1,0 +1,31 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 06:03:31.256.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 06:03:31.257.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 06:03:31.257.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 06:03:31.257.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatPageCardTests started.
+◇ Test failedOrSupersededUploadsKeepTheLatestReviewAndDraft() started.
+✔ Test failedOrSupersededUploadsKeepTheLatestReviewAndDraft() passed after 0.010 seconds.
+✔ Suite ChatPageCardTests passed after 0.010 seconds.
+◇ Suite ChatTurnDiffTests started.
+◇ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() started.
+✔ Test patchHighlightsChangedTokensAndRangeNotesRideTheNextMessage() passed after 0.470 seconds.
+✔ Suite ChatTurnDiffTests passed after 0.470 seconds.
+◇ Suite DesktopCheckpointSteerTests started.
+◇ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() started.
+✔ Test steerButtonSendsNotesAloneAndTakeBackClearsOnlyItsDelivery() passed after 0.302 seconds.
+✔ Suite DesktopCheckpointSteerTests passed after 0.303 seconds.
+◇ Suite WorkCompanionTests started.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 0.176 seconds.
+✔ Suite WorkCompanionTests passed after 0.176 seconds.
+◇ Suite WorkReviewTests started.
+◇ Test twoReviewPagesShareMarksAndAnswersUntilSend() started.
+✔ Test twoReviewPagesShareMarksAndAnswersUntilSend() passed after 1.471 seconds.
+✔ Suite WorkReviewTests passed after 1.471 seconds.
+✔ Test run with 5 tests in 5 suites passed after 2.433 seconds.

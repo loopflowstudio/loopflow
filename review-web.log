@@ -1,0 +1,90 @@
+Another instance of SwiftPM (PID: 49220) is already running using '/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/.build', waiting until that process has finished execution...[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/9] Compiling LoopflowTests ChatPageCardTests.swift
+[6/9] Compiling LoopflowTests WorkReviewTests.swift
+macro expansion #require:2:6: error: call to main actor-isolated instance method 'reviewComments(for:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+`- /Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/WorkReviewTests.swift:438:79: note: expanded code originates here
+ 436 |             let place = ViewAddress.Place.work(CompanionFixture.work)
+ 437 |             func mount(_ window: WorkWindow) throws -> (NSWindow, NSView) {
+ 438 |                 let comments = try #require(window.reviewComments(for: place))
+     |                                    `- note: in expansion of macro 'require' here
+     +--- macro expansion #require -------------------------------------
+     |1 | Testing.__checkFunctionCall(window.self,calling: {
+     |2 |   $0.reviewComments(for: $1)
+     |  |      `- error: call to main actor-isolated instance method 'reviewComments(for:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+     |3 | },place,expression: .__fromFunctionCall(.__fromSyntaxNode("window"),"reviewComments",("for",.__fromSyntaxNode("place"))),comments: [],isRequired: true,sourceLocation: Testing.SourceLocation.__here()).__required()
+     +------------------------------------------------------------------
+ 439 |                 let bridge = TaskHTMLBridge(comments: comments, readImage: { path in
+ 440 |                     TaskFileSnapshot(recoveries: [], issueIdentifier: "LOO-1", taskId: "work", path: path,
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowMac/Work/WorkWindow.swift:340:10: note: calls to instance method 'reviewComments(for:)' from outside of its actor context are implicitly asynchronous
+338 |     }
+339 | 
+340 |     func reviewComments(for selection: ViewAddress.Place) -> ReviewComments? {
+    |          `- note: calls to instance method 'reviewComments(for:)' from outside of its actor context are implicitly asynchronous
+341 |         store.projection.workID(for: selection).map { deck.transcripts.reviewQueues[$0] }
+342 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/WorkReviewTests.swift:444:41: error: call to main actor-isolated static method 'mount(_:width:height:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 442 |                                      sizeBytes: UInt64(image.count))
+ 443 |                 }, localDirectoryOverride: { nil })
+ 444 |                 return CompanionFixture.mount(TaskHTMLView(path: path, html: html, baseURL: nil,
+     |                                         `- error: call to main actor-isolated static method 'mount(_:width:height:)' in a synchronous nonisolated context [#ActorIsolatedCall]
+ 445 |                                                            bridge: bridge, openLink: { _ in }))
+ 446 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/WorkCompanionTests.swift:615:28: note: calls to static method 'mount(_:width:height:)' from outside of its actor context are implicitly asynchronous
+613 | 
+614 | enum CompanionFixture {
+615 |     @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+    |                            `- note: calls to static method 'mount(_:width:height:)' from outside of its actor context are implicitly asynchronous
+616 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+617 |         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[7/9] Compiling LoopflowTests SessionChatModelTests.swift
+[8/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1202:24: warning: no calls to throwing functions occur within 'try' expression
+1200 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1201 |             }
+1202 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1203 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1204 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+error: fatalError

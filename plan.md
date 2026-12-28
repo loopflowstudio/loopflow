@@ -79,23 +79,7 @@ Migration-only pieces: **none** (in-memory Swift state only; no SQLite migration
 
 ## Passes
 
-1. **Process-wide Desktop queues & test isolation.**
-   - Add `let reviewQueues = ReviewQueues()` to `SessionTranscriptRegistry`; remove `WorkSessionDeckStore.reviewQueues`.
-   - Make `WorkStore.transcripts` internal and delete the `= .shared` default on `WorkSessionDeckStore.init`; every test deck passes `transcripts: store.transcripts` (or its own `SessionTranscriptRegistry(directory:)`).
-   - Add `WorkWindow.reviewComments(for:)` and route `WorkDetailView`, `WorkReviewView`, `WorkSessionDeckView`, and `WorkSessionComposerView` through `deck.transcripts.reviewQueues` / `window.reviewComments(for:)`.
-   - Update existing test call sites (`WorkReviewTests`, `DesktopCheckpointSteerTests`, `WorkDesktopTests`, `WorkCompanionTests`, `OffscreenSnapshotHarnessTests`, `WorkDesktopNavigationTests`, `WorkDesktopTerminalTests`) and add a two-window test proving a note pinned in window A appears in window B and that non-home directories get isolated registries/queues.
-2. **Two WebViews on one review page converge (test only).**
-   - Add a headless two-WebView test in `WorkReviewTests` opening the same compiled page in two windows: verify a mark/note in window A appears in window B, a peer note in B preserves A's image composite, and draining/sending clears drafts in both WebViews. No bridge change. If this test cannot pass without suppressing the self-echo, bring the deferred guard back into this pass and say why in the PR.
-3. **Bind `SessionChatModel` & `WorkComposer` directly to their queue; align Mobile.**
-   - Add `public let review: ReviewComments?` and `init(review: ReviewComments? = nil)` to `SessionChatModel`; pass `key.task.map { reviewQueues[WorkId($0)] }` from `SessionTranscriptRegistry.open(_:query:)`.
-   - Drop `Submission.review`, `ReviewComments: Equatable`, `including:` on `SessionChatModel.{canSubmit,submit}`, `SessionChatActions.reviewComments`, and `SessionChatContainerView.reviewComments`; update `ChatComposerView`, `ChatComposerInput{Mac,IOS}`, and `SessionChatView` to read `model.review`.
-   - Move `reviewQueues` onto `SessionChats` (reset on `invalidate()`), forward `TaskFeed.reviewQueues`, and pass `reviewQueues[WorkId(task)]` for Work streams / `nil` for Machine previews.
-   - Give `WorkComposer` `let selection: ViewAddress.Place` (built in `WorkWindow.composer(for:)`), drop `including:`, `WorkSteerInputRow.comments`, and `[weak comments]`.
-   - Replace `sharedChatKeepsEachWindowsDeliveriesSeparate` with tests covering: two windows pinning in A and sending from B (both tint), `dismiss` and `resetComposer` forgetting deliveries on `model.review`, and Mobile `SessionChats.invalidate()` clearing queues.
-4. **Docs, focused checks & visual verification.**
-   - Updated in `write-docs`: `docs/surfaces.md`, `docs/view-ontology.md`, `swift/README.md`. Remaining doc comment: `ReviewComments.swift`.
-   - Verify with grep that `including: *comments`, `weak var review`, and stray `ReviewQueues()` are gone (remaining `ReviewQueues()` only in `SessionTranscriptRegistry`, `SessionChats`, and standalone `ReviewList` tests).
-   - Run `uv run python scripts/test.py --list` (selecting `swift` and `ios`) and run both suites, plus `uv run python scripts/loopflow-dev.py screenshots` and inspect affected PNGs.
+Built all four passes in `ceeb776d7b` with docs in `65f025fe44`. Both headless demos passed with the existing bridge and real page runtime. Focused Swift and iOS checks passed and three themes were inspected in `.lf/scratch/review-check.png` and `.lf/scratch/mobile-check.png`. Full suites remain with gate/CI.
 
 ## Visual Intent
 

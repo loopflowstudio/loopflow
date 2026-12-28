@@ -1,0 +1,298 @@
+<h1>Ship review: open sibling compiled pages in Review with fragment state</h1>
+
+<p>Task <code>b230e8</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2324">PR #2324</a> ·
+<code>79669bf919</code> against <code>b1cab95a77</code> (24 Swift and docs files; no Rust, storage, migration, or wire DTO changes).
+Tour: <code>.lf/scratch/tour.yaml</code> · Concept review: <code>.lf/scratch/concept-review.html</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<p>Clicking a relative compiled HTML link inside a live Review page — such as <code>tech-topics.html#topic:7</code>
+from <code>.lf/scratch/tech-map.html</code>, or <code>tech-map.html#node:work</code> back — opens that sibling
+as a rendered Review page with the linked panel or anchor already active instead of opening raw HTML source
+in Files and dropping the fragment.</p>
+
+<ul>
+  <li><strong>Desktop (Loopflow Desktop):</strong> stays in the current <strong>Companion → Review</strong>
+    (including Repository or Wave Review), moves <code>ReviewList</code> selection to the sibling row, applies
+    the fragment in place without adding a Back stop, and attaches comments/choices/Send to the page’s owning Work
+    citing the sibling’s path.</li>
+  <li><strong>Mobile (Loopflow Mobile):</strong> replaces the page in Review (return via a link back or
+    <strong>‹ All N</strong>), resolves unlisted sibling ownership across live placements under the Review’s Work,
+    and pushes a sibling sheet when opened from a headless Session sheet (<strong>Back</strong> reloads the linking
+    sheet page at its original fragment). Unstamped compiled siblings now render in sheets just as they do in Review.</li>
+  <li><strong>Unchanged boundaries:</strong> links to <code>.page.html</code> sources and non-HTML files still open
+    Files carrying only line numbers (<code>#L12</code>); sibling links inside retained pages or landed PR summaries
+    still post <code>This Work landed. View files in the PR.</code></li>
+</ul>
+
+<p>Try the full Swift + iOS verification locally:</p>
+<pre><code>uv run python scripts/test.py --swift --ios</code></pre>
+
+<p><strong>Interactive walkthrough (not yet run on live Dev build / physical iPhone):</strong></p>
+<ol>
+  <li>On a Mac Dev build, open Review → <code>tech-map</code>, click a node, then click
+    <code>tech-topics.html#topic:7</code>. Review stays on the current Work, highlights <code>tech-topics</code>
+    in the list, and opens topic 7 with its rail button active.</li>
+  <li>Click <code>tech-map.html#node:work</code> to return with the Work panel open; leave a note and Send to
+    confirm Chat receives a reply citing <code>.lf/scratch/tech-topics.html</code>.</li>
+  <li>Repeat on iPhone from Companion → Review (including a Repository/Wave Review viewing a child Work’s page)
+    and from a Chat page card inside a Session sheet.</li>
+</ol>
+
+<h2>Rendered UI verification</h2>
+
+<p>Zero layout or chrome changes were introduced; the existing Review surfaces were re-rendered at HEAD
+(<code>79669bf919</code>) via <code>scripts/loopflow-dev.py screenshots</code> and the iOS Simulator QA suite,
+then inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and
+<strong>Terracotta</strong>:</p>
+
+<ul>
+  <li><strong>Pane alignment &amp; hierarchy:</strong> sidebar, Review list, rendered Review document, and bottom
+    composer align cleanly on wide and narrow viewports with 6pt gutters; the rendered document remains dominant
+    with no added chrome.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> <code>ReviewList</code> selection uses standard
+    <code>RowChrome</code> fill without vertical accent bars; the mode bar keeps inactive modes as quiet icons and
+    labels only the active <code>Review</code> tab; iPhone retains the existing <code>‹ All N</code> back button
+    and themed notice banner.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> rows display human filenames (<code>review.html</code>),
+    Work titles, Machine labels, and branch names; the sibling capture (<code>mobile-review-sibling</code>) confirms
+    in-place fragment transition to <code>topic:8</code> inside Repository Review with comments routed to the child Work.</li>
+</ul>
+
+<p>
+  <button data-show="shot:desktop-dark">Desktop · Dark</button>
+  <button data-show="shot:desktop-light">Desktop · Light</button>
+  <button data-show="shot:desktop-terracotta">Desktop · Terracotta</button>
+  <button data-show="shot:mobile-dark">iPhone · Dark</button>
+  <button data-show="shot:mobile-light">iPhone · Light</button>
+  <button data-show="shot:mobile-terracotta">iPhone · Terracotta</button>
+  <button data-show="shot:mobile-sibling">iPhone · Sibling (#topic:8)</button>
+</p>
+
+<section data-panel="shot:desktop-dark">
+  <img src="screenshots/desktop-work-review-wide-loopflow-dark.png" alt="Desktop Review wide in Loopflow Dark">
+</section>
+<section data-panel="shot:desktop-light">
+  <img src="screenshots/desktop-work-review-wide-loopflow-light.png" alt="Desktop Review wide in Loopflow Light">
+</section>
+<section data-panel="shot:desktop-terracotta">
+  <img src="screenshots/desktop-work-review-wide-terracotta.png" alt="Desktop Review wide in Terracotta">
+</section>
+<section data-panel="shot:mobile-dark">
+  <img src="screenshots/mobile-review-page-loopflow-dark.png" alt="Mobile Review page in Loopflow Dark">
+</section>
+<section data-panel="shot:mobile-light">
+  <img src="screenshots/mobile-review-page-loopflow-light.png" alt="Mobile Review page in Loopflow Light">
+</section>
+<section data-panel="shot:mobile-terracotta">
+  <img src="screenshots/mobile-review-page-terracotta.png" alt="Mobile Review page in Terracotta">
+</section>
+<section data-panel="shot:mobile-sibling">
+  <img src="screenshots/mobile-review-sibling.png" alt="Mobile Repository Review after following unlisted sibling link to #topic:8">
+</section>
+
+<h2>How it works</h2>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="parse" title="TerminalHyperlink" kicker="Shared parser" delta="Added .page(path:fragment:)" diff="changed">
+        Resolves sibling .html links and preserves view-state fragments.
+      </lf-node>
+      <lf-node key="target" title="ViewAddress &amp; Rules" kicker="Shared model" delta="Arrival fragment + applyFragment" diff="changed">
+        Carries fragment on Target.page, strips it for identity, applies location.hash.
+      </lf-node>
+      <lf-node key="desktop" title="Loopflow Desktop" kicker="macOS" delta="In-place Review + DOM-ready hash" diff="changed">
+        Stays in current Review; waits for DOMContentLoaded, applies hash, restores scroll.
+      </lf-node>
+      <lf-node key="mobile" title="Loopflow Mobile" kicker="iOS" delta="reviewHandler + reviewOwner" diff="changed">
+        Replaces page in Review or pushes sheet; resolves live sibling owner across subtree.
+      </lf-node>
+      <lf-tier label="Link parsing">parse</lf-tier>
+      <lf-tier label="Address &amp; WebKit bridge">target</lf-tier>
+      <lf-tier label="Platform hosts">desktop mobile</lf-tier>
+      <lf-edge from="parse" to="target" diff="changed"/>
+      <lf-edge from="target" to="desktop" diff="changed"/>
+      <lf-edge from="target" to="mobile" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:parse">
+      <h3>1. Link parsing (<code>TerminalHyperlink</code>)</h3>
+      <p><code>init?(pageLink:from:in:)</code> is the sole entry point that produces <code>.page(path:fragment:)</code>.
+      Compiled <code>.html</code> targets (via <code>ReviewPageItem.isCompiledPath</code>) save their decoded non-empty
+      fragment before running the standard URL/path/unsafe-character checks, so even <code>#Links</code> or
+      <code>#L12</code> stays a rendered page anchor rather than hitting the source-line parser.</p>
+      <lf-diff path="swift/Loopflow/Models/TerminalHyperlink.swift">
+        <lf-note line="62">Compiled .html targets bypass the #L line-number parser while keeping every path, host, query, and unsafe-character validation.</lf-note>
+        <lf-note line="70">Empty trailing # collapses to fragment == nil; ./ segments normalize against the page directory.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:target">
+      <h3>2. Target address &amp; fragment application</h3>
+      <p><code>ViewAddress.Target.page</code> gains an optional <code>fragment: String? = nil</code> decoded with
+      <code>decodeIfPresent</code> (backward-compatible with existing <code>WorkVisitLog</code> JSON).
+      <code>withoutFragment</code> keeps <code>ReviewList</code> selection, <code>review.pages</code> lookup, and
+      <code>PageReader</code> identity stable across same-page fragment changes. <code>ReviewPageLinks</code> owns the
+      single private script that sets <code>location.hash</code> via structured JS arguments, and iOS
+      <code>decidePolicyFor</code> reuses <code>TerminalHyperlink(pageLink:from:in:) == nil</code> to allow both
+      in-page anchor clicks and WebKit’s encoded <code>about:blank%23…</code> hash navigations.</p>
+      <lf-diff path="swift/Loopflow/Models/ViewAddress.swift">
+        <lf-note line="73">Stripping fragment gives one stable page identity without introducing a second page-ID type.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Views/ReviewPageRules.swift">
+        <lf-note line="95">One parser decides same-document anchors for clicks and scripted location.hash writes, including WebKit’s about:blank%23.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:desktop">
+      <h3>3. Desktop host (<code>WorkWindow</code>, <code>WorkReviewView</code>, <code>TaskHTMLView</code>)</h3>
+      <p><code>WorkWindow.openLink</code> switches on <code>(link, files)</code>: landed hosts reject both
+      <code>.page</code> and <code>.file</code> in one arm, while live pages navigate inside <code>canvas</code> so
+      reading a parent or Repository Review never jumps Works. Keying <code>PageReader</code> on
+      <code>selected.withoutFragment</code> lets <code>TaskHTMLView.onChange(of: fragment)</code> update
+      <code>location.hash</code> in place without reloading. On load/rewrite, <code>TaskHTMLView</code> waits for
+      <code>DOMContentLoaded</code> after commit (working reliably offscreen where WebKit may omit the final navigation
+      event), applies the fragment, and restores the pre-rewrite scroll offset.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift">
+        <lf-note line="354">Stays inside window.canvas so sibling links in a Repository or Wave Review never jump Works.</lf-note>
+      </lf-diff>
+      <lf-file path="swift/LoopflowMac/Views/TaskHTMLView.swift" lines="124-187"></lf-file>
+    </section>
+
+    <section data-panel="node:mobile">
+      <h3>4. Mobile host (<code>MobileLinks</code>, <code>MobileWorkTree</code>, <code>MobileReviewView</code>, sheets)</h3>
+      <p><code>MobileLinks.reviewHandler(openPage:)</code> lets live Review views and sheets handle <code>.page</code>
+      links while plain <code>open</code> falls back to file handling (preserving
+      <code>ReviewLanding.filesUnavailable</code> on retained/landed hosts with no extra plumbing).
+      <code>MobileWorkTree.reviewOwner(of:in:)</code> resolves an unlisted sibling’s owning Work from live placements
+      under the Review’s Work, matching Mac’s <code>linkedOwner</code>. In sheets, <code>MobileSheetStack.Page.reviewPage</code>
+      carries <code>fragment</code> and <code>TaskFileView</code> drops its redundant <code>ReviewPageBridge.stamp</code>
+      gate.</p>
+      <lf-diff path="swift/LoopflowiOS/MobileReviewView.swift">
+        <lf-note line="129">Unlisted siblings under a Repository or Wave Review resolve their owning Work via live subtree placements.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMobile/MobileTaskList.swift"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key types &amp; contracts</h3>
+
+<table>
+  <thead>
+    <tr><th>Symbol</th><th>Location</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>TerminalHyperlink.page(path:fragment:)</code></td>
+      <td><code>swift/Loopflow/Models/TerminalHyperlink.swift</code></td>
+      <td>Emitted only by <code>init?(pageLink:from:in:)</code> when <code>ReviewPageItem.isCompiledPath</code> matches.</td>
+    </tr>
+    <tr>
+      <td><code>ViewAddress.Target.page(..., fragment:)</code> &amp; <code>withoutFragment</code></td>
+      <td><code>swift/Loopflow/Models/ViewAddress.swift</code></td>
+      <td>Local navigation/persistence only (not on Rust/JSON wire); legacy JSON without <code>fragment</code> decodes as <code>nil</code>.</td>
+    </tr>
+    <tr>
+      <td><code>ReviewPageLinks.applyFragment(in:)</code></td>
+      <td><code>swift/Loopflow/Views/ReviewPageRules.swift</code></td>
+      <td>Sets <code>location.hash</code> via structured JS argument; <code>nil</code> clears the hash.</td>
+    </tr>
+    <tr>
+      <td><code>MobileWorkTree.reviewOwner(of:in:)</code></td>
+      <td><code>swift/LoopflowMobile/MobileTaskList.swift</code></td>
+      <td>Returns the Work owning a live (<code>cachedAt == nil</code>, <code>endedAt == nil</code>) Workspace in the Review’s subtree.</td>
+    </tr>
+    <tr>
+      <td><code>MobileLinks.reviewHandler(openPage:)</code></td>
+      <td><code>swift/LoopflowMobile/SessionLinks.swift</code></td>
+      <td>Routes <code>.page</code> to live Review/sheet openers while keeping plain <code>open</code> as the retained/landed fallback.</td>
+    </tr>
+    <tr>
+      <td><code>MobileSheetStack.Page.reviewPage(path:fragment:)</code></td>
+      <td><code>swift/LoopflowMobile/MobileSheetStack.swift</code></td>
+      <td>Preserves arrival fragment across sheet push and Back reload.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Arrival-only fragment state (no <code>runtime.js</code> hook):</strong> tracking page-initiated
+    <code>history.replaceState</code> changes back into <code>ViewAddress.Target</code> would require updating the
+    page runtime and rebuilding compiled pages. Treating <code>fragment</code> as an arrival point keeps this change
+    strictly in Swift/docs, with one known edge: a mid-read rewrite re-applies the arrival fragment rather than the
+    panel the reader moved to (captured in <strong>f1</strong> below).</li>
+  <li><strong>No Back stop on Mac sibling navigation:</strong> following a sibling link replaces the Review target inside
+    the same Place, matching selecting another row in <code>ReviewList</code> rather than polluting Back history.
+    Documented in <code>docs/surfaces.md</code>.</li>
+  <li><strong>Single document-anchor parser on iOS:</strong> instead of adding a parallel
+    <code>isDocumentAnchor</code> predicate, iOS <code>decidePolicyFor</code> allows non-link navigations only when
+    <code>url == document</code> or <code>TerminalHyperlink(pageLink:from:in:) == nil</code>.</li>
+  <li><strong>Live placements only for iPhone sibling ownership:</strong> <code>reviewOwner(of:in:)</code> filters out
+    cached placements so comments are never routed through a stale offline placement.</li>
+  <li><strong>Security &amp; review scope:</strong> untrusted href fragments are validated for control/bidi characters
+    before constructing <code>.page</code> and passed to WebKit strictly as structured JS <code>arguments</code>
+    (never interpolated into script text or URLs). Offline <code>WKContentRuleList</code>, non-persistent iOS storage,
+    and the <code>ReviewPageBridge.stamp</code> bridge gate remain intact. No auth, secrets, outbound data, or server
+    endpoints changed, so <code>lf security-review</code> is not needed; no core wire/schema contracts changed, so
+    <code>lf tech-review</code> is not needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Keep the active panel across rewrites and sync live hashes (Follow-up B)" recommendation="File Task">
+  <p>When an agent rewrites a page mid-read, Desktop now restores the scroll offset from the old document, but
+  re-applies the arrival <code>fragment</code>. If the reader arrived at <code>#topic:7</code> and moved to
+  <code>#topic:9</code>, a rewrite lands on topic 7 at topic 9’s scroll offset; re-clicking a link to the exact arrival
+  <code>(path, fragment)</code> after moving away inside the page is also a no-op. Reading <code>location.hash</code>
+  alongside <code>[scrollX, scrollY]</code> fixes Mac rewrites cheaply; full parity across Desktop and Mobile needs a
+  <code>runtime.js</code> hash-sync hook.</p>
+  <p><strong>Choices:</strong> <strong>1a</strong> File Task for live hash sync &amp; rewrite panel preservation
+  (Recommended) · <strong>1b</strong> Drop.</p>
+  <button data-lf='{"kind":"work.create","title":"Preserve active Review page panel across rewrites and sync live hash"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Follow sibling links inside retained Review pages (Follow-up A)" recommendation="Drop">
+  <p>Sibling <code>.html</code> links inside retained pages or landed PR summaries still post
+  <code>This Work landed. View files in the PR.</code> Opening them as <code>.retainedPage</code> with a fragment
+  requires carrying landed Work context into the link opener and extending <code>.retainedPage</code> with
+  <code>fragment</code>. Recommend dropping until reading multi-page landed reviews becomes common.</p>
+  <p><strong>Choices:</strong> <strong>2a</strong> File Task to support retained sibling pages · <strong>2b</strong> Drop
+  (Recommended).</p>
+  <button data-lf='{"kind":"work.create","title":"Open sibling compiled pages inside retained Review pages with fragment"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Render compiled .html#fragment links clicked in Chat (Follow-up C)" recommendation="Drop">
+  <p>Chat markdown links to compiled <code>.html</code> files continue opening raw source in Files; only links inside
+  live Review pages render siblings in Review. Compiled pages already surface in Chat as dedicated page cards, so
+  keeping Chat file links uniform is simpler.</p>
+  <p><strong>Choices:</strong> <strong>3a</strong> File Task to render Chat compiled .html links in Review ·
+  <strong>3b</strong> Drop (Recommended).</p>
+  <button data-lf='{"kind":"work.create","title":"Render compiled .html links from Chat in Review with fragment"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped without Tasks</h3>
+<ul>
+  <li><strong>iPhone disconnected Machine message for unlisted pages:</strong> <code>MobileWorkTree.reviewOwner</code>
+    skips cached placements, so opening an unlisted page from a Chat card while its Machine is disconnected shows
+    <code>This page is no longer available</code> instead of <code>PageReader</code>’s connection message with Retry —
+    dropped because the page cannot load offline either way and skipping cached placements avoids routing comments
+    through a stale placement.</li>
+  <li><strong>Re-clicking the already-selected row in <code>ReviewList</code>:</strong> clears the fragment and returns
+    to the page’s default panel without reloading — dropped as natural "return to top" behavior unless the walkthrough
+    finds it surprising.</li>
+  <li><strong>Merging iPhone’s two rendered-page hosts (<code>PageReader</code> vs <code>TaskFileView(review:)</code>):</strong>
+    pre-existing split whose only behavioral difference (the stamp gate) was removed here — dropped as unrelated cleanup.</li>
+</ul>
+
+<h3>Open question for the walkthrough</h3>
+<ol>
+  <li>Because <code>location.hash</code> is applied after <code>DOMContentLoaded</code> (macOS) / <code>didFinish</code>
+    (iOS), does a large compiled page like <code>tech-map.html</code> visibly flash its default panel before switching
+    to the target panel on a live Dev build or physical iPhone?</li>
+</ol>

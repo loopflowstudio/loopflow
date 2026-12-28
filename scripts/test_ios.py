@@ -2,14 +2,15 @@
 
     uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/SessionTerminalTests
 
-Additional arguments pass straight to xcodebuild. No personal Simulator is used.
+Use --action to build and test in separate steps. Additional arguments pass
+straight to xcodebuild. No personal Simulator is used.
 """
 
+import argparse
 import json
 import os
 import signal
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,8 +37,53 @@ def _terminate(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
 
 
+def _test_command(action: str, destination: str, arguments: list[str]) -> list[str]:
+    return [
+        "xcodebuild",
+        action,
+        "-project",
+        "swift/LoopflowMobile.xcodeproj",
+        "-scheme",
+        "LoopflowiOS",
+        "-destination",
+        destination,
+        "-derivedDataPath",
+        "swift/.build/ios",
+        "-skipPackagePluginValidation",
+        "-parallel-testing-enabled",
+        "NO",
+        "-jobs",
+        "4",
+        # Swift packages also need to match GhosttyKit's arm64 Simulator slice.
+        "ARCHS=arm64",
+        "CODE_SIGNING_ALLOWED=YES",
+        "CODE_SIGN_IDENTITY=-",
+        *arguments,
+    ]
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--action", choices=("test", "build-for-testing", "test-without-building"), default="test"
+    )
+    options, arguments = parser.parse_known_args()
     env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
+
+    if options.action != "test-without-building":
+        # The project links the GhosttyKit archive Package.swift pins.
+        subprocess.run(["swift", "package", "resolve"], cwd=ROOT / "swift", env=env, check=True)
+        subprocess.run(
+            ["xcodegen", "generate", "--spec", "swift/ios.yml"], cwd=ROOT, env=env, check=True
+        )
+    if options.action == "build-for-testing":
+        return subprocess.run(
+            _test_command(options.action, "generic/platform=iOS Simulator", arguments),
+            cwd=ROOT,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        ).returncode
+
     result = subprocess.run(
         ["xcrun", "simctl", "list", "runtimes", "--json"],
         stdout=subprocess.PIPE,
@@ -57,35 +103,10 @@ def main() -> int:
     print(f"Test Simulator: {device}", flush=True)
     signal.signal(signal.SIGTERM, _terminate)
     try:
-        # Start the cold boot while resolving packages and building. Xcode waits
-        # for the device before running the tests.
+        # Xcode waits for the device to finish booting before running the tests.
         subprocess.run(["xcrun", "simctl", "boot", device], env=env, check=True)
-        # The project links the GhosttyKit archive Package.swift pins.
-        subprocess.run(["swift", "package", "resolve"], cwd=ROOT / "swift", env=env, check=True)
-        subprocess.run(
-            ["xcodegen", "generate", "--spec", "swift/ios.yml"], cwd=ROOT, env=env, check=True
-        )
         return subprocess.run(
-            [
-                "xcodebuild",
-                "test",
-                "-project",
-                "swift/LoopflowMobile.xcodeproj",
-                "-scheme",
-                "LoopflowiOS",
-                "-destination",
-                f"platform=iOS Simulator,id={device}",
-                "-derivedDataPath",
-                "swift/.build/ios",
-                "-skipPackagePluginValidation",
-                "-parallel-testing-enabled",
-                "NO",
-                "-jobs",
-                "4",
-                "CODE_SIGNING_ALLOWED=YES",
-                "CODE_SIGN_IDENTITY=-",
-                *sys.argv[1:],
-            ],
+            _test_command(options.action, f"platform=iOS Simulator,id={device}", arguments),
             cwd=ROOT,
             env=env,
             stdin=subprocess.DEVNULL,

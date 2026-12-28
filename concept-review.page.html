@@ -5,149 +5,127 @@ a note leaves (Chat send, TUI <strong>Insert</strong>, the Steer field) to the t
 behind in <strong>Changes</strong> and Chat turn diff cards. Setup: one laptop running Desktop, one Work with
 one or a few Sessions, sometimes an Area whose Steer reaches child Sessions on another Machine.</p>
 
-<p>This is a plan review. The branch has no code yet (<code data-no-check>HEAD</code> is the checkout base), so the
-excerpts below are the code as it stands and the proposed shapes are marked as proposed. The fixes in
-this page are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Built review at <code>a266135fb0</code>. The plan carried no <code>## Review targets</code>; the earlier
+plan review's two fixes (taken-back Steer forgets its delivery, <code>submit</code> takes a required
+target) are both in the code. Nothing found blocks the outcome. Decision: <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
       <td>A Work has one queue of notes waiting for the next message</td>
-      <td><code>ReviewQueues[work]</code> → <code>ReviewComments.items</code>, shared by Review, Changes, Chat, TUI</td>
-      <td>Steer field joins the same queue</td>
-      <td>Aligned. The Steer field was the one exit that could not see the queue.</td>
+      <td><code>ReviewQueues[work]</code> → <code>ReviewComments.items</code>, read by Review, Changes, Chat, TUI and now
+      the Steer field</td>
+      <td>Aligned. Every exit drains through one <code>insert(as:route:into:)</code>.</td>
     </tr>
     <tr>
       <td>A note that left stays marked on its lines</td>
-      <td>Lives on a Chat <code>Submission</code> (<code>lineNotes</code>, <code>savedAt</code>); Changes finds it by scanning every open transcript of the Work</td>
-      <td><code>ReviewDelivery</code> on the queue; readers read <code>comments.sent</code></td>
-      <td>Aligned by the plan. Today only a Chat send can leave a mark, because the mark is Chat's.</td>
+      <td><code>ReviewComments.deliveries</code>; readers take <code>comments.sent</code>. The transcript scan and
+      <code>Submission.lineNotes</code> / <code>savedAt</code> are gone.</td>
+      <td>Aligned. One record, two readers, no second copy.</td>
     </tr>
     <tr>
       <td>The mark only claims what happened</td>
-      <td><code>Sent HH:MM</code> after a Machine receipt; Insert clears the tint</td>
-      <td><code>Sent</code> on receipt, <code>Inserted</code> on paste</td>
-      <td>Mismatch found: a Steer that is taken back kept <code>Sent HH:MM</code>. Fixed in the plan (below).</td>
+      <td><code>.message</code> stamps on a Machine receipt (<code>Sent</code>); <code>.terminal</code> stamps on an accepted
+      paste (<code>Inserted</code>). Failed and unconfirmed sends are forgotten.</td>
+      <td>Aligned.</td>
+    </tr>
+    <tr>
+      <td>A mark lasts as long as its receipt stands</td>
+      <td>Chat <strong>Dismiss</strong>, reset and rejection call <code>forget</code>; a retracted Steer calls it from
+      <code>trackSteer</code>; Insert has no receipt.</td>
+      <td>Aligned, with one soft edge (finding 2).</td>
     </tr>
     <tr>
       <td>"Your next message" is one thing: draft plus notes</td>
-      <td>Chat draft is process-wide (<code>SessionTranscriptRegistry.shared</code>); the queue is per window</td>
-      <td>Unchanged; sent state follows the queue to per window</td>
-      <td>Split scope, kept. Separate outcome; see finding 4.</td>
+      <td>Chat draft is process-wide; the queue is per window. A submission carries a weak link back to the
+      queue it drained.</td>
+      <td>Split scope, kept. Separate outcome (finding 3).</td>
     </tr>
     <tr>
       <td>Where a note went</td>
-      <td>Implied by which Chat model holds the submission</td>
-      <td><code>Route</code>: <code>.message</code> or <code>.terminal</code></td>
-      <td>Route is the medium, not the destination. Accepted with the consequence stated; see finding 3.</td>
+      <td><code>Route</code> names the medium, not the Session.</td>
+      <td>Accepted: Chat cards are Work-scoped (finding 4).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: when does a sent mark end?</h2>
+<h2>Biggest mismatch, now closed: the mark belonged to Chat</h2>
 
-<p>The plan's rule is "the queue that holds a note also remembers where it went". It answered where the
-record lives and left three different answers for how long it lives: Chat's <strong>Dismiss</strong> cleared
-the tint, Insert's never cleared, and the Steer field's never cleared even though its receipt has
-<strong>Take it back</strong>. After a successful retraction the receipt reads "Steer taken back" while the
-line in Changes stays tinted and every Chat card says <code>Sent 10:02</code> under it.</p>
-
-<p>Recommendation, applied to the plan: <strong>a sent mark lasts as long as its receipt stands.</strong>
-Chat <strong>Dismiss</strong> and a taken-back Steer forget the delivery. Insert has no receipt, so its mark
-lasts until the lines change or Desktop relaunches. One <code>forget(id)</code> on the queue serves both.</p>
+<p>Before, only a Chat send could leave a mark, because the mark lived on a Chat submission and Changes
+found it by scanning transcripts. Insert and the Steer field had nowhere to write one.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>Today the Steer field tracks a retraction on its receipt only. It never sees the queue, so
-    nothing could clear a mark from here.</p>
-    <lf-file path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="128-151"></lf-file>
+    <p>The drain forgot everything on success.</p>
+    <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="254-259" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p>Proposed (not written yet): <code>WorkComposer</code> keeps the request ID and a weak reference to the
-    queue behind its current receipt.</p>
-<pre><code>func trackSteer(_ id: String, from window: WorkWindow) async {
-    do {
-        for try await update in await window.store.observeSteer(id, on: steerMachine) {
-            guard !Task.isCancelled, steerID == id else { return }
-            if update.id == id {
-                receipt = .steer(update)
-                if update.retractedAt != nil { drained?.queue()?.forget(drained.requestID) }
-            }
-        }
-    } catch { … }
-}</code></pre>
-    <p>What a person sees: click <strong>Take it back</strong>, the receipt says "Steer taken back", and the
-    tinted lines in Changes go plain. If a Session already read the Steer, the notice says so and the
-    tint stays.</p>
+    <p>The drain keeps the line notes as a delivery; the caller confirms or forgets it by request ID.</p>
+    <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="275-296"></lf-file>
   </div>
 </lf-component>
 
-<h3>The record that moves</h3>
+<p>The Steer field stages notes into its own draft before draining, so the byte limit, a refusal and a
+drop that lands mid-send all go through the path typed text already used:</p>
 
-<p>Sent notes hang off a Chat submission, and Changes recovers them by scanning transcripts. This is
-what the plan deletes.</p>
-
-<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="809-814"></lf-file>
-<lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="66-69"></lf-file>
-
-<p>The drain itself forgets everything on success, which is why Insert loses its tint:</p>
-
-<lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="254-259"></lf-file>
+<lf-diff path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="106-151">
+  <lf-note line="118">If <code>stage</code> throws on the 32 KiB limit, <code>insert</code> leaves items, marks and
+  deliveries untouched.</lf-note>
+  <lf-note line="139">A definite refusal restores the previous receipt and leaves its <code>forgetReview</code> in
+  place, so the earlier Steer can still be taken back.</lf-note>
+</lf-diff>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="A taken-back Steer kept its Sent mark" recommendation="Fix here">
-  <p><em>This work.</em> Applied to the plan: Writers → Steer field → "Taken back", the end-of-life rule
-  under scope semantics, the docs sentence, and a test in pass 3. Cost: one stored pair on
-  <code>WorkComposer</code> and one line in <code>trackSteer</code>. The notes do not return to the queue,
-  matching typed Steer text today (questions.md 8).</p>
+<lf-component name="decision" id="f1" title="Sent on a queued Steer" recommendation="Drop">
+  <p><em>Note.</em> A Steer sent with <strong>Queue</strong> is confirmed when the Machine saves it, so a line
+  reads <code>Sent 10:02</code> before any Session's next turn takes it. Chat's queued messages do the same,
+  and the plan's evidence boundary is "after a Machine receipt". Consistent; no change.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="submit kept an optional target for its tests" recommendation="Fix here">
-  <p><em>This work.</em> The plan added <code>target: WorkSteerTarget? = nil</code> falling back to
-  <code>draftTarget</code> so "existing callers continue to work". There is one production caller and it
-  always holds the target; the other eight are tests. Applied: <code>target</code> is required, the
-  fallback guard is deleted, tests pass the target.</p>
-  <lf-file path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="358-361"></lf-file>
+<lf-component name="decision" id="f2" title="A mark can outlive the receipt that clears it" recommendation="Drop">
+  <p><em>Note, speculative.</em> Two ways a delivery loses its handle: a Chat model that is dropped and
+  reopened restores submissions without the weak queue link, and a second Steer replaces
+  <code>forgetReview</code> for the first. In both the receipt that could clear the mark is also gone or
+  replaced, so the rule "lasts as long as its receipt stands" degrades to "lasts until relaunch", the
+  same as Insert. No real case found.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Chat cards become Work-scoped in a single window" recommendation="Drop">
-  <p><em>This work, accepted as planned; stated more plainly.</em> The plan filed this under
-  "Multi-window", but it changes one window: Session A's turn diff card will show
-  <code>Sent 10:02</code> for a note that left through Session B's Chat, and <code>Inserted 10:02</code> for
-  one pasted into B's terminal. Today a card shows only notes sent from its own Chat. The label
-  describes the note, not the conversation, and matches what Changes already does. The alternative
-  is a destination on <code>ReviewDelivery</code> and a per-Session filter: one field, one filter, and
-  <code>ChatTurnDiffCard</code> needs its Session ID back. Deferred to ship-review (questions.md 7).</p>
+<lf-component name="decision" id="f3" title="The queue is per window, the Chat draft is process-wide" recommendation="File Task">
+  <p><em>Separate outcome.</em> This split is why <code>Submission</code> holds a weak <code>review</code> link and
+  <code>ReviewComments</code> is <code>Equatable</code> by identity. Moving <code>ReviewQueues</code> beside the
+  transcript registry would delete both and the <code>including:</code> arguments. Cost: every
+  <code>reviewQueues</code> reader on Desktop and <code>TaskFeed.reviewQueues</code> on Mobile. No real two-window
+  case on one Work was found, so it waits. In-memory state; reversible.</p>
+  <lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="54-60"></lf-diff>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The queue is per window, the Chat draft is process-wide" recommendation="File Task">
-  <p><em>Separate outcome.</em> This split is the reason <code>SessionChatModel</code> needs a table from
-  request ID to a weak queue reference: a process-wide model has to find its way back to a
-  window's queue. Moving <code>ReviewQueues</code> beside the transcript registry would delete that table
-  and the <code>including:</code> argument. Cost: every <code>reviewQueues</code> reader on Desktop and
-  <code>TaskFeed.reviewQueues</code> on Mobile. No real two-window case on one Work was found, so this
-  waits. Not irreversible: all of it is in-memory client state.</p>
+<lf-component name="decision" id="f4" title="Chat cards are Work-scoped" recommendation="Drop">
+  <p><em>This work, accepted.</em> Session A's turn diff card shows <code>Sent 10:02</code> for a note that left
+  through Session B's Chat or the Steer field, and <code>Inserted 10:02</code> for one pasted into B's
+  terminal. The label describes the note. The alternative is a Session on <code>ReviewDelivery</code> and a
+  per-card filter (questions.md 7); ship-review decides.</p>
 </lf-component>
 
 <h3>Notes</h3>
 <ul>
-  <li>A queue holding marked screenshots cannot leave through the Steer field, yet the count line
-  still says the notes go with the next message. Speculative until someone hits it; questions.md 2
-  holds the alternative.</li>
-  <li><code>ReviewDelivery</code> with an unstamped <code>at</code> is justified only because <strong>Dismiss</strong>
-  must find a delivery by request ID after it was confirmed. If Dismiss stopped clearing tints, the
-  queue could hold confirmed deliveries only. Docs record Dismiss-clears as shipped behavior, so it
-  stays.</li>
+  <li>A queue holding marked screenshots cannot leave through the Steer field, yet the count line still
+  says the notes go with the next message. The send posts "Marked images need a Session checkout." and
+  keeps the queue. questions.md 2 holds the alternative.</li>
+  <li>After a definite Steer refusal the notes live on as draft text: the pinned tints clear and the count
+  line disappears, as Chat does on a rejected message.</li>
   <li>No storage, wire, or release-visible choice here; nothing in this review cannot be undone.</li>
+  <li>Deferred to CI: the full Swift and iOS suites (<code>uv run python scripts/test.py --swift --ios</code>).
+  Focused suites passed in the implement and compress passes.</li>
 </ul>
 
 <h2>Noun inventory</h2>
-<p>Checked against the code. All deletions in the plan's table hold: each deleted noun has exactly the
-readers the plan names. Two rows changed: <code>WorkComposer</code> now records why it remembers a
-delivery, and the <code>draftTarget</code> fallback guard in <code>submit</code> is listed as deleted.
-<code>ReviewDelivery.Route</code> survives on distinct behavior: it picks the stamp moment and the word
-(<code>Sent</code> / <code>Inserted</code>).</p>
+<p>Checked against HEAD. Every row marked deleted in the plan is gone from the tree, including
+<code>SessionTranscriptRegistry.sentLineNotes(for:)</code> and the routeless <code>insert(into:)</code>. Survivors
+hold on distinct behavior: <code>ReviewDelivery</code> is the unit confirm and forget act on;
+<code>Route</code> picks the stamp moment and the word. One correction to the table:
+<code>WorkComposer</code> remembers its delivery as a <code>forgetReview</code> closure, not a stored
+<code>(requestID, weak comments)</code> pair.</p>

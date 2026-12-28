@@ -56,7 +56,7 @@ client state.
 | `ReviewDelivery` | **survives** (new) | One batch of `.lines` notes drained together under one request ID (`id`), `route`, and confirmation timestamp (`at: Date?`), so confirm/forget operates atomically per send or paste. |
 | `ReviewDelivery.Route` | **survives** (new) | Distinguishes `.message` (stamped only on Machine receipt → `Sent HH:MM`) from `.terminal` (stamped on terminal paste → `Inserted HH:MM`). |
 | `QueuedNotesLine` | **survives** | Reusable sentence/count formatter (`sentence(count:destination:)`) and action footer for Review pages and TUI. |
-| `WorkComposer` | **survives** | Steer-field draft, busy, and receipt owner; `submit(to:target:delivery:including:)` takes the target the view already resolved and the queue, so notes drain without a separate draft store. It remembers the request ID and a weak queue reference of its current receipt so a taken-back Steer forgets its delivery. |
+| `WorkComposer` | **survives** | Steer-field draft, busy, and receipt owner; `submit(to:target:delivery:including:)` takes the target the view already resolved and the queue, so notes drain without a separate draft store. It keeps a `forgetReview` closure (request ID plus a weak queue reference) for its current receipt so a taken-back Steer forgets its delivery. |
 | `draftTarget` guard in `WorkComposer.submit` | **deleted** | The one production caller (`WorkSteerInputRow.submit`) always holds `target = draftTarget ?? defaultTarget`; `submit` takes it as a required argument. `draftTarget` itself survives for `edit` / `stage` / **Clear draft**. |
 | `Submission.lineNotes` | **deleted** | Collapsed into `ReviewDelivery.notes` on `ReviewComments`. |
 | `Submission.savedAt` | **deleted** | Collapsed into `ReviewDelivery.at` on `ReviewComments`. |
@@ -265,4 +265,11 @@ For `ship-review`. None blocks the outcome; all are reversible.
   alternative.
 - **A taken-back Steer drops its notes** (and its typed text, today). Returning both to the
   composer is more behavior, not this Task.
+- **A mark can outlive the receipt that clears it.** A Chat model dropped and reopened restores
+  submissions without the weak queue link, and a second Steer replaces `forgetReview` for the
+  first. Either way the mark lasts until relaunch, as Insert's does. Speculative; no real case.
+- **`Sent HH:MM` on a queued Steer** appears when the Machine saves it, before a Session's next
+  turn takes it. Matches Chat's queued messages and the "after a Machine receipt" boundary.
 
+Concept review at a266135fb0 (built): no `## Review targets` raised; code matches the plan and
+the noun inventory. Full Swift and iOS suites remain deferred to CI.

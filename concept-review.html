@@ -1149,163 +1149,187 @@ a note leaves (Chat send, TUI <strong>Insert</strong>, the Steer field) to the t
 behind in <strong>Changes</strong> and Chat turn diff cards. Setup: one laptop running Desktop, one Work with
 one or a few Sessions, sometimes an Area whose Steer reaches child Sessions on another Machine.</p>
 
-<p>This is a plan review. The branch has no code yet (<code data-no-check>HEAD</code> is the checkout base), so the
-excerpts below are the code as it stands and the proposed shapes are marked as proposed. The fixes in
-this page are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Built review at <code>a266135fb0</code>. The plan carried no <code>## Review targets</code>; the earlier
+plan review's two fixes (taken-back Steer forgets its delivery, <code>submit</code> takes a required
+target) are both in the code. Nothing found blocks the outcome. Decision: <strong>advance</strong>.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
       <td>A Work has one queue of notes waiting for the next message</td>
-      <td><code>ReviewQueues[work]</code> → <code>ReviewComments.items</code>, shared by Review, Changes, Chat, TUI</td>
-      <td>Steer field joins the same queue</td>
-      <td>Aligned. The Steer field was the one exit that could not see the queue.</td>
+      <td><code>ReviewQueues[work]</code> → <code>ReviewComments.items</code>, read by Review, Changes, Chat, TUI and now
+      the Steer field</td>
+      <td>Aligned. Every exit drains through one <code>insert(as:route:into:)</code>.</td>
     </tr>
     <tr>
       <td>A note that left stays marked on its lines</td>
-      <td>Lives on a Chat <code>Submission</code> (<code>lineNotes</code>, <code>savedAt</code>); Changes finds it by scanning every open transcript of the Work</td>
-      <td><code>ReviewDelivery</code> on the queue; readers read <code>comments.sent</code></td>
-      <td>Aligned by the plan. Today only a Chat send can leave a mark, because the mark is Chat's.</td>
+      <td><code>ReviewComments.deliveries</code>; readers take <code>comments.sent</code>. The transcript scan and
+      <code>Submission.lineNotes</code> / <code>savedAt</code> are gone.</td>
+      <td>Aligned. One record, two readers, no second copy.</td>
     </tr>
     <tr>
       <td>The mark only claims what happened</td>
-      <td><code>Sent HH:MM</code> after a Machine receipt; Insert clears the tint</td>
-      <td><code>Sent</code> on receipt, <code>Inserted</code> on paste</td>
-      <td>Mismatch found: a Steer that is taken back kept <code>Sent HH:MM</code>. Fixed in the plan (below).</td>
+      <td><code>.message</code> stamps on a Machine receipt (<code>Sent</code>); <code>.terminal</code> stamps on an accepted
+      paste (<code>Inserted</code>). Failed and unconfirmed sends are forgotten.</td>
+      <td>Aligned.</td>
+    </tr>
+    <tr>
+      <td>A mark lasts as long as its receipt stands</td>
+      <td>Chat <strong>Dismiss</strong>, reset and rejection call <code>forget</code>; a retracted Steer calls it from
+      <code>trackSteer</code>; Insert has no receipt.</td>
+      <td>Aligned, with one soft edge (finding 2).</td>
     </tr>
     <tr>
       <td>"Your next message" is one thing: draft plus notes</td>
-      <td>Chat draft is process-wide (<code>SessionTranscriptRegistry.shared</code>); the queue is per window</td>
-      <td>Unchanged; sent state follows the queue to per window</td>
-      <td>Split scope, kept. Separate outcome; see finding 4.</td>
+      <td>Chat draft is process-wide; the queue is per window. A submission carries a weak link back to the
+      queue it drained.</td>
+      <td>Split scope, kept. Separate outcome (finding 3).</td>
     </tr>
     <tr>
       <td>Where a note went</td>
-      <td>Implied by which Chat model holds the submission</td>
-      <td><code>Route</code>: <code>.message</code> or <code>.terminal</code></td>
-      <td>Route is the medium, not the destination. Accepted with the consequence stated; see finding 3.</td>
+      <td><code>Route</code> names the medium, not the Session.</td>
+      <td>Accepted: Chat cards are Work-scoped (finding 4).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: when does a sent mark end?</h2>
+<h2>Biggest mismatch, now closed: the mark belonged to Chat</h2>
 
-<p>The plan's rule is "the queue that holds a note also remembers where it went". It answered where the
-record lives and left three different answers for how long it lives: Chat's <strong>Dismiss</strong> cleared
-the tint, Insert's never cleared, and the Steer field's never cleared even though its receipt has
-<strong>Take it back</strong>. After a successful retraction the receipt reads "Steer taken back" while the
-line in Changes stays tinted and every Chat card says <code>Sent 10:02</code> under it.</p>
-
-<p>Recommendation, applied to the plan: <strong>a sent mark lasts as long as its receipt stands.</strong>
-Chat <strong>Dismiss</strong> and a taken-back Steer forget the delivery. Insert has no receipt, so its mark
-lasts until the lines change or Desktop relaunches. One <code>forget(id)</code> on the queue serves both.</p>
+<p>Before, only a Chat send could leave a mark, because the mark lived on a Chat submission and Changes
+found it by scanning transcripts. Insert and the Steer field had nowhere to write one.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Today the Steer field tracks a retraction on its receipt only. It never sees the queue, so
-    nothing could clear a mark from here.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionComposerView.swift</span><span class="lf-codeblock-range">:128-151</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    func trackSteer(_ id: String, from window: WorkWindow) async {</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            for try await update in await window.store.observeSteer(id, on: steerMachine) {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                guard !Task.isCancelled, steerID == id else { return }</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                if update.id == id { receipt = .steer(update) }</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td></td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    func retract(through window: WorkWindow) async {</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        guard !busy, let steer, steer.retractable, steer.retractedAt == nil else { return }</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        retracting = true</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        defer { retracting = false }</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            if case .claimed = try await window.store.retractSteer(steer.id, on: steerMachine) {</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                window.notices.post(Notice(&quot;A Session already read this steer.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        } catch {</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>            window.notices.post(Notice(error.localizedDescription))</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>}</td></tr>
+    <p>The drain forgot everything on success.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:254-259 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="254"><td class="lf-ln lf-ln-single">254</td><td>    public func insert(into conversation: (String) throws -&gt; Bool) rethrows {</td></tr>
+<tr class="lf-code-row" data-old-line="255"><td class="lf-ln lf-ln-single">255</td><td>        guard !items.isEmpty else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="256"><td class="lf-ln lf-ln-single">256</td><td>        guard try conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }</td></tr>
+<tr class="lf-code-row" data-old-line="257"><td class="lf-ln lf-ln-single">257</td><td>        items.removeAll()</td></tr>
+<tr class="lf-code-row" data-old-line="258"><td class="lf-ln lf-ln-single">258</td><td>        pageStates = pageStates.compactMapValues(Self.sentPageState)</td></tr>
+<tr class="lf-code-row" data-old-line="259"><td class="lf-ln lf-ln-single">259</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Proposed (not written yet): <code>WorkComposer</code> keeps the request ID and a weak reference to the
-    queue behind its current receipt.</p>
-<pre><code>func trackSteer(_ id: String, from window: WorkWindow) async {
-    do {
-        for try await update in await window.store.observeSteer(id, on: steerMachine) {
-            guard !Task.isCancelled, steerID == id else { return }
-            if update.id == id {
-                receipt = .steer(update)
-                if update.retractedAt != nil { drained?.queue()?.forget(drained.requestID) }
-            }
-        }
-    } catch { … }
-}</code></pre>
-    <p>What a person sees: click <strong>Take it back</strong>, the receipt says "Steer taken back", and the
-    tinted lines in Changes go plain. If a Session already read the Steer, the notice says so and the
-    tint stays.</p>
+    <p>The drain keeps the line notes as a delivery; the caller confirms or forgets it by request ID.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:275-296</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>    public func insert(as id: String = UUID().uuidString, route: ReviewDelivery.Route,</td></tr>
+<tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>                       into conversation: (String) throws -&gt; Bool) rethrows {</td></tr>
+<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        guard !items.isEmpty else { return }</td></tr>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        guard try conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>        let notes = items.filter { $0.original != nil }</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>        items.removeAll()</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>        pageStates = pageStates.compactMapValues(Self.sentPageState)</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        if !notes.isEmpty {</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            // A successful paste is final. Messages wait for a Machine receipt.</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>            deliveries.append(ReviewDelivery(id: id, route: route, notes: notes, at: route == .terminal ? .now : nil))</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td></td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    public func confirm(_ id: String, at date: Date = .now) {</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        guard let index = deliveries.lastIndex(where: { $0.id == id }), deliveries[index].at == nil else { return }</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        deliveries[index].at = date</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td></td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>    public func forget(_ id: String) {</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>        deliveries.removeAll { $0.id == id }</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td></td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h3>The record that moves</h3>
+<p>The Steer field stages notes into its own draft before draining, so the byte limit, a refusal and a
+drop that lands mid-send all go through the path typed text already used:</p>
 
-<p>Sent notes hang off a Chat submission, and Changes recovers them by scanning transcripts. This is
-what the plan deletes.</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:809-814</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>    public var sentLineNotes: [(ReviewComment, Date)] {</td></tr>
-<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>        submissions.flatMap { submission in</td></tr>
-<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>            guard let date = submission.savedAt else { return [(ReviewComment, Date)]() }</td></tr>
-<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>            return submission.lineNotes.map { ($0, date) }</td></tr>
-<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/SessionTranscriptStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/SessionTranscriptStore.swift</span><span class="lf-codeblock-range">:66-69</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    func sentLineNotes(for work: WorkId) -&gt; [ReviewComment] {</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        stores.lazy.filter { $0.key.task == work.rawValue }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            .flatMap { $0.value.model.sentLineNotes.map(\.0) }</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>The drain itself forgets everything on success, which is why Insert loses its tint:</p>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ReviewComments.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ReviewComments.swift</span><span class="lf-codeblock-range">:254-259</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>    public func insert(into conversation: (String) throws -&gt; Bool) rethrows {</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>        guard !items.isEmpty else { return }</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>        guard try conversation(ReviewComment.message(items, receipts: pageReceipts())) else { return }</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>        items.removeAll()</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>        pageStates = pageStates.compactMapValues(Self.sentPageState)</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionComposerView.swift</span><span class="lf-codeblock-range">:106-151</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -102,22 +103,46 @@ final class WorkComposer {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        guard !busy, let target = draftTarget, hasDraft else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>    func canSubmit(including comments: ReviewComments?) -&gt; Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>        !busy &amp;&amp; (hasDraft || comments?.items.isEmpty == false)</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>    func submit(to window: WorkWindow, target: WorkSteerTarget, delivery: SteerDeliveryMode = .immediate,</td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>                including comments: ReviewComments? = nil) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>        guard canSubmit(including: comments) else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>        let requestID = UUID().uuidString</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>        if let comments, !comments.items.isEmpty {</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>            do {</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>                _ = try await comments.savedImages(using: nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>                // Stage before draining so the byte limit includes notes and a refusal keeps the entire draft.</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>                try comments.insert(as: requestID, route: .message) { note in</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">If <code>stage</code> throws on the 32 KiB limit, <code>insert</code> leaves items, marks and
+  deliveries untouched.</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>                    try stage(note, to: target)</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>                    return true</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>            } catch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>                window.notices.post(Notice(error.localizedDescription))</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>                return</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="107" data-line="127"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>        let text = draft</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="128"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>        let revision = editRevision</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="129"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>        let previous = receipt</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="130"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>        receipt = .sending(text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="131"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="132"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>            let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                                                         delivery: delivery, requestID: UUID().uuidString)</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>                                                         delivery: delivery, requestID: requestID)</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            comments?.confirm(requestID)</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>            forgetReview = { [weak comments] in comments?.forget(requestID) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="136"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>            steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="137"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>            receipt = .saved(saved)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } catch let error as ServerError where error.isDefiniteRefusal {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            receipt = previous</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            window.notices.post(Notice(error.localizedDescription))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="138"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign"> </td><td>        } catch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            comments?.forget(requestID)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A definite refusal restores the previous receipt and leaves its <code>forgetReview</code> in
+  place, so the earlier Steer can still be taken back.</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            if let error = error as? ServerError, error.isDefiniteRefusal {</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>                receipt = previous</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                window.notices.post(Notice(error.localizedDescription))</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>                return</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>            forgetReview = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="146"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>            receipt = .unconfirmed(text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="147"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="148"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>        guard editRevision == revision else { return }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -129,7 +154,12 @@ final class WorkComposer {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="154"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>        do {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="155"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>            for try await update in await window.store.observeSteer(id, on: steerMachine) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="156"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>                guard !Task.isCancelled, steerID == id else { return }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if update.id == id { receipt = .steer(update) }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="163"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="164"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>        } catch {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="165"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            if !Task.isCancelled { window.notices.post(Notice(error.localizedDescription)) }</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A taken-back Steer kept its Sent mark</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Sent on a queued Steer</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan: Writers → Steer field → "Taken back", the end-of-life rule
-  under scope semantics, the docs sentence, and a test in pass 3. Cost: one stored pair on
-  <code>WorkComposer</code> and one line in <code>trackSteer</code>. The notes do not return to the queue,
-  matching typed Steer text today (questions.md 8).</p>
+  <p><em>Note.</em> A Steer sent with <strong>Queue</strong> is confirmed when the Machine saves it, so a line
+  reads <code>Sent 10:02</code> before any Session's next turn takes it. Chat's queued messages do the same,
+  and the plan's evidence boundary is "after a Machine receipt". Consistent; no change.</p>
 </div>
-  <div data-choice="f1" data-label="A taken-back Steer kept its Sent mark">
+  <div data-choice="f1" data-label="Sent on a queued Steer">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1315,22 +1339,17 @@ what the plan deletes.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">submit kept an optional target for its tests</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">A mark can outlive the receipt that clears it</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> The plan added <code>target: WorkSteerTarget? = nil</code> falling back to
-  <code>draftTarget</code> so "existing callers continue to work". There is one production caller and it
-  always holds the target; the other eight are tests. Applied: <code>target</code> is required, the
-  fallback guard is deleted, tests pass the target.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionComposerView.swift</span><span class="lf-codeblock-range">:358-361</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>    private func submit() {</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>        guard canSend, window.store.canSteer(target.destination, on: target.machine) else { return }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        Task { await composer.submit(to: window, delivery: queued ? .afterTurn : .immediate) }</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    }</td></tr>
-</tbody></table></div></div>
+  <p><em>Note, speculative.</em> Two ways a delivery loses its handle: a Chat model that is dropped and
+  reopened restores submissions without the weak queue link, and a second Steer replaces
+  <code>forgetReview</code> for the first. In both the receipt that could clear the mark is also gone or
+  replaced, so the rule "lasts as long as its receipt stands" degrades to "lasts until relaunch", the
+  same as Insert. No real case found.</p>
 </div>
-  <div data-choice="f2" data-label="submit kept an optional target for its tests">
+  <div data-choice="f2" data-label="A mark can outlive the receipt that clears it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1340,19 +1359,29 @@ what the plan deletes.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Chat cards become Work-scoped in a single window</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">The queue is per window, the Chat draft is process-wide</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work, accepted as planned; stated more plainly.</em> The plan filed this under
-  "Multi-window", but it changes one window: Session A's turn diff card will show
-  <code>Sent 10:02</code> for a note that left through Session B's Chat, and <code>Inserted 10:02</code> for
-  one pasted into B's terminal. Today a card shows only notes sent from its own Chat. The label
-  describes the note, not the conversation, and matches what Changes already does. The alternative
-  is a destination on <code>ReviewDelivery</code> and a per-Session filter: one field, one filter, and
-  <code>ChatTurnDiffCard</code> needs its Session ID back. Deferred to ship-review (questions.md 7).</p>
+  <p><em>Separate outcome.</em> This split is why <code>Submission</code> holds a weak <code>review</code> link and
+  <code>ReviewComments</code> is <code>Equatable</code> by identity. Moving <code>ReviewQueues</code> beside the
+  transcript registry would delete both and the <code>including:</code> arguments. Cost: every
+  <code>reviewQueues</code> reader on Desktop and <code>TaskFeed.reviewQueues</code> on Mobile. No real two-window
+  case on one Work was found, so it waits. In-memory state; reversible.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:54-60</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -54,8 +54,8 @@ public final class SessionChatModel {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>        let draft: ChatDraft</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="55"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign"> </td><td>        public var body: String { draft.wire }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>        public fileprivate(set) var state: State</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        fileprivate var lineNotes: [ReviewComment] = []</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        fileprivate var savedAt: Date?</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        // The transcript is shared across windows. Each submission belongs to its original queue.</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>        fileprivate weak var review: ReviewComments?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>        fileprivate var receipt: ChatSteerReceipt? {</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="Chat cards become Work-scoped in a single window">
+  <div data-choice="f3" data-label="The queue is per window, the Chat draft is process-wide">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1362,18 +1391,16 @@ what the plan deletes.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The queue is per window, the Chat draft is process-wide</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">Chat cards are Work-scoped</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome.</em> This split is the reason <code>SessionChatModel</code> needs a table from
-  request ID to a weak queue reference: a process-wide model has to find its way back to a
-  window's queue. Moving <code>ReviewQueues</code> beside the transcript registry would delete that table
-  and the <code>including:</code> argument. Cost: every <code>reviewQueues</code> reader on Desktop and
-  <code>TaskFeed.reviewQueues</code> on Mobile. No real two-window case on one Work was found, so this
-  waits. Not irreversible: all of it is in-memory client state.</p>
+  <p><em>This work, accepted.</em> Session A's turn diff card shows <code>Sent 10:02</code> for a note that left
+  through Session B's Chat or the Steer field, and <code>Inserted 10:02</code> for one pasted into B's
+  terminal. The label describes the note. The alternative is a Session on <code>ReviewDelivery</code> and a
+  per-card filter (questions.md 7); ship-review decides.</p>
 </div>
-  <div data-choice="f4" data-label="The queue is per window, the Chat draft is process-wide">
+  <div data-choice="f4" data-label="Chat cards are Work-scoped">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1383,24 +1410,25 @@ what the plan deletes.</p>
 
 <h3>Notes</h3>
 <ul>
-  <li>A queue holding marked screenshots cannot leave through the Steer field, yet the count line
-  still says the notes go with the next message. Speculative until someone hits it; questions.md 2
-  holds the alternative.</li>
-  <li><code>ReviewDelivery</code> with an unstamped <code>at</code> is justified only because <strong>Dismiss</strong>
-  must find a delivery by request ID after it was confirmed. If Dismiss stopped clearing tints, the
-  queue could hold confirmed deliveries only. Docs record Dismiss-clears as shipped behavior, so it
-  stays.</li>
+  <li>A queue holding marked screenshots cannot leave through the Steer field, yet the count line still
+  says the notes go with the next message. The send posts "Marked images need a Session checkout." and
+  keeps the queue. questions.md 2 holds the alternative.</li>
+  <li>After a definite Steer refusal the notes live on as draft text: the pinned tints clear and the count
+  line disappears, as Chat does on a rejected message.</li>
   <li>No storage, wire, or release-visible choice here; nothing in this review cannot be undone.</li>
+  <li>Deferred to CI: the full Swift and iOS suites (<code>uv run python scripts/test.py --swift --ios</code>).
+  Focused suites passed in the implement and compress passes.</li>
 </ul>
 
 <h2>Noun inventory</h2>
-<p>Checked against the code. All deletions in the plan's table hold: each deleted noun has exactly the
-readers the plan names. Two rows changed: <code>WorkComposer</code> now records why it remembers a
-delivery, and the <code>draftTarget</code> fallback guard in <code>submit</code> is listed as deleted.
-<code>ReviewDelivery.Route</code> survives on distinct behavior: it picks the stamp moment and the word
-(<code>Sent</code> / <code>Inserted</code>).</p>
+<p>Checked against HEAD. Every row marked deleted in the plan is gone from the tree, including
+<code>SessionTranscriptRegistry.sentLineNotes(for:)</code> and the routeless <code>insert(into:)</code>. Survivors
+hold on distinct behavior: <code>ReviewDelivery</code> is the unit confirm and forget act on;
+<code>Route</code> picks the stamp moment and the word. One correction to the table:
+<code>WorkComposer</code> remembers its delivery as a <code>forgetReview</code> closure, not a stored
+<code>(requestID, weak comments)</code> pair.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review","work":{"kind":"task","issue":"7f137d"},"steer":{"kind":"work","work_id":"7f137d40-0fff-805f-8713-928e6c667700"},"operations":[],"images":[],"base":"e073c31ee01dc97610069d76b94393e85265e508","head":"e073c31ee0","path":".lf/scratch/concept-review.html","build_id":"cd0e480839ae06b6","controls":[{"kind":"choice","id":"f1","label":"A taken-back Steer kept its Sent mark","reference":"`.lf/scratch/concept-review.html` § A taken-back Steer kept its Sent mark: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"submit kept an optional target for its tests","reference":"`.lf/scratch/concept-review.html` § submit kept an optional target for its tests: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Chat cards become Work-scoped in a single window","reference":"`.lf/scratch/concept-review.html` § Chat cards become Work-scoped in a single window: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The queue is per window, the Chat draft is process-wide","reference":"`.lf/scratch/concept-review.html` § The queue is per window, the Chat draft is process-wide: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/7f137d-move-sent-review","work":{"kind":"task","issue":"7f137d"},"steer":{"kind":"work","work_id":"7f137d40-0fff-805f-8713-928e6c667700"},"operations":[],"images":[],"base":"00b2d132c7fd8ad7a5ae4343edafa0262efda30d","head":"a266135fb0","path":".lf/scratch/concept-review.html","build_id":"c76771e46b430dda","controls":[{"kind":"choice","id":"f1","label":"Sent on a queued Steer","reference":"`.lf/scratch/concept-review.html` § Sent on a queued Steer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"A mark can outlive the receipt that clears it","reference":"`.lf/scratch/concept-review.html` § A mark can outlive the receipt that clears it: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"The queue is per window, the Chat draft is process-wide","reference":"`.lf/scratch/concept-review.html` § The queue is per window, the Chat draft is process-wide: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"Chat cards are Work-scoped","reference":"`.lf/scratch/concept-review.html` § Chat cards are Work-scoped: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":50,"min_revision":50}}</script>
 <script>
 (function () {
   "use strict";

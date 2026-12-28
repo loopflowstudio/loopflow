@@ -1,0 +1,14 @@
+<h1>QA: sent Review notes on the queue (7f137d)</h1>
+<h2>Walked (headless, hermetic offscreen render, Loopflow Dark)</h2>
+<ul>
+<li><b>Steer field with a queued note</b> (<code>desktop-work-area</code>): "1 note goes with your next message" sits above the input as one quiet meta line; send button enabled with an empty input. Matches Visual Intent.</li>
+<li><b>Changes sent tint</b> (<code>desktop-stage-4-mid-task-checkpoint-diff</code>): pinned lines 4-5 tinted from the queue.</li>
+<li><b>Chat diff card</b> (<code>desktop-pinned-diff</code>): "Sent 1:43 PM" under the sent note, "Goes with your next message" + Remove note under the pending one.</li>
+</ul>
+<h2>Not reached</h2>
+<ul>
+<li>Light and Terracotta themes not rendered in this run; Mobile and Simulator not inspected.</li>
+<li>Live Dev app interactions (TUI Insert, real Steer send, Take it back): no GUI session in headless mode. Covered only by the focused Swift tests recorded in plan.md.</li>
+</ul>
+<h2>Fixes made</h2><p>None; nothing broke.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

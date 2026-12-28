@@ -109,6 +109,12 @@ On the page:
   In Desktop and Mobile, `#section` scrolls in place. In a live Review,
   `tech-topics.html#topic:7` opens the sibling page at topic 7 and
   `tech-map.html#node:work` returns to the map with the Work panel open.
+  When you switch from `topic:7` to `topic:8` and run
+  `lf page build .lf/scratch/tech-topics.page.html`, **Companion → Review**
+  reloads `tech-topics.html` in place on `topic:8` without taking focus or
+  adding a Mac Back stop. Desktop keeps your scroll position across the reload
+  and reopens the last panel after a relaunch; rebuilding another page leaves
+  the open page alone.
   Comments, choices, and replies go to the Work that owns the linked page
   and cite its path. Links to `.page.html` sources and other files carry
   only line numbers (`#L12`).
@@ -1611,7 +1617,7 @@ steering and switching Work preserve the terminal grid on your Machine.
   | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
-  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, **Back** restores the previous page at its original fragment. |
+  | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, a link to the open page updates its panel or anchor in place, and **Back** returns to the previous page at the panel or anchor you left. |
   | Relative path, absolute path, or `file://…` URL inside the checkout (including `.page.html` sources) | Opens the diff or file sheet at the cited line. In a **Waiting** preview, choose **Open Work** first. |
   | File link in another Work’s live Review page | Posts `Open this page’s Work to view files.` |
   | File or sibling page link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |

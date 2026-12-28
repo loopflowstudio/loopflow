@@ -564,9 +564,8 @@ workflow alongside it.
     stays beside the detail. In a narrower pane, use **‹ All N** to go back.
     - **Review pages** lists compiled HTML from live Workspaces’ `.lf/scratch`
       newest first. Titled pages show the H1 above the filename. Untitled
-      pages show the filename.
-      Pages open offline. Comments, choices and confirmed actions go to the
-      page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
+      pages show the filename. Comments, choices and confirmed actions go to
+      the page’s Work. Each row counts queued notes, marks and answers (`2 notes`).
       On a descendant page, click **Open** in the footer to switch to the
       owning Work in the same window. **Send** in **Chat**, **Steer**, or
       **Insert** in **TUI** clears the count and footer. Once a landed Task’s
@@ -602,15 +601,11 @@ workflow alongside it.
       reason, then starts a Run to open a revert PR for review. Links to
       both kinds of Work sync across Machines through the hub. A merged revert
       shows **Reverted by #N**.
-    - If a Machine cannot answer, **Review unavailable on …** with **Retry**
-      appears above the list (and hides in panes narrower than 720 pt while a
-      page is open). Other Machines can still show synced landings. A selected
-      page whose Machine goes away stays open at its scroll position under a
-      single notice naming the Machine (for example,
-      `Mini is away; showing what was last read` with **Retry**); a page that
-      has not loaded yet shows **Page unavailable** naming the Machine with
-      **Retry**. Both recover automatically when the Machine returns. A read
-      failure from a live Machine still shows the error verbatim.
+    - If a Machine cannot answer, **Review unavailable on …** offers **Retry**
+      above the list. Other Machines can still show synced landings. In a
+      narrow pane, opening a page hides the list warning so you see only
+      [the page’s own notice](#keep-reading-through-a-reconnect). If a live
+      Machine fails to load a page, Review shows its error verbatim.
 - **Workspace Shell (⌘J).** The first open starts a shell in the selected
   Workspace, even when unbound. If several are available, choose one when
   prompted or switch using the Machine and branch in the Shell header.
@@ -1199,11 +1194,11 @@ Work, Session, **Chat** or **TUI** mode, and keyboard focus.
 - **Changes**, **Files**, and **Workflow** keep the last content they
   loaded. If a refresh fails, use **Retry** above the content.
 - **Review** updates the list using the Machines that still answer. If none
-  answer, the last loaded list stays visible with **Retry**. A selected page
-  whose Machine goes away stays mounted at its scroll position under one
-  notice naming the Machine (`Mini is away; showing what was last read` with
-  **Retry**), and an unread page shows **Page unavailable** until its Machine
-  returns, when both reload automatically.
+  answer, the last loaded list stays visible. If the Machine hosting your
+  selected page goes away, you keep your scroll position under a notice such as
+  `Mini is away; showing what was last read`. A page that hasn’t loaded yet
+  shows **Page unavailable** and names the Machine. In either case, you can
+  **Retry** or wait for the page to reload automatically when the Machine returns.
 
 If automatic retries stop or the process exits, see
 [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).

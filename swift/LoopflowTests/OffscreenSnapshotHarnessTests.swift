@@ -492,7 +492,7 @@ struct OffscreenSnapshotHarnessTests {
                         }
                         bitmap = try await renderMounted(WorkWindowView(window: workWindow),
                             press: reverting ? "Revert…" : nil, visible: visible, size: size, theme: theme,
-                            density: density, page: page, alsoVisible: showsList ? "Landed" : nil)
+                            density: density, alsoVisible: showsList ? "Landed" : nil, capture: page ? capturePage : nil)
                     } else if [.queuedTUI, .queuedCheckpointTUI, .staleTUI, .staleShell, .endedShell, .staleChanges].contains(surface.scene) {
                         bitmap = try await connectionSnapshot(surface.scene, fixture: fixture, size: size, theme: theme, density: density)
                     } else if let stage = surface.stage, surface.scene != .workArea {
@@ -579,7 +579,7 @@ struct OffscreenSnapshotHarnessTests {
         }
         let bitmap = try await renderMounted(view, press: nil, visible: "Review", size: size,
                                              theme: theme, density: density, capture: { host in
-            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            _ = try await host.waitForReviewPage(title: "Reconnect review")
             try await peer.disconnect()
             try await host.waitForAX(peer.notice)
             let banner = "Review unavailable on \(peer.name)"
@@ -592,8 +592,7 @@ struct OffscreenSnapshotHarnessTests {
                     return host.axElement(banner) == nil
                 }
             }
-            let image = try await web.takeSnapshot(configuration: nil)
-            return try composited(image, over: web, in: host)
+            return try await capturePage(host)
         })
         try await peer.reconnect()
         return bitmap
@@ -737,9 +736,9 @@ struct OffscreenSnapshotHarnessTests {
     }
 
     private func renderMounted(_ view: some View, press: String?, visible label: String, size: NSSize, theme: ThemeDefinition,
-                               density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+                               density: InterfaceDensity, openPalette: (() -> Void)? = nil,
                                alsoVisible: String? = nil,
-                               capture: ((NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
+                               capture: (@MainActor (NSView) async throws -> NSBitmapImageRep)? = nil) async throws -> NSBitmapImageRep {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -756,8 +755,10 @@ struct OffscreenSnapshotHarnessTests {
         try await host.waitForAX(label)
         if let alsoVisible { try await host.waitForAX(alsoVisible) }
         if let capture { return try await capture(host) }
-        guard page else { return try OffscreenSnapshot.bitmap(of: host) }
-        // AppKit's cacheDisplay cannot see the WebKit rendering process.
+        return try OffscreenSnapshot.bitmap(of: host)
+    }
+
+    private func capturePage(_ host: NSView) async throws -> NSBitmapImageRep {
         let web = try await host.waitForReviewPage(title: "Reconnect review")
         let image = try await web.takeSnapshot(configuration: nil)
         return try composited(image, over: web, in: host)

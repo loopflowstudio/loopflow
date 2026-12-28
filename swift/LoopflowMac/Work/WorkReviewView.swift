@@ -21,22 +21,38 @@ struct WorkReviewView: View {
         let groups = ReviewGroups(review.landed, ended: store.ended, next: review.next)
         let reach = store.machines.mapValues { $0.stateReach.isLive }
         let checkpoints = store.projection.reviewCheckpoints(in: work)
-        VStack(alignment: .leading, spacing: 0) {
-            if !review.hasAnswer {
-                unavailableBanner
-                if loading { StateView("Loading Review…") }
-                else if review.unavailableMachines.isEmpty {
-                    StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let wide = width >= 720
+            let selected = review.hasAnswer ? review.selection(target, wide: wide) : nil
+            let readingPage = switch selected {
+            case .page, .retainedPage: true
+            default: false
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if wide || !readingPage, !review.unavailableMachines.isEmpty {
+                    let names = review.unavailableMachines.map(store.machineName).formatted()
+                    InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
+                        Button("Retry") {
+                            store.retryFleet()
+                            reload()
+                        }
+                    }
+                    .padding(Spacing.sm)
                 }
-            } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
-                unavailableBanner
-                if review.unavailableMachines.isEmpty {
-                    let name = store.projection.title(for: .work(work))
-                    StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
-                }
-            } else {
-                GeometryReader { geometry in
-                    columns(groups, waiting: checkpoints.waiting, width: geometry.size.width)
+                if !review.hasAnswer {
+                    if loading { StateView("Loading Review…") }
+                    else if review.unavailableMachines.isEmpty {
+                        StateView("No Machine reports yet") { Button("Retry") { store.retryFleet() } }
+                    }
+                } else if review.pages.isEmpty && review.landed.isEmpty && target == .review {
+                    if review.unavailableMachines.isEmpty {
+                        let name = store.projection.title(for: .work(work))
+                        StateView("Nothing to review yet", sentence: "Pages a Run compiles and work that lands under \(name) appear here.")
+                    }
+                } else {
+                    columns(groups, waiting: checkpoints.waiting, selected: selected,
+                            listWidth: wide ? min(340, max(260, width / 3)) : nil)
                 }
             }
         }
@@ -53,57 +69,37 @@ struct WorkReviewView: View {
         }
     }
 
-    @ViewBuilder private var unavailableBanner: some View {
-        if !review.unavailableMachines.isEmpty {
-            let names = review.unavailableMachines.map(store.machineName).formatted()
-            InlineCallout("Review unavailable on \(names)", detail: "Some pages and PR details may be missing.") {
-                Button("Retry") {
-                    store.retryFleet()
-                    reload()
-                }
-            }
-            .padding(Spacing.sm)
-        }
-    }
-
-    private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>, width: CGFloat) -> some View {
+    private func columns(_ groups: ReviewGroups, waiting: Set<ViewAddress.Target>,
+                         selected: ViewAddress.Target?, listWidth: CGFloat?) -> some View {
         let count = review.pages.count + groups.openMerged.count + groups.landed.count
-        let wide = width >= 720
-        let selected = review.selection(target, wide: wide)
-        let readingPage = switch selected {
-        case .page, .retainedPage: true
-        default: false
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            if wide || !readingPage { unavailableBanner }
-            HStack(spacing: 0) {
-                if wide || selected == nil {
-                    ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
-                               groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
-                               earlier: showEarlier, loading: loading)
-                        .frame(width: wide ? min(340, max(260, width / 3)) : nil)
-                }
-                if wide { Divider() }
-                if let selected {
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        if case .retainedPage(_, let owner, _) = selected {
-                            Button { select(.landed(work: owner)) } label: {
-                                Label("Back to landed Work", systemImage: "chevron.left")
-                            }
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                        } else if !wide {
-                            Button { select(.review) } label: {
-                                Label("All \(count)", systemImage: "chevron.left")
-                            }
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
+        let wide = listWidth != nil
+        return HStack(spacing: 0) {
+            if wide || selected == nil {
+                ReviewList(pages: review.pages, waiting: waiting, queues: window.deck.transcripts.reviewQueues,
+                           groups: groups, selected: selected, machineName: store.machineName, select: select, complete: complete,
+                           earlier: showEarlier, loading: loading)
+                    .frame(width: listWidth)
+            }
+            if wide { Divider() }
+            if let selected {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    if case .retainedPage(_, let owner, _) = selected {
+                        Button { select(.landed(work: owner)) } label: {
+                            Label("Back to landed Work", systemImage: "chevron.left")
                         }
-                        detail(selected)
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                    } else if !wide {
+                        Button { select(.review) } label: {
+                            Label("All \(count)", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
                     }
-                    .padding(Spacing.sm)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else if wide {
-                    StateView("Choose a page or landed Work")
+                    detail(selected)
                 }
+                .padding(Spacing.sm)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if wide {
+                StateView("Choose a page or landed Work")
             }
         }
     }

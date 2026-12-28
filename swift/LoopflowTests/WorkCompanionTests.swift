@@ -314,25 +314,13 @@ struct WorkCompanionTests {
 
     @Test(arguments: [false, true])
     func pageRecoversWithoutARetry(startsAway: Bool) async throws {
-        struct Reader: View {
-            @State var away: Bool
-            @State var page = "First read"
-
-            var body: some View {
-                VStack {
-                    Button("Disconnect") { away = true }
-                    Button("Reconnect") {
-                        page = "New read"
-                        away = false
-                    }
-                    PageReader(path: "review.html", attempt: .constant(0), away: away ? .machine("Mini") : nil, load: {
-                        if away { throw RegistryQueryError("Offline") }
-                        return page
-                    }) { _, html in Text(html) }
-                }
-            }
+        func reader(_ page: String?) -> PageReader<Text> {
+            PageReader(path: "review.html", attempt: .constant(0), away: page == nil ? .machine("Mini") : nil, load: {
+                guard let page else { throw RegistryQueryError("Offline") }
+                return page
+            }) { _, html in Text(html) }
         }
-        let (window, host) = Fixture.mount(Reader(away: startsAway))
+        let (window, host) = Fixture.mount(reader(startsAway ? nil : "First read"))
         defer { window.contentView = nil }
         let notice = "Mini is away; showing what was last read"
         if startsAway {
@@ -340,14 +328,14 @@ struct WorkCompanionTests {
             #expect(host.axElement("Page unavailable") != nil)
         } else {
             try await host.waitForAX("First read")
-            try await host.pressAX("Disconnect")
+            host.rootView = reader(nil)
             try await host.waitForAX(notice)
             #expect(host.axElement("First read") != nil)
             #expect(host.axElement("Page unavailable") == nil)
         }
         #expect(host.axElement("Retry") != nil)
         #expect(host.axElement("Offline") == nil)
-        try await host.pressAX("Reconnect")
+        host.rootView = reader("New read")
         try await host.waitForAX("New read")
         #expect(host.axElement(notice) == nil)
         #expect(host.axElement("Page unavailable") == nil)
@@ -731,7 +719,8 @@ private actor CheckoutReadLog {
 }
 
 enum CompanionFixture {
-    @MainActor static func mount(_ view: some View, width: CGFloat = 650, height: CGFloat = 760) -> (NSWindow, NSView) {
+    @MainActor static func mount<Content: View>(_ view: Content, width: CGFloat = 650,
+                                                height: CGFloat = 760) -> (NSWindow, NSHostingView<Content>) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: height),
                               styleMask: .borderless, backing: .buffered, defer: false)

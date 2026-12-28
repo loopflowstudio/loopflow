@@ -784,21 +784,21 @@ struct WorkTreeProjection: Sendable {
     }
 
     /// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
-    func projectCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
+    func repositoryCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
         let hidden = Set(setAsideIDs(attended: attended).flatMap { scopes.subtree(of: $0).map(\.id) })
         return catalog.lazy.filter { !hidden.contains($0.id) }
     }
 
-    func projectLabels(attended: Set<WorkId>, alongside recent: [WorkId]) -> [WorkId: String] {
+    func repositoryLabels(attended: Set<WorkId>, alongside recent: [WorkId]) -> [WorkId: String] {
         let hidden = setAsideIDs(attended: attended)
         let roots = Set(topLevelIds.filter { !hidden.contains($0) })
         return disambiguators(for: Array(roots.union(recent)))
     }
 
     private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
-        let projects = roots.compactMap { works[$0] }.filter(\.isRepository)
+        let repositories = roots.compactMap { works[$0] }.filter(\.isRepository)
         var labels: [WorkId: String] = [:]
-        for group in Dictionary(grouping: projects, by: { $0.displayName.lowercased() }).values where group.count > 1 {
+        for group in Dictionary(grouping: repositories, by: { $0.displayName.lowercased() }).values where group.count > 1 {
             func distinct(_ candidates: [String?]) -> [String]? {
                 let values = candidates.compactMap { $0 }.filter { !$0.isEmpty }
                 return Set(values.map { $0.lowercased() }).count == group.count ? values : nil

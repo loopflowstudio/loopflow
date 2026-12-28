@@ -455,6 +455,16 @@ struct WorkDesktopNavigationTests {
         #expect(workWindow.navigationGeneration == generation)
     }
 
+    @Test func repositoryScopePreservesSavedProjectsSpelling() throws {
+        var window = WorkWindowState()
+        window.portfolioRecords = .repositories
+        let data = try JSONEncoder().encode(window)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["portfolioScope"] as? String == "projects")
+        let restored = try JSONDecoder().decode(WorkWindowState.self, from: data)
+        #expect(restored.portfolioRecords == .repositories)
+    }
+
     @Test func flatPreferencesMigrateToOneWindowWithSharedShellTabs() throws {
         let id = "18572094-2FF9-4FFE-9FE3-A25F2511E786"
         let json = """

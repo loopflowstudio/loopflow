@@ -294,13 +294,13 @@ workflow alongside it.
     `● N` trigger counts live stops.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
-    the Work to see its title in the window header. When projects share a name,
-    Desktop adds a label beside each name in the **All repositories** / **All
-    Work** table, the sidebar, **⌘K** and **⌃Tab**. For example,
+    the Work to see its title in the window header. When repositories share a
+    name, Desktop adds a label beside each name in the **All repositories** /
+    **All Work** table, the sidebar, **⌘K** and **⌃Tab**. For example,
     `api  north/api` and `api  south/api` both match `api`. Search ignores the
-    added labels. Desktop uses the first detail that distinguishes the projects
-    in view, trying remote `owner/repo`, checkout parent folder, reporting
-    Machine label, short Work ID and full ID in that order.
+    added labels. Desktop uses the first detail that distinguishes the
+    repositories in view, trying remote `owner/repo`, checkout parent folder,
+    reporting Machine label, short Work ID and full ID in that order.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to the table with your scroll position and
@@ -462,7 +462,7 @@ workflow alongside it.
   - **⌘K** skips set-aside repositories and Work, even when
     **All repositories** shows **All records**. Recent visits stay in **⌘K**
     and **⌃Tab**. You can still find `My Work` and ended Work under current
-    projects.
+    repositories.
   - Choose **N matches in set-aside records** to open **All repositories → All
     records** with your search and no status or branch filters. This row
     appears before files when fewer than 80 catalog results match. The count

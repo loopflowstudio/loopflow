@@ -1,0 +1,10 @@
+at: 4e63b5bb08d2d17640b8b5204189c95bc1ddc92f
+first:
+  - path: docs/surfaces.md
+    why: the promised behavior
+  - path: swift/Loopflow/Views/PageReader.swift
+    why: PageAway notices and link refusal
+  - path: swift/LoopflowiOS/MobileReviewView.swift
+    why: feeds away state into the reader
+  - path: swift/LoopflowiOSTests/
+    why: reader and feed tests

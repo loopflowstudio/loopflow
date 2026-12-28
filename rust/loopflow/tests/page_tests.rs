@@ -790,6 +790,16 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
 }
 
 #[test]
+fn page_runtime_preserves_active_panels_on_anchor_hashchange() {
+    let status = Command::new("node")
+        .arg("tests/fixtures/page_panels.mjs")
+        .arg("../loopflow-definitions/src/builtins/page/runtime.js")
+        .status()
+        .expect("run the Review page runtime in Node");
+    assert!(status.success());
+}
+
+#[test]
 fn page_build_compiles_map_with_live_file_panels() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

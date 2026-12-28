@@ -1113,6 +1113,15 @@ final class TaskFeedTests: XCTestCase {
         let idle = try XCTUnwrap(feed.row(WorkId(HeldServer.task(2))))
         XCTAssertEqual(idle.state, .idle)
         XCTAssertNil(idle.status)
+
+        feed.pendingChanges.linkLost()
+        let cached = try XCTUnwrap(feed.row(task.id))
+        let timestamp = try XCTUnwrap(cached.unread)
+        XCTAssertTrue(timestamp.hasPrefix("as of "))
+        let row = try list.link(cached).inspect()
+        _ = try row.find(text: "Unavailable")
+        _ = try row.find(text: timestamp)
+        XCTAssertThrowsError(try row.find(text: "review"))
     }
 
     func testParentRowOmitsOwnSentenceWhenRollingUpDescendantStatus() async throws {

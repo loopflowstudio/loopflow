@@ -520,12 +520,17 @@ struct TaskListView: View {
     func link(_ task: MobileTaskRow) -> some View {
         let parent = feed.browsingTree ? feed.tree?.parentRollup(task.id) : nil
         let status = parent?.strongest.map(TaskRowStatus.init) ?? task.status
+        let context: String? = if case .unavailable(let reason) = status {
+            feed.submissions.note(for: task.id) ?? reason
+        } else if parent == nil {
+            task.context ?? feed.submissions.note(for: task.id)
+        } else { nil }
         let title = parent == nil ? task.title : task.displayName
         return Button {
             if parent != nil { stepIn(task.id) } else { open(MobileTask(task)) }
         } label: {
             TaskRow(id: task.id.rawValue, title: title, identifier: task.identifier, status: status,
-                    auto: task.auto, context: parent == nil ? (task.context ?? feed.submissions.note(for: task.id)) : nil,
+                    auto: task.auto, context: context,
                     openCount: parent?.open, selected: task.id.rawValue == active)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)

@@ -58,7 +58,7 @@ pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Re
     Ok(path)
 }
 
-pub(crate) fn is_compiled_page(path: &Path) -> bool {
+pub fn is_compiled_page(path: &Path) -> bool {
     path.file_name()
         .and_then(OsStr::to_str)
         .is_some_and(|name| {

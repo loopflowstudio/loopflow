@@ -1587,3 +1587,76 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
         interactive_url
     );
 }
+
+#[test]
+fn page_show_records_only_compiled_pages_inside_the_calling_steps_checkout() {
+    use loopflow_model::id::LfProcessId;
+    use rusqlite::params;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let chat = seed_session(home.path(), repo.path(), "session_chat", true);
+    let step = LfProcessId::new();
+    let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
+        session_id: "session_review".into(),
+        agent_process_id: None,
+        origin_lf_process_id: step.clone(),
+        trace_id: None,
+    })
+    .unwrap();
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let graph = LfProcessId::new();
+    db.execute(
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,started_at,cwd) VALUES(?1,'proof','{}',1,?2)",
+        params![graph, repo.path().to_str().unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+         SELECT run_id,?1,?2,0,'[]',1 FROM run_attempts WHERE lf_process_id=?1",
+        params![graph, step],
+    )
+    .unwrap();
+
+    repo.create_file("review.html", "review");
+    repo.create_file("other.html", "other");
+    repo.create_file("notes.txt", "notes");
+    let outside = home.path().join("outside.html");
+    fs::write(&outside, "outside").unwrap();
+    symlink(outside, repo.path().join("escape.html")).unwrap();
+    let show = |page: &str, agent: Option<&str>| {
+        let mut cmd = lf_cmd(repo.path(), home.path());
+        if let Some(agent) = agent {
+            cmd.env("LF_AGENT_CALLER", agent);
+        }
+        let output = cmd
+            .args(["page", "show", page, "--print"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{page}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let recorded: Option<String> = db
+            .query_row(
+                "SELECT page_path FROM run_steps WHERE lf_process_id=?1",
+                [&step],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded.as_deref(), Some("review.html"), "{page}");
+    };
+    show("review.html", Some(&caller));
+    show("other.html", None);
+    show("other.html", Some(&chat));
+    show("notes.txt", Some(&caller));
+    show("escape.html", Some(&caller));
+    db.execute(
+        "UPDATE run_steps SET ended_at=2 WHERE lf_process_id=?1",
+        [&step],
+    )
+    .unwrap();
+    show("other.html", Some(&caller));
+}

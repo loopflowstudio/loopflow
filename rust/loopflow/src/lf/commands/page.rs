@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use loopflow_execution::{git::scratch, journal, store};
+use loopflow_model::id::LfProcessId;
+
 use crate::lf::{Cli, PageCommand, PageHost};
 use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
@@ -52,7 +55,36 @@ fn open(page: &Path, host: PageHost, print_only: bool) -> Result<()> {
         loopflow_execution::platform::open_url_checked(&url)
             .with_context(|| format!("Could not open {} in the browser", page.display()))?;
     }
+    if let Err(error) = record_step_page(&resolved) {
+        tracing::warn!(%error, "could not record the Run step's review page");
+    }
     println!("{url}");
+    Ok(())
+}
+
+fn record_step_page(page: &Path) -> Result<()> {
+    if !scratch::is_compiled_page(page) {
+        return Ok(());
+    }
+    // Direct Flow commands reach page show before journal admission.
+    let Some(process) = journal::agent_caller()
+        .map(|caller| caller.origin_lf_process_id)
+        .or_else(|| LfProcessId::parse(&std::env::var(journal::LF_EXECUTION_ID_ENV).ok()?).ok())
+    else {
+        return Ok(());
+    };
+    let database = store::database_path_from_env()?;
+    if !database.try_exists()? {
+        return Ok(());
+    }
+    let sqlite = store::open_sqlite(&database)?;
+    let Some(checkout) = sqlite.open_step_checkout(&process)? else {
+        return Ok(());
+    };
+    let root = std::fs::canonicalize(checkout)?;
+    if let Some(relative) = page.strip_prefix(root).ok().and_then(Path::to_str) {
+        sqlite.record_step_page(&process, relative)?;
+    }
     Ok(())
 }
 
@@ -68,7 +100,7 @@ fn decide_open_route(host: PageHost) -> OpenRoute {
     if host == PageHost::Browser {
         return OpenRoute::Browser;
     }
-    let Some(caller) = loopflow_execution::journal::agent_caller() else {
+    let Some(caller) = journal::agent_caller() else {
         return OpenRoute::Browser;
     };
     match load_session(&caller.session_id) {
@@ -80,9 +112,7 @@ fn decide_open_route(host: PageHost) -> OpenRoute {
 pub(super) fn load_session(
     session_id: &loopflow_model::id::LfSessionId,
 ) -> Option<loopflow_execution::session::LfSession> {
-    let store = loopflow_execution::store::read_existing_registry()
-        .ok()
-        .flatten()?;
+    let store = store::read_existing_registry().ok().flatten()?;
     store.sqlite.session(session_id).ok().flatten()
 }
 

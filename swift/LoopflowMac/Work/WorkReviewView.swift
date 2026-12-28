@@ -67,7 +67,7 @@ struct WorkReviewView: View {
         let selected = review.selection(target, wide: wide)
         HStack(spacing: 0) {
             if wide || selected == nil {
-                ReviewList(pages: review.pages, groups: groups, selected: selected,
+                ReviewList(pages: review.pages, queues: window.deck.reviewQueues, groups: groups, selected: selected,
                            machineName: store.machineName, select: select, complete: complete,
                            earlier: showEarlier, loading: loading)
                     .frame(width: wide ? min(340, max(260, width / 3)) : nil)
@@ -129,7 +129,8 @@ struct WorkReviewView: View {
             let pageID = selected.withoutFragment
             let listed = review.pages.first { $0.id == pageID }
             if let files, let owner = listed?.work ?? linkedOwner(workspace, path: path) {
-                reader(files, workspace: workspace, path: path, fragment: fragment, owner: owner)
+                reader(files, workspace: workspace, path: path, fragment: fragment,
+                       owner: owner, title: store.projection.work(owner)?.displayName ?? listed?.workTitle)
                     .id(pageID)
             } else {
                 unavailable("This page is no longer available")
@@ -177,28 +178,36 @@ struct WorkReviewView: View {
     }
 
     private func reader(_ files: WorkspaceAddress, workspace: Workspace?, path: String,
-                        fragment: String?, owner: WorkId) -> some View {
+                        fragment: String?, owner: WorkId, title: String?) -> some View {
         let query = window.deck.query
-        return PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
-            let base = workspace.flatMap {
-                Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
+        let comments = window.deck.reviewQueues.comments(for: owner)
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            PageReader(query: query, address: files, path: path, attempt: $pageAttempt) { path, html in
+                let base = workspace.flatMap {
+                    Self.baseURL(machine: files.machine, local: store.localMachineId, directory: $0.path, path: path)
+                }
+                let bridge = html.contains(ReviewPageBridge.stamp)
+                    ? TaskHTMLBridge(comments: comments, readImage: {
+                        try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
+                    }, localDirectoryOverride: {
+                        if base != nil { return nil }
+                        guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
+                        return try await query.repositoryPath(workspace.repository.rawValue)
+                    }) : nil
+                TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,
+                             fragmentChanged: { [canvas = window.canvas] live in
+                    let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,
+                                                       path: path, fragment: live)
+                    window.noteTarget(page, replacing: target, on: canvas)
+                }) {
+                    window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
+                                                          workspace: files.workspace))
+                }
             }
-            let bridge = html.contains(ReviewPageBridge.stamp)
-                ? TaskHTMLBridge(comments: window.deck.reviewComments(for: owner), readImage: {
-                    try await query.workspaceFile(files.workspace, machine: files.machine, path: $0)
-                }, localDirectoryOverride: {
-                    if base != nil { return nil }
-                    guard let workspace else { throw RegistryQueryError("Workspace unavailable") }
-                    return try await query.repositoryPath(workspace.repository.rawValue)
-                }) : nil
-            TaskHTMLView(path: path, html: html, baseURL: base, fragment: fragment, bridge: bridge,
-                         fragmentChanged: { [canvas = window.canvas] live in
-                let page = ViewAddress.Target.page(machineId: files.machine, workspace: files.workspace,
-                                                   path: path, fragment: live)
-                window.noteTarget(page, replacing: target, on: canvas)
-            }) {
-                window.openLink($0, files: .workspace(place: .work(owner), machine: files.machine,
-                                                      workspace: files.workspace))
+            if owner != work {
+                QueuedNotesLine(comments: comments, path: path, destination: title) {
+                    window.navigate(to: .init(place: .work(owner)))
+                }
             }
         }
     }

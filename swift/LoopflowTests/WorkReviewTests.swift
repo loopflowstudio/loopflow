@@ -167,23 +167,104 @@ struct WorkReviewTests {
         }
     }
 
+    @Test func countsOnlyNotesForThisPage() {
+        let comments = ReviewComments()
+        let path = "notes.html"
+        let lines = ReviewSelection(path: path, side: .new, revision: "abc", first: 1, last: 1)
+        comments.items = [ReviewComment(selection: lines, text: "Changes note", anchor: [])]
+        comments.syncPage(path: "other.html", buildID: "1", state: .null, items: ["Elsewhere"])
+        #expect(comments.queued(onPage: path) == 0)
+        comments.syncPage(path: path, buildID: "1", state: .null, items: ["Line note", "Choice"])
+        #expect(comments.queued(onPage: path) == 2)
+        comments.insert { _ in false }
+        #expect(comments.queued(onPage: path) == 2)
+        _ = comments.pageReady(path: path, buildID: "2")
+        #expect(comments.queued(onPage: path) == 0)
+        #expect(comments.queued(onPage: "other.html") == 1)
+    }
+
+    @Test func queuedNotesNameTheDestinationWhenKnown() {
+        #expect(QueuedNotesLine.sentence(count: 0, destination: "Wire server") == nil)
+        #expect(QueuedNotesLine.sentence(count: 1, destination: "Wire server") ==
+                "1 note goes with your next message in Wire server")
+        #expect(QueuedNotesLine.sentence(count: 2, destination: "") == "2 notes go with your next message")
+        #expect(QueuedNotesLine.sentence(count: 1, destination: nil) == "1 note goes with your next message")
+    }
+
+    @Test(arguments: [true, false])
+    func reviewTracksThePageQueueWithoutReloading(fromWave: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let workWindow = try #require(fixture.page)
+            let store = workWindow.store
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let sample = try WorkFixtureTransport.reviewWindow()
+            let page = try #require(sample.pages.first)
+            let wave = try #require(sample.landed.first?.parentId)
+            let title = try #require(store.projection.work(page.workId)?.displayName)
+            let empty = try WorkFixtureTransport.reviewWindow { $0["pages"] = [] }
+            await transport.onReview { _, _, machine in machine == peer ? sample : empty }
+            let target = Target.page(machineId: peer, workspace: page.workspaceId, path: page.path)
+            let place = ViewAddress.Place.work(fromWave ? wave : page.workId)
+            workWindow.navigate(to: .init(place: place, target: target))
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            let row = try await host.waitForAX("Review everywhere")
+            let metadata = try #require(row.value(forKey: "accessibilityValue") as? String)
+            let message = "1 note goes with your next message in \(title)"
+            #expect(host.axElement(message) == nil)
+
+            _ = try await web.callAsyncJavaScript("""
+                await window.webkit.messageHandlers.loopflow.postMessage({
+                    type:'sync', build_id:'1', state:{}, items:['Check retry']
+                })
+                """, arguments: [:], in: nil, contentWorld: .page)
+            try await host.waitForAX("1 note queued · \(metadata)")
+            #expect(try await host.waitForReviewPage(title: "Reconnect review") === web)
+            if fromWave {
+                try await host.waitForAX(message)
+                try await host.pressAX("Open")
+                #expect(workWindow.canvas == .work(page.workId))
+                #expect(workWindow.deck.reviewQueues.comments(for: page.workId).items.map(\.path) == [page.path])
+                workWindow.step(.back)
+                #expect(workWindow.canvas == place)
+            } else {
+                #expect(host.axElement(message) == nil)
+                #expect(host.axElement("Open") == nil)
+            }
+            workWindow.deck.reviewQueues.comments(for: page.workId).insert { $0.contains("Check retry") }
+            try await host.waitForAX(metadata)
+            #expect(host.axElement(message) == nil)
+            #expect(host.axElement("Open") == nil)
+        }
+    }
+
     @Test(arguments: [
         (true, "", "Waiting"),
         (true, "Studio Mac", "Waiting · Studio Mac"),
         (false, "Studio Mac", "Studio Mac"),
+        (false, "", ""),
     ])
     func pageAnnouncesStatusAndMetadataOnce(waiting: Bool, machine: String, value: String) async throws {
         let page = ReviewPageItem(address: .init(workspace: CompanionFixture.workspace, machine: "desk"),
                                   path: "notes.html", work: CompanionFixture.work, workTitle: "",
                                   title: nil, branch: "", modified: nil, waiting: waiting)
-        let list = ReviewList(pages: [page], groups: .init([], ended: { _ in nil }, next: nil),
+        let queues = ReviewQueues()
+        let list = ReviewList(pages: [page], queues: queues, groups: .init([], ended: { _ in nil }, next: nil),
                               selected: nil, machineName: { _ in machine }, select: { _ in },
                               complete: { _ in nil }, earlier: nil, loading: false)
         let (window, host) = CompanionFixture.mount(list)
         defer { window.contentView = nil }
 
         let button = try await host.waitForAX("notes.html")
-        #expect(button.value(forKey: "accessibilityValue") as? String == value)
+        #expect((button.value(forKey: "accessibilityValue") as? String ?? "") == value)
+        for label in ["1 note", "2 notes"] {
+            queues.comments(for: page.work).items.append(ReviewComment(pagePath: page.path, reference: "Check"))
+            let expected = value.isEmpty ? "\(label) queued" : "\(label) queued · \(value)"
+            let updated = try await host.waitForAX(expected)
+            #expect(updated.value(forKey: "accessibilityLabel") as? String == "notes.html")
+        }
     }
 
     @Test func localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() async throws {

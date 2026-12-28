@@ -104,8 +104,11 @@ On the page:
   leaves the entire queue in place and shows `Marked images need a Session checkout.`
 - **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
   node or `data-show` trigger (or press `Enter`/`Space`) to
-  switch `data-panel` views in place. Active non-default selections sync to the
-  URL hash (`#node:work`, `#view:api&node:run`). In a browser, open each sibling
+  switch `data-panel` views in place. Non-default selections currently shown
+  sync to the URL hash (`#node:work`, `#view:api&node:run`); a panel nested
+  inside a hidden parent leaves the hash until its parent is shown again, and
+  plain `#id` anchor jumps keep active panels intact (revealing any enclosing
+  panel if the target is hidden). In a browser, open each sibling
   page with `lf page show` because a loopback token only serves its own HTML
   file and stamped `.lf/scratch/` images.
   In Desktop and Mobile, `#section` scrolls in place. In a live Review,

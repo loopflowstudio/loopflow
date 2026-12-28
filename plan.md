@@ -43,7 +43,6 @@ For `ship-review`. From the concept review of the plan (`.lf/scratch/concept-rev
 - **Panel is in the address; scroll is view-local.** Leaving Review and returning, or quitting, restores the panel at the top of the page; iPhone loses scroll on every rewrite (`.id(html)`). Carrying scroll beside the fragment changes a persisted shape, so it is a separate outcome (~1 day).
 - **An in-page `#anchor` resets every panel, and live sync makes that durable.** `runtime.js:240-243` re-applies group defaults on any `hashchange`; the address now records the anchor, so the panel is gone after the next rebuild. Existing runtime behavior; separate outcome (~10 lines in `runtime.js` plus a page test).
 - **A page in an iPhone Chat sheet stays stale after a rebuild** (`TaskFileView.load()` is one-shot). The documented live reload applies to Companion → Review.
-- **iPhone observes the page URL only behind `page.interaction != nil`** (`MobileReviewPage.swift`, `makeUIView`). Mac observes every page and lets the default no-op `fragmentChanged` absorb retained ones; the iPhone guard changes nothing and can go (one line).
 - **`fileStamp(for:)` falls back to the Workspace revision** for a page outside the bounded scratch walk, so each file batch re-reads it. Identical HTML never reaches the web view. Accepted trade; the name is slightly wider than the fact.
 
 Built concept review (pass 1, `2d427b2406`): no review targets; the report-versus-navigation split holds on both platforms and is pinned by `WorkReviewTests`.

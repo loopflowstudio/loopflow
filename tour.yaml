@@ -1,4 +1,4 @@
-at: 2d427b2406c85e3115cd81ad557a5eb2696eb1b4
+at: a8b869f079ba8c3f7dd202e2c8ce3c7ca99f4544
 first:
   - path: docs/surfaces.md
     why: behavior in words
@@ -6,9 +6,13 @@ first:
     why: shared fragment and reload rules
   - path: swift/Loopflow/Views/PageReader.swift
     why: live file watch reload
+  - path: swift/LoopflowMac/Work/WorkWindow.swift
+    why: record target without navigating
   - path: swift/LoopflowMac/Views/TaskHTMLView.swift
     why: Mac page reports its fragment
   - path: swift/LoopflowiOS/MobileReviewPage.swift
     why: iPhone page reports its fragment
+  - path: swift/LoopflowMobile/MobileSheetStack.swift
+    why: sheet identity and fragment replacement
   - path: swift/LoopflowTests/WorkReviewTests.swift
     why: main behavior tests

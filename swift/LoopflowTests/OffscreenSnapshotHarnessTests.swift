@@ -111,6 +111,9 @@ struct OffscreenSnapshotHarnessTests {
         case review = "LoopflowMac.WorkWindowView · Review"
         case reviewRevert = "LoopflowMac.WorkWindowView · Review revert"
         case reviewEmpty = "LoopflowMac.WorkWindowView · Empty Review"
+        case reviewHeld = "LoopflowMac.WorkDetailView · Held Review page"
+        case reviewUnread = "LoopflowMac.WorkDetailView · Unread Review page"
+        case reviewReadFailure = "LoopflowMac.WorkDetailView · Failed page refresh"
         case reviewUnavailable = "LoopflowMac.WorkWindowView · Review with an unavailable Machine"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case queuedTUI = "LoopflowMac.WorkWindowView · Queued notes in TUI"
@@ -194,7 +197,13 @@ struct OffscreenSnapshotHarnessTests {
         ].map { scene, name in
             Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
         }
-        static let companion = [
+        static let reviewPages = [
+            (Scene.reviewHeld, "held"), (.reviewUnread, "unread"), (.reviewReadFailure, "read-failure"),
+        ].map { scene, state in
+            Surface(group: "desktop", name: "work-review-" + state, scene: scene,
+                    viewports: [("narrow", 520, 720), ("wide", 1000, 720)])
+        }
+        static let companion: [Surface] = [
             desktop(.indexAll, "index-all"),
             desktop(.repoScope, "scope-repository", .narrow),
             desktop(.workScope, "scope-work"),
@@ -227,7 +236,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.staleShell, "stale-shell"),
             desktop(.endedShell, "ended-shell"),
             desktop(.staleChanges, "stale-changes")
-        ]
+        ] + reviewPages
         static let cards: [Surface] = [
             (Scene.checkpoint, "checkpoint"), (.pageCard, "page-card"),
             (.pinnedDiff, "pinned-diff"), (.provenance, "provenance"),
@@ -337,7 +346,9 @@ struct OffscreenSnapshotHarnessTests {
         LoopflowDesign.bootstrapLoopflowApp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var snapshots = previous
-        let includePage = surface.stage != nil || [.overview, .unboundSession, .reviewUnavailable].contains(surface.scene)
+        let reviewPage = Surface.reviewPages.contains { $0.scene == surface.scene }
+        let includePage = reviewPage || surface.stage != nil
+            || [.overview, .unboundSession, .reviewUnavailable].contains(surface.scene)
         try await WorkWindowSnapshotFixture.use(includePage: includePage, stage: surface.stage) { fixture in
             if let checkout = surface.checkout {
                 try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
@@ -390,11 +401,15 @@ struct OffscreenSnapshotHarnessTests {
             default: break
             }
             let refusal = try fixture.refusedAction(surface.scene)
+            let peer = reviewPage ? try await PeerReview(fixture) : nil
+            if surface.scene == .reviewUnread { try await peer?.disconnect() }
             for viewport in surface.viewports {
                 for theme in themes {
                     let size = NSSize(width: viewport.width, height: viewport.height)
                     let bitmap: NSBitmapImageRep
-                    if let refusal {
+                    if let peer {
+                        bitmap = try await reviewSnapshot(surface.scene, peer: peer, size: size, theme: theme, density: density)
+                    } else if let refusal {
                         bitmap = try await renderMounted(refusal.view.padding(Spacing.md), press: nil,
                                                          visible: refusal.visible, size: size, theme: theme,
                                                          density: density, alsoVisible: "Dismiss")
@@ -551,6 +566,36 @@ struct OffscreenSnapshotHarnessTests {
             return view.subviews.contains { containsRow($0) }
         }
         try #require(containsRow(host), "Missing Work row \(row)")
+        return bitmap
+    }
+
+    private func reviewSnapshot(_ scene: Scene, peer: PeerReview, size: NSSize,
+                                theme: ThemeDefinition, density: InterfaceDensity) async throws -> NSBitmapImageRep {
+        let wide = size.width >= 720
+        let view = WorkDetailView(window: peer.window, selection: peer.window.canvas, zoomed: wide)
+        if scene == .reviewUnread {
+            return try await renderMounted(view, press: nil, visible: PageAway.machine(peer.name).empty,
+                                           size: size, theme: theme, density: density)
+        }
+        let bitmap = try await renderMounted(view, press: nil, visible: "Review", size: size,
+                                             theme: theme, density: density, capture: { host in
+            let web = try await host.waitForReviewPage(title: "Reconnect review")
+            try await peer.disconnect()
+            try await host.waitForAX(peer.notice)
+            let banner = "Review unavailable on \(peer.name)"
+            if wide { try await host.waitForAX(banner) }
+            if scene == .reviewReadFailure {
+                try await peer.reconnect(fileFails: true)
+                try await host.waitForAX("Offline")
+                try await eventually("Review list refreshed") {
+                    host.window?.layoutIfNeeded()
+                    return host.axElement(banner) == nil
+                }
+            }
+            let image = try await web.takeSnapshot(configuration: nil)
+            return try composited(image, over: web, in: host)
+        })
+        try await peer.reconnect()
         return bitmap
     }
 

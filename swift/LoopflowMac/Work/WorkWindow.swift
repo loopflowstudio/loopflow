@@ -258,6 +258,15 @@ final class WorkWindow {
         if canvas == self.canvas { visitFocus = focus }
     }
 
+    /// A change inside the displayed page updates this visit without navigating or taking focus.
+    func noteTarget(_ target: ViewAddress.Target, replacing source: ViewAddress.Target, on canvas: ViewAddress.Place) {
+        guard canvas == self.canvas else { return }
+        let companion = companion(for: canvas)
+        guard companion.target == source else { return }
+        companion.select(target)
+        state.visits.noteTarget(target)
+    }
+
     func noteScroll(_ offset: Double, on canvas: ViewAddress.Place) {
         if canvas == self.canvas { scrollOffsetY = offset }
     }

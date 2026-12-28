@@ -111,9 +111,8 @@ struct MobileReviewPage: View {
         func updateUIView(_ view: WKWebView, context: Context) {
             let coordinator = context.coordinator
             coordinator.links.openLink = openLink
-            if coordinator.links.fragment != fragment {
-                coordinator.links.fragment = fragment
-                if !view.isLoading { coordinator.links.applyFragment(in: view) }
+            if coordinator.links.show(fragment) {
+                Task { await coordinator.links.applyFragment(in: view) }
             }
             if coordinator.state != state {
                 coordinator.state = state

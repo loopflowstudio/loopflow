@@ -77,6 +77,20 @@ struct TerminalHyperlinkTests {
     }
 
     @Test(arguments: [
+        ("about:blank", "about:blank%23topic:7&node:work", "topic:7&node:work"),
+        ("about:blank", "about:blank%23", ""),
+        ("file:///p.html", "file:///p.html#a%20b", "a%20b"),
+        ("file:///p.html", "file:///p.html#", ""),
+        ("file:///p.html", "file:///p.html%23end", nil),
+        ("file:///p.html", "file:///p.html.other#end", nil),
+        ("file:///p.html", "file:///p.html", nil),
+    ])
+    func reviewAnchorOnlyAcceptsTheDisplayedDocument(_ base: String, _ url: String, _ anchor: String?) throws {
+        let document = try #require(URL(string: base))
+        #expect(try #require(URL(string: url)).reviewAnchor(in: document) == anchor)
+    }
+
+    @Test(arguments: [
         ("file:///co/.lf/scratch/tech-map.html", "file:///co/.lf/scratch/tech-topics.html#topic:7"),
         ("about:blank", "tech-topics.html#topic:7"),
         ("about:blank", "about:/tech-topics.html#topic:7"),

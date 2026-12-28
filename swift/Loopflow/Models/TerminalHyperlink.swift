@@ -1,5 +1,17 @@
 import Foundation
 
+extension URL {
+    /// WebKit can encode the anchor separator itself on about:blank.
+    func reviewAnchor(in document: URL) -> String? {
+        let base = document.absoluteString
+        guard absoluteString.hasPrefix(base) else { return nil }
+        let suffix = absoluteString.dropFirst(base.count)
+        if suffix.hasPrefix("#") { return String(suffix.dropFirst()) }
+        if base == "about:blank", suffix.hasPrefix("%23") { return String(suffix.dropFirst(3)) }
+        return nil
+    }
+}
+
 public enum TerminalHyperlink: Equatable, Sendable {
     public struct File: Equatable, Sendable {
         public let path: String
@@ -32,9 +44,7 @@ public enum TerminalHyperlink: Equatable, Sendable {
             return
         }
         let blank = document.absoluteString == "about:blank"
-        // WebKit can encode the anchor separator itself on about:blank.
-        if target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
-            || (blank && target.hasPrefix("about:blank%23")) { return nil }
+        if target.hasPrefix("#") || url.reviewAnchor(in: document) != nil { return nil }
 
         // WebKit adds about:/ to relative links after a jump on about:blank.
         let aboutPath = blank && target.hasPrefix("about:/") && !target.hasPrefix("about://")

@@ -601,6 +601,10 @@ public struct RegistryQuery: Sendable {
         try await serve(.workspaceLs(work: work, machine: machine)).decode(WorkspaceList.self).workspaces
     }
 
+    func watchFiles(_ address: WorkspaceAddress) throws -> ServerWatch<SubscriptionFrame<TaskFilesRevision>> {
+        try watch(.workspaceFilesWatch(address.workspace, machine: address.machine))
+    }
+
     /// One page of a Workspace directory's immediate entries, directories first;
     /// `cursor` is the previous page's `nextCursor`. The empty path is the root.
     public func workspaceFiles(_ workspace: WorkspaceId, machine: String?, directory: String,

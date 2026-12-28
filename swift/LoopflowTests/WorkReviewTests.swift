@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
+import Synchronization
 import Testing
 import ViewInspector
 import WebKit
@@ -195,12 +196,14 @@ struct WorkReviewTests {
         try html.write(to: url, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: url) }
         var opened: [TerminalHyperlink] = []
-        let page = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: url) { opened.append($0) }
+        var reports: [String?] = []
+        let page = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: url,
+                                fragmentChanged: { reports.append($0) }) { opened.append($0) }
         let (window, host) = CompanionFixture.mount(page)
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "Link test")
         try await web.clickLink("#end")
-        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" }
+        try await eventually("anchor navigation", timeout: .seconds(5)) { web.title == "#end" && reports == ["end"] }
         let link = try #require(URL(string: "https://github.com/team/repo/pull/42"))
         try await web.clickLink(link.absoluteString)
         try await eventually("web link handoff") { opened == [.defaultApp(link)] }
@@ -216,7 +219,8 @@ struct WorkReviewTests {
         if local { try html.write(to: url, atomically: true, encoding: .utf8) }
         defer { if local { try? FileManager.default.removeItem(at: url) } }
         var view = TaskHTMLView(path: url.lastPathComponent, html: html, baseURL: local ? url : nil,
-                                fragment: "end") { _ in Issue.record("Unexpected handoff") }
+                                fragment: "end", fragmentChanged: { _ in Issue.record("Echoed address change") },
+                                openLink: { _ in Issue.record("Unexpected handoff") })
         let (window, host) = CompanionFixture.mount(view)
         defer { window.contentView = nil }
         let web = try await host.waitForReviewPage(title: "#end")
@@ -228,27 +232,40 @@ struct WorkReviewTests {
         try await eventually("same page, new fragment", timeout: .seconds(5)) { web.title == "#start" }
     }
 
-    @Test func rewrittenPageRestoresTheReadingPositionAfterApplyingItsFragment() async throws {
+    @Test(arguments: [true, false])
+    func rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce: Bool) async throws {
         let html = """
-            <div style="height:3000px"></div><h1 id="end">Topics</h1>
+            <title>First</title><div style="height:3000px"></div><h1 id="end">Topics</h1>
             <script>
             addEventListener("hashchange", () => { document.title = "First " + location.hash; });
             </script>
             """
-        func page(_ html: String) -> TaskHTMLView {
-            TaskHTMLView(path: "topics.html", html: html, baseURL: nil, fragment: "end") { _ in }
+        var reports: [String?] = []
+        func page(_ content: String, fragment: String? = nil) -> TaskHTMLView {
+            TaskHTMLView(path: "topics.html", html: content, baseURL: nil, fragment: fragment,
+                         fragmentChanged: { reports.append($0) }) { _ in }
         }
         let (window, host) = CompanionFixture.mount(page(html))
         defer { window.contentView = nil }
-        let web = try await host.waitForReviewPage(title: "First #end")
+        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
+        let web = try await host.waitForReviewPage(title: "First")
         let offset = try await web.evaluateJavaScript("scrollTo(0, 400); scrollY")
         #expect(offset as? Int == 400)
-        let hosting = try #require(host as? NSHostingView<TaskHTMLView>)
-        hosting.rootView = page(html.replacingOccurrences(of: "First", with: "Second"))
+        let second = html.replacingOccurrences(of: "First", with: "Second")
+        if duringDebounce {
+            hosting.rootView = page(second)
+            window.layoutIfNeeded()
+        }
+        _ = try await web.evaluateJavaScript("history.replaceState(null, '', '#end')")
+        try await eventually("live selection", timeout: .seconds(3)) { reports == ["end"] }
+        hosting.rootView = page(second, fragment: "end")
         let rewritten = try await host.waitForReviewPage(title: "Second #end")
+        #expect(web.title == "First")
         _ = try await rewritten.takeSnapshot(configuration: nil)
         let restored = try await rewritten.evaluateJavaScript("scrollY")
         #expect(restored as? Int == 400)
+        _ = try await rewritten.evaluateJavaScript("location.hash = ''")
+        try await eventually("hash cleared") { reports == ["end", nil] }
     }
 
     @Test func repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() async throws {
@@ -285,6 +302,17 @@ struct WorkReviewTests {
                                                                path: ".lf/scratch/tech-topics.html", fragment: "topic:7")
             }
             let sibling = try await host.waitForReviewPage(title: "#topic:7")
+            workWindow.noteFocus(.composer, on: workWindow.canvas)
+            let navigation = workWindow.navigationGeneration
+            let back = workWindow.canStep(.back)
+            _ = try await sibling.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
+            try await eventually("live sibling panel") {
+                workWindow.restoringVisit.target == .page(machineId: peer, workspace: page.workspaceId,
+                                                         path: ".lf/scratch/tech-topics.html", fragment: "topic:8")
+            }
+            #expect(workWindow.navigationGeneration == navigation)
+            #expect(workWindow.visitFocus == .composer)
+            #expect(workWindow.canStep(.back) == back)
             try await sibling.clickLink("review.html#node:work")
             let original = try await host.waitForReviewPage(title: "#node:work")
             #expect(workWindow.restoringVisit.target?.withoutFragment == target)
@@ -294,6 +322,72 @@ struct WorkReviewTests {
                     workWindow.restoringVisit.target == .file(machineId: peer, workspace: page.workspaceId,
                                                              path: ".lf/scratch/notes.txt", line: 7, revision: nil)
             }
+        }
+    }
+
+    @Test func onlyRewritingTheOpenPageReloadsItAtTheLastPanel() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page?.store)
+            let peer = try #require(store.machines.keys.first { $0 != store.localMachineId })
+            let page = try #require(WorkFixtureTransport.reviewWindow().pages.first)
+            let waiting = try #require(store.projection.waiting.first { $0.work == page.workId })
+            let files = page.workspaceId
+            let feed = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>.makeStream()
+            let reads = Mutex(0)
+            let cancelled = Mutex(false)
+            let query = RegistryQuery(serve: { read in
+                #expect(read == .workspaceFileRead(files, machine: peer, path: page.path, at: nil, maxBytes: nil))
+                let number = reads.withLock { $0 += 1; return $0 }
+                let html = """
+                    <script>addEventListener('hashchange', () => document.title = '\(number) ' + location.hash)</script>
+                    """
+                return ReadOutput("""
+                    {"path":"\(page.path)","issue_identifier":"Review","task_id":"work_review",
+                     "content":"\(html)","state":"text","recoveries":[],"size_bytes":\(html.utf8.count)}
+                    """)
+            }, subscribeRead: { read in
+                #expect(read == .workspaceFilesWatch(files, machine: peer))
+                return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: {
+                    cancelled.withLock { $0 = true }
+                    feed.continuation.finish()
+                })
+            })
+            func publish(tree: Int, open: Int) {
+                feed.continuation.yield(.reading(ReadOutput("""
+                    {"answers":null,"unavailable":null,"read_at":null,"body":{
+                     "task_id":"work_review","machine_id":"\(peer)","machine_label":null,
+                     "checkout":"path","revision":"\(tree)","scratch_files":[
+                     {"path":".lf/scratch/map.html","stamp":"\(tree)"},{"path":"\(page.path)","stamp":"\(open)"}]}}
+                    """)))
+            }
+            let workWindow = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            let place = ViewAddress.Place.work(page.workId)
+            let initial = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:7")
+            let live = Target.page(machineId: peer, workspace: files, path: page.path, fragment: "topic:8")
+            workWindow.navigate(to: .init(place: place, target: initial))
+            workWindow.openWaiting(waiting)
+            let (window, host) = Self.reviewWindow(workWindow, width: 920)
+            defer { window.contentView = nil }
+            publish(tree: 1, open: 1)
+            let web = try await host.waitForReviewPage(title: "1 #topic:7")
+            publish(tree: 2, open: 1)
+            _ = try await web.evaluateJavaScript("history.replaceState(null, '', '#topic:8')")
+            try await eventually("saved panel") { workWindow.restoringVisit.target == live }
+            #expect(workWindow.selectedWaitingItem == waiting.id)
+            #expect(workWindow.visitFocus == .checkpoint)
+            #expect(reads.withLock { $0 } == 1)
+            feed.continuation.yield(.unavailable("offline"))
+            publish(tree: 2, open: 2)
+            _ = try await host.waitForReviewPage(title: "2 #topic:8")
+            #expect(workWindow.restoringVisit.target == live)
+            #expect(workWindow.selectedWaitingItem == waiting.id)
+            #expect(workWindow.visitFocus == .checkpoint)
+            let saved = try JSONEncoder().encode(workWindow.state.visits)
+            #expect(try JSONDecoder().decode(WorkVisitLog.self, from: saved).current.target == live)
+            workWindow.showCompanion(.brief)
+            workWindow.noteTarget(initial, replacing: live, on: place)
+            #expect(workWindow.restoringVisit.target == .brief)
+            try await eventually("left Review", timeout: .seconds(3)) { cancelled.withLock { $0 } }
         }
     }
 

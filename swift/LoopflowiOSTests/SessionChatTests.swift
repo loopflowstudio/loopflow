@@ -1447,17 +1447,17 @@ final class SessionChatTests: XCTestCase {
         let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in }, openDeepLink: { _ in })
         let entry = MobileReadyView.Entry(machine: target.machine, title: row.title,
             work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first { $0.workId == row.id }))
-        fixture.root.deck.select(MobileTask(row))
-        fixture.root.deck.rest(on: .chat)
-        let chat = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
-        try chat.inspect().find(button: "Publish for review").tap()
-        try await Self.until { feed.ready.receipts.first?.canSubmit == true }
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let themes = [ThemeDefinition.light, .dark, terracotta]
+
         feed.pendingChanges.linkLost()
         XCTAssertNil(feed.ready.readyTarget(for: row.id))
-        XCTAssertTrue(try chat.inspect().find(button: "Check status").isDisabled())
-        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        for theme in [ThemeDefinition.light, .dark, terracotta] {
-            let list = NavigationStack { waiting }
+        let offline = try waiting.detail(entry).inspect()
+        XCTAssertTrue(try offline.find(button: "Publish for review").isDisabled())
+        XCTAssertTrue(try offline.find(button: "Keep open").isDisabled())
+        XCTAssertNoThrow(try offline.find(text: "Waiting for a live Machine report."))
+        for theme in themes {
+            let list = waiting
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme)
             try await capture(list, name: "offline-waiting-list-\(theme.name)")
@@ -1465,6 +1465,20 @@ final class SessionChatTests: XCTestCase {
                 .environment(\.theme, theme).environment(\.palette, theme.palette)
                 .environment(\.colorScheme, theme.colorScheme)
             try await capture(detail, name: "offline-waiting-detail-\(theme.name)")
+        }
+
+        feed.pendingChanges.linkReturned()
+        XCTAssertTrue(try waiting.detail(entry).inspect().find(button: "Publish for review").isDisabled())
+        await fixture.server.showQuestion(on: 3)
+        try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
+        try waiting.detail(entry).inspect().find(button: "Publish for review").tap()
+        try await Self.until { feed.ready.receipt(for: target)?.canSubmit == true }
+        feed.pendingChanges.linkLost()
+        fixture.root.deck.select(MobileTask(row))
+        fixture.root.deck.rest(on: .chat)
+        let chat = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        XCTAssertTrue(try chat.inspect().find(button: "Check status").isDisabled())
+        for theme in themes {
             try await capture(fixture.root.scene(theme), name: "offline-chat-\(theme.name)")
         }
     }

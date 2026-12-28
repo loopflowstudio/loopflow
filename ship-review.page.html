@@ -1,0 +1,285 @@
+<h1>Ship review: sent Review notes on the Work's queue (7f137d)</h1>
+
+<p>Follow-up to PR #2342 (ship-review <code>f1</code>, choice <code>2a</code>). Pure in-memory Swift
+client change (<a href="https://github.com/loopflowstudio/loopflow/pull/2344">PR #2344</a>,
+HEAD <code>a266135fb0</code>) — no Rust, wire DTO, or SQLite changes.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+  <li><strong>One queue owns pending and sent notes.</strong> Every Review or Changes line note
+  drains through <code>ReviewComments.insert(as:route:into:)</code>. <strong>Changes</strong> tints
+  and <strong>Chat</strong> turn diff cards read <code>comments.sent</code> directly — the
+  process-wide <code>SessionTranscriptRegistry</code> scan is gone.</li>
+  <li><strong>TUI Insert keeps pinned tints.</strong> Pasting queued notes into a Desktop terminal
+  records a <code>.terminal</code> delivery immediately: the TUI footer clears, pinned lines stay
+  tinted in <strong>Changes</strong>, and Chat turn diff cards show <strong>Inserted HH:MM</strong>
+  (confirming only the paste, never agent receipt).</li>
+  <li><strong>Desktop's Steer field drains the queue.</strong> On Areas, zero-Session Work, and
+  ended-headless Session panes, <code>WorkSessionComposerView</code> shows one quiet
+  <code>MetaText</code> line above the input (<code>1 note goes with your next message</code>),
+  enables <strong>Steer</strong> / <strong>Queue</strong> with notes alone whenever a live Session
+  is reachable, appends notes in Chat format, refuses oversized (&gt; 32 KiB) or marked-screenshot
+  queues intact, keeps combined text in the draft on a definite refusal, and clears the sent tint
+  on <strong>Take it back</strong>.</li>
+  <li><strong>One clearing rule.</strong> Chat <strong>Dismiss</strong>, Steer
+  <strong>Take it back</strong>, rewriting the anchored lines, or relaunching Desktop clears a sent
+  tint. Failed and unconfirmed sends never tint.</li>
+</ul>
+
+<p>Try it in a Desktop Dev build:</p>
+<pre><code>uv run python scripts/loopflow-dev.py run</code></pre>
+<ol>
+  <li>Open an Area or a Work with a live interactive Session, pin a line note in
+  <strong>Companion → Changes</strong>, switch the Session to <strong>TUI</strong>, and click
+  <strong>Insert</strong> — the footer clears while the line stays tinted in Changes and reads
+  <code>Inserted HH:MM</code> on Chat turn diff cards.</li>
+  <li>Pin a note on an Area with a live child Session (or a Work viewing an ended-headless Session):
+  the Steer field displays <code>1 note goes with your next message</code>, enables the send button
+  with an empty input, sends the formatted note, tints the line on Machine receipt, and clears the
+  tint if you click <strong>Take it back</strong>.</li>
+</ol>
+
+<h3>Rendered UI verification (Dark, Light, Terracotta)</h3>
+
+<p>Inspected all 12 offscreen captures across <strong>Loopflow Dark</strong>,
+<strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (captures in
+<code>.lf/scratch/screenshots/</code> are byte-for-byte identical to the post-compress
+<code>qa-dark</code> render at <code>a266135fb0</code>):</p>
+
+<ul>
+  <li><strong>Pane alignment:</strong> sidebar, main header, Brief/Chat/Changes header rows, and
+  composer footer line up cleanly on the hairline grid across all three themes.</li>
+  <li><strong>Control styling from <code>Design/</code>:</strong> <code>WorkSessionComposerView</code>
+  adds only a single secondary <code>MetaText</code> line (<code>1 note goes with your next
+  message</code>) left-aligned with the target line above the existing input row, using the accent
+  send button and existing <code>diffLine(selected:)</code> tint — no pills, borders, dots, or
+  leading stripes.</li>
+  <li><strong>Hierarchy:</strong> the Steer input and enabled accent send button remain primary;
+  the queued-note count sits quietly at metadata weight and disappears at zero.</li>
+  <li><strong>No leaked internal IDs or raw paths:</strong> labels show Work titles, repo-relative
+  <code>path:L#</code> note locations, and formatted <code>Sent HH:MM</code> timestamps with no raw
+  filesystem paths or internal record IDs exposed by the new UI.</li>
+</ul>
+
+<p>
+  <button data-show="theme:dark">Loopflow Dark</button>
+  <button data-show="theme:light">Loopflow Light</button>
+  <button data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <h4>Steer field with queued note (<code>desktop-work-area</code> · Dark)</h4>
+  <img src="screenshots/desktop-work-area-wide-loopflow-dark.png" alt="Desktop Work Area Steer field with 1 queued note in Loopflow Dark">
+  <h4>Changes sent tint from queue (<code>desktop-stage-4-mid-task-checkpoint-diff</code> · Dark)</h4>
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png" alt="Desktop Changes pane keeping sent line tint in Loopflow Dark">
+  <h4>Chat turn diff card — Desktop &amp; Mobile (<code>pinned-diff</code> · Dark)</h4>
+  <img src="screenshots/desktop-pinned-diff-narrow-loopflow-dark.png" alt="Desktop Chat turn diff card showing Sent timestamp and pending note in Loopflow Dark">
+  <img src="screenshots/mobile-pinned-diff-compact-loopflow-dark.png" alt="Mobile Chat turn diff card showing Sent timestamp and pending note in Loopflow Dark">
+</section>
+
+<section data-panel="theme:light">
+  <h4>Steer field with queued note (<code>desktop-work-area</code> · Light)</h4>
+  <img src="screenshots/desktop-work-area-wide-loopflow-light.png" alt="Desktop Work Area Steer field with 1 queued note in Loopflow Light">
+  <h4>Changes sent tint from queue (<code>desktop-stage-4-mid-task-checkpoint-diff</code> · Light)</h4>
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png" alt="Desktop Changes pane keeping sent line tint in Loopflow Light">
+  <h4>Chat turn diff card — Desktop &amp; Mobile (<code>pinned-diff</code> · Light)</h4>
+  <img src="screenshots/desktop-pinned-diff-narrow-loopflow-light.png" alt="Desktop Chat turn diff card showing Sent timestamp and pending note in Loopflow Light">
+  <img src="screenshots/mobile-pinned-diff-compact-loopflow-light.png" alt="Mobile Chat turn diff card showing Sent timestamp and pending note in Loopflow Light">
+</section>
+
+<section data-panel="theme:terracotta">
+  <h4>Steer field with queued note (<code>desktop-work-area</code> · Terracotta)</h4>
+  <img src="screenshots/desktop-work-area-wide-terracotta.png" alt="Desktop Work Area Steer field with 1 queued note in Terracotta">
+  <h4>Changes sent tint from queue (<code>desktop-stage-4-mid-task-checkpoint-diff</code> · Terracotta)</h4>
+  <img src="screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png" alt="Desktop Changes pane keeping sent line tint in Terracotta">
+  <h4>Chat turn diff card — Desktop &amp; Mobile (<code>pinned-diff</code> · Terracotta)</h4>
+  <img src="screenshots/desktop-pinned-diff-narrow-terracotta.png" alt="Desktop Chat turn diff card showing Sent timestamp and pending note in Terracotta">
+  <img src="screenshots/mobile-pinned-diff-compact-terracotta.png" alt="Mobile Chat turn diff card showing Sent timestamp and pending note in Terracotta">
+</section>
+
+<h2>How it works</h2>
+
+<p>Three exits drain <code>ReviewComments</code> through one atomic <code>insert(as:route:into:)</code>
+method; two surfaces read <code>comments.sent</code>. Click any node to inspect its diff.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="chat" title="Chat" kicker="SessionChatModel" diff="changed">Weak link to queue; confirms on save, forgets on dismiss/fail/reset</lf-node>
+      <lf-node key="tui" title="TUI Insert" kicker="WorkSessionPane" diff="changed">Stamps .terminal delivery immediately on paste</lf-node>
+      <lf-node key="steer" title="Steer field" kicker="WorkComposer" diff="changed">Stages notes into draft; confirms on save, forgets on retraction</lf-node>
+      <lf-node key="queue" title="ReviewComments" kicker="ReviewDelivery" diff="changed">Canonical per-Work, per-window queue of items and confirmed deliveries</lf-node>
+      <lf-node key="changes" title="Changes" kicker="WorkChangesView" diff="changed">Re-anchors pending + sent notes without transcript scan</lf-node>
+      <lf-node key="cards" title="Chat diff cards" kicker="ChatTurnDiffCard" diff="changed">Shows Sent HH:MM or Inserted HH:MM from comments.sent</lf-node>
+
+      <lf-tier label="Writers">chat tui steer</lf-tier>
+      <lf-tier label="Canonical queue">queue</lf-tier>
+      <lf-tier label="Readers">changes cards</lf-tier>
+
+      <lf-edge from="chat" to="queue"/>
+      <lf-edge from="tui" to="queue"/>
+      <lf-edge from="steer" to="queue"/>
+      <lf-edge from="queue" to="changes"/>
+      <lf-edge from="queue" to="cards"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:queue">
+      <h3>Canonical queue: <code>ReviewDelivery</code> and <code>ReviewComments</code></h3>
+      <p>Public Swift contract future work builds on: <code>ReviewDelivery</code> groups `.lines`
+      notes drained together under a request ID, <code>Route</code> (<code>.message</code> vs
+      <code>.terminal</code>), and optional confirmation timestamp <code>at</code>. Page-only
+      items stay in <code>pageStates</code> and never create a delivery.</p>
+      <lf-diff path="swift/Loopflow/Models/ReviewComments.swift" lines="140-154">
+        <lf-note line="143"><code>.message</code> waits for a Machine receipt (<code>Sent HH:MM</code>); <code>.terminal</code> stamps immediately on paste (<code>Inserted HH:MM</code>).</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Models/ReviewComments.swift" lines="273-296">
+        <lf-note line="284">If <code>conversation</code> throws or returns <code>false</code>, <code>items</code>, <code>pageStates</code>, and <code>deliveries</code> stay untouched.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:chat">
+      <h3>Chat writer: <code>SessionChatModel</code></h3>
+      <p>Removed <code>Submission.lineNotes</code>, <code>Submission.savedAt</code>,
+      <code>SessionChatModel.sentLineNotes</code>, and
+      <code>SessionTranscriptRegistry.sentLineNotes(for:)</code>. Each submission keeps a weak
+      link back to the window queue it drained.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="55-60">
+        <lf-note line="58">Weak queue link scopes confirm/forget to the originating window without retaining it.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="788-804">
+        <lf-note line="791">Drains through the same <code>insert(as:route:into:)</code> path as Steer and TUI.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:tui">
+      <h3>TUI writer: <code>WorkSessionPane.insertNotes</code></h3>
+      <p>Terminal paste passes <code>route: .terminal</code>; throwing during image save or paste
+      leaves the queue and deliveries untouched.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="799-805">
+        <lf-note line="801">Stamps immediately once the terminal accepts the paste; no later receipt exists.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:steer">
+      <h3>Steer writer: <code>WorkComposer</code> and <code>WorkSessionComposerView</code></h3>
+      <p><code>WorkComposer.submit(to:target:delivery:including:)</code> takes a required target,
+      refuses marked screenshots before touching the queue, and stages notes through
+      <code>stage(_:to:)</code> inside <code>insert</code> so the 32 KiB limit, definite refusal,
+      and mid-send drops all follow the existing draft path.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="104-150">
+        <lf-note line="116">Work Steer can reach multiple checkouts/Machines, so marked images are refused whole before drain.</lf-note>
+        <lf-note line="118">Staging inside <code>insert</code> ensures oversized combined text throws before clearing the queue.</lf-note>
+        <lf-note line="134">Confirmed on Machine save; <code>forgetReview</code> closure lets retraction clear the tint.</lf-note>
+        <lf-note line="140">Definite refusal keeps the combined draft and restores the prior receipt and its <code>forgetReview</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/LoopflowMac/Work/WorkSessionComposerView.swift" lines="155-164">
+        <lf-note line="158">Any retraction (<strong>Take it back</strong> here or elsewhere) forgets the delivery; a claimed retraction leaves it intact.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:changes">
+      <h3>Changes reader: <code>CompanionPatch.selected(by:)</code></h3>
+      <p>Drops the separate <code>sent:</code> argument and transcript registry lookup; pending and
+      sent notes re-anchor together across <strong>Refresh changes</strong>.</p>
+      <lf-diff path="swift/LoopflowMac/Work/WorkChangesView.swift" lines="60-66">
+        <lf-note line="64">Single reader over <code>comments.items + comments.sent.map(\.note)</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:cards">
+      <h3>Chat diff card reader: <code>ChatTurnDiffCard</code> / <code>ChatTurnDiffFile</code></h3>
+      <p>Drops <code>model:</code> and <code>sent:</code> props (Desktop and Mobile share this
+      view) and labels each confirmed note by its route.</p>
+      <lf-diff path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="238-244">
+        <lf-note line="241">Terminal pastes explicitly read <code>Inserted HH:MM</code> rather than <code>Sent HH:MM</code>.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Per-window queue vs process-wide Chat draft.</strong> Keeping <code>ReviewQueues</code>
+  per window avoided touching every Desktop and Mobile queue owner in this Task, at the cost of
+  <code>Submission.review</code> (weak link) and identity <code>Equatable</code> on
+  <code>ReviewComments</code>. Easily reversible in a follow-up (<code>f1</code> below).</li>
+  <li><strong>Work-scoped Chat diff cards.</strong> <code>ReviewDelivery.Route</code> records the
+  medium (<code>.message</code> or <code>.terminal</code>), not the receiving Session, so Session
+  A's diff card shows <code>Sent HH:MM</code> / <code>Inserted HH:MM</code> for notes sent via
+  Session B or the Steer field. Intentional: the label describes the note's status on the Work
+  (<code>f2</code> below).</li>
+  <li><strong>Refusing marked screenshots on Steer.</strong> A Work Steer can target Sessions across
+  multiple checkouts and Machines with no single checkout to write PNGs into, so Steer refuses the
+  whole queue intact with <code>Marked images need a Session checkout.</code> rather than silently
+  dropping images (<code>f3</code> below).</li>
+  <li><strong>Security &amp; architecture reviews.</strong> Pure in-memory Swift UI/model change;
+  touches no credentials, auth, telemetry, outbound endpoints, storage schemas, or wire DTOs.
+  Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  <li><strong>Deferred verification.</strong> Full Swift and iOS suites
+  (<code>uv run python scripts/test.py --swift --ios</code>) run in CI
+  (<code>macos / swift-test</code> and <code>macos / loopflow-ui-test</code> currently in progress
+  on PR #2344); focused Swift tests and offscreen captures across Dark, Light, and Terracotta
+  passed locally.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Share ReviewQueues process-wide beside SessionTranscriptRegistry" recommendation="File Task">
+  <p>Right now a Chat draft typed in window A appears in window B (process-wide
+  <code>SessionTranscriptRegistry</code>), while pinned Review notes stay in window A
+  (per-window <code>ReviewQueues</code>). That split is why <code>Submission</code> carries a weak
+  <code>review</code> reference and <code>ReviewComments</code> defines identity equality. Unifying
+  scope removes both and eliminates <code>including:</code> plumbing, touching Desktop
+  <code>reviewQueues</code> readers and Mobile <code>TaskFeed.reviewQueues</code>.</p>
+  <div data-choice="f1" data-label="1. Queue scope">
+    <button data-value="1a">1a · File Task to move ReviewQueues process-wide</button>
+    <button data-value="1b">1b · Drop (keep per-window queue)</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Move ReviewQueues to process-wide scope beside SessionTranscriptRegistry"}'>File Task now</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Chat turn diff cards show Work-scoped Sent / Inserted labels" recommendation="Drop">
+  <p>Intentional behavior change: Session A's turn diff card shows <code>Sent HH:MM</code> for a
+  note delivered through Session B's Chat or the Steer field, and <code>Inserted HH:MM</code> for a
+  note pasted into Session B's terminal. Alternative: record the receiving Session on
+  <code>ReviewDelivery</code> and filter each Chat card to its own Session.</p>
+  <div data-choice="f2" data-label="2. Chat diff card scope">
+    <button data-value="2a">2a · Drop (keep Work-scoped labels)</button>
+    <button data-value="2b">2b · File Task to filter Chat diff cards by receiving Session</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Marked screenshots queued when sending from the Steer field" recommendation="Drop">
+  <p>When a Work's queue holds marked screenshots from a Review page, the Steer field still prints
+  <code>N notes go with your next message</code>, then refuses the send with
+  <code>Marked images need a Session checkout.</code> leaving draft and queue unchanged.
+  Alternative: save images into the Work's single local checkout when every reached Session is
+  local (or flag marked images in the Steer count line before send).</p>
+  <div data-choice="f3" data-label="3. Marked screenshots on Steer">
+    <button data-value="3a">3a · Drop (keep refusing whole on Steer)</button>
+    <button data-value="3b">3b · File Task to save local-only marked screenshots or warn in Steer count line</button>
+  </div>
+</lf-component>
+
+<h3>Dropped (no action)</h3>
+<ul>
+  <li><strong>Taken-back Steer drops its notes without returning them to the queue</strong> —
+  consistent with typed Steer text today, which retraction also does not restore.</li>
+  <li><strong><code>Sent HH:MM</code> on a queued Steer appears on Machine save</strong> — matches
+  queued Chat messages and the existing evidence boundary ("after a Machine receipt").</li>
+  <li><strong>A mark can outlive the receipt that clears it</strong> (reopened Chat model without
+  the weak queue link, or a second Steer replacing <code>forgetReview</code>) — degrades to lasting
+  until relaunch, same as Insert; speculative, no real case.</li>
+  <li><strong>No "Clear sent notes" control in Changes</strong> — avoids extra chrome; Chat
+  <strong>Dismiss</strong>, Steer <strong>Take it back</strong>, line rewrites, and relaunch
+  already clear tints.</li>
+  <li><strong>PR #2344 auto-generated body copy drift</strong> — PR description mentions
+  <code>N notes</code> instead of <code>N notes go with your next message</code>, "once Chat
+  confirms" in the Steer walkthrough, and says unconfirmed leaves text in the draft (definite
+  refusal does; unconfirmed clears it). Harmless copy drift; edit on GitHub if desired without
+  re-running CI.</li>
+</ul>

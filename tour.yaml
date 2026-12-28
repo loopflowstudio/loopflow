@@ -1,15 +1,23 @@
 at: a266135fb0a41d4a1323ebcea1dbdf9576a6ce48
 first:
   - path: docs/surfaces.md
-    why: Behavior of sent Review notes
+    why: Behavior of sent Review notes and Steer drain
+  - path: docs/view-ontology.md
   - path: swift/Loopflow/Models/ReviewComments.swift
-    why: Queue now records deliveries
-  - path: swift/LoopflowMac/Work/WorkSessionComposerView.swift
-    why: Steer drains the queue
+    why: Queue records confirmed and inserted deliveries
   - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
-    why: Chat reads sent state from queue
+    why: Chat submissions confirm or forget queue deliveries
+  - path: swift/LoopflowMac/Work/WorkSessionComposerView.swift
+    why: Steer field shows count and drains queue
+  - path: swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift
+    why: Diff cards render Sent and Inserted from queue
+  - path: swift/LoopflowMac/Work/WorkChangesView.swift
+    why: Changes tints read pending and sent from queue
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: TUI Insert records terminal delivery
   - path: swift/LoopflowTests/DesktopCheckpointSteerTests.swift
-    why: Delivery tests
+    why: Steer drain, refusal, and retraction tests
 hide:
-  - path: swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift
-    why: call-site fallout
+  - path: swift/LoopflowTests/DesktopLatencyMeasurement.swift
+    why: required target argument fallout
+  - path: swift/LoopflowTests/ServerClientTests.swift

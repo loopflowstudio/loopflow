@@ -47,7 +47,6 @@ struct MobileRepositoryPicker: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(theme.palette.background)
         .overlay {
             if matches.isEmpty && model.error == nil {
                 if repositories == nil {
@@ -67,7 +66,8 @@ struct MobileRepositoryPicker: View {
                 }
             }
         }
-        .modifier(MobileListSearch(prompt: "Repository name or path", text: $search, ground: \.background))
+        .modifier(MobileListSearch(prompt: "Repository name or path", text: $search))
+        .ground(\.background)
         .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")
         .navigationBarTitleDisplayMode(.inline)

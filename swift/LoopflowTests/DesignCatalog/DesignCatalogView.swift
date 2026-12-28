@@ -67,7 +67,7 @@ struct DesignCatalogView: View {
         .foregroundStyle(palette.text)
         .padding(Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.desk)
+        .ground(\.desk)
     }
 
     private struct SampleRepository: Identifiable {
@@ -200,11 +200,11 @@ struct DesignCatalogView: View {
                 RexIconButton("gearshape", "Settings (⌘,)") {}
             }
             HStack(spacing: Spacing.sm) {
-                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6), on: \.desk)
-                InputField.search("Search Work", text: .constant("Release"), on: \.desk)
+                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6))
+                InputField.search("Search Work", text: .constant("Release"))
                     .frame(width: 124)
             }
-            InputField.code("Agent overrides", text: .constant("agents:\n  - codex"), on: \.desk)
+            InputField.code("Agent overrides", text: .constant("agents:\n  - codex"))
                 .frame(height: 65)
             SettingRow("Live tail", description: "Follow new conversation output.") {
                 Toggle("Live tail", isOn: .constant(true))

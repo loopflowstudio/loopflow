@@ -9,7 +9,6 @@ struct MobileSheetContainerView<Content: View>: View {
     let stack: MobileSheetStack
     var sessionModel: SessionChatModel? = nil
     @ViewBuilder let content: (MobileSheetStack.Page) -> Content
-    @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +20,7 @@ struct MobileSheetContainerView<Content: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(theme.palette.background)
+        .ground(\.background)
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled()
     }

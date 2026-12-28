@@ -15,7 +15,7 @@ public struct Keycap: View {
             .lineLimit(1)
             .padding(.horizontal, Spacing.xs)
             .frame(minWidth: 18, minHeight: 17)
-            .background(palette.codeWell)
+            .codeWell(in: shape)
             .overlay(shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline))
             .keycapBase(palette.borderStrong)
             .clipShape(shape)
@@ -218,26 +218,25 @@ extension SegmentedSwitch.Item: Sendable where Option: Sendable {}
 
 public extension View {
     /// Scope the tint to the input so nearby buttons keep their action color.
-    func textSelectionTint(on ground: KeyPath<PaletteDefinition, ThemeRGB>) -> some View {
-        modifier(TextSelectionTint(ground: ground, style: .bare))
-    }
-}
-
-private struct TextSelectionTint: ViewModifier {
-    let ground: KeyPath<PaletteDefinition, ThemeRGB>
-    let style: InputField.Style
-    @Environment(\.palette) private var palette
-
-    func body(content: Content) -> some View {
+    func textSelectionTint() -> some View {
         #if os(iOS)
-        let colors = palette.definition
-        let base = colors[keyPath: ground]
-        content.tint(colors.textSelectionTint(on: style == .well ? colors.well(on: base) : base).color)
+        modifier(TextSelectionTint())
         #else
-        content
+        self
         #endif
     }
 }
+
+#if os(iOS)
+private struct TextSelectionTint: ViewModifier {
+    @Environment(\.ground) private var ground
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content.tint(palette.definition.textSelectionTint(on: ground).color)
+    }
+}
+#endif
 
 public struct InputField: View {
     public enum Lines: Equatable, Sendable {
@@ -257,23 +256,19 @@ public struct InputField: View {
     @Binding var text: String
     let lines: Lines
     let style: Style
-    let ground: KeyPath<PaletteDefinition, ThemeRGB>
     let onSubmit: (() -> Void)?
     let focus: FocusState<Bool>.Binding?
     private var role: Role = .plain
     @Environment(\.palette) private var palette
     @FocusState private var isFocused: Bool
 
-    /// Name the ground behind the field, before the well's translucent fill.
     /// For an editor, the placeholder serves as its accessibility label.
     public init(_ placeholder: String, text: Binding<String>, lines: Lines = .one, style: Style = .well,
-                on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage,
                 focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self._text = text
         self.lines = lines
         self.style = style
-        self.ground = ground
         self.focus = focus
         self.onSubmit = onSubmit
     }
@@ -308,7 +303,7 @@ public struct InputField: View {
     }
 
     @ViewBuilder private var input: some View {
-        let field = control.modifier(TextSelectionTint(ground: ground, style: style))
+        let field = control.textSelectionTint()
         if let onSubmit, lines != .editor {
             field.onSubmit(onSubmit)
         } else {
@@ -333,9 +328,8 @@ public struct InputField: View {
     }
 
     public static func search(_ prompt: String, text: Binding<String>,
-                              on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage,
                               focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
-        var field = InputField(prompt, text: text, on: ground, focus: focus, onSubmit: onSubmit)
+        var field = InputField(prompt, text: text, focus: focus, onSubmit: onSubmit)
         field.role = .search
         #if os(iOS)
         return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
@@ -345,9 +339,8 @@ public struct InputField: View {
     }
 
     /// A monospaced editor with spelling correction off for structured text such as YAML.
-    public static func code(_ label: String, text: Binding<String>,
-                            on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage) -> some View {
-        var field = InputField(label, text: text, lines: .editor, on: ground)
+    public static func code(_ label: String, text: Binding<String>) -> some View {
+        var field = InputField(label, text: text, lines: .editor)
         field.role = .code
         return field.autocorrectionDisabled()
             #if os(iOS)
@@ -399,7 +392,7 @@ private struct InputWell: ViewModifier {
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, flexible ? Spacing.xs : 0)
             .frame(minHeight: height, maxHeight: flexible ? nil : height)
-            .background(palette.codeWell, in: shape)
+            .codeWell(in: shape)
             .overlay { shape.strokeBorder(focused ? palette.keyboardFocus : palette.border, lineWidth: Mark.hairline) }
             .contentShape(shape)
     }

@@ -31,7 +31,7 @@ struct ChatComposerControls: View {
                 escape: { editor in model.handleEscape(leaveComposer: { editor.resignFirstResponder() }) },
                 attachImages: { model.attachImages($0, using: actions.attachImage) }
             )
-            .textSelectionTint(on: \.stage)
+            .textSelectionTint()
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
                     Text(model.isBusy ? "Steer …" : "Message …")

@@ -85,7 +85,7 @@ struct SettingsWindow: View {
             .id("settings-detail")
         }
         .padding(Spacing.xs)
-        .background(palette.desk)
+        .ground(\.desk)
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .buttonStyle(LoopflowButtonStyle())
@@ -112,7 +112,7 @@ struct SettingsWindow: View {
     private var sidebar: some View {
         let matches = navigation.matches(in: personal.catalogue)
         return VStack(spacing: Spacing.sm) {
-            InputField.search("Search settings", text: $navigation.search, on: \.desk) {
+            InputField.search("Search settings", text: $navigation.search) {
                 if let match = navigation.selection(in: matches) { open(match) }
             }
             .onKeyPress(.downArrow) { move(1, in: matches) }

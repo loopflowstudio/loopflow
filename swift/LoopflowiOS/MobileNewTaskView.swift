@@ -27,7 +27,7 @@ struct MobileNewTaskView: View {
                             .foregroundStyle(theme.palette.textSecondary)
                         InputField("Work instructions",
                                    text: Binding(get: { model.instructions }, set: { model.editText($0) }),
-                                   lines: .editor, style: .bare, on: \.surface, focus: $editing)
+                                   lines: .editor, style: .bare, focus: $editing)
                             .font(Typography.lede)
                             .frame(minHeight: 170)
                             .padding(Spacing.sm)
@@ -70,7 +70,7 @@ struct MobileNewTaskView: View {
                 if error != nil { scroll.scrollTo(edge: .bottom) }
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(theme.palette.background)
+            .ground(\.background)
             .foregroundStyle(theme.palette.text)
             .safeAreaInset(edge: .bottom) { actions(destinations) }
             .navigationTitle("New Work")
@@ -157,7 +157,7 @@ struct MobileNewTaskView: View {
             }
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
-        .background(theme.palette.background)
+        .ground(\.background)
     }
 }
 

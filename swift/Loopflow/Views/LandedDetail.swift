@@ -187,7 +187,7 @@ public struct LandedDetail: View {
     }
 }
 
-private struct FollowUpForm: View {
+struct FollowUpForm: View {
     let item: ReviewLanding
     let kind: FollowUpKind
     let file: (FollowUpSubmission) async throws -> Void

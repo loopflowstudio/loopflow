@@ -59,7 +59,7 @@ struct ChatFindBar: View {
                                                             in: viewport, rightToLeft: rightToLeft)
                         }
                     })
-            InputField("Find in transcript", text: query, style: .bare, on: \.surface, focus: $focused) {
+            InputField("Find in transcript", text: query, style: .bare, focus: $focused) {
                 model.stepFind(1)
             }
             .onKeyPress(keys: [.return]) { key in
@@ -96,7 +96,7 @@ struct ChatFindBar: View {
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.xs)
         .frame(maxWidth: 320)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong, lineWidth: Mark.hairline) }
         .onGeometryChange(for: CGSize.self, of: \.size) { pillSize = $0 }
         .offset(x: moved.x - center.x, y: moved.y - center.y)
@@ -128,7 +128,7 @@ struct ChatCommandList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            InputField("Find a Chat command", text: $query, style: .bare, on: \.surface, focus: $focused) {
+            InputField("Find a Chat command", text: $query, style: .bare, focus: $focused) {
                 let matches = filtered
                 if matches.indices.contains(index) { run(matches[index]) }
             }
@@ -174,7 +174,7 @@ struct ChatCommandList: View {
         .font(Typography.text)
         .padding(Spacing.sm)
         .frame(maxWidth: 360, maxHeight: 320)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
+        .ground(\.surface, in: RoundedRectangle(cornerRadius: CornerRadius.floating))
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong) }
         .accessibilityAddTraits(.isModal)
         .task { if enabled { focused = true } }

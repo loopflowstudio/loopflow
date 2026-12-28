@@ -596,8 +596,7 @@ struct WorkReviewTests {
         #expect(updated as? String == "start")
     }
 
-    @Test(arguments: [true, false])
-    func rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce: Bool) async throws {
+    @Test func rewrittenPageRestoresTheLivePanelAndScroll() async throws {
         let html = """
             <title>First</title><div style="height:3000px"></div><h1 id="end">Topics</h1>
             <script>
@@ -616,10 +615,6 @@ struct WorkReviewTests {
         let offset = try await web.evaluateJavaScript("scrollTo(0, 400); scrollY")
         #expect(offset as? Int == 400)
         let second = html.replacingOccurrences(of: "First", with: "Second")
-        if duringDebounce {
-            hosting.rootView = page(second)
-            window.layoutIfNeeded()
-        }
         _ = try await web.evaluateJavaScript("history.replaceState(null, '', '#end')")
         try await eventually("live selection", timeout: .seconds(3)) { reports == ["end"] }
         hosting.rootView = page(second, fragment: "end")

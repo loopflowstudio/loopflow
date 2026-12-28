@@ -158,14 +158,14 @@ struct ThemeTests {
         for theme in [ThemeDefinition.light, .dark, terracotta, personal] {
             let colors = theme.palette.definition
             let grounds = [colors.background, colors.surface]
-            for ground in grounds + grounds.map(colors.well(on:)) {
+            for ground in grounds + grounds.map(colors.codeWell.over) {
                 let tint = colors.textSelectionTint(on: ground)
                 #expect(ground.mixed(with: tint, amount: theme.isDark ? 0.35 : 0.20) == colors.textSelectionFill,
                         "\(theme.name) on \(ground.css)")
             }
         }
         let warm = terracottaLight.palette.definition
-        for ground in [warm.background, warm.stageWell, warm.well(on: warm.background)] {
+        for ground in [warm.background, warm.codeWell.over(warm.stage), warm.codeWell.over(warm.background)] {
             #expect(warm.mobileTextSelection(on: ground) == warm.textSelectionFill)
         }
         #expect(warm.mobileTextSelection(on: warm.stage) == ThemeRGB(0xD8C2BA))

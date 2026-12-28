@@ -104,7 +104,7 @@ struct MobileDeckView: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .background(theme.palette.stage)
+        .ground(\.stage)
         .tint(theme.palette.text)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
             panelAsOf = asOf

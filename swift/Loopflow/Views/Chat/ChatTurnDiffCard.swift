@@ -56,7 +56,7 @@ struct ChatTurnDiffCard: View {
                     VStack(alignment: .leading, spacing: Spacing.sm) { content }
                         .padding(Spacing.sm)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(palette.codeWell, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                        .codeWell()
                         .padding(.leading, density.textInset)
                 }
             } else {
@@ -193,7 +193,7 @@ struct ChatTurnDiffFile: View {
         @Bindable var comments = comments
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(verbatim: "\(selection.path):\(selection.range)").font(Typography.mono)
-            InputField("Note for your next message", text: $comments.draft, lines: .growing(1...6), on: \.stageWell)
+            InputField("Note for your next message", text: $comments.draft, lines: .growing(1...6))
             HStack {
                 Button("Pin note") { comments.pin(in: file) }
                     .disabled(comments.draft.allSatisfy(\.isWhitespace))

@@ -360,7 +360,6 @@ struct TaskListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(theme.palette.stage)
             .overlay {
                 if pending.isEmpty && !feed.loaded && !feed.failed { ProgressView() }
             }
@@ -379,6 +378,7 @@ struct TaskListView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(MobileListSearch(prompt: "Search Work", text: $feed.search))
+        .ground(\.stage)
         .sheet(item: $creation, onDismiss: {
             if let created { open(created) }
             created = nil

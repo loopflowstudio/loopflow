@@ -4,8 +4,8 @@
     "literalFrameDimension": 8,
     "middleDotJoin": 7,
     "progressView": 3,
-    "shapeConstructor": 54,
-    "paletteReference": 147
+    "shapeConstructor": 51,
+    "paletteReference": 134
   },
   "LoopflowMac": {
     "plainButtonStyle": 6,
@@ -13,7 +13,7 @@
     "middleDotJoin": 11,
     "progressView": 8,
     "shapeConstructor": 14,
-    "paletteReference": 105
+    "paletteReference": 97
   },
   "LoopflowMobile": {
     "plainButtonStyle": 0,
@@ -29,6 +29,6 @@
     "middleDotJoin": 0,
     "progressView": 13,
     "shapeConstructor": 7,
-    "paletteReference": 94
+    "paletteReference": 75
   }
 }

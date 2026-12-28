@@ -75,7 +75,7 @@ public struct PaletteShell: View {
             }
             .padding(Spacing.sm)
             .frame(width: search == nil ? 420 : 540)
-            .background(palette.stage, in: shape)
+            .ground(\.stage, in: shape)
             .overlay { shape.strokeBorder(palette.borderStrong, lineWidth: Mark.hairline).allowsHitTesting(false) }
         }
         .font(Typography.text)

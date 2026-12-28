@@ -199,6 +199,10 @@ struct DesignCatalogView: View {
                     .frame(width: 200)
                 RexIconButton("gearshape", "Settings (⌘,)") {}
             }
+            HStack(spacing: Spacing.sm) {
+                InputField("Reply", text: .constant("Review the changes\nbefore merging"), lines: .growing(1...6))
+                InputField.search("Search Work", text: .constant("Release notes"))
+            }
             SettingRow("Live tail", description: "Follow new conversation output.") {
                 Toggle("Live tail", isOn: .constant(true))
                     .toggleStyle(LoopflowToggleStyle())

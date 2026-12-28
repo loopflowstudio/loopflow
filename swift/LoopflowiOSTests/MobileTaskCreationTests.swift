@@ -300,11 +300,14 @@ final class MobileTaskCreationTests: XCTestCase {
                              refusal: "Removed from Repositories (/src/website)."),
         ]
         let model = client.creation(submissions(client))
-        for (name, style, size) in [("light", ColorScheme.light, DynamicTypeSize.large),
-                                    ("dark", .dark, .large), ("large-text", .light, .accessibility3)] {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for (name, theme, size) in [("light", ThemeDefinition.light, DynamicTypeSize.large),
+                                    ("dark", .dark, .large), ("terracotta", terracotta, .large),
+                                    ("large-text", .light, .accessibility3)] {
             let view = NavigationStack {
                 MobileRepositoryPicker(model: model)
-            }.environment(\.theme, style == .dark ? .dark : .light).environment(\.colorScheme, style).environment(\.dynamicTypeSize, size)
+            }.environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
             try await capture(view, name: "repository-picker-\(name)")
         }
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },

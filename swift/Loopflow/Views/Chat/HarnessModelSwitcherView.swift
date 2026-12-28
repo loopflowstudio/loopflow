@@ -210,15 +210,12 @@ struct HarnessModelPicker: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             header
             if hasFilter {
-                TextField("Filter models", text: $filter)
-                    .textSelectionTint(on: \.stage)
-                    .textFieldStyle(.plain)
+                InputField("Filter models", text: $filter, style: .bare, onSubmit: selectHighlighted)
                     .padding(Spacing.sm)
                     .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                     .focused($focus, equals: .filter)
                     .disabled(selection.confirming != nil)
                     .onKeyPress(keys: [.upArrow, .downArrow, .escape], action: key)
-                    .onSubmit(selectHighlighted)
                     .onChange(of: filter) { selection.highlighted = rows.first?.id }
             }
             if let confirming = selection.confirming { confirmation(confirming) }

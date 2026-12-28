@@ -23,11 +23,9 @@ struct ChatPageCard: View {
                     let state = comments.savedPageState(path: path, buildID: page.buildId) ?? .null
                     let selected = control.selected(in: state)
                     if control.kind == .question {
-                        TextField(control.label, text: Binding(
+                        InputField(control.label, text: Binding(
                             get: { selected.first ?? "" },
                             set: { comments.select([$0], for: control, on: page) }))
-                        .textSelectionTint(on: \.stage)
-                        .font(Typography.text)
                     } else {
                         Text(verbatim: control.label).font(Typography.meta).foregroundStyle(palette.textSecondary)
                         ForEach(Array(control.options.enumerated()), id: \.offset) { _, option in

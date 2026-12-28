@@ -2,12 +2,20 @@ import CryptoKit
 import Foundation
 
 /// The document's state and verified capture reads for both WebKit hosts.
-public struct ReviewPageBridge {
-    public static let stamp = #"<script type="application/json" id="lf-page">"#
+@MainActor
+public final class ReviewPageBridge {
+    nonisolated public static let stamp = #"<script type="application/json" id="lf-page">"#
     public static let handlerName = "loopflow"
     public static let applyState = "window.__lfDesktopApplyState?.(state);"
-    let comments: ReviewComments
-    let path: String
+    private let comments: ReviewComments
+    private let path: String
+
+    // A loading document gets its state through ready. A ready document can hold an empty draft.
+    private enum Held {
+        case loading
+        case state(JSONValue?)
+    }
+    private var held = Held.loading
 
     public typealias ReadImage = @MainActor (String) async throws -> TaskFileSnapshot
     private let images: [String: ReviewPage.StampedImage]
@@ -20,7 +28,15 @@ public struct ReviewPageBridge {
         self.path = path
     }
 
-    @MainActor
+    /// Take the arguments for one external change, skipping edits this document sent itself.
+    public func takePendingState() -> [String: Any]? {
+        guard case .state(let current) = held else { return nil }
+        let saved = comments.savedPageState(path: path)
+        guard saved != current else { return nil }
+        held = .state(saved)
+        return ["state": Self.foundationState(saved)]
+    }
+
     public func reply(to payload: [String: Any]) async -> Any {
         if payload["type"] as? String == "image" {
             guard let src = payload["src"] as? String, let image = images[src],
@@ -37,7 +53,9 @@ public struct ReviewPageBridge {
         guard let buildID = payload["build_id"] as? String else { return NSNull() }
         switch payload["type"] as? String {
         case "ready":
-            return Self.foundationState(comments.pageReady(path: path, buildID: buildID))
+            let restored = comments.pageReady(path: path, buildID: buildID)
+            held = .state(restored)
+            return Self.foundationState(restored)
         case "sync":
             if let raw = payload["state"], JSONSerialization.isValidJSONObject(raw),
                let data = try? JSONSerialization.data(withJSONObject: raw),
@@ -52,6 +70,7 @@ public struct ReviewPageBridge {
                     composites = decoded
                 }
                 comments.syncPage(path: path, buildID: buildID, state: state, items: references, composites: composites)
+                held = .state(state)
             }
             return NSNull()
         default:
@@ -88,7 +107,7 @@ public struct ReviewPageBridge {
         return digest == image.sha256 ? data.base64EncodedString() : nil
     }
 
-    public static func foundationState(_ state: JSONValue?) -> Any {
+    private static func foundationState(_ state: JSONValue?) -> Any {
         guard let state, let data = try? JSONEncoder().encode(state) else { return NSNull() }
         return (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) ?? NSNull()
     }

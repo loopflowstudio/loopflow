@@ -471,6 +471,14 @@ struct WorkReviewTests {
                 try await b.evaluateJavaScript("document.querySelector('.lf-mark-number')?.textContent") as? String == "1"
             }
             let composite = try #require(comments.composites.first)
+            for web in [a, b] {
+                _ = try await web.evaluateJavaScript("""
+                    window.applies = 0;
+                    const apply = window.__lfDesktopApplyState;
+                    window.__lfDesktopApplyState = state => { window.applies++; apply(state); };
+                    void 0;
+                    """)
+            }
             _ = try await b.evaluateJavaScript("""
                 const input = document.querySelector('[data-question] textarea');
                 input.value = 'Check retry';
@@ -480,6 +488,8 @@ struct WorkReviewTests {
             try await eventually("answer in the first window", timeout: .seconds(5)) {
                 try await a.evaluateJavaScript(answer) as? String == "Check retry"
             }
+            #expect(try await a.evaluateJavaScript("window.applies") as? Int == 1)
+            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 0)
             #expect(comments.composites.map(\.data) == [composite.data])
             comments.insert(route: .terminal) { $0.contains("#1") && $0.contains("Check retry") }
             #expect(comments.items.isEmpty && comments.composites.isEmpty)
@@ -488,6 +498,8 @@ struct WorkReviewTests {
                     try await web.evaluateJavaScript("!document.querySelector('.lf-mark') && !\(answer)") as? Bool == true
                 }
             }
+            #expect(try await a.evaluateJavaScript("window.applies") as? Int == 2)
+            #expect(try await b.evaluateJavaScript("window.applies") as? Int == 1)
         }
     }
 

@@ -291,6 +291,55 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNil(try? own.detail(target).inspect().find(button: "Chat"))
     }
 
+    func testReviewPageKeepsItsOwnTyping() async throws {
+        let runtime = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "runtime", withExtension: "js"))
+        let question = ReviewPage.Control(kind: .question, id: "next", label: "Next", reference: "Next: ", options: [])
+        let page = ReviewPage(path: ".lf/scratch/plan.html", buildId: "1", controls: [question])
+        let html = """
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <main><div data-question="next" data-label="Next">Next step</div></main>
+            \(ReviewPageBridge.stamp){"path":"\(page.path)","build_id":"1"}</script>
+            <script>\(try String(contentsOf: runtime, encoding: .utf8))</script>
+            <script>
+            window.applies = 0;
+            const apply = window.__lfDesktopApplyState;
+            window.__lfDesktopApplyState = state => { window.applies++; apply(state); };
+            </script>
+            """
+        let comments = ReviewComments()
+        comments.select(["Check"], for: question, on: page)
+        let client = try HeldServer(machineID: UUID().uuidString).client()
+        let view = MobileReviewPage(html: html, path: page.path, client: client,
+                                    interaction: (comments, { _ in throw CancellationError() }), openLink: { _ in })
+        try await capture(view, name: "review-question") { window in
+            let web = try await Self.reviewPage(in: window)
+            let answer = "document.querySelector('[data-question] textarea').value"
+            try await Self.until { (try? await web.evaluateJavaScript(answer) as? String) == "Check" }
+            _ = try await web.evaluateJavaScript("""
+                const input = document.querySelector('[data-question] textarea');
+                input.value = 'Check retry';
+                input.dispatchEvent(new Event('input'));
+                """)
+            try await Self.until {
+                comments.savedPageState(path: page.path)?["questions"]["next"]["answer"] == .string("Check retry")
+            }
+
+            // Wait for SwiftUI to update the same browser independently of the draft.
+            let tint = web.tintColor
+            window.overrideUserInterfaceStyle = web.traitCollection.userInterfaceStyle == .dark ? .light : .dark
+            try await Self.until { web.tintColor != tint }
+            let echoes = try await web.evaluateJavaScript("window.applies")
+            XCTAssertEqual(echoes as? Int, 0)
+
+            comments.select(["Ship"], for: question, on: page)
+            try await Self.until { (try? await web.evaluateJavaScript(answer) as? String) == "Ship" }
+            window.overrideUserInterfaceStyle = .unspecified
+            try await Self.until { web.tintColor == tint }
+            let pushes = try await web.evaluateJavaScript("window.applies")
+            XCTAssertEqual(pushes as? Int, 1)
+        }
+    }
+
     func testMobileReviewScreens() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

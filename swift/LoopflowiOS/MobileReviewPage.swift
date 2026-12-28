@@ -79,6 +79,7 @@ struct MobileReviewPage: View {
     private struct Browser: UIViewRepresentable {
         let page: MobileReviewPage
         let rules: WKContentRuleList
+        // Triggers updateUIView when the shared draft changes. The bridge reads the latest value.
         let state: JSONValue?
 
         func makeCoordinator() -> Coordinator { Coordinator(page: page) }
@@ -95,7 +96,6 @@ struct MobileReviewPage: View {
             }
             let view = WKWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = coordinator.links
-            coordinator.state = state
             coordinator.urlObservation = view.observe(\.url) { [weak coordinator] view, _ in
                 MainActor.assumeIsolated {
                     guard let coordinator else { return }
@@ -111,10 +111,8 @@ struct MobileReviewPage: View {
             coordinator.page = page
             coordinator.links.openLink = page.openLink
             coordinator.links.show(page.fragment)
-            if coordinator.state != state {
-                coordinator.state = state
-                view.callAsyncJavaScript(ReviewPageBridge.applyState,
-                                         arguments: ["state": ReviewPageBridge.foundationState(state)],
+            if let arguments = coordinator.bridge?.takePendingState() {
+                view.callAsyncJavaScript(ReviewPageBridge.applyState, arguments: arguments,
                                          in: nil, in: .page, completionHandler: nil)
             }
         }
@@ -125,7 +123,6 @@ struct MobileReviewPage: View {
         let links: ReviewPageLinks
         var urlObservation: NSKeyValueObservation?
         var page: MobileReviewPage
-        var state: JSONValue?
 
         init(page: MobileReviewPage) {
             self.page = page

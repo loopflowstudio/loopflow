@@ -60,6 +60,8 @@ targets:
     platform: iOS
     sources:
       - path: LoopflowiOSTests
+      - path: ../rust/loopflow-definitions/src/builtins/page/runtime.js
+        buildPhase: resources
       - path: ../rust/loopflow-execution/tests/fixtures/dto/server
         type: folder
         buildPhase: resources

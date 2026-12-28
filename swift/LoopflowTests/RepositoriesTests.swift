@@ -253,7 +253,7 @@ extension RepositoriesTests {
         let api = try #require(stage.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.explicitlyAdded && api.checkout == "/src/api")
         let excluded = try #require(stage.seats.first { $0.title == "studio" })
-        #expect(excluded.registrations.first?.value.sentence == "Excluded.")
+        #expect(excluded.registrations.first?.value.sentence == "Not in the manual list (/src/app).")
         let remote = try #require(stage.seats.first { $0.id == WorkId("repo_test") })
         #expect(remote.registrations.map(\.machine) == ["desk", "away"])
         #expect(remote.registrations.map(\.value.standing) == [.temporary, .current])
@@ -457,19 +457,6 @@ extension RepositoriesTests {
 }
 
 extension PortfolioFixture {
-    struct Checkout: Sendable {
-        let standing: RegistrationStanding
-        let launchable: Bool
-        let sentence: @Sendable (String) -> String
-
-        static let current = Self(standing: .current, launchable: true) { "Checkout at \($0)." }
-        static let unreadable = Self(standing: .current, launchable: false) { "Checkout unreadable at \($0)." }
-        static let temporary = Self(standing: .temporary, launchable: true) { "Temporary checkout at \($0)." }
-        static let checkoutMissing = Self(standing: .checkoutMissing, launchable: false) { "Checkout missing at \($0)." }
-        static let unlisted = Self(standing: .notSelected, launchable: true) { "Not in the manual list (\($0))." }
-        static let removed = Self(standing: .notSelected, launchable: false) { "Removed from Repositories (\($0))." }
-    }
-
     // No execution holds these cards. Only the reported checkouts decide visibility.
     static func checkouts(local: Checkout, peer: Checkout?,
                           desk: String = "desk", foundAt: [String] = []) throws -> DesktopSnapshotCache.Snapshot {
@@ -481,11 +468,9 @@ extension PortfolioFixture {
         let works = sample.list.works.filter { $0.parentId == nil || ids.contains($0.id.rawValue) }
         let list = WorkList(works: works, revisions: sample.list.revisions)
         func record(_ id: String, _ path: String, _ checkout: Checkout) -> Fields {
-            let paths = id == studio && checkout.standing == .checkoutMissing ? foundAt : []
-            var sentence = checkout.sentence(path)
-            if !paths.isEmpty { sentence += " Found at \(paths.joined(separator: " and "))." }
-            return ["repository_id": id, "path": path, "found_at": paths, "standing": checkout.standing.rawValue,
-                    "launchable": checkout.launchable, "sentence": sentence]
+            var fields = checkout.fields(at: path, foundAt: id == studio ? foundAt : [])
+            fields["repository_id"] = id
+            return fields
         }
         func machine(_ name: String, _ records: [Fields]) throws -> MachineReport {
             var fields = try loadFixture("contract_machine_state.json")

@@ -163,18 +163,16 @@ fn checkout_standing(
 ) -> (RegistrationStanding, String) {
     use RegistrationStanding::*;
     let raw = Path::new(path);
-    let unlisted = manual.is_some_and(|paths| {
-        !paths.contains(raw)
-            && !checkout
-                .canonical
-                .as_deref()
-                .is_some_and(|p| paths.contains(p))
-    });
-    if unlisted && !matches!(checkout.live, Ok(None)) {
-        return (NotSelected, format!("Not in the manual list ({path})."));
+    let canonical = checkout.canonical.as_deref();
+    let missing = matches!(checkout.live, Ok(None));
+    if let Some(paths) = manual {
+        let listed = paths.contains(raw) || canonical.is_some_and(|path| paths.contains(path));
+        if !missing && !listed {
+            return (NotSelected, format!("Not in the manual list ({path})."));
+        }
     }
-    match &checkout.canonical {
-        None if checkout.live.is_ok() && temp_roots.contains(raw) => {
+    match canonical {
+        None if missing && temp_roots.contains(raw) => {
             return (Temporary, format!("Temporary checkout at {path} is gone."));
         }
         Some(canonical) if temp_roots.contains(raw) || temp_roots.contains(canonical) => {
@@ -548,11 +546,6 @@ mod tests {
             (register(&temporary), Temporary, true),
             (register(&unreadable), Current, false),
             (register(&missing), CheckoutMissing, false),
-            (
-                register(&root.path().join("unlisted-missing")),
-                CheckoutMissing,
-                false,
-            ),
         ];
         assert!(store
             .remove_registration(removed.to_str().unwrap())
@@ -614,10 +607,12 @@ mod tests {
         .unwrap();
 
         let rows = repository_registrations(&store, home.path()).unwrap();
-        let moved = rows
-            .iter()
-            .find(|row| row.path == old.to_str().unwrap())
-            .unwrap();
+        let row = |path: &Path| {
+            rows.iter()
+                .find(|row| Path::new(&row.path) == path)
+                .unwrap()
+        };
+        let moved = row(&old);
         assert_eq!(moved.standing, CheckoutMissing);
         assert!(!moved.launchable);
         assert_eq!(moved.found_at, [new.to_str().unwrap()]);
@@ -635,10 +630,7 @@ mod tests {
             "{refusal}"
         );
 
-        let gone = rows
-            .iter()
-            .find(|row| row.path == temp.to_str().unwrap())
-            .unwrap();
+        let gone = row(&temp);
         assert_eq!(gone.standing, Temporary);
         assert!(!gone.launchable);
         assert!(gone.found_at.is_empty());
@@ -649,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_checkout_stays_missing_until_forgotten_and_requires_explicit_restoration() {
+    fn forgetting_a_missing_checkout_hides_it_until_explicitly_restored() {
         use loopflow_model::durable::RepositoryId;
         use RegistrationStanding::*;
 

@@ -1304,14 +1304,12 @@ Starting a Run never clones a repository. For CLI recovery commands, see
   Option-click to change folders. **Add them** registers all untracked
   checkouts in the footer. Matches for missing checkouts appear only on
   their **Reconnect** rows.
-- In **Setup → Checkouts**, a live local checkout shows the folder button to
-  reveal it in Finder—including a live temporary or unlisted checkout. When a
-  checkout is unreadable or its Machine report is cached, the row shows the
-  Machine's reason (such as `Checkout unreadable at …`) instead of a bare path
-  and hides the folder button. **Use a manual list** saves the displayed local
-  checkouts and switches off folder discovery. Choose **Remove from this Mac**
-  to drop an entry from that list. **Show every repository again** restores
-  folder mode.
+- In **Setup → Checkouts**, the folder button reveals any live local checkout
+  in Finder, including temporary and unlisted checkouts. For unreadable paths
+  or cached reports, the row shows the Machine's explanation and no folder button.
+- **Use a manual list** saves the displayed local checkouts and switches off
+  folder discovery. Choose **Remove from this Mac** to drop an entry from
+  that list. **Show every repository again** restores folder mode.
 - Before you confirm removal, Loopflow tells you whether the card stays in
   Repositories or is set aside. A current checkout on another Machine,
   live or cached activity, or a missing Machine report keeps the card visible.

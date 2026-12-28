@@ -1070,7 +1070,7 @@ final class WorkWindowSnapshotFixture {
         default: return nil
         }
         let sample = try PortfolioFixture(largeCatalog: false, stoppedRun: scene == .refusedRetry ? .failed : .interrupted,
-                                          studioStanding: .checkoutMissing, foundAt: paths)
+                                          studioCheckout: .checkoutMissing, foundAt: paths)
         var snapshot = sample.snapshot
         // A working peer would outrank the interrupted Run in Waiting.
         snapshot.machines.removeValue(forKey: "travel")
@@ -1135,7 +1135,7 @@ final class WorkWindowSnapshotFixture {
     fileprivate func seedRepositories(empty: Bool) async throws {
         let transport = try WorkFixtureTransport(workCount: 4)
         let local = await transport.localMachine()
-        let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioStanding: .current)
+        let sample = try PortfolioFixture(largeCatalog: false, deskId: local, stoppedRun: .failed, studioCheckout: .current)
         let root = try #require(sample.list.works.first { $0.shortName == "studio" })
         let snapshot: DesktopSnapshotCache.Snapshot = empty
             ? .init(work: WorkList(works: [], revisions: sample.list.revisions), machines: [:])

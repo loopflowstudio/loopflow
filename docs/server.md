@@ -884,16 +884,15 @@ whose original Git directory still carries that ID or an earlier ID registered
 at the same path. Relocation also fails if the ID is unknown on the target
 Machine or the destination belongs to another repository.
 
-`machine.state` reports `checkout_missing` in both modes if an active
-registration's saved path is gone or Git cannot identify a main checkout there,
-even when outside `repositories.paths` in manual mode. This includes empty
-folders, files, subdirectories of another repository, bare repositories and
-linked worktrees (temporary paths still report `temporary`). A symlink to a
-main checkout stays `current`, or `not_selected` if excluded in manual mode.
-If the Machine cannot resolve the path or check for a `.git` entry due to an
-I/O error, a selected row stays `current` with `Checkout unreadable at <path>.`
-and `remove` returns the error; an unlisted row in manual mode stays
-`not_selected`.
+`machine.state` reports `checkout_missing` when an active registration's
+saved path no longer points to a main checkout, even outside the manual list.
+This includes empty folders, files, subdirectories of another repository,
+bare repositories and linked worktrees. Missing temporary checkouts keep
+`temporary`. A symlink to a main checkout counts as that checkout.
+
+If an I/O error prevents resolving the path or checking for `.git`, a selected
+row stays `current` with `Checkout unreadable at <path>.` and `remove` returns
+the error. An unlisted row in manual mode stays `not_selected`.
 
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
 can still return it with `explicitly_added: false`. In either mode, removing a
@@ -926,9 +925,6 @@ To reconnect, send a matching path to `repositories.set` with
 `work.create` and `run.admit`. Read this required boolean directly.
 An unreadable `current` checkout reports `false`. A live checkout can
 report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
-Missing checkouts and deleted temporary checkouts report `checkout_missing`
-(with `found_at`) or `temporary` in both modes, even outside `repositories.paths`,
-unless the registration is forgotten or superseded by an `earlier_id`.
 
 | Checkout | `standing` | `launchable` | `sentence` |
 |---|---|---|---|

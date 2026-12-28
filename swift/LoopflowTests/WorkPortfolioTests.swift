@@ -383,6 +383,27 @@ struct WorkPortfolioTests {
 }
 
 struct PortfolioFixture {
+    struct Checkout: Sendable {
+        let standing: RegistrationStanding
+        let launchable: Bool
+        let sentence: @Sendable (String) -> String
+
+        static let current = Self(standing: .current, launchable: true) { "Checkout at \($0)." }
+        static let unreadable = Self(standing: .current, launchable: false) { "Checkout unreadable at \($0)." }
+        static let temporary = Self(standing: .temporary, launchable: true) { "Temporary checkout at \($0)." }
+        static let checkoutMissing = Self(standing: .checkoutMissing, launchable: false) { "Checkout missing at \($0)." }
+        static let unlisted = Self(standing: .notSelected, launchable: true) { "Not in the manual list (\($0))." }
+        static let removed = Self(standing: .notSelected, launchable: false) { "Removed from Repositories (\($0))." }
+
+        func fields(at path: String, foundAt: [String] = []) -> [String: Any] {
+            let paths = standing == .checkoutMissing ? foundAt : []
+            var text = sentence(path)
+            if !paths.isEmpty { text += " Found at \(paths.joined(separator: " and "))." }
+            return ["path": path, "found_at": paths, "standing": standing.rawValue,
+                    "launchable": launchable, "sentence": text]
+        }
+    }
+
     let list: WorkList
     let machines: [String: MachineReport]
     let setAside: SetAside
@@ -390,7 +411,7 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil, studioStanding: RegistrationStanding = .notSelected,
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioCheckout: Checkout = .unlisted,
          foundAt: [String] = [],
          editWorks: (inout [[String: Any]]) throws -> Void = { _ in }) throws {
         typealias Fields = [String: Any]
@@ -425,36 +446,25 @@ struct PortfolioFixture {
             record["repository_id"] = id
             records.append(record)
         }
-        func checkout(_ path: String, _ standing: String = "current", foundAt: [String] = []) -> Fields {
-            let matches = foundAt.isEmpty ? "" : " Found at \(foundAt.joined(separator: " and "))."
-            let sentence = switch standing {
-            case "checkout_missing": "Checkout missing at \(path).\(matches)"
-            case "not_selected": "Excluded."
-            case "temporary": "Temporary checkout at \(path)."
-            default: "Checkout at \(path)."
-            }
-            return ["path": path, "found_at": foundAt, "standing": standing,
-                    "launchable": standing == "current" || standing == "temporary", "sentence": sentence]
-        }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
         add("intermediate", "Sprint", to: area)
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
-        repository("repo_101", "api", checkout("/src/api"), remote: "git@example.com:north/api.git")
-        repository("repo_102", "api", checkout("/src/api"), remote: "https://example.com/south/api.git")
-        repository("repo_one", "local", checkout("/first/local"))
-        repository("repo_two", "local", checkout("/second/local"))
-        repository("repo_offline", "offline", checkout("/src/offline", "checkout_missing"))
+        repository("repo_101", "api", Checkout.current.fields(at: "/src/api"), remote: "git@example.com:north/api.git")
+        repository("repo_102", "api", Checkout.current.fields(at: "/src/api"), remote: "https://example.com/south/api.git")
+        repository("repo_one", "local", Checkout.current.fields(at: "/first/local"))
+        repository("repo_two", "local", Checkout.current.fields(at: "/second/local"))
+        repository("repo_offline", "offline", Checkout.checkoutMissing.fields(at: "/src/offline"))
         add("stale", "Held reading", to: "repo_offline")
-        repository("repo_test", "test", checkout("/tmp/test", "temporary"))
+        repository("repo_test", "test", Checkout.temporary.fields(at: "/tmp/test"))
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
         var hidden: [WorkId] = []
         for i in 1...(largeCatalog ? 30 : 3) {
             let id = "repo_temp\(i)"
             hidden.append(WorkId(id))
-            repository(id, "archive \(i)", i == 2 ? unlisted : checkout("/tmp/\(i)", "checkout_missing"))
+            repository(id, "archive \(i)", i == 2 ? unlisted : Checkout.checkoutMissing.fields(at: "/tmp/\(i)"))
             add("task_old\(i)", "Orphan plan \(i)", to: id)
             if i == 1 {
                 nodes[nodes.count - 1]["tracker"] = [
@@ -499,11 +509,12 @@ struct PortfolioFixture {
             report.stateReach = .live
             return report
         }
-        var app = checkout("/src/app", studioStanding.rawValue, foundAt: foundAt)
+        var app = studioCheckout.fields(at: "/src/app", foundAt: foundAt)
         app["repository_id"] = studio
         records.append(app)
-        var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "launchable": true, "found_at": [], "standing": "current",
-                                        "sentence": "Checkout at /src/test."]], [execution("stale", .working)])
+        var test = Checkout.current.fields(at: "/src/test")
+        test["repository_id"] = "repo_test"
+        var away = try machine("Away", [test], [execution("stale", .working)])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
         var working = execution("working", .working)
         var remote = execution("failed", .working)

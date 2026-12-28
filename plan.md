@@ -29,10 +29,10 @@ No new types, fields, wire keys, or commands are introduced. Existing repository
 | `disambiguators(for:)` local `projects` (`WorkTreeProjection`) | **deleted** (renamed to `repositories`) | Local binding filtering `roots` by `\.isRepository`. |
 | `PortfolioFixture.project(_:_:_:remote:)` (`WorkPortfolioTests`) | **deleted** (renamed to `repository(_:_:_:remote:)`) | Test fixture builder adding a `kind: "repository"` node and registration record. |
 | `Scene.disambiguated` label `"… · Projects sharing a name"` (`OffscreenSnapshotHarnessTests`) | **deleted** (renamed to `"… · Repositories sharing a name"`) | Snapshot catalog scene title for the disambiguated repository palette fixture; filename `work-palette-disambiguated` unchanged. |
-| `PortfolioRecords.repositories = "projects"` (`WorkTreeProjection`) | **survives** (migration-only raw value) | Keeps decoding legacy saved Desktop preferences (`{"portfolioScope":"projects"}`) as `.repositories`. |
+| `PortfolioRecords.repositories = "projects"` (`WorkTreeProjection`) | **survives** (live persisted spelling) | Desktop reads and still writes `"portfolioScope":"projects"` in `desktop-preferences.json`. `DesktopPreferencesStore.load` deletes the whole file when decoding fails, so a renamed raw value would erase every saved window, and an older Desktop reading a new spelling would do the same. The spelling never reaches a screen. |
 | `WorkReference.Kind.project` (`proj_...`) / tracker `Project` | **survives** (unchanged) | External Linear/Asana Project container linked to Work; distinct concept this Task stops colliding with. |
 
-**Migration-only piece:** `PortfolioRecords.repositories = "projects"` stays intact so existing Desktop preference files continue decoding without data loss.
+**Migration-only pieces:** none. `"projects"` is the current on-disk value, not a legacy alias; Pass 1 pins it with a decode test so a later rename fails a test instead of deleting preferences.
 
 ## Source of truth & affected surfaces
 
@@ -75,5 +75,26 @@ No new types, fields, wire keys, or commands are introduced. Existing repository
 1. Rename `projectCatalog` → `repositoryCatalog`, `projectLabels` → `repositoryLabels`, and `let projects` → `let repositories` in `swift/LoopflowMac/Work/WorkTreeProjection.swift`.
 2. Update the two production call sites in `swift/LoopflowMac/Work/WorkPalette.swift` and `swift/LoopflowMac/SessionChatCompletions.swift`.
 3. Update test names, `repositoryLabels` calls, and `PortfolioFixture.repository(...)` in `swift/LoopflowTests/WorkPortfolioTests.swift`, and update `Scene.disambiguated` in `swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift`.
-4. Replace the three remaining repository-as-project phrases in `docs/surfaces.md` (lines 297, 301, 465).
-5. Run the grep verification and focused Desktop test suite (`./scripts/test_desktop.sh --filter "WorkPortfolioTests"`).
+4. Verify the three repository-as-project phrases in `docs/surfaces.md` (already updated in `write-docs`).
+5. Pin the saved spelling: in `swift/LoopflowTests/WorkDesktopNavigationTests.swift`, beside the existing `"portfolioScope":"allRecords"` decode test, decode a window state with `"portfolioScope":"projects"` and expect `.repositories`, and expect encoding `.repositories` to write `"projects"`.
+6. Run the grep verification and focused Desktop test suite (`./scripts/test_desktop.sh --filter "WorkPortfolioTests"`).
+
+## Docs edited
+
+- `docs/surfaces.md` — replaced the three remaining repository-as-project phrases in Desktop **Names and disambiguation** and **Command Palette** (`repositories`).
+
+## Review targets
+
+Checked by the built review after Pass 1.
+
+1. The acceptance grep in **Outcome & demo** exits 1.
+2. `git diff origin/main -- swift/LoopflowMac` touches only `WorkTreeProjection.swift`, `WorkPalette.swift` and `SessionChatCompletions.swift`, and no line inside a SwiftUI `body`.
+3. `PortfolioRecords.repositories` still encodes as `"projects"`, and a test decodes `"portfolioScope":"projects"` to `.repositories`.
+4. `./scripts/test_desktop.sh --filter "WorkPortfolioTests"` passes.
+
+## Deferred findings
+
+For `ship-review`.
+
+- **`SettingsProjects` is the last repository-as-project type (separate outcome, small).** `swift/LoopflowMac/Services/SettingsProjects.swift` stores `repositories: [String: [Wave]]` and `docs/view-ontology.md:325` already calls it the "Settings repository/area index". Renaming the type and its `projects` bindings in `SettingsWindow.swift` / `ScopedSettings.swift` changes nothing on screen and could run on the `code` flow. Only the pane label **Project & Wave Config** (`SettingsPane.project`, `docs/config.md:326`, `docs/surfaces.md:1322,1344`) is visible chrome that needs the `desktop` flow, and it needs a wording decision first: the pane configures a repository checkout, so "Project" there is the same collision this Task removes from the sidebar.
+- **`"portfolioScope"` / `"projects"` on disk (note).** Retiring both spellings needs a decoder that accepts old and new values plus one release where both are read before the new one is written. Nothing visible improves; leave until the preferences file changes shape for another reason.

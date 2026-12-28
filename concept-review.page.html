@@ -1,0 +1,104 @@
+<h1>Concept review: repository vs Project in Desktop's sidebar, table, ⌘K and Chat <code>#</code></h1>
+
+<p>Area: the names Desktop uses for top-level codebases in <strong>All repositories</strong>, the sidebar, <strong>⌘K</strong>, <strong>⌃Tab</strong> and Chat <code>#</code> completion, for one person with several registered repositories, two of which share a name. This is a plan review: the branch has no commits beyond <code>origin/main</code>.</p>
+
+<p><strong>Verdict:</strong> the plan renames the right things and leaves the right things alone. One claim in it was wrong and is corrected in <code>.lf/scratch/plan.md</code>: the saved value <code>"projects"</code> is what Desktop writes today, not a legacy alias.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Where it is defined</th><th>Code today</th><th>After the plan</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Repository</strong>: a top-level codebase</td>
+      <td><code>docs/view-ontology.md</code> §2; wire <code>kind: "repository"</code>; <code>Work.isRepository</code></td>
+      <td>Mismatch in three places: <code>projectCatalog</code>, <code>projectLabels</code>, local <code>projects</code>, all in <code>WorkTreeProjection</code>. Each filters or labels repositories.</td>
+      <td>Aligned. No repository-as-project identifier remains in <code>swift/LoopflowMac/Work/</code> or <code>SessionChatCompletions.swift</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Project</strong>: a Linear or Asana container linked to Work</td>
+      <td><code>docs/glossary.md:23</code>; <code>WorkReference.Kind.project</code> (<code>proj_…</code>); <code>tracker.kind == "project"</code></td>
+      <td>Aligned. Every other <code>project</code> in the Work area means this.</td>
+      <td>Unchanged.</td>
+    </tr>
+    <tr>
+      <td>Docs for name disambiguation and ⌘K</td>
+      <td><code>docs/surfaces.md</code></td>
+      <td>Lines 297, 301 and 465 say "projects" inside a section that otherwise says "repositories".</td>
+      <td>Aligned.</td>
+    </tr>
+    <tr>
+      <td>Saved table scope</td>
+      <td><code>desktop-preferences.json</code></td>
+      <td><code>"portfolioScope":"projects"</code> means the Repositories scope.</td>
+      <td>Unchanged on purpose; see the finding below.</td>
+    </tr>
+    <tr>
+      <td>Settings index of repositories and their Waves</td>
+      <td><code>docs/view-ontology.md:325</code> ("Settings repository/area index")</td>
+      <td><code>SettingsProjects</code>, whose stored field is <code>repositories</code>; pane label <strong>Project &amp; Wave Config</strong>.</td>
+      <td>Still mismatched. Outside this Task.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>I followed one real case through: two repositories named <code>api</code>. <code>projectLabels</code> picks the visible roots, <code>disambiguators</code> groups them by name and yields <code>north/api</code> and <code>south/api</code>, <code>WorkPaletteController.open</code> hands those labels to the palette catalog, and <code>docs/surfaces.md:297</code> describes the result as "projects share a name". Nothing in that chain involves a tracker Project.</p>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>The helpers are named for a concept they never touch. The doc comment above the first one already says "Repositories scope".</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="786-801"></lf-file>
+  </div>
+  <div slot="after">
+<pre>/// Search and Chat use the Repositories scope. Binding and routing keep the full catalog.
+func repositoryCatalog(attended: Set&lt;WorkId&gt;) -&gt; some Sequence&lt;Entry&gt; { … }
+
+func repositoryLabels(attended: Set&lt;WorkId&gt;, alongside recent: [WorkId]) -&gt; [WorkId: String] { … }
+
+private func disambiguators(for roots: [WorkId]) -&gt; [WorkId: String] {
+    let repositories = roots.compactMap { works[$0] }.filter(\.isRepository)
+    …
+    for group in Dictionary(grouping: repositories, by: { $0.displayName.lowercased() }).values …</pre>
+  </div>
+</lf-component>
+
+<p>Recommendation: do the rename exactly as planned, in one pass. It adds no type, field, wire key or command.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="The saved value &quot;projects&quot; is live, and a failed decode deletes the preferences file" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em></p>
+  <p>The plan called <code>PortfolioRecords.repositories = "projects"</code> a "migration-only raw value". It is the value Desktop writes on every save.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="278-281"></lf-file>
+  <p>Keeping it is still the right call, for a stronger reason than the plan gave: when decoding fails, <code>load</code> removes the file.</p>
+  <lf-file path="swift/LoopflowMac/Work/DesktopPreferencesStore.swift" lines="96-104"></lf-file>
+  <p>So "finishing" the rename by changing the raw value would erase every saved window, split ratio and expanded row on first launch, and no test would fail: the only preferences fixture uses <code>"allRecords"</code> (<code>WorkDesktopNavigationTests.swift:463</code>). The plan now says the spelling is live and adds one decode/encode expectation to Pass 1.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="SettingsProjects is the last type that calls repositories projects" recommendation="File Task">
+  <p><em>Separate outcome. Small: one type and its bindings in three files, nothing on screen changes.</em></p>
+  <lf-file path="swift/LoopflowMac/Services/SettingsProjects.swift" lines="40-52"></lf-file>
+  <p>The plan excludes all of Settings as "visible chrome". That is true only of the pane label <strong>Project &amp; Wave Config</strong>. The type rename is invisible and could run on the <code>code</code> flow. The label needs the <code>desktop</code> flow and a wording decision first, because the pane configures a repository checkout and so repeats the collision this Task removes from the sidebar.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Retiring the on-disk spellings &quot;portfolioScope&quot; and &quot;projects&quot;" recommendation="Drop">
+  <p><em>Note, not a finding.</em> It needs a decoder that reads both spellings and a release where both are accepted before the new one is written. Nobody sees these strings. Revisit only if the preferences file changes shape for another reason.</p>
+</lf-component>
+
+<h2>Checked and found correct in the plan</h2>
+<ul>
+  <li><code>docs/surfaces.md</code> lines 297, 301 and 465 are the only repository-as-project phrases left in that file; the other hits are the Settings pane and <code>--project</code>.</li>
+  <li>Mobile, iOS, <code>LoopflowDesign</code> and <code>WorkScopes.swift</code> have no repository-as-project names. Remaining <code>project</code> hits in the Work tests are tracker kinds, Settings models, or the verb.</li>
+  <li>No file outside the test target references the snapshot scene title <code>"… · Projects sharing a name"</code>, and the snapshot filename does not change.</li>
+  <li><code>./scripts/test_desktop.sh --filter "WorkPortfolioTests"</code> is a valid command: the script passes unknown arguments through to <code>swift test</code>.</li>
+  <li>No SwiftUI view changes, so the plain <code>code</code> flow is allowed and no screenshot review is owed.</li>
+</ul>
+
+<h2>Review targets</h2>
+<p>The plan had none. I added four checkable targets to <code>.lf/scratch/plan.md</code> for the built review: the acceptance grep exits 1; the Mac diff touches only the three named files and no view body; <code>.repositories</code> still encodes as <code>"projects"</code> with a test; <code>WorkPortfolioTests</code> pass.</p>
+
+<h2>Open questions</h2>
+<p>None that block. No choice here is irreversible: the only persisted spelling stays as it is.</p>

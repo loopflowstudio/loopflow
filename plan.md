@@ -42,7 +42,7 @@ Proves on a disposable iPhone Simulator across `Loopflow Light`, `Loopflow Dark`
 
 ## Visual Intent
 
-- **Chrome budget.** Removes up to two bordered callouts (~150 pt at 375 pt wide) from above an open Mobile Review page; adds none. Link-down state has zero in-panel chrome (the top connection line is the sole indicator); peer-away state has one compact single-line `InlineCallout` with one **Retry** button.
+- **Chrome budget.** Removes up to two bordered callouts (~150 pt at 375 pt wide) from above an open Mobile Review page; adds none. Link-down state has zero in-panel chrome (the top connection line is the sole indicator); peer-away state has one `InlineCallout` (sentence, then **Retry** on its own row at 375 pt).
 - **Hierarchy.** The rendered Review page dominates. In the peer-away state, one `Typography.textStrong` sentence in `palette.textSecondary` (`WorkTone.stopped`) + one neutral **Retry** button sits cleanly above the WebView; `"Review unavailable on …"` recedes to the list and landed-Work detail where it applies.
 - **Surfaces and themes.** Reuses existing `LoopflowDesign` primitives only: `InlineCallout(tone: .stopped)` (no `machine:` mono slot, no failure red on a held page), `StateView`, and `NoticeView`. Zero new tokens, zero leading stripes, zero pills.
 - **Visual verification.** Render and inspect `review-disconnected-*`, `review-reconnected-*`, and `review-peer-away-*` PNGs in `Loopflow Light`, `Loopflow Dark`, and `Terracotta` on iPhone Simulator (375 pt width) before publishing.
@@ -52,6 +52,10 @@ Proves on a disposable iPhone Simulator across `Loopflow Light`, `Loopflow Dark`
 For `ship-review`. None blocks this PR; none is irreversible.
 
 - **The Review list still repeats the connection line when the phone link is down** (`"Review unavailable on studio, Mini"` under `"The Machine is away; showing what was last read"`). This PR applies "a lost link is said once, on the line" to the open reader only. The same `pageAway`-style evidence split on `review.unavailableMachines` would finish the rule; `docs/surfaces.md` currently promises the list callout. Separate outcome, small (one condition, one docs sentence, one test).
+- **Built concept review (pass 1): advance.** Every outcome row holds at `2bb85220bf`; page at `.lf/scratch/concept-review.html`.
+- **`PageReader` recovery depends on its caller.** It re-reads on `attempt` only; `MobileReviewView.onChange(of: live)` bumps it. A second `away:` adopter that omits the bump would sit on `Reading page…`. Keying the read on `away == nil` too belongs with Desktop adoption. Separate outcome, small.
+- **Desktop Review layout was not rendered.** `PageReader` now wraps `ReadingView` in a leading `VStack` on both platforms. Left to CI's Desktop suites.
+- **The held sentence lives in `PageReader.display`, not on `PageAway`** (`empty` and `refusal` do). Note only.
 - **Desktop `WorkReviewView` still shows the mono `"Page unavailable"` callout for a page on an away Machine.** `PageAway` is shared, so adoption is two call sites plus a liveness derivation from `WorkStore`. Separate outcome, small.
 - **The link refusal trusts the liveness reading, not a read.** A stale not-live reading refuses a link that would have loaded until the next `machines.state` frame. The read-first alternative (navigate only once the destination page reads, keep the current page otherwise) removes the inference but needs `PageReader` to hold two pages. Note only; revisit if QA sees a refused link on a live Machine.
 - **Three Retry reaches on one screen family:** the held callout and `PageReader`'s empty state retry the page read (`attempt += 1`); `ReviewPageOwner`'s empty state and the list callout run `retry()` (feed refresh + reload); the connection line's Retry also retries Chats. Liveness is pushed and `onChange(of: live)` reloads the page, so each recovers. Note only.

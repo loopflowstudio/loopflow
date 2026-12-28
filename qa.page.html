@@ -1,0 +1,13 @@
+<h1>QA: disconnected Mobile Review</h1>
+<p>Ran both acceptance tests on a disposable iPhone Simulator after the compress commit (2bb85220bf). Both pass. No fixes were needed.</p>
+<ul>
+<li><b>Link-down over an open page:</b> page only, with no in-panel callout. The WebView and scroll offset are unchanged. Light, Dark and Terracotta all render the same way. Screenshots: review-disconnected-*.png.</li>
+<li><b>Peer Machine away:</b> one secondary-ink callout, "Mini is away; showing what was last read", with Retry, above the page. The callout clears when the Machine returns. Screenshots: review-peer-away-*.png, review-peer-returned-*.png.</li>
+<li><b>Link-tap, fresh-open and reconnect assertions:</b> covered by the test run and passed. I inspected no screenshot for these.</li>
+</ul>
+<p><img src="screenshots/review-disconnected-Loopflow-Dark.png" width="300"> <img src="screenshots/review-peer-away-Terracotta.png" width="300"></p>
+<h2>Not reached</h2>
+<ul>
+<li>A real paired Machine, and Desktop <code>WorkReviewView</code>, which this PR leaves unchanged.</li>
+<li>Roughness: Retry wraps under the sentence instead of sitting beside it at this width. It is readable and left as is.</li>
+</ul>

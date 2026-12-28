@@ -3,210 +3,173 @@
 <p>
   Area: the Mobile <strong>Companion → Review</strong> reader, for one iPhone paired to one Machine
   (<code>studio</code>) that relays a second, always-on Machine (<code>mini-heart</code>). Task
-  <code data-no-check>0e585e</code>, following PR #2363. This is a plan review: the branch has no code yet, so the fixes
-  below are already applied to <code>.lf/scratch/plan.md</code>.
+  <code data-no-check>0e585e</code>, following PR #2363. This is a built review at <code data-no-check>2bb85220bf</code>.
 </p>
 
 <p>
-  <strong>Verdict:</strong> the plan's behavior is right and stays. One concept was shaped wrong:
-  <code>PageAway</code> carried two prebuilt strings whose nil-ness stood for two different kinds of evidence, and
-  every sentence named the page's Machine as "away" even when only the phone's own link had dropped. It is now a
-  two-case enum that owns its copy. Nothing here is irreversible. <code>plan.md</code> has no
-  <code>## Review targets</code> section, so there are none to mark.
+  <strong>Verdict: advance.</strong> The code holds the concept the plan settled on: why a page cannot be read is one
+  two-case value (<code>PageAway</code>), decided from evidence, and the open page says at most one thing.
+  <code>plan.md</code> has no <code>## Review targets</code>; every row of its outcome table is met below. Nothing here is
+  irreversible. Four notes wait for <code>ship-review</code>.
 </p>
+
+<h2>Outcome rows</h2>
+
+<table>
+  <thead><tr><th>Situation</th><th>Met?</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Open page, phone link down</td><td>Met</td>
+      <td><code>testLinkedReviewKeepsItsPlaceAcrossReconnect</code>: same <code>WKWebView</code>, same offset, same height
+        (so no callout took room). Capture below.</td></tr>
+    <tr><td>Open page, peer Machine away</td><td>Met</td>
+      <td><code>testPeerAwayReviewShowsOneCalloutAndKeepsScroll</code>: the page shrinks by exactly one rendered
+        <code>InlineCallout</code> plus <code>Spacing.sm</code>; callout clears when the peer returns. Capture below.</td></tr>
+    <tr><td>Tap a link to another page while away</td><td>Met</td>
+      <td>Both tests: target, WebView and offset unchanged; notice text is
+        <strong>Open this link after the Machine reconnects.</strong> (link down) and
+        <strong>Mini is away. Open this link after it reconnects.</strong> (peer).</td></tr>
+    <tr><td>In-page and same-page anchors while away</td><td>Met</td>
+      <td><code>#heading</code> and <code>sibling.html#check6</code> scroll and update the fragment with no
+        <code>link</code> notice.</td></tr>
+    <tr><td>Nothing read yet while away</td><td>Met</td>
+      <td>A fresh <code>detail(target)</code> renders <strong>Page unavailable</strong>,
+        <strong>This page opens when the Machine reconnects.</strong>, <strong>Retry</strong>.</td></tr>
+    <tr><td>Machine live, read fails</td><td>Met</td>
+      <td><code>testReviewReadFailureOnlyShowsDiagnosticsFromALiveMachine</code>: <code>File missing</code> still
+        reaches <code>ReadingView</code> verbatim.</td></tr>
+    <tr><td>Machine live, owner gone</td><td>Met</td>
+      <td><code>testReviewPageForgetsAnOwnerConfirmedGone</code>.</td></tr>
+  </tbody>
+</table>
+
+<p>All of these passed after the compress commit (<code>.lf/scratch/compress.log</code>, 14:30, <code>TEST SUCCEEDED</code>).</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Phone link down.</strong> The page only; the connection line above the panels is the sole statement.</p>
+    <img src="screenshots/review-disconnected-Loopflow-Light.png" alt="Open Review page with no callout while the phone link is down">
+  </div>
+  <div slot="after">
+    <p><strong>Peer away, phone connected.</strong> One secondary-ink callout, no mono, no red.</p>
+    <img src="screenshots/review-peer-away-Loopflow-Light.png" alt="Open Review page under one 'Mini is away; showing what was last read' callout with Retry">
+  </div>
+</lf-component>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-  <thead>
-    <tr><th>Domain concept</th><th>Where the code holds it</th><th>Match?</th></tr>
-  </thead>
+  <thead><tr><th>Domain concept</th><th>Where the code holds it</th><th>Match?</th></tr></thead>
   <tbody>
     <tr>
-      <td>The phone's link to its paired Machine</td>
-      <td><code>PendingChanges.link</code> (<code>connected</code>, <code>blip</code>, <code>away</code>), drawn once by
-        <code>MobileDeckView</code>'s connection line</td>
-      <td>Matches. "A lost link posts nothing: the away condition says it once" is already the rule in
-        <code>NoticeCenter.read</code>.</td>
+      <td>Why this page cannot be read right now</td>
+      <td><code>PageAway</code>: <code>.link</code> (no evidence about any Machine) or <code>.machine(name)</code>
+        (a current reading says this one is away)</td>
+      <td>Matches. One type, and only the case with evidence names a Machine.</td>
     </tr>
     <tr>
-      <td>Whether a given Machine is reachable</td>
-      <td><code>feed.liveMachines</code>, empty whenever there is no current reading on this link</td>
-      <td>Matches, with a trap: an empty set means "no evidence", not "every Machine is away".</td>
+      <td>Which of the two it is</td>
+      <td><code>MobileReviewView.pageAway(_:)</code>, from <code>feed.liveMachines</code> alone</td>
+      <td>Matches, and simpler than planned: the plan also checked <code>pendingChanges.link</code>. An empty live set
+        already means "no reading on this link", and the link-down test waits on exactly that.</td>
     </tr>
     <tr>
       <td>One page read, with the last good answer kept behind a failure</td>
-      <td><code>Reading&lt;String&gt;</code> inside <code>PageReader</code>, drawn by <code>ReadingView</code></td>
-      <td>Matches for a live Machine. <code>ReadingView</code> treats every failure as verbatim Machine text (mono), which
-        is wrong only when the failure is the Machine being away. The plan handles that in <code>PageReader</code> and leaves
-        <code>ReadingView</code> alone, which is the right owner: seven other readers share it.</td>
-    </tr>
-    <tr>
-      <td>Why this page cannot be read right now</td>
-      <td>First draft: <code>PageAway { held: String?, empty: String }</code> plus a third sentence built in
-        <code>selectPage</code> from <code>awayMachineName</code></td>
-      <td><strong>Mismatch</strong>, fixed in the plan. See below.</td>
+      <td><code>PageReader</code>'s <code>html</code> + <code>Failure</code> (<code>.interrupted</code> or
+        <code>.read(text)</code>), presented through <code>ReadingView</code></td>
+      <td>Matches. <code>.interrupted</code> earns its place: a read that failed while away carries no diagnostic, so
+        nothing can turn into a red callout in the moment between the Machine returning and the fresh read landing.</td>
     </tr>
     <tr>
       <td>Refusing a link with a reason</td>
-      <td><code>MobileLinks</code> posts <code>Notice(reason, key: "link")</code> (for example
-        <code>Files.unavailable</code>)</td>
-      <td>The plan's refusal uses the same key and shape. The gate moved from <code>selectPage</code> to the
-        <code>openPage</code> closure, so in-page fragment sync cannot be refused by construction.</td>
+      <td><code>selectPage</code>: a different path while away posts <code>away.refusal</code> under key
+        <code>link</code></td>
+      <td>Matches. The plan put the gate in <code>openPage</code>; it landed in <code>selectPage</code> with
+        <code>nextPath != path</code>, which keeps same-page fragments free by the same construction and is the one place
+        page selection happens.</td>
     </tr>
     <tr>
       <td>Which Work owns the open page</td>
-      <td><code>ReviewPageOwner</code> + <code>reviewPageOwner(resolved:held:machineIsLive:)</code></td>
-      <td>Matches. <code>machineIsLive</code> collapses into <code>away == nil</code>.</td>
+      <td><code>ReviewPageOwner</code>, <code>machineIsLive: away == nil</code></td>
+      <td>Matches. One fallback (<code>unavailablePage</code>) serves both the owner-less and workspace-less cases.</td>
+    </tr>
+    <tr>
+      <td>"Review unavailable on …"</td>
+      <td>Drawn only when the selection is not <code>.page</code> / <code>.retainedPage</code></td>
+      <td>Matches the narrowed subject: missing rows and PR details, not the open page.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: "who is away" was decided by the page's address, not by evidence</h2>
+<h2>The concept as built</h2>
+
+<lf-file path="swift/Loopflow/Views/PageReader.swift" lines="4-21"></lf-file>
+
+<p>The evidence rule, in one place:</p>
+
+<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="119-125"></lf-file>
+
+<p>The display matrix. Away wins over any stored failure; a diagnostic shows only when the Machine is live:</p>
+
+<lf-diff path="swift/Loopflow/Views/PageReader.swift" lines="74-94">
+  <lf-note line="77">A read that failed with a real message just before liveness dropped is still treated as away.</lf-note>
+  <lf-note line="84">The third sentence lives here, not on <code>PageAway</code>. See note 1.</lf-note>
+</lf-diff>
+
+<h2>Biggest remaining mismatch (small): recovery is a contract between two types</h2>
 
 <p>
-  The phone learns about <code>mini-heart</code> only through <code>studio</code>. When the phone's link drops,
-  <code>liveMachines</code> empties: the phone knows nothing about either Machine. The first draft still told the reader
-  <code>"mini-heart is away. Open this link after it reconnects."</code> for a page that lives on
-  <code>mini-heart</code>, while the line above the panels said only <strong>Reconnecting</strong>. The same draft hid
-  the difference between the two situations in whether a string was nil.
+  <code>PageReader</code> shows away states but does not itself re-read when <code>away</code> clears. It relies on
+  <code>MobileReviewView</code>'s <code>.onChange(of: live) { reload() }</code> to bump <code>attempt</code>. That
+  holds today and the peer test proves it (a new file read follows the peer's return). A second adopter of
+  <code>away:</code> (Desktop) that forgets the bump would sit on <strong>Reading page…</strong> or a held page with no
+  callout. Keying the read on <code>away == nil</code> as well as <code>attempt</code> would make the reader own its
+  recovery. It belongs with Desktop adoption, where the second caller appears.
 </p>
-
-<lf-component name="before-after">
-  <div slot="before">
-    <p><strong>First draft (proposed, never built)</strong></p>
-    <pre><code>public struct PageAway: Equatable, Sendable {
-    public var held: String?   // nil means "phone link down"
-    public var empty: String
-}
-
-// MobileReviewView
-func awayMachineName(_ id: String) -> String   // "The paired Machine" / "Another Machine"
-func pageAway(_ machine: String) -> PageAway?  // builds two sentences
-// selectPage builds the third:
-Notice("\(awayMachineName(machine)) is away. Open this link after it reconnects.", key: "link")</code></pre>
-    <p>What a person sees with the phone link down for two seconds, reading a page from <code>mini-heart</code>:</p>
-    <ul>
-      <li>Top line: <strong>Reconnecting</strong></li>
-      <li>Tap a link: <strong>mini-heart is away. Open this link after it reconnects.</strong></li>
-    </ul>
-  </div>
-  <div slot="after">
-    <p><strong>Now in plan.md (proposed)</strong></p>
-    <pre><code>public enum PageAway: Equatable, Sendable {
-    /// No current reading from the paired Machine; the connection line says so.
-    case link
-    /// A current reading says this Machine is away.
-    case machine(String)
-
-    var notice: String?   // .link: nil
-    var empty: String
-    var refusal: String
-}
-
-// MobileReviewView
-func pageAway(_ machine: String) -> PageAway? {
-    if feed.liveMachines.contains(machine) { return nil }
-    guard feed.pendingChanges.link == .connected, !feed.liveMachines.isEmpty else { return .link }
-    return .machine(label(machine) ?? "Another Machine")
-}</code></pre>
-    <p>Same situation:</p>
-    <ul>
-      <li>Top line: <strong>Reconnecting</strong></li>
-      <li>Tap a link: <strong>Open this link after the Machine reconnects.</strong></li>
-    </ul>
-    <p>And with <code>studio</code> answering but <code>mini-heart</code> off: one callout above the page,
-      <strong>mini-heart is away; showing what was last read</strong>, and the refusal names <code>mini-heart</code>.</p>
-  </div>
-</lf-component>
-
-<p>The three sentences per case, written once on the type:</p>
-
-<table>
-  <thead><tr><th></th><th><code>.link</code></th><th><code>.machine("mini-heart")</code></th></tr></thead>
-  <tbody>
-    <tr><td>Over a held page (<code>notice</code>)</td><td>nothing; the connection line speaks</td><td>mini-heart is away; showing what was last read</td></tr>
-    <tr><td>Nothing read yet (<code>empty</code>)</td><td>This page opens when the Machine reconnects.</td><td>mini-heart is away. This page opens when it reconnects.</td></tr>
-    <tr><td>Tapped link to another page (<code>refusal</code>)</td><td>Open this link after the Machine reconnects.</td><td>mini-heart is away. Open this link after it reconnects.</td></tr>
-  </tbody>
-</table>
-
-<p>
-  "The Machine" in the <code>.link</code> column is the existing word for the paired Machine in
-  <code>PendingChanges.awayText</code>:
-</p>
-
-<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="37-50"></lf-file>
-
-<p>
-  The code this replaces today. Line 129 is the boolean that collapses into <code>away == nil</code>; lines 134–136 are
-  the ungated navigation that trades a readable page for an unreadable one; line 153 is the sentence that is false while
-  the Machine is merely away.
-</p>
-
-<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="123-154"></lf-file>
-
-<p>And the two stacked callouts the Task was filed about: the Review-wide one drawn over an open page,</p>
-
-<lf-file path="swift/LoopflowiOS/MobileReviewView.swift" lines="35-41"></lf-file>
-
-<p>above <code>ReadingView</code>'s mono one:</p>
-
-<lf-file path="swift/Loopflow/Views/ReadingView.swift" lines="26-39"></lf-file>
 
 <h2>Noun inventory verdicts</h2>
 
 <table>
   <thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
   <tbody>
-    <tr><td><code>PageAway</code></td><td>Survives, as an enum</td><td>Two kinds of evidence with different copy and different chrome are a real distinction; two optional strings were not.</td></tr>
-    <tr><td><code>awayMachineName(_:)</code></td><td>Deleted before it was built</td><td>Only <code>.machine</code> names a Machine, and it needs a reading the paired Machine just served.</td></tr>
-    <tr><td><code>PageAway.held</code></td><td>Renamed <code>notice</code></td><td><code>held</code> already means the retained <code>WorkId</code> in <code>ReviewPageOwner</code>.</td></tr>
-    <tr><td>Gate inside <code>selectPage</code></td><td>Moved to the <code>openPage</code> closure</td><td><code>selectPage</code> is also the fragment-sync path; it stays plain navigation.</td></tr>
-    <tr><td><code>ReviewPageOwner.machineIsLive</code></td><td>Collapsed (as planned)</td><td><code>away == nil</code>.</td></tr>
-    <tr><td>Two outer "Page unavailable" empty states</td><td>One <code>awayPage(_:)</code> builder</td><td><code>ReviewPageOwner</code>'s empty branch and the <code>workspace == nil</code> fallback draw the same thing.</td></tr>
-    <tr><td><code>displayedPage</code> remap in <code>PageReader</code></td><td>Survives</td><td>The one place a failed read is presented as available. Cheaper and narrower than teaching <code>ReadingView</code> an away mode.</td></tr>
+    <tr><td><code>PageAway</code></td><td>Survives</td><td>Two kinds of evidence, different copy and chrome.</td></tr>
+    <tr><td><code>PageReader.Failure</code></td><td>Survives</td><td>"Failed with nothing to say" and "failed with Machine text" present differently once the Machine is back.</td></tr>
+    <tr><td><code>Reading&lt;String&gt;</code> as stored state</td><td>Gone</td><td>Now derived per render from <code>html</code>, <code>failure</code>, <code>away</code>.</td></tr>
+    <tr><td><code>ReviewPageOwner.machineIsLive</code></td><td>Collapsed</td><td><code>away == nil</code>.</td></tr>
+    <tr><td><code>PageAway.notice</code> (planned)</td><td>Not built</td><td>The held sentence is inline in <code>PageReader</code>.</td></tr>
+    <tr><td>Test fixture <code>offlinePeer</code> + <code>peerExecution</code></td><td>Merged into <code>Peer</code></td><td>One peer, online or offline.</td></tr>
   </tbody>
 </table>
 
 <h2>Findings and open questions</h2>
 
-<lf-component name="decision" id="f1" title="1. PageAway becomes evidence, not strings" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code>: noun inventory, source of truth, Pass 1 and Pass 2 test
-    strings. Copy for the link-down case changed with it and is recorded in <code>questions.md</code> item 4. Reversible:
-    two sentences on the enum.</p>
+<lf-component name="decision" id="n1" title="1. Reader recovery depends on the caller bumping attempt" recommendation="File Task">
+  <p><em>Separate outcome, small; fold into Desktop adoption.</em> Described above. Not a defect on Mobile.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. The Review list still repeats the connection line when the phone link is down" recommendation="File Task">
-  <p><em>Separate outcome, small</em> (one condition, one docs sentence, one test). With the link down the list shows
-    <strong>Review unavailable on studio, mini-heart</strong> directly under
-    <strong>The Machine is away; showing what was last read</strong>. This PR applies "a lost link is said once" to the
-    open reader only. <code>docs/surfaces.md</code> currently promises the list callout, so it is a deliberate
-    constraint here, not an oversight.</p>
+<lf-component name="decision" id="n2" title="2. Desktop Review still shows the mono callout, and now sits inside a new VStack" recommendation="File Task">
+  <p><em>Separate outcome, small</em> for adoption. <em>Deferred check</em> for this PR: <code>PageReader</code> now wraps
+    <code>ReadingView</code> in a leading <code>VStack</code> on both platforms, and only Mobile was rendered. Desktop
+    Review layout is left to CI's Desktop suites.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Desktop Review still shows the mono callout for a page on an away Machine" recommendation="File Task">
-  <p><em>Separate outcome, small.</em> <code>PageAway</code> lives on the shared <code>PageReader</code>; Desktop
-    adoption is the two call sites in <code>WorkReviewView</code> plus a liveness derivation from
-    <code>WorkStore</code>.</p>
+<lf-component name="decision" id="n3" title="3. The Review list still repeats the connection line when the phone link is down" recommendation="File Task">
+  <p><em>Separate outcome, small</em> (one condition, one docs sentence, one test). <code>docs/surfaces.md</code>
+    promises the list callout, so it stays here on purpose.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. The link refusal trusts a liveness reading, not a read" recommendation="Drop">
-  <p><em>Note, speculative.</em> A stale not-live reading refuses a link that would have loaded, until the next
-    <code>machines.state</code> frame. The read-first alternative (navigate only after the destination reads) needs
-    <code>PageReader</code> to hold two pages. Not observed; revisit if QA sees a refused link on a live Machine.</p>
+<lf-component name="decision" id="n4" title="4. Two of three away sentences live on PageAway" recommendation="Drop">
+  <p><em>Note.</em> <code>empty</code> and <code>refusal</code> are on the enum; the held sentence is in
+    <code>PageReader.display</code> because only <code>.machine</code> has one. Moving it is a three-line change if a
+    second reader wants the same words.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Retry reaches differ across the same screen family" recommendation="Drop">
-  <p><em>Note.</em> The held callout retries the page read; <code>ReviewPageOwner</code>'s empty state also refreshes the
-    feed; the connection line's Retry also retries Chats. Liveness is pushed and a liveness change reloads the page, so
-    each one recovers.</p>
+<lf-component name="decision" id="n5" title="5. The callout is two rows, not the plan's 'compact single-line'" recommendation="Drop">
+  <p><em>Note.</em> At 375 pt, <strong>Retry</strong> wraps under the sentence. It is still one callout and the test
+    measures its real height. The plan's Visual Intent wording is corrected.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="6. Challenged assumption: the paired Machine is never the away peer" recommendation="Drop">
-  <p><em>Note.</em> <code>.machine</code> falls back to <strong>Another Machine</strong> for an unlabeled Machine. If a
-    reading ever lists the paired Machine as not live, that name would be wrong. Recorded under
-    <code>## Deferred findings</code>.</p>
+<lf-component name="decision" id="n6" title="6. Carried notes" recommendation="Drop">
+  <p><em>Notes, speculative.</em> The link refusal trusts a liveness reading rather than a read; Retry reaches differ
+    across the screen family; <code>.machine</code> says <strong>Another Machine</strong> for an unlabeled Machine. None
+    was observed in QA. All stay under <code>## Deferred findings</code>.</p>
 </lf-component>
-
-<p>Items 2–6 are under <code>## Deferred findings</code> in <code>plan.md</code> for <code>ship-review</code>. No question blocks <code>implement</code>.</p>

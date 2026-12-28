@@ -253,7 +253,7 @@ extension RepositoriesTests {
         let api = try #require(stage.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.explicitlyAdded && api.checkout == "/src/api")
         let excluded = try #require(stage.seats.first { $0.title == "studio" })
-        #expect(excluded.registrations.first?.value.sentence == "Excluded.")
+        #expect(excluded.registrations.first?.value.sentence == "Not in the manual list (/src/app).")
         let remote = try #require(stage.seats.first { $0.id == WorkId("repo_test") })
         #expect(remote.registrations.map(\.machine) == ["desk", "away"])
         #expect(remote.registrations.map(\.value.standing) == [.temporary, .current])
@@ -458,7 +458,7 @@ extension RepositoriesTests {
 
 extension PortfolioFixture {
     // No execution holds these cards. Only the reported checkouts decide visibility.
-    static func checkouts(local: RegistrationStanding, peer: RegistrationStanding?,
+    static func checkouts(local: Checkout, peer: Checkout?,
                           desk: String = "desk", foundAt: [String] = []) throws -> DesktopSnapshotCache.Snapshot {
         typealias Fields = [String: Any]
         let sample = try PortfolioFixture(largeCatalog: false)
@@ -467,12 +467,10 @@ extension PortfolioFixture {
         let ids = Set(archives + [studio, "repo_test", "repo_temp1"])
         let works = sample.list.works.filter { $0.parentId == nil || ids.contains($0.id.rawValue) }
         let list = WorkList(works: works, revisions: sample.list.revisions)
-        func record(_ id: String, _ path: String, _ standing: RegistrationStanding) -> Fields {
-            let paths = id == studio && standing == .checkoutMissing ? foundAt : []
-            var sentence = standing == .checkoutMissing ? "Checkout missing at \(path)." : "Checkout at \(path)."
-            if !paths.isEmpty { sentence += " Found at \(paths.joined(separator: " and "))." }
-            return ["repository_id": id, "path": path, "found_at": paths, "standing": standing.rawValue,
-                    "launchable": standing == .current || standing == .temporary, "sentence": sentence]
+        func record(_ id: String, _ path: String, _ checkout: Checkout) -> Fields {
+            var fields = checkout.fields(at: path, foundAt: id == studio ? foundAt : [])
+            fields["repository_id"] = id
+            return fields
         }
         func machine(_ name: String, _ records: [Fields]) throws -> MachineReport {
             var fields = try loadFixture("contract_machine_state.json")
@@ -486,11 +484,11 @@ extension PortfolioFixture {
         var records = archives.map { record($0, "/src/\($0.dropFirst(5))", .checkoutMissing) }
         records.append(record(studio, "/src/app", local))
         records.append(record("repo_test", "/tmp/test", .temporary))
-        records.append(record("repo_temp1", "/src/removed", .notSelected))
+        records.append(record("repo_temp1", "/src/removed", .removed))
         var machines = [desk: try machine("Desk", records)]
         if let peer { machines["away"] = try machine("Away", [record(studio, "/work/app", peer)]) }
         var hidden = archives.map { WorkId($0) } + [WorkId("repo_test"), WorkId("repo_temp1")]
-        if local != .current, peer != .current { hidden.append(WorkId(studio)) }
+        if local.standing != .current, peer?.standing != .current { hidden.append(WorkId(studio)) }
         return .init(work: list, machines: machines, setAside: .known(repositories: hidden))
     }
 }
@@ -501,7 +499,7 @@ extension RepositoriesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
         let usage = try PortfolioFixture.usage()
-        func repositories(_ local: RegistrationStanding, _ peer: RegistrationStanding) throws -> RepositoriesStore {
+        func repositories(_ local: PortfolioFixture.Checkout, _ peer: PortfolioFixture.Checkout) throws -> RepositoriesStore {
             let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer)
             let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
             return RepositoriesStore(work: work)
@@ -533,14 +531,45 @@ extension RepositoriesTests {
                 "This repository stays set aside. Files and Work history stay.")
     }
 
-    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport,
+                                          manuallyListed: Bool = false) -> (NSWindow, NSView) {
         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let row = RepositoryCheckout(store: store, title: report.label, report: report)
+        let row = RepositoryCheckout(store: store, title: report.label, report: report, manuallyListed: manuallyListed)
         let host = NSHostingView(rootView: row)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         return (window, host)
+    }
+
+    @MainActor @Test func finderRequiresALiveLaunchableLocalCheckout() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let usage = try PortfolioFixture.usage()
+        func check(_ checkout: PortfolioFixture.Checkout, cached: Bool = false,
+                   manuallyListed: Bool = false, finder: Bool) async throws {
+            var snapshot = try PortfolioFixture.checkouts(local: checkout, peer: .current)
+            if cached { snapshot.machines["desk"]?.stateReach = .cached(at: nil) }
+            let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
+            let store = RepositoriesStore(work: work)
+            let seat = try #require(store.stage(usage).seats.first)
+            let report = try #require(seat.registrations.first)
+            let (window, host) = mountCheckout(store, report, manuallyListed: manuallyListed)
+            defer { window.contentView = nil }
+            try await host.waitForAX(report.value.sentence)
+            if cached {
+                let at = try #require(report.cachedAt)
+                try await host.waitForAX(MachineReport.asOf(at))
+            }
+            #expect((host.axElement("Show in Finder") != nil) == finder)
+            #expect((host.axElement("Remove from this Mac") != nil) == manuallyListed)
+        }
+        try await check(.unreadable, manuallyListed: true, finder: false)
+        try await check(.unlisted, finder: true)
+        try await check(.removed, finder: false)
+        try await check(.temporary, finder: true)
+        try await check(.temporary, cached: true, finder: false)
     }
 
     @MainActor @Test func peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() async throws {

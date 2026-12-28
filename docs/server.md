@@ -884,12 +884,15 @@ whose original Git directory still carries that ID or an earlier ID registered
 at the same path. Relocation also fails if the ID is unknown on the target
 Machine or the destination belongs to another repository.
 
-`machine.state` reports `checkout_missing` if the saved path is gone or Git
-cannot identify a main checkout there. This includes empty folders, files,
-subdirectories of another repository, bare repositories and linked worktrees.
-A symlink to a main checkout stays `current`. If the Machine cannot resolve
-the path or check for a `.git` entry due to an I/O error, the row stays
-`current` with `Checkout unreadable at <path>.` and `remove` returns the error.
+`machine.state` reports `checkout_missing` when an active registration's
+saved path no longer points to a main checkout, even outside the manual list.
+This includes empty folders, files, subdirectories of another repository,
+bare repositories and linked worktrees. Missing temporary checkouts keep
+`temporary`. A symlink to a main checkout counts as that checkout.
+
+If an I/O error prevents resolving the path or checking for `.git`, a selected
+row stays `current` with `Checkout unreadable at <path>.` and `remove` returns
+the error. An unlisted row in manual mode stays `not_selected`.
 
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
 can still return it with `explicitly_added: false`. In either mode, removing a
@@ -925,9 +928,10 @@ report `true` even with `temporary`, `earlier_id`, or `not_selected` standing.
 
 | Checkout | `standing` | `launchable` | `sentence` |
 |---|---|---|---|
-| Excluded in manual mode | `not_selected` | `true` if live on disk, else `false` | `Not in the manual list (<path>).` |
+| Excluded in manual mode, live on disk | `not_selected` | `true` | `Not in the manual list (<path>).` |
+| Excluded in manual mode, unreadable | `not_selected` | `false` | `Not in the manual list (<path>).` |
 | Forgotten | `not_selected` | `false` | `Removed from Repositories (<path>).` |
-| Deleted temporary checkout | `temporary` | `false` | `Temporary checkout at <path> is gone.` |
+| Deleted temporary checkout (either mode) | `temporary` | `false` | `Temporary checkout at <path> is gone.` |
 
 Starting a Run against a removed registration still returns a
 [`checkout_missing` error](#missing-or-removed-checkout).

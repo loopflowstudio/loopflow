@@ -13,3 +13,21 @@ struct MobileListHeading: View {
             .listRowBackground(palette.stage)
     }
 }
+
+struct MobileListSearch: ViewModifier {
+    let prompt: String
+    @Binding var text: String
+    var ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                InputField.search(prompt, text: $text, on: ground)
+                    .padding(.horizontal, Spacing.lg)
+                    .padding(.vertical, Spacing.sm)
+                    .background(palette.definition[keyPath: ground].color)
+            }
+            .scrollDismissesKeyboard(.interactively)
+    }
+}

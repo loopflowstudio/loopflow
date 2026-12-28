@@ -67,13 +67,7 @@ struct MobileRepositoryPicker: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            InputField.search("Repository name or path", text: $search, on: \.background)
-                .padding(.horizontal, Spacing.lg)
-                .padding(.vertical, Spacing.sm)
-                .background(theme.palette.background)
-        }
-        .scrollDismissesKeyboard(.interactively)
+        .modifier(MobileListSearch(prompt: "Repository name or path", text: $search, ground: \.background))
         .refreshable { await model.refreshDestinations() }
         .navigationTitle("Repository")
         .navigationBarTitleDisplayMode(.inline)

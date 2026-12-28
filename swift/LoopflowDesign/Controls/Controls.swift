@@ -290,6 +290,7 @@ public struct InputField: View {
                 input
             }
         case .well:
+            let focus = focus ?? $isFocused
             HStack(spacing: Spacing.xs) {
                 if let leadingIcon {
                     Image(systemName: leadingIcon)
@@ -300,13 +301,13 @@ public struct InputField: View {
                 input
                     .font(Typography.text)
                     .foregroundStyle(palette.text)
-                    .focused(focus ?? $isFocused)
+                    .focused(focus)
                 if let trailingHint, text.isEmpty { Keycap(trailingHint) }
                 if clearable && !text.isEmpty {
                     RexIconButton("xmark.circle.fill", "Clear") { text = "" }
                 }
             }
-            .modifier(InputWell(focused: focus?.wrappedValue ?? isFocused, multiline: lines != .one))
+            .modifier(InputWell(focused: focus.wrappedValue, multiline: lines != .one))
         }
     }
 

@@ -44,9 +44,22 @@ final class MachineThemeTests: XCTestCase {
             .environment(\.colorScheme, theme.colorScheme)
     }
 
+    private func selectAll(in window: UIWindow) async throws {
+        if let editor = window.firstView(UITextView.self) {
+            XCTAssertTrue(editor.becomeFirstResponder())
+            await Task.yield()
+            editor.selectAll(nil)
+            XCTAssertEqual(editor.selectedRange.length, editor.text.utf16.count)
+        } else {
+            let field = try XCTUnwrap(window.firstView(UITextField.self))
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.selectAll(nil)
+        }
+    }
+
     func testInputFieldSelectionFollowsItsGround() async throws {
-        let light = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
-        for theme in try captureThemes() + [light] {
+        let terracottaLight = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
+        for theme in try captureThemes() + [terracottaLight] {
             let offStage: KeyPath<PaletteDefinition, ThemeRGB> = theme.isDark ? \.surface : \.background
             // In Terracotta Light, 20% black is the darkest possible overlay per channel.
             let fields: [(String, InputField.Lines, InputField.Style, KeyPath<PaletteDefinition, ThemeRGB>, ThemeRGB)] = [
@@ -62,19 +75,9 @@ final class MachineThemeTests: XCTestCase {
                     .padding()
                     .background(theme.palette.definition[keyPath: ground].color)
                     .tint(theme.palette.text)
-                let image = try await capture(themed(field, theme), name: "selection-\(name)-\(theme.name)") { window in
-                    if let editor = window.firstView(UITextView.self) {
-                        XCTAssertTrue(editor.becomeFirstResponder())
-                        await Task.yield()
-                        editor.selectAll(nil)
-                        XCTAssertEqual(editor.selectedRange.length, editor.text.utf16.count)
-                    } else {
-                        let input = try XCTUnwrap(window.firstView(UITextField.self))
-                        XCTAssertTrue(input.becomeFirstResponder())
-                        input.selectAll(nil)
-                    }
-                }
-                try checkSelection(image, theme: theme, expected: theme == light ? clipped : nil)
+                let image = try await capture(themed(field, theme), name: "selection-\(name)-\(theme.name)",
+                                              interact: selectAll)
+                try checkSelection(image, theme: theme, expected: theme == terracottaLight ? clipped : nil)
             }
         }
     }
@@ -88,8 +91,8 @@ final class MachineThemeTests: XCTestCase {
             TaskListView(feed: feed, machineMenu: .fixture, open: { _ in }, scope: nil, active: nil,
                          agentsExpanded: .constant(false), stepIn: { _ in })
         }
-        let light = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
-        for theme in try captureThemes() + [light] {
+        let terracottaLight = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
+        for theme in try captureThemes() + [terracottaLight] {
             feed.search = ""
             let image = try await capture(themed(work, theme), name: "selection-search-\(theme.name)") { window in
                 let search = try XCTUnwrap(window.firstView(UITextField.self))
@@ -103,7 +106,7 @@ final class MachineThemeTests: XCTestCase {
                 try await Self.until { feed.search == "Loopflow" }
                 search.selectAll(nil)
             }
-            try checkSelection(image, theme: theme, expected: theme == light ? ThemeRGB(0xC9B7B2) : nil)
+            try checkSelection(image, theme: theme, expected: theme == terracottaLight ? ThemeRGB(0xC9B7B2) : nil)
         }
     }
 
@@ -123,12 +126,8 @@ final class MachineThemeTests: XCTestCase {
         for theme in try captureThemes() {
             let diff = ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, canNote: true)
                 .padding().background(theme.palette.codeWell).padding().background(theme.palette.stage)
-            let image = try await capture(themed(diff, theme), name: "selection-note-\(theme.name)") { window in
-                let field = try XCTUnwrap(window.firstView(UITextView.self))
-                XCTAssertTrue(field.becomeFirstResponder())
-                await Task.yield()
-                field.selectAll(nil)
-            }
+            let image = try await capture(themed(diff, theme), name: "selection-note-\(theme.name)",
+                                          interact: selectAll)
             try checkSelection(image, theme: theme)
         }
     }

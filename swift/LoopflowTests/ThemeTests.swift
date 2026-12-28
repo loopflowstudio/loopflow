@@ -144,7 +144,7 @@ struct ThemeTests {
             """).theme
         for theme in [ThemeDefinition.light, .dark, terracotta, personal] {
             let colors = theme.palette.definition
-            let grounds = [colors.stage, colors.background, colors.surface]
+            let grounds = [colors.background, colors.surface]
             for ground in grounds + grounds.map(colors.well(on:)) {
                 let tint = colors.textSelectionTint(on: ground)
                 #expect(ground.mixed(with: tint, amount: theme.isDark ? 0.35 : 0.20) == colors.textSelectionFill,

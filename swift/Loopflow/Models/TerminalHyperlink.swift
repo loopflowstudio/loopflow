@@ -20,8 +20,18 @@ public enum TerminalHyperlink: Equatable, Sendable {
     case defaultApp(URL)
     case work(URL)
     case file(File)
+    case page(path: String, fragment: String?)
     case externalScheme(URL)
     case refused(String)
+
+    static func isDocumentAnchor(_ url: URL, in document: URL) -> Bool {
+        let target = url.absoluteString
+        // WebKit can encode the anchor separator itself on about:blank.
+        guard target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
+            || (document.absoluteString == "about:blank" && target.hasPrefix("about:blank%23")),
+              let decoded = target.removingPercentEncoding else { return false }
+        return !hasUnsafeCharacters(decoded)
+    }
 
     /// Only a fragment on the current document stays in WebKit.
     public init?(pageLink url: URL, from path: String, in document: URL) {
@@ -30,10 +40,8 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid link.")
             return
         }
+        if Self.isDocumentAnchor(url, in: document) { return nil }
         let blank = document.absoluteString == "about:blank"
-        // WebKit can encode the anchor separator itself on about:blank.
-        if target.hasPrefix("#") || target.hasPrefix(document.absoluteString + "#")
-            || (blank && target.hasPrefix("about:blank%23")) { return nil }
 
         // WebKit adds about:/ to relative links after a jump on about:blank.
         let aboutPath = blank && target.hasPrefix("about:/") && !target.hasPrefix("about://")
@@ -47,22 +55,30 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid file link.")
             return
         }
-        // Other pages' view state (e.g. #topic:7) isn't a source line.
-        if parts.fragment?.hasPrefix("L") != true { parts.fragment = nil }
+        let directory = (path as NSString).deletingLastPathComponent
+        let base = document.isFileURL && url.isFileURL ? document.deletingLastPathComponent().path : ""
+        func resolve(_ linkedPath: String) -> String? {
+            guard let relative = checkoutRelativePath(linkedPath, in: base) else { return nil }
+            return directory.isEmpty ? relative : directory + "/" + relative
+        }
+
+        // Even #L12 names a view on a compiled page. Validate the file URL
+        // without asking the source-line parser to interpret that fragment.
+        let fragment = parts.fragment
+        let sibling = resolve(parts.path)
+        let compiled = parts.host?.isEmpty != false && sibling.map(ReviewPageItem.isCompiledPath) == true
+        if compiled || fragment?.hasPrefix("L") != true { parts.fragment = nil }
         guard let fileURL = parts.url else {
             self = .refused("Invalid link.")
             return
         }
         self.init(url: fileURL)
         guard case .file(let file) = self, file.host == nil else { return }
-        var relative = file.path
-        if file.path.hasPrefix("/") {
-            guard document.isFileURL, url.isFileURL,
-                  let local = checkoutRelativePath(file.path, in: document.deletingLastPathComponent().path) else { return }
-            relative = local
+        if compiled, let sibling {
+            self = .page(path: sibling, fragment: fragment == "" ? nil : fragment)
+        } else if let resolved = resolve(file.path) {
+            self = Self(path: resolved, line: file.line)
         }
-        let directory = (path as NSString).deletingLastPathComponent
-        self = Self(path: directory.isEmpty ? relative : directory + "/" + relative, line: file.line)
     }
 
     /// Markdown percent-encodes relative paths. Decode once without reinterpreting a path as a URL.

@@ -26,13 +26,18 @@ public enum ReviewPageRules {
 /// paths on about:blank, or discards file: and javascript: clicks altogether.
 @MainActor
 public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
+    private static let showFragment = "location.hash = fragment ? '#' + fragment : '';"
+
     private let path: String
     public let document: URL
+    public var fragment: String?
     public var openLink: @MainActor (TerminalHyperlink) -> Void
 
-    public init(path: String, baseURL: URL?, openLink: @escaping @MainActor (TerminalHyperlink) -> Void) {
+    public init(path: String, baseURL: URL?, fragment: String? = nil,
+                openLink: @escaping @MainActor (TerminalHyperlink) -> Void) {
         self.path = path
         document = baseURL ?? URL(string: "about:blank")!
+        self.fragment = fragment
         self.openLink = openLink
     }
 
@@ -72,6 +77,10 @@ public final class ReviewPageLinks: NSObject, WKScriptMessageHandler {
 
 #if os(macOS)
 extension ReviewPageLinks: WebPage.NavigationDeciding {
+    public func applyFragment(in page: WebPage) async {
+        _ = try? await page.callJavaScript(Self.showFragment, arguments: ["fragment": fragment ?? ""], contentWorld: .page)
+    }
+
     public func decidePolicy(for action: WebPage.NavigationAction,
                              preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         action.navigationType == .linkActivated ? activate(action.request.url) : .allow
@@ -81,7 +90,17 @@ extension ReviewPageLinks: WebPage.NavigationDeciding {
 extension ReviewPageLinks: WKNavigationDelegate {
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.navigationType == .linkActivated { return activate(action.request.url) }
-        return action.request.url == document ? .allow : .cancel
+        guard let url = action.request.url else { return .cancel }
+        return url == document || TerminalHyperlink.isDocumentAnchor(url, in: document) ? .allow : .cancel
+    }
+
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if fragment != nil { applyFragment(in: webView) }
+    }
+
+    public func applyFragment(in webView: WKWebView) {
+        webView.callAsyncJavaScript(Self.showFragment, arguments: ["fragment": fragment ?? ""],
+                                    in: nil, in: .page, completionHandler: nil)
     }
 }
 #endif

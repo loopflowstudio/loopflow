@@ -114,6 +114,35 @@ private extension PortfolioFixture {
 }
 
 struct MobileWorkTreeTests {
+    @Test func reviewOwnerRequiresALiveWorkspaceWithinTheReviewScope() throws {
+        let sample = try PortfolioFixture(largeCatalog: false)
+        let works = sample.list.works
+        let owner = works[3].id
+        var state = try loadFixture("contract_machine_state.json")
+        var executions = try #require(state["works"] as? [[String: Any]])
+        executions[0]["work_id"] = owner.rawValue
+        var workspaces = try #require(executions[0]["workspaces"] as? [[String: Any]])
+        workspaces[0]["work_id"] = owner.rawValue
+        var ended = workspaces[0]
+        ended["id"] = "ws_ended"
+        ended["ended_at"] = 42
+        executions[0]["workspaces"] = workspaces + [ended]
+        state["works"] = executions
+        let machine = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+        let fleet = FleetState(machines: [.init(machine: "desk", label: "Desk", reading: .live(value: machine)),
+                                          .init(machine: "away", label: "Away",
+                                                reading: .cached(at: machine.observedAt, value: machine))],
+                               setAside: sample.setAside)
+        let tree = MobileWorkTree(works: works, fleet: fleet)
+        let workspace = try #require(machine.works.first?.workspaces.first?.id)
+        let address = WorkspaceAddress(workspace: workspace, machine: "desk")
+        #expect(tree.reviewOwner(of: address, in: works[1].id) == owner)
+        #expect(tree.reviewOwner(of: address, in: owner) == owner)
+        #expect(tree.reviewOwner(of: address, in: WorkId("working")) == nil)
+        #expect(tree.reviewOwner(of: .init(workspace: workspace, machine: "away"), in: owner) == nil)
+        #expect(tree.reviewOwner(of: .init(workspace: .init(rawValue: "ws_ended"), machine: "desk"), in: owner) == nil)
+    }
+
     @Test(arguments: [true, false])
     func aRepositoryRunAppearsOnlyAboveTheRepository(hasChildren: Bool) throws {
         let sample = try PortfolioFixture(largeCatalog: false)

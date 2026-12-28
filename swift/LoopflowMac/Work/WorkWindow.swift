@@ -349,6 +349,13 @@ final class WorkWindow {
             notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
         case .work(let url):
             openDeepLink(url, using: deck.query)
+        case .page(let path, let fragment):
+            guard case .workspace(_, let machine, let workspace) = files else {
+                notices.post(Notice(ReviewLanding.filesUnavailable))
+                return
+            }
+            navigate(to: .init(place: canvas, target: .page(machineId: machine, workspace: workspace,
+                                                            path: path, fragment: fragment)))
         case .file(let file):
             guard case .workspace(let place, let machine, let workspace) = files else {
                 notices.post(Notice(ReviewLanding.filesUnavailable))

@@ -220,17 +220,21 @@ final class SessionChatTests: XCTestCase {
                                 openWork: { work = $0 }, leave: { opened.append($0) })
         let html = """
             <meta name="viewport" content="width=device-width">
+            <h1 id="start">Map</h1>
             <div style="height:2000px"></div>
             <h1 id="end">Review</h1>
+            <script>addEventListener("hashchange", () => { document.title = location.hash; });</script>
             """
-        let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", client: fixture.client,
-                                    interaction: nil, openLink: links.open)
+        let pageLinks = links.withPages { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+        let view = MobileReviewPage(html: html, path: ".lf/scratch/tech-map.html", fragment: "end",
+                                    client: fixture.client, interaction: nil, openLink: pageLinks.open)
         try await capture(view, name: "mobile-review-anchors") { window in
             let page = try await Self.reviewPage(in: window)
-            try await Self.clickLink("#end", in: page)
-            try await Self.until { page.scrollView.contentOffset.y > 0 }
+            try await Self.until { page.title == "#end" && page.scrollView.contentOffset.y > 0 }
+            try await Self.clickLink("#start", in: page)
+            try await Self.until { page.title == "#start" }
             try await Self.clickLink("tech-topics.html#topic:7", in: page)
-            try await Self.until { sheet.top == .fileReference(.init(path: ".lf/scratch/tech-topics.html", line: nil)) }
+            try await Self.until { sheet.top == .reviewPage(path: ".lf/scratch/tech-topics.html", fragment: "topic:7") }
             try await Self.clickLink("file:///co/parser.rs#L3", in: page)
             try await Self.until { sheet.top == .fileReference(.init(path: "parser.rs", line: 3)) }
             for (href, message) in [
@@ -253,6 +257,43 @@ final class SessionChatTests: XCTestCase {
             XCTAssertTrue(opened.isEmpty)
             notices.current?.action?.perform()
             XCTAssertEqual(opened.map(\.absoluteString), ["https://github.com/team/repo/pull/42"])
+        }
+    }
+
+    func testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner() async throws {
+        struct Review: View {
+            let feed: TaskFeed
+            @State var target: ViewAddress.Target
+
+            var body: some View {
+                MobileReviewView(feed: feed, work: WorkId(HeldServer.repository), title: "fixture", target: $target,
+                                 connectionRetry: 0, openWork: { _ in XCTFail() },
+                                 links: MobileLinks(notices: feed.notices, files: .unavailable("No Workspace yet."),
+                                                    openWork: { _ in XCTFail() }, leave: { _ in XCTFail() }))
+            }
+        }
+
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let owner = WorkId(fixture.task.id)
+        let placement = try XCTUnwrap(fixture.feed.row(owner)?.workspace)
+        let target = ViewAddress.Target.page(machineId: placement.machine, workspace: placement.workspace.id, path: "study.html")
+        try await capture(Review(feed: fixture.feed, target: target), name: "mobile-review-sibling") { window in
+            let first = try await Self.reviewPage(in: window)
+            try await Self.clickLink("tech-topics.html#topic:7", in: first)
+            try await Self.until { window.firstView(WKWebView.self)?.title == "#topic:7" }
+            let sibling = try await Self.reviewPage(in: window)
+            try await Self.clickLink("tech-topics.html#topic:8", in: sibling)
+            try await Self.until { sibling.title == "#topic:8" }
+            let reads = await fixture.server.fileReads
+            XCTAssertEqual(reads.map(\.path), ["study.html", "tech-topics.html"])
+            _ = try await sibling.callAsyncJavaScript("""
+                await window.webkit.messageHandlers.loopflow.postMessage({
+                    type:'sync', build_id:'1', state:{}, items:['Check topic 8']
+                })
+                """, arguments: [:], in: nil, contentWorld: .page)
+            XCTAssertEqual(fixture.feed.reviewComments(for: owner).items.map(\.path), ["tech-topics.html"])
+            XCTAssertTrue(fixture.feed.reviewComments(for: WorkId(HeldServer.repository)).items.isEmpty)
         }
     }
 

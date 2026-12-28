@@ -88,6 +88,23 @@ struct SessionLinksTests {
         #expect(sheet.top == .fileReference(.init(path: "Loopflow/Foo.swift", line: 42)))
     }
 
+    @MainActor @Test func siblingPagesUseTheReviewOpenerEvenWhenFilesAreUnavailable() {
+        let notices = NoticeCenter()
+        let sheet = MobileSheetStack()
+        let links = MobileLinks(notices: notices, files: .workspace(checkout: "/co", sheet: sheet),
+                                openWork: { _ in Issue.record("Unexpected Work link") },
+                                leave: { _ in Issue.record("Unexpected system open") })
+        let sibling = TerminalHyperlink.page(path: "topics.html", fragment: "topic:7")
+        let review = links.withPages { sheet.push(.reviewPage(path: $0, fragment: $1)) }
+        review.withFiles(.unavailable("Open this page’s Work to view files.")).open(sibling)
+        #expect(sheet.top == .reviewPage(path: "topics.html", fragment: "topic:7"))
+        #expect(notices.current == nil)
+        links.open(sibling)
+        #expect(sheet.top == .fileReference(.init(path: "topics.html")))
+        links.withFiles(.unavailable(ReviewLanding.filesUnavailable)).open(sibling)
+        #expect(notices.current?.text == ReviewLanding.filesUnavailable)
+    }
+
     @MainActor @Test func retainedPagesOnlyChangeFileHandling() throws {
         let notices = NoticeCenter()
         let sheet = MobileSheetStack()

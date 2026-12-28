@@ -158,7 +158,7 @@ public struct ReviewList: View {
         let machine = machineName(page.address.machine)
         let filename = (page.path as NSString).lastPathComponent
         let subtitle = MetaLine.plainText([page.title == nil ? nil : filename, page.workTitle, machine, page.branch])
-        return RowChrome(selected: page.id == selected, select: { select(page.id) }) {
+        return RowChrome(selected: page.id == selected?.withoutFragment, select: { select(page.id) }) {
             RowLabel(page.title ?? filename, subtitle: subtitle, trailing: {
                 if page.waiting { StatusDot(.filled(.warning)) }
             })

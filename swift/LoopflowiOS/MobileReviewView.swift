@@ -119,23 +119,26 @@ struct MobileReviewView: View {
                                  openLink: landedLinks.open)
             }
             .id(selected)
-        } else if case .page(let machine, let workspace, let path) = selected {
+        } else if case .page(let machine, let workspace, let path, let fragment) = selected {
             let current = feed.row(work)?.workspace
             let ownPage = current?.machine == machine && current?.workspace.id == workspace
-            let listed = review.pages.first { $0.id == selected }
-            // Chat can link beyond the bounded scratch walk in the current Workspace.
-            let linkedOwner = ownPage && ReviewPageItem.isCompiledPath(path) ? work : nil
-            if let workspace, let owner = listed?.work ?? linkedOwner {
-                let pageLinks = ownPage ? links
+            let listed = review.pages.first { $0.id == selected.withoutFragment }
+            let address = workspace.map { WorkspaceAddress(workspace: $0, machine: machine) }
+            if let address, ReviewPageItem.isCompiledPath(path),
+               let owner = listed?.work ?? feed.tree?.reviewOwner(of: address, in: work) {
+                let fileLinks = ownPage ? links
                     : links.withFiles(.unavailable("Open this page’s Work to view files."))
-                PageReader(query: query, address: WorkspaceAddress(workspace: workspace, machine: machine),
-                           path: path, attempt: $pageAttempt, message: machineConnectionMessage) { path, html in
-                    MobileReviewPage(html: html, path: path, client: feed.client,
+                let pageLinks = fileLinks.withPages {
+                    target = .page(machineId: machine, workspace: workspace, path: $0, fragment: $1)
+                }
+                PageReader(query: query, address: address, path: path, attempt: $pageAttempt,
+                           message: machineConnectionMessage) { path, html in
+                    MobileReviewPage(html: html, path: path, fragment: fragment, client: feed.client,
                                      interaction: (feed.reviewComments(for: owner), {
-                        try await query.workspaceFile(workspace, machine: machine, path: $0)
+                        try await query.workspaceFile(address.workspace, machine: machine, path: $0)
                     }), openLink: pageLinks.open)
                 }
-                .id(selected)
+                .id(selected.withoutFragment)
             } else {
                 StateView("This page is no longer available")
             }

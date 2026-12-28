@@ -8,7 +8,7 @@ public final class MobileSheetStack {
     public enum Page: Hashable {
         case fileReference(CheckoutFileReference)
         case file(path: String, line: Int? = nil)
-        case reviewPage(path: String)
+        case reviewPage(path: String, fragment: String? = nil)
         case diff(path: String, line: Int? = nil)
         case directory(path: String)
         case headlessSessions

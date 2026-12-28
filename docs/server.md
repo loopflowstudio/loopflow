@@ -624,8 +624,11 @@ below, or `null` if the Session has no harness.
 {"harness": "codex", "model": "gpt-6.2-sol", "harness_label": "Codex", "label": "Codex · gpt-6.2-sol"}
 ```
 
-`SessionSwitchResult.receipt` uses `agent.label` and is `null` when `agent` is
-`null`. The model ID matches the picker row, `HarnessModelOption.id` in
+`SessionSwitchResult.receipt` is a display sentence built from `agent.label`,
+or `null` when `agent` is `null`. Render it verbatim. Desktop and iPhone
+stay silent on `already_active`. See the [CLI examples](sessions.md#restart-on-a-fresh-thread-or-switch-agents-mid-conversation).
+
+The model ID matches the picker row, `HarnessModelOption.id` in
 `harness.catalog`, and the model in `-a harness:model`.
 
 `WorkExecution.agent` is required-nullable (`WorkAgent | null`). It identifies

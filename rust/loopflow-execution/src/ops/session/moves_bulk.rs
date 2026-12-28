@@ -48,7 +48,7 @@ impl MoveReport {
         }
         for skipped in &self.skipped {
             println!(
-                "{}  {}: skipped, {}",
+                "{}  {}: {} (skipped)",
                 skipped.id, skipped.title, skipped.reason
             );
         }

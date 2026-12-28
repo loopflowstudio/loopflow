@@ -79,18 +79,15 @@ struct SessionChatModelTests {
     }
 
     @Test(arguments: [
-        (SessionSwitchOutcome.alreadyActive, HarnessModel.piOpus, "already on Pi · anthropic/opus", nil as String?),
-        (.switchedLive, .piSonnet, "switched live to Pi · anthropic/sonnet, same process",
-         "Switched to Pi · anthropic/sonnet · same process, draft kept"),
-        (.restarted, .openCodeSonnet, "restarted on OpenCode · anthropic/sonnet",
-         "Restarted with OpenCode · anthropic/sonnet · transcript & draft kept"),
-        (.afterTurn, .claudeSonnet, "continues on Claude · sonnet after its turn",
-         "Continues on Claude · sonnet after its turn"),
-        (.updatedForNextStart, .claudeSonnet, "continues on Claude · sonnet at its next open",
-         "Continues on Claude · sonnet at its next open"),
+        (SessionSwitchOutcome.alreadyActive, HarnessModel.piOpus, "Already on Pi · anthropic/opus" as String?),
+        (.switchedLive, .piSonnet, "live receipt from server"),
+        (.restarted, .openCodeSonnet, "restart receipt from server"),
+        (.afterTurn, .claudeSonnet, "after-turn receipt from server"),
+        (.updatedForNextStart, .claudeSonnet, "next-open receipt from server"),
+        (.restarted, .openCodeSonnet, nil),
     ])
     func acknowledgedSwitchKeepsTheDraftAndProjectsTheEffectiveAgent(
-        _ outcome: SessionSwitchOutcome, _ target: HarnessModel, _ receipt: String, _ feedback: String?
+        _ outcome: SessionSwitchOutcome, _ target: HarnessModel, _ receipt: String?
     ) async throws {
         let model = SessionChatModel()
         let active = TranscriptSession(interactive: true, title: "Chat", skill: nil, endedAt: nil,
@@ -117,6 +114,7 @@ struct SessionChatModelTests {
             return result
         }
         #expect(model.session?.agent == (outcome == .afterTurn ? active.agent : result.agent))
+        let feedback = outcome == .alreadyActive ? nil : receipt
         #expect(model.switchFeedback == feedback.map(SessionChatModel.SwitchFeedback.receipt))
         if outcome == .restarted { #expect(model.session?.modelSwitch == .liveModelSwitch) }
         #expect(model.draft == "Finish the draft.")

@@ -1,7 +1,12 @@
 # CI & Release Operations
 
 Workflow definitions live in `.github/workflows/*.yml`.
-`scripts/check_repo_rules.py` enforces 40-char SHA pins on all external actions and `fetch-depth: 0` on Rust/migration jobs; `scripts/check_actions_secrets.py` and `python/tests/test_workflow_secrets.py` enforce main-only secret environments.
+`scripts/check_repo_rules.py` requires external actions pinned to full commit SHAs
+and full history for Rust, migration, and repository checks. It compares
+[protocol revisions](../tests/fixtures/dto/README.md#server-protocol) against
+the merge group's `base_sha` in the queue and `origin/main` elsewhere.
+
+`scripts/check_actions_secrets.py` and `python/tests/test_workflow_secrets.py` enforce main-only secret environments.
 
 ## Operational notes
 

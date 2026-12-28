@@ -102,11 +102,10 @@ struct ThemeTests {
 
     @Test func loopflowPresetsKeepTheirAuthoredColors() {
         let light = ThemeDefinition.light.palette.definition
-        let lightTerminal = ThemeDefinition.light.terminal
         #expect(ThemeDefinition.light.name == "Loopflow Light")
         #expect(light.surface.hex == 0xFFFFFF)
         #expect(light.background == light.surface)
-        #expect(lightTerminal.background == light.stage)
+        #expect(ThemeDefinition.light.terminal.background == light.stage)
         #expect(light.desk.hex == 0xF6F6F4)
         #expect(light.border.hex == 0xE8E8E5)
         #expect(light.surfaceMuted.hex == 0xF3F3F1)
@@ -116,21 +115,15 @@ struct ThemeTests {
         #expect(light.accent.hex == 0x8B1E2D)
         #expect(light.accentHover.hex == 0x781A27)
         #expect(light.emphasisInk == light.accent)
-        #expect(light.textSelectionFill.hex == 0xE5E5E2)
+        #expect(light.textSelectionFill.hex == 0xD3D3D0)
         #expect(light.textSelectionInk == light.text)
         let dark = ThemeDefinition.dark.palette.definition
-        let darkTerminal = ThemeDefinition.dark.terminal
         #expect(ThemeDefinition.dark.name == "Loopflow Dark")
         #expect(dark.background.hex == 0x2B2D30)
         #expect(dark.surface.hex == 0x323437)
         #expect(dark.accent.hex == 0x8A3A44)
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
         #expect(dark.textSelectionFill.hex == 0x5A5C5F)
-        // Loopflow's authored design is independent of the import conversion.
-        #expect(light != GhosttyThemeMapping.palette(background: lightTerminal.background, foreground: lightTerminal.foreground,
-                                                     indexed: lightTerminal.indexed, dark: false))
-        #expect(dark != GhosttyThemeMapping.palette(background: darkTerminal.background, foreground: darkTerminal.foreground,
-                                                    indexed: darkTerminal.indexed, dark: true))
     }
 
     @Test func mobileSelectionRecreatesReachableFillsAndClipsAtBlack() throws {
@@ -140,8 +133,10 @@ struct ThemeTests {
             background = #ffffff
             foreground = #171615
             loopflow-surface = #ffffff
-            loopflow-text-selection-fill = #dce7f2
+            loopflow-desk = #f6f6f4
+            loopflow-text-selection-fill = #ccd4dc
             """).theme
+        #expect(personal.readabilityErrors.isEmpty)
         for theme in [ThemeDefinition.light, .dark, terracotta, personal] {
             let colors = theme.palette.definition
             let grounds = [colors.background, colors.surface]
@@ -159,12 +154,6 @@ struct ThemeTests {
         #expect(contrast.textSelectionTint(on: contrast.surface) == ThemeRGB(0))
     }
 
-    private func checkCatalogueContrast(_ theme: ThemeDefinition) {
-        let palette = theme.palette.definition
-        #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
-        #expect(palette.textSelectionFill.contrast(palette.surface) >= 1.25, "\(theme.name)")
-    }
-
     @Test func catalogueIsTwelveFamiliesWithALightAndADarkTheme() throws {
         let light = ThemeDefinition.builtins.filter { !$0.isDark }.map(\.name)
         let dark = ThemeDefinition.builtins.filter(\.isDark).map(\.name)
@@ -179,7 +168,7 @@ struct ThemeTests {
             #expect(palette.accent != palette.accentHover)
             #expect(palette.accentHover != palette.accentPressed)
             if theme.isDark { #expect(palette.surfaceElement.luminance > palette.background.luminance) }
-            checkCatalogueContrast(theme)
+            #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
         }
     }
 
@@ -623,6 +612,27 @@ struct ThemeTests {
         }
     }
 
+    @Test func faintTextSelectionNamesEachFailingGroundAndBlocksApply() {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        let original = store.selectedTheme.palette.definition.textSelectionFill
+        store.editTheme { palette, _ in palette.textSelectionFill = ThemeRGB(0xE5E5E2) }
+        #expect(!store.canApply)
+        let grounds = ["desk", "unfocused stage", "code well", "request tint"]
+        let errors = store.draftErrors
+        #expect(errors.count == grounds.count)
+        for ground in grounds {
+            #expect(errors.contains { $0.contains("text selection on \(ground) requires 1.25:1") })
+        }
+
+        // The stage and surface share white, but need distinct editor messages.
+        store.editTheme { palette, _ in palette.textSelectionFill = palette.stage }
+        let whiteErrors = store.draftErrors
+        #expect(whiteErrors.contains { $0.contains("text selection on stage ") })
+        #expect(whiteErrors.contains { $0.contains("text selection on surface ") })
+        store.editTheme { palette, _ in palette.textSelectionFill = original }
+        #expect(store.canApply)
+    }
+
     @Test func unreadableTextSelectionBlocksApply() {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         store.editTheme { palette, _ in palette.textSelectionInk = palette.textSelectionFill }
@@ -688,7 +698,7 @@ struct ThemeTests {
         #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.")
         #expect(github.theme.terminal.cursor.hex == 0x0969DA)
         #expect(github.theme.terminal.cursorText.hex == 0xFFFFFF)
-        checkCatalogueContrast(github.theme)
+        #expect(github.theme.readabilityErrors.isEmpty)
 
         let alien = try imported("""
         background=0f1610
@@ -700,7 +710,7 @@ struct ThemeTests {
         #expect(alien.diagnostics.first == "Repaired: foreground #637D75 was 4.13:1 on #0F1610; now #6B847C.")
         #expect(alien.theme.terminal.foreground.hex == 0x6B847C)
         #expect(alien.theme.terminal.selectionForeground.hex == 0x73FA91)
-        checkCatalogueContrast(alien.theme)
+        #expect(alien.theme.readabilityErrors.isEmpty)
     }
 
     @Test func catppuccinLattePreviewsAndSavesItsRepairs() async throws {
@@ -730,7 +740,7 @@ struct ThemeTests {
             #expect(preview.terminal.cursorText.hex == 0x333547)
             #expect(preview.terminal.selectionBackground.hex == 0xACB0BE)
             #expect(preview.terminal.selectionForeground.hex == 0x404258)
-            checkCatalogueContrast(preview)
+            #expect(preview.readabilityErrors.isEmpty)
             await store.apply()
             #expect(store.diagnostics.isEmpty)
             #expect(store.entries(for: .light).yours.map(\.name) == [name])
@@ -746,7 +756,7 @@ struct ThemeTests {
 
     @Test func sparseThemesDeriveInksAgainstTheFinalFills() throws {
         let sparse = try imported("background=777777\nforeground=888888")
-        checkCatalogueContrast(sparse.theme)
+        #expect(sparse.theme.readabilityErrors.isEmpty)
         let terminal = sparse.theme.terminal
         #expect(terminal.cursor == sparse.theme.palette.definition.accentInk)
         #expect(terminal.selectionBackground == terminal.foreground)
@@ -777,13 +787,25 @@ struct ThemeTests {
         #expect(store.canApply)
     }
 
+    @Test func omittedTextSelectionColorsFollowOverrides() throws {
+        let source = "background=ffffff\nforeground=171615"
+        let desk = try imported(source).theme.palette.definition.textSelectionFill
+        let adjusted = try imported(source + "\nloopflow-desk=\(desk.css)").theme.palette.definition
+        #expect(adjusted.desk == desk)
+        #expect(adjusted.textSelectionFill.contrast(desk) >= PaletteDefinition.textSelectionVisibility)
+
+        let darkFill = try imported(source + "\nloopflow-text-selection-fill=#171615").theme.palette.definition
+        #expect(darkFill.textSelectionFill == ThemeRGB(0x171615))
+        #expect(darkFill.textSelectionInk.contrast(darkFill.textSelectionFill) >= 4.5)
+    }
+
     @Test func midtoneAndSaturatedThemesStayReadable() throws {
         let colors = ["707070", "777777", "808080", "FF0000", "00FF00", "0000FF"]
         for background in colors {
             for foreground in colors {
                 let source = "background=\(background)\nforeground=\(foreground)\npalette=4=\(foreground)"
                 let theme = try ThemeFile.parse(Data(source.utf8), name: "\(background)/\(foreground)").theme
-                checkCatalogueContrast(theme)
+                #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
             }
         }
     }

@@ -1,0 +1,144 @@
+<h1>Ship review: Calm away states in Desktop Review and self-recovering PageReader</h1>
+
+<p>Task <code>291851</code> · PR #2372 · <code>b580786487</code> (5 commits, 7 files, ~45 lines of production Swift). Follow-up to #2369 (<code>606855d155</code>), bringing Loopflow Desktop’s Review pane to parity with Mobile’s calm away states and making <code>PageReader</code> self-recover on reconnect without caller-driven retries.</p>
+
+<section data-region="what-changes">
+  <h2>What changes</h2>
+
+  <table>
+    <thead>
+      <tr><th>State</th><th>Desktop Review now shows</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Open page, its Machine goes away</td>
+        <td>One stopped-tone line above the page: <code>&lt;Name&gt; is away; showing what was last read</code> + <strong>Retry</strong>. The <code>WKWebView</code> stays mounted at its current scroll position.</td>
+      </tr>
+      <tr>
+        <td>Page never loaded, its Machine is away</td>
+        <td><code>Page unavailable</code> / <code>&lt;Name&gt; is away. This page opens when it reconnects.</code> + <strong>Retry</strong>.</td>
+      </tr>
+      <tr>
+        <td>Machine returns</td>
+        <td><code>PageReader</code> reloads automatically on the fleet liveness push (no <strong>Retry</strong> click, no caller <code>attempt</code> bump), refreshes the page, and clears the notice.</td>
+      </tr>
+      <tr>
+        <td>Narrow pane (&lt; 720 pt) with a page open</td>
+        <td>The list-level <code>Review unavailable on …</code> banner hides while reading a page, leaving only the page’s single calm notice. Wide panes (≥ 720 pt) keep the list banner beside the visible list.</td>
+      </tr>
+      <tr>
+        <td>Live Machine fails a read</td>
+        <td>Unchanged: failure-red <code>Page unavailable</code> with the server’s verbatim error.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Run the focused headless verification:</p>
+  <pre><code>scripts/test_desktop.sh --filter WorkCompanionTests</code></pre>
+  <p>Interactive check on two live Machines: open a peer’s compiled page in <strong>Companion → Review</strong> (<code>⌥⌘5</code>) by clicking its row in the list, stop <code>lf server</code> on the peer, confirm the page stays mounted at its scroll offset under the calm line, then start <code>lf server</code> again and watch the notice clear automatically.</p>
+</section>
+
+<section data-region="visual-verification">
+  <h2>Rendered QA captures</h2>
+
+  <p>Inspected across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> at both <code>520 pt</code> (default split) and <code>1,000 pt</code> (zoomed): pane alignment holds cleanly on both sides of the <code>720 pt</code> breakpoint, controls come strictly from <code>LoopflowDesign</code> (<code>InlineCallout(tone: .stopped)</code>, <code>StateView</code>, <code>ReadingView</code>, quiet back button) with no borders or badges added, the page dominates the hierarchy, and no raw Machine IDs or filesystem paths leak into UI copy.</p>
+
+  <h3>Held page while peer is away (520 pt narrow)</h3>
+  <p>
+    <img src="screenshots/compress/desktop-work-review-held-narrow-loopflow-dark.png" alt="Desktop Review narrow pane in Loopflow Dark showing held page under stopped-tone Studio Mac away notice">
+    <img src="screenshots/compress/desktop-work-review-held-narrow-loopflow-light.png" alt="Desktop Review narrow pane in Loopflow Light showing held page under stopped-tone Studio Mac away notice">
+    <img src="screenshots/compress/desktop-work-review-held-narrow-terracotta.png" alt="Desktop Review narrow pane in Terracotta showing held page under stopped-tone Studio Mac away notice">
+  </p>
+
+  <h3>Held page in zoomed pane (1,000 pt) vs live-Machine read failure</h3>
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Away peer at 1,000 pt (Terracotta)</h4>
+      <p><img src="screenshots/compress/desktop-work-review-held-wide-terracotta.png" alt="Desktop Review wide pane in Terracotta with away peer showing red list banner above calm page away line"></p>
+      <p>The page keeps its calm stopped-tone notice, while the list area above shows the two remaining seams captured in <strong>f1</strong>: a red <code>Review unavailable on Studio Mac</code> banner over the calm page line, and <code>Studio Mac</code>’s row missing from the left list.</p>
+    </div>
+    <div slot="after">
+      <h4>Live peer read failure at 1,000 pt (Terracotta)</h4>
+      <p><img src="screenshots/compress/desktop-work-review-read-failure-wide-terracotta.png" alt="Desktop Review wide pane in Terracotta showing failure-red Page unavailable with verbatim Offline diagnostic while peer is live"></p>
+      <p>Once <code>Studio Mac</code> is live again, its row returns to the list, the list banner clears, and an actual read error surfaces verbatim in failure red.</p>
+    </div>
+  </lf-component>
+
+  <h3>Unread page while peer is away &amp; narrow live read failure</h3>
+  <p>
+    <img src="screenshots/compress/desktop-work-review-unread-narrow-loopflow-dark.png" alt="Desktop Review narrow pane in Loopflow Dark showing Page unavailable StateView for unread page on away Studio Mac">
+    <img src="screenshots/compress/desktop-work-review-unread-narrow-loopflow-light.png" alt="Desktop Review narrow pane in Loopflow Light showing Page unavailable StateView for unread page on away Studio Mac">
+    <img src="screenshots/compress/desktop-work-review-read-failure-narrow-loopflow-light.png" alt="Desktop Review narrow pane in Loopflow Light showing verbatim live read error over held page">
+  </p>
+</section>
+
+<section data-region="how-it-works">
+  <h2>How it works</h2>
+
+  <p>No new public types, wire shapes, or stored fields. Two small changes connect Desktop Review to the existing shared <code>PageAway</code> enum and make <code>PageReader</code> own its own reconnect reload.</p>
+
+  <h3>1. <code>PageReader</code> self-recovers on liveness transitions</h3>
+  <lf-diff path="swift/Loopflow/Views/PageReader.swift">
+    <lf-note line="34">Keying on <code>live: away == nil</code> rather than <code>PageAway</code> itself prevents a Machine rename from restarting an in-flight read.</lf-note>
+    <lf-note line="105">Flips from <code>true → false</code> (enters <code>.interrupted</code> so the held notice renders) and <code>false → true</code> (re-reads automatically even when the caller holds <code>attempt</code> constant).</lf-note>
+  </lf-diff>
+
+  <h3>2. Desktop Review wires <code>pageAway(_:)</code> and resolves width once</h3>
+  <lf-diff path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="21-75">
+    <lf-note line="24">Wrapping the whole pane in one <code>GeometryReader</code> resolves <code>wide</code>, <code>selected</code>, and <code>readingPage</code> once so the banner and columns never disagree.</lf-note>
+    <lf-note line="33">Matches Mobile’s <code>!readingPage</code> gate below 720 pt while preserving the list warning whenever <code>ReviewList</code> is visible beside the page.</lf-note>
+  </lf-diff>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="127-142">
+    <lf-note line="132">Falls back to <code>"Another Machine"</code> (matching Mobile) instead of <code>store.machineName</code>, which falls back to the raw Machine ID.</lf-note>
+  </lf-diff>
+
+  <lf-diff path="swift/LoopflowMac/Work/WorkReviewView.swift" lines="196-205">
+    <lf-note line="200">Second Desktop <code>PageReader</code> call site (workspace pages); both live workspace pages and <code>.retainedPage</code> landed pages now share the same away path.</lf-note>
+  </lf-diff>
+
+  <h3>Key invariants</h3>
+  <ul>
+    <li><strong>Shared <code>PageAway</code> contract:</strong> Desktop builds only <code>.machine(label)</code> and never <code>.link</code> (Desktop has no Mobile-style connection bar, so even a local server restart still produces a readable sentence).</li>
+    <li><strong>Cached workspace retention:</strong> <code>MachineReport.merge(_:holding:)</code> retains <code>previous[machine]?.state</code> on <code>.unreachable</code>, keeping explicitly selected <code>.page</code> and <code>.retainedPage</code> targets mounted across peer disconnects.</li>
+    <li><strong>Honest fixture offline reads:</strong> <code>WorkFixtureTransport.workReviewPage</code> now guards on <code>isAvailable(machine)</code> like the other transport reads so retained-page disconnect tests exercise real failures.</li>
+  </ul>
+</section>
+
+<section data-region="tradeoffs-security">
+  <h2>Trade-offs &amp; security</h2>
+
+  <ul>
+    <li><strong>Kept <code>ReviewContents.apply</code> unchanged here:</strong> retaining away Machines’ rows in <code>review.pages</code> also changes Mobile’s list, so zoomed auto-selected pages (<code>target == .review</code>) and the wide-pane red banner stay out of this Task and are bundled in <strong>f1</strong> below.</li>
+    <li><strong>Kept <code>PageReader.Failure.interrupted</code> probe on disconnect:</strong> going away triggers one read expected to fail fast so <code>display(_:failure:)</code> knows the content is stale. Deriving the notice from <code>away</code> alone would avoid that probe, but would also claim “showing what was last read” before the first fleet report or over a page that just succeeded (<strong>f2</strong>).</li>
+    <li><strong>Left <code>WorkReviewView.reload()</code> bumping <code>pageAttempt</code>:</strong> <code>checkpoints.listed</code>, <code>localMachineId</code>, and banner <strong>Retry</strong> still need reloads independent of liveness. When a reachability push fires both <code>Read.live</code> and <code>reload()</code>, SwiftUI cancels the first idempotent read cleanly.</li>
+    <li><strong>Security &amp; contracts:</strong> no auth, credentials, telemetry, outbound requests, wire DTOs, or storage schemas changed. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+  </ul>
+</section>
+
+<section data-region="outside-findings">
+  <h2>Outside findings</h2>
+
+  <lf-component name="decision" id="f1" title="1. Hold away Machines' rows and calm the Review list banner on Desktop and Mobile (bundles d1, d2, d5)" recommendation="File Task">
+    <p>In a zoomed pane (≥ 720 pt), an away peer currently triggers two visible mismatches at once (shown in the Terracotta wide capture above): <code>ReviewContents.apply</code> drops the away peer’s rows from <code>review.pages</code> (so an auto-shown page on <code>target == .review</code> vanishes and a held page loses its row in the left list), and the list banner renders in failure red with a second <strong>Retry</strong> directly above the calm stopped-tone page line while falling back to a raw Machine ID via <code>store.machineName</code>.</p>
+    <p><strong>Proposed follow-up (~25 lines across shared + Desktop + Mobile, plus tests &amp; snapshots):</strong> retain previous <code>review.pages</code> rows for Machines in <code>unavailableMachines</code>, switch the list banner to <code>tone: .stopped</code> when every unavailable Machine is away (keeping failure red only when a live Machine failed to answer), and unify the unreported-Machine fallback label.</p>
+    <p><button data-lf='{"kind":"work.create","title":"Calm Review list layer when a Machine is away (Desktop and Mobile)","request":"Follow-up from 291851 ship-review f1 (d1, d2, d5): (1) In ReviewContents.apply, retain previous review.pages rows for Machines in unavailableMachines so zoomed auto-shown pages (target == .review) and held pages keep their list rows across Desktop and Mobile; (2) render the Review unavailable banner in .stopped tone on Desktop and Mobile when every unavailable Machine is away, keeping failure red only when a live Machine failed to answer; (3) align unreported-Machine fallback naming so the list banner never falls back to a raw Machine ID."}'>File follow-up Task</button></p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="2. Remove the fail-fast probe read when a Machine goes away (d3)" recommendation="Drop">
+    <p><code>PageReader</code> waits for one failing read to set <code>failure = .interrupted</code> before showing the held-away line. Fixture tests fail immediately (<code>FixtureError.offline</code>), but real-peer failure timing over a live network has not been measured yet. Recommendation is to <strong>Drop</strong> and keep the #2369 design unless live two-Machine use shows a transport-timeout hang before the notice appears.</p>
+  </lf-component>
+
+  <h3>Dropped</h3>
+  <ul>
+    <li><strong>Duplicate reload trigger on liveness change (d4):</strong> <code>PageReader</code>’s task key and <code>WorkReviewView.reload()</code> both fire on <code>reach</code> changes; SwiftUI cancels the first idempotent read, and <code>reload()</code> still needs <code>pageAttempt</code> for checkpoints and Retry.</li>
+    <li><strong>Cross-page link refusal on Desktop (<code>PageAway.refusal</code>):</strong> clicking a link to an unread page while away lands cleanly on <code>Page unavailable</code> / <code>&lt;Name&gt; is away. This page opens when it reconnects.</code> with Back intact; adding a Desktop refusal banner isn’t warranted now.</li>
+    <li><strong>Local Machine away copy:</strong> <code>&lt;this Mac&gt; is away; showing what was last read</code> is clear for a rare local server restart; Desktop has no Mobile connection bar, so <code>.link</code> would show nothing.</li>
+  </ul>
+
+  <h3>Open questions</h3>
+  <div data-question="q1" data-label="Live two-Machine peer disconnect timing">
+    <p>When stopping <code>lf server</code> on a real peer over Tailscale/LAN, does the held-away notice appear immediately on the fleet push, or does the in-flight probe read stall on a transport timeout (reopening <strong>f2</strong>)?</p>
+    <textarea></textarea>
+  </div>
+</section>

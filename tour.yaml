@@ -1,0 +1,14 @@
+at: 1e1877fa8cb0fb02025f5225f9a9365e4ecca607
+first:
+  - path: swift/LoopflowDesign/Data/HighlightedText.swift
+    why: the selection-safe highlight primitive
+  - path: swift/LoopflowDesign/Data/DiffSurface.swift
+    why: diff rows move onto it
+  - path: swift/Loopflow/Views/MarkdownBlocks.swift
+    why: Markdown callers
+  - path: swift/Loopflow/Views/Chat/
+    why: Chat callers
+  - path: swift/LoopflowTests/HighlightedTextTests.swift
+    why: parity and layering tests
+  - path: DESIGN.md
+    why: rule for future callers

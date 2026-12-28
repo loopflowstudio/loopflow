@@ -187,18 +187,20 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **`Chip` vs `FilterChip`:** `Chip` is a signal (tone, label, optional tap); `FilterChip` is a toggle control (monochrome `selectionFill` + `borderStrong` ring when selected, no bottom spine, tabular count).
 - **Buttons (`LoopflowButtonStyle`, `RexIconButton`):** `.neutral` (default, monotonic `surface → surfaceMuted → surfaceElement`), `.quiet` (subtle toolbar, inline, and footer actions — never raw `.borderless` text), `.accent` (at most one per active scope), `.success`, `.destructive`. `RexIconButton` provides `24×24 pt` icon-button targets (`13–14 pt` SF Symbol) with shortcut tooltips for header, sidebar, and composer chrome.
 - **Keycaps (`Keycap`, `KeycapButton`):** Shortcut badges (`⌘K`, `⌥Tab`, `1`, `↩`) and clickable keycap actions with `1 pt` border and `2 pt` base — never plain underlined text, and never numeral keycaps on touch surfaces.
-- **`InputField`** owns SwiftUI text input in every target that reaches Mobile. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField` and `.searchable` outside `Controls.swift` and pins `ChatComposerInputIOS` as the only external selection tint caller.
+- **`InputField`** owns SwiftUI text input across Desktop, Mobile, `LoopflowDesign`, `Loopflow`, and `DesignCatalog`. `DesignDisciplineTests.everyTextInputIsAnInputField` rejects raw `TextField`, `TextEditor`, `SecureField`, and `.searchable` outside `Controls.swift` and pins `ChatComposerInputIOS` as the only external `.textSelectionTint` caller.
 
   ```swift
   InputField("Reply", text: $draft, lines: .growing(1...6), on: \.background, focus: $replying)
   InputField("Work instructions", text: $prompt, lines: .editor, style: .bare, on: \.surface, focus: $editing)
-  InputField.search("Search Work", text: $feed.search)
+  InputField.search("Find a file", text: $term, focus: $searching) { openFirstMatch() }
+  InputField.code("Agent overrides", text: $yaml)
   ```
 
   - `lines:` defaults to `.one`. Both `.one` and `.growing` show prompts in `textSecondary`. A growing field scrolls after its line limit. In `.editor`, Return inserts a newline and the prompt serves only as the accessibility label.
-  - `style:` defaults to `.well` with a translucent `codeWell` fill, a 1 pt border or focus ring, and optional `leadingIcon` and `trailingHint`. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
-  - `on:` names the ground behind the field. Use `\.stage` by default, `\.stageWell` inside a code well on the stage, or `\.background` on pages that paint the theme background. A well accounts for its own fill automatically.
-  - `InputField.search` adds a magnifier, a clear button and the search keyboard. On Mobile lists, `MobileListSearch` places it below navigation and uses the same ground for the inset and selection. Use `InputField.trigger` for a button that opens search.
+  - `style:` defaults to `.well` with a translucent `codeWell` fill and a 1 pt border or `keyboardFocus` ring. Mobile and multiline wells have a minimum height of `HitTarget.control`. Use `.bare` inside an existing frame.
+  - `on:` names the ground behind the field (`\.stage` by default, `\.desk` in the Settings sidebar, `\.stageWell` inside a code well on the stage, or `\.background` on pages that paint the theme background). A well accounts for its own fill automatically.
+  - `InputField.search` adds a leading magnifier, a trailing clear button while non-empty, optional `focus` and `onSubmit`, and (on Mobile) the search keyboard. Escape stays with the caller so sheets and `PaletteShell` can dismiss while views such as Settings attach `.onExitCommand` to clear. On Mobile lists, `MobileListSearch` places it below navigation and uses the same ground for the inset and selection. Use `InputField.trigger` for a button that opens search.
+  - `InputField.code` renders a `.well` editor in `Typography.mono` with spelling correction off (and autocapitalization off on Mobile), for structured text such as YAML settings. On macOS it does not disable smart quote or dash substitution.
 - **Switches, menus & settings (`SegmentedSwitch`, `DropdownMenu`, `SettingRow`, `LoopflowToggleStyle`):** Single-ring inline switches with `2 pt` bottom selection line; neutral dropdown triggers (never stock `.menuStyle(.borderlessButton)` accent dropdowns); `SettingRow` and palette-styled `LoopflowToggleStyle` (zero stock blue/grey switches).
 - **`SectionHeading`** pairs a quiet section title with an optional trailing detail.
 

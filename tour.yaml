@@ -1,13 +1,23 @@
 at: cbd039acdd601e931954d55f0257a2d74ccb046a
 first:
+  - path: docs/surfaces.md
+    why: link precedence and surface boundaries
+  - path: docs/telemetry.md
+    why: transcript tool working_directory contract
+  - path: release/unreleased/transcript-tool-working-directory.md
+    why: protocol rev 52 lockstep upgrade note
   - path: rust/loopflow-model/src/contract/session_transcript.rs
-    why: wire field working_directory
+    why: required-nullable working_directory wire field
   - path: rust/loopflow-harness/src/transcript/
-    why: recording directories per provider
+    why: extracting tool directories across all five harnesses
   - path: swift/Loopflow/Models/TerminalHyperlink.swift
-    why: ordered directory resolution
+    why: ordered candidate resolution and checkout confinement
   - path: swift/Loopflow/Views/Chat/
-    why: Chat link resolution
+    why: per-item Chat directory lookup and routing
+  - path: swift/LoopflowMac/
+    why: Desktop TUI click, hover, and Finder probe wiring
+  - path: swift/LoopflowiOS/
+    why: Mobile TUI and diff-first probe wiring
 hide:
   - path: tests/fixtures/dto/server_schema.json
     why: regenerated schema

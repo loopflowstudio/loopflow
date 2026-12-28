@@ -53,6 +53,13 @@ extension XCTestCase {
         // Let SwiftUI install its navigation and safe-area layout.
         try await Task.sleep(for: .milliseconds(250))
         try await interact?(window)
+        return try await capture(window, name: name)
+    }
+
+    @discardableResult
+    func capture(_ window: UIWindow, name: String) async throws -> UIImage {
+        var overlay: UIImageView?
+        defer { overlay?.removeFromSuperview() }
         // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
         if let browser = window.firstView(WKWebView.self) {
             // A finished load can precede the first composited frame.
@@ -75,6 +82,7 @@ extension XCTestCase {
             let snapshot = UIImageView(image: page)
             snapshot.frame = browser.bounds
             browser.addSubview(snapshot)
+            overlay = snapshot
         }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))

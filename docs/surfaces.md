@@ -1040,7 +1040,8 @@ Desktop’s bottom Notice bar.
 
 | Link | What happens |
 |---|---|
-| `https://…`, `http://…`, `mailto:…`, or a matching PR reference in Chat | Opens the default browser or mail app, or posts `No app could open the link.` if none handles it |
+| `https://…`, `http://…`, or `mailto:…` | Opens the default browser or mail app, or posts `No app could open the link.` if none handles it |
+| `#42` in Chat | Opens PR #42 in the same `github.com` repository as the Work’s PR. Without a valid GitHub PR link, Desktop posts `No pull request link is available for #42.` |
 | A `loopflow://` address in prose or from `lf open --work LOO-12 --link` | Opens the Work, Session, or `?path=<file>&line=<n>` location |
 | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place |
 | A compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Like selecting a page in the list, this adds no Back stop. |
@@ -1073,8 +1074,8 @@ both open at line 12.
 Desktop refuses malformed links, `~/…`, mixed `:line` and `#L` suffixes,
 `file://other-host/…` links in a local Session, web URLs with
 embedded credentials (`https://user@example.com`), and links containing
-control or bidirectional formatting characters. A landed Work’s header shows
-the PR number as plain text if its web URL is invalid.
+control or bidirectional formatting characters. The **Brief** Workspace PR line
+and a landed Work’s header show the PR as plain text if its web URL is invalid.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1599,16 +1600,16 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening a file sheet, jumping to **All repositories**, switching Work, or
   backgrounding the app closes the terminal link.
-- **Tap links in Chat, Brief, Review, and terminals.** Check the destination
-  before tapping **Open link**, including in **Waiting** previews, Review page
-  sheets, and landed PR summaries. International domains appear in ASCII, so
-  `https://bücher.example/a` shows `xn--bcher-kva.example/a`. The PR link in a
-  landed Work’s header opens directly, like **Open PR #42** in the Work menu.
-  An invalid PR URL leaves the number as plain text.
+- **Tap links in Chat, Brief, Review, and terminals.** Check web and email
+  destinations before tapping **Open link**, including in **Waiting** previews,
+  Review page sheets, and landed PR summaries. International domains appear in
+  ASCII, so `https://bücher.example/a` shows `xn--bcher-kva.example/a`.
 
   | Link | What happens |
   |---|---|
-  | Web, email, or a PR reference in Chat | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
+  | Web or email link | A Notice shows the host, port and path or email address. Tap **Open link** to leave Loopflow. |
+  | `#42` in Chat | Opens PR #42 directly in the same `github.com` repository as the Work’s PR. Without a valid GitHub PR link, including in **Waiting** previews, Loopflow posts `No pull request link is available for #42.` with no action. |
+  | **Open PR #42** in the Work `···` menu or the PR in a landed Work’s header | Opens directly in the browser. An invalid web URL hides the menu item and leaves the PR as plain text in the header. |
   | `loopflow://…` | The paired Machine resolves the link. Loopflow closes any **Waiting** preview and opens the Work, Session, or file in the app. |
   | An in-page `#section` anchor in a Review page | Scrolls to that anchor in place. |
   | Compiled `.html` link in a live Review page | Opens the linked panel or anchor in the current **Companion → Review**. Use a return link or **‹ All N** to go back. In a sheet, **Back** restores the previous page at its original fragment. |

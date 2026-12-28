@@ -8,9 +8,40 @@ import Testing
 @Suite("Terminal links")
 struct TerminalHyperlinkTests {
     @Test(arguments: ["https://example.com/pr#discussion", "https://example.com:8080",
-                      "http://localhost:8080/", "mailto:team@example.com?subject=Review"])
-    func webAndMailLinksOpenInTheDefaultApp(_ target: String) throws {
-        #expect(TerminalHyperlink(target: target) == .defaultApp(try #require(URL(string: target))))
+                      "http://localhost:8080/", "HTTPS://git.example.org/o/r/pull/1"])
+    func webLinksKeepTheirAddress(_ target: String) throws {
+        let url = try #require(URL(string: target))
+        let link = TerminalHyperlink(target: target)
+        #expect(link == .defaultApp(url))
+        #expect(link.webURL == url)
+    }
+
+    @Test func mailOpensInTheDefaultAppButHasNoWebURL() throws {
+        let target = "mailto:team@example.com?subject=Review"
+        let link = TerminalHyperlink(target: target)
+        #expect(link == .defaultApp(try #require(URL(string: target))))
+        #expect(link.webURL == nil)
+    }
+
+    @Test(arguments: [nil, "README.md", "slack://channel", "file:///tmp/test", "loopflow://open/task/LOO-1"] as [String?])
+    func nonWebTargetsHaveNoWebURL(_ target: String?) {
+        #expect(TerminalHyperlink(target: target).webURL == nil)
+    }
+
+    @Test(arguments: [1, 42] as [UInt64])
+    func chatOpensAnyNumberInTheWorkspacesGitHubRepository(_ number: UInt64) throws {
+        let link = TerminalHyperlink(pullRequest: number, beside: "https://GitHub.com/o/r/pull/1?tab=files#comment")
+        let url = try #require(URL(string: "https://github.com/o/r/pull/\(number)"))
+        #expect(link == .defaultApp(url))
+    }
+
+    @Test(arguments: [
+        nil, "https://git.example.org/o/r/pull/1", "https://github.com/o/r/issues/1",
+        "https://github.com/o/r/pull/x", "https://github.com/o/r/pull/1/files",
+        "slack://github.com/o/r/pull/1", "https://user@github.com/o/r/pull/1",
+    ] as [String?])
+    func chatNeedsAValidGitHubPullRequest(_ known: String?) {
+        #expect(TerminalHyperlink(pullRequest: 42, beside: known) == .refused("No pull request link is available for #42."))
     }
 
     @Test(arguments: ["slack://channel?id=C123", "tel:911", "localhost:8080"])
@@ -25,16 +56,16 @@ struct TerminalHyperlinkTests {
         "a.rs:\(Int.max)", "a.rs:42:\(Int.max)0", "file://host", "file://host//etc/passwd",
         "src/\u{202e}file:2", "src/fi\0le",
         "https://example.com/\u{202e}test", "https://example.com/%E2%80%AEtest",
+        "https:///missing", "https://example.com/\\test",
         "https://example.com/%00", "https://example.com/%zz", "https://user@example.com",
         "file:relative", "file:///tmp/%2e%2e/note", "file:///tmp/note#other", "file:///tmp/note#L0", "file:///tmp/note#L+1",
         "file:///tmp/note#L12-", "file:///tmp/note#L12-L0", "file:///tmp/note#L20-L12",
         "file:///tmp/note#L\(Int.max)", "loopflow://repo/task/%00",
     ])
     func invalidTargetsAreRefused(_ target: String) {
-        guard case .refused = TerminalHyperlink(target: target) else {
-            Issue.record("Opened an invalid terminal target")
-            return
-        }
+        let link = TerminalHyperlink(target: target)
+        #expect(link.refusal != nil)
+        #expect(link.webURL == nil)
     }
 
     @Test(arguments: [

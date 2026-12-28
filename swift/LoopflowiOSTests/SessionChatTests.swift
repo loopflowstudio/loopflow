@@ -1151,6 +1151,64 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(reads.contains { $0.path == path })
     }
 
+    func testChatPullRequestOpensDirectlyWhileTheSameAuthoredURLConfirms() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            try await captureChatPullRequest(theme, authored: false)
+            try await captureChatPullRequest(theme, authored: true)
+        }
+    }
+
+    private func captureChatPullRequest(_ theme: ThemeDefinition, authored: Bool) async throws {
+        let known = "https://github.com/team/repo/pull/1"
+        let fixture = try await Fixture(pullRequest: known)
+        defer { fixture.forget() }
+        let target = "https://github.com/team/repo/pull/42"
+        let page = try fixture.page(message: "Review #42 or [open the link](\(target)).")
+        fixture.save(page)
+        await fixture.server.showTranscript(page)
+        let workspace = try fixture.openWorkspace()
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        XCTAssertEqual(try menu.find(ViewType.Link.self).url().absoluteString, known)
+
+        var opened: [URL] = []
+        let view = fixture.root.scene(theme)
+            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        let chat = try view.inspect().find(SessionChatView.self).actualView()
+        let reply = try chat.inspect().find(text: "Review #42 or open the link.").attributedString()
+        let urls = reply.runs.compactMap(\.link)
+        XCTAssertEqual(urls.count, 2)
+        let tap = try chat.body.inspect().vStack().environment(\.openURL)
+        tap(try XCTUnwrap(urls.first))
+        XCTAssertEqual(opened.map(\.absoluteString), [target])
+        XCTAssertNil(fixture.feed.notices.current)
+        if authored {
+            tap(try XCTUnwrap(urls.last))
+            XCTAssertEqual(opened.count, 1)
+            XCTAssertEqual(fixture.feed.notices.current?.action?.title, "Open link")
+        }
+        let scene = authored ? "chat-pr-authored" : "chat-pr"
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        try await capture(view, name: "\(scene)-\(theme.name)", width: 375) { _ in
+            try await Self.until { stream.isLive }
+        }
+    }
+
+    func testNonWebPullRequestIsAbsentFromMenuAndRefusedInChat() async throws {
+        let fixture = try await Fixture(pullRequest: "slack://github.com/team/repo/pull/1")
+        defer { fixture.forget() }
+        try fixture.save(fixture.page(message: "Review #42."))
+        let workspace = try fixture.openWorkspace()
+        let menu = try workspace.inspect().find(viewWithAccessibilityIdentifier: "task-metadata-menu")
+        XCTAssertTrue(menu.findAll(ViewType.Link.self).isEmpty)
+        let chat = try workspace.inspect().find(SessionChatView.self).actualView()
+        let reply = try chat.inspect().find(text: "Review #42.").attributedString()
+        let tap = try chat.body.inspect().vStack().environment(\.openURL)
+        tap(try XCTUnwrap(reply.runs.compactMap(\.link).first))
+        XCTAssertEqual(fixture.feed.notices.current?.text, "No pull request link is available for #42.")
+        XCTAssertNil(fixture.feed.notices.current?.action)
+    }
+
     func testChatLinksRefuseAppsAndConfirmBeforeLeaving() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         for theme in [ThemeDefinition.light, .dark, terracotta] {
@@ -1781,10 +1839,11 @@ final class SessionChatTests: XCTestCase {
         let sessionID: String
         let cache: SessionTranscriptCache
 
-        @MainActor init(remoteMachine: String? = nil, route: ControlRoute? = nil, waiting: Bool = false) async throws {
+        @MainActor init(remoteMachine: String? = nil, route: ControlRoute? = nil, waiting: Bool = false,
+                        pullRequest: String? = nil) async throws {
             let id = "home_\(UUID().uuidString.lowercased())"
             server = try HeldServer(machineID: id, placement: (remoteMachine ?? id, Self.checkout),
-                                    run: waiting ? "waiting" : nil)
+                                    run: waiting ? "waiting" : nil, pullRequest: pullRequest)
             if let route {
                 await route.point(to: server)
                 client = server.client(control: { try await route.open() })

@@ -21,7 +21,7 @@ final class TaskFeed {
     /// The app's one Notice.
     let notices = NoticeCenter()
     let sessionChats: SessionChats
-    private(set) var reviewQueues = ReviewQueues()
+    var reviewQueues: ReviewQueues { sessionChats.reviewQueues }
     let ready: MobileReadyFeed
     private var readingLink: Int?
 
@@ -246,7 +246,6 @@ final class TaskFeed {
         ready.invalidate()
         submissions.invalidate()
         sessionChats.invalidate()
-        reviewQueues = ReviewQueues()
         client.invalidate()
         completing = nil
         tasks = .loading

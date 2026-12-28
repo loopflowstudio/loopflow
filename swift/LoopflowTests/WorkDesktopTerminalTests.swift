@@ -59,7 +59,7 @@ extension WorkDesktopTests {
     }
 
     @Test func switchingPagesDetachesHiddenTerminalsButKeepsPaneLayout() throws {
-        let deck = WorkSessionDeckStore()
+        let deck = WorkSessionDeckStore(transcripts: SessionTranscriptRegistry(directory: .temporaryDirectory))
         let first = WorkTreeProjection.SessionAddress(machine: "laptop", id: "first")
         let second = WorkTreeProjection.SessionAddress(machine: "studio", id: "second")
         let firstPage = ViewAddress.Place.work(WorkId("first"))

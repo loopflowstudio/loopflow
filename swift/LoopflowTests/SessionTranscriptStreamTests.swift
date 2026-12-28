@@ -7,10 +7,26 @@ import ViewInspector
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test func reviewNotesFollowWorkUntilThePairingIsInvalidated() throws {
+        let fixture = try Fixture(peers: [])
+        defer { fixture.remove() }
+        let chats = fixture.makeChats()
+        let first = chats.stream(for: sessionID, task: taskID)
+        let second = chats.stream(for: "child", task: taskID)
+        let comments = chats.reviewQueues[WorkId(taskID)]
+        comments.items = [ReviewComment(pagePath: "plan.html", reference: "Retry")]
+        #expect(first.model.review?.items == comments.items)
+        #expect(second.model.review?.items == comments.items)
+        #expect(chats.preview(for: sessionID, on: "mini").model.review == nil)
+        #expect(chats.stream(for: sessionID, task: "other").model.review?.items.isEmpty == true)
+        chats.invalidate()
+        #expect(chats.reviewQueues[WorkId(taskID)].items.isEmpty)
+    }
+
     @Test func readyOpensAndPagesTheReportedMachineTranscript() async throws {
         let peer = TranscriptPeer(continuity: true, liveTail: true, transcriptMachine: "mini")
         let fixture = try Fixture(peers: [peer])
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let chats = fixture.makeChats()
         let stream = chats.preview(for: sessionID, on: "mini")
         defer { stream.suspend(); peer.close(); fixture.remove() }
 
@@ -70,7 +86,7 @@ struct SessionTranscriptStreamTests {
     func sessionLiveTailHandsOffInEitherOrderAndOnlyCachesCommittedRows(previewFirst: Bool) async throws {
         let peer = TranscriptPeer(liveTail: true)
         let fixture = try Fixture(peers: [peer])
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let chats = fixture.makeChats()
         let stream = chats.stream(for: sessionID, task: taskID)
         defer { chats.show(deck: nil, sheet: nil); peer.close(); fixture.remove() }
         let before = try page(items: [item(1, "Ready")])
@@ -348,7 +364,7 @@ struct SessionTranscriptStreamTests {
         let earlier = try page(items: [item(1, "older")])
         let tail = try page(before: "earlier", items: [item(2, "latest")])
         await peer.answer("earlier", with: earlier)
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let chats = fixture.makeChats()
         let stream = chats.stream(for: sessionID, task: taskID)
         defer { chats.show(deck: nil, sheet: nil) }
         stream.model.draft = "unfinished"
@@ -504,7 +520,7 @@ struct SessionTranscriptStreamTests {
     @Test func showingAndClosingAChildChatKeepsTheDeckTranscriptLive() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let chats = fixture.makeChats()
         defer { chats.show(deck: nil, sheet: nil); peer.close(); fixture.remove() }
         await peer.answer("older", with: try page(items: [item(1, "earlier")]))
         let stream = chats.stream(for: sessionID, task: taskID)
@@ -553,7 +569,7 @@ struct SessionTranscriptStreamTests {
 
         chats.invalidate()
         #expect(await chats.cachedSnippet(for: child.sessionID) == .none)
-        let replacement = SessionChats(client: fixture.client, cache: fixture.cache)
+        let replacement = fixture.makeChats()
         #expect(await replacement.cachedSnippet(for: child.sessionID) == .cached("child", asOf: cachedAt))
     }
 
@@ -848,7 +864,7 @@ struct SessionTranscriptStreamTests {
         let peer = TranscriptPeer()
         await peer.replyToSteer(.deferred)
         let fixture = try Fixture(peers: [peer])
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let chats = fixture.makeChats()
         let stream = chats.stream(for: sessionID, task: taskID)
         defer { stream.suspend(); peer.close(); fixture.remove() }
         stream.resume()
@@ -1156,7 +1172,8 @@ private struct Fixture {
             })
     }
 
-    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, route: .work(taskID), client: client, cache: cache) }
+    func makeChats() -> SessionChats { SessionChats(client: client, cache: cache) }
+    func stream() -> SessionTranscriptStream { makeChats().stream(for: sessionID, task: taskID) }
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 

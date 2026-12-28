@@ -20,9 +20,8 @@ final class WorkSessionDeckStore {
     private var sessionAddresses: Set<Address> = []
     private var statusSurfaces: [Address: ProgramStatusSurface] = [:]
     private var attachments: [Address: WorkTerminalAttachment] = [:]
-    let reviewQueues = ReviewQueues()
 
-    init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry = .shared) {
+    init(query: RegistryQuery = RegistryQueryLocal.shared, transcripts: SessionTranscriptRegistry) {
         self.query = query
         self.transcripts = transcripts
     }
@@ -429,7 +428,6 @@ private struct WorkSessionPane: View {
 
     private var address: Address { presentation.address }
     private var remote: Bool { address.machine != window.store.localMachineId }
-    private var reviewComments: ReviewComments? { work.map { deck.reviewQueues[$0] } }
 
     private func switchMode(_ mode: SessionChatStateStore.Mode) {
         if mode == .chat { cancelInsertion() }
@@ -483,7 +481,7 @@ private struct WorkSessionPane: View {
                         HarnessModelSwitchFeedback(model: model).padding(.horizontal, Spacing.paneInset)
                     }
                     terminal()
-                    if let comments = reviewComments, !comments.items.isEmpty {
+                    if let comments = window.reviewComments(for: selection), !comments.items.isEmpty {
                         let blocked = deck.waitingInTerminal(for: address) != nil
                         QueuedNotesLine.terminal(comments) { insertNotes(comments) }
                             .disabled(blocked || insertion != nil)
@@ -674,7 +672,6 @@ private struct WorkSessionPane: View {
             openTask: openTask,
             openPullRequest: { openLink(TerminalHyperlink(pullRequest: $0, beside: self.checkout?.pullRequest?.url)) },
             openLink: openLink,
-            reviewComments: reviewComments,
             readPage: files.map { files in
                 { path, maxBytes in
                     try await query.workspaceFile(files.workspace, machine: files.machine, path: path, maxBytes: maxBytes)

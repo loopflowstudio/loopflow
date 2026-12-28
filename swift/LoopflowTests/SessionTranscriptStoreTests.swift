@@ -103,7 +103,7 @@ final class SessionTranscriptStoreTests {
         let query = machine.query(transcript: try frame(page(items: [message(1, "Ready")])))
         let registry = SessionTranscriptRegistry(directory: directory)
         let mac = await registry.open(key, query: query)
-        let composer = WorkComposer()
+        let composer = WorkComposer(selection: .work(WorkId(machine.route)))
         try composer.moveDraft(to: mac, appending: "Review")
         let id = try #require(mac.model.draftID)
         #expect(machine.saves.isEmpty)
@@ -778,7 +778,8 @@ final class SessionTranscriptStoreTests {
 
     private func makeStore(_ query: RegistryQuery, machine: String? = nil) -> SessionTranscriptStore {
         let key = SessionTranscriptKey(machineId: machine, sessionId: Self.session, task: Self.task)
-        return SessionTranscriptStore(key: key, query: query, draftURL: directory.appending(path: "draft.json"))
+        return SessionTranscriptStore(key: key, query: query, draftURL: directory.appending(path: "draft.json"),
+                                      review: ReviewComments())
     }
 
     private func registry(serve: @escaping @Sendable (ServedRead) async throws -> ReadOutput = { _ in throw RegistryQueryError("Unexpected read") },

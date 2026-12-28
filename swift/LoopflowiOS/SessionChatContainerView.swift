@@ -13,7 +13,6 @@ struct SessionChatContainerView: View {
     let pullRequest: String?
     private var link: PendingChanges.Link { feed.pendingChanges.link }
     let links: MobileLinks
-    var reviewComments: ReviewComments?
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
@@ -77,8 +76,7 @@ struct SessionChatContainerView: View {
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
         }, retry: stream.retry, openPullRequest: { links.openPullRequest($0, beside: pullRequest) },
-            openLink: links.open,
-            reviewComments: reviewComments, readPage: readPage, openPage: openPage,
+            openLink: links.open, readPage: readPage, openPage: openPage,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
         }, mobileCheckpoint: liveCheckpoint,

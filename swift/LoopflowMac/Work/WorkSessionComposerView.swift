@@ -20,6 +20,10 @@ final class WorkComposer {
         case sending(String), unconfirmed(String), saved(SteerReceipt), steer(Steer)
     }
 
+    let selection: ViewAddress.Place
+
+    init(selection: ViewAddress.Place) { self.selection = selection }
+
     private(set) var receipt: Receipt? {
         didSet { updateBusy() }
     }
@@ -103,13 +107,13 @@ final class WorkComposer {
         transcript.draftFile.flush()
     }
 
-    func canSubmit(including comments: ReviewComments?) -> Bool {
-        !busy && (hasDraft || comments?.items.isEmpty == false)
+    func canSubmit(in window: WorkWindow) -> Bool {
+        !busy && (hasDraft || window.reviewComments(for: selection)?.items.isEmpty == false)
     }
 
-    func submit(to window: WorkWindow, target: WorkSteerTarget, delivery: SteerDeliveryMode = .immediate,
-                including comments: ReviewComments? = nil) async {
-        guard canSubmit(including: comments) else { return }
+    func submit(to window: WorkWindow, target: WorkSteerTarget, delivery: SteerDeliveryMode = .immediate) async {
+        guard canSubmit(in: window) else { return }
+        let comments = window.reviewComments(for: selection)
         let requestID = UUID().uuidString
         if let comments, !comments.items.isEmpty {
             do {
@@ -132,7 +136,7 @@ final class WorkComposer {
             let saved = try await window.store.sendSteer(text, to: target.destination, on: target.machine,
                                                          delivery: delivery, requestID: requestID)
             comments?.confirm(requestID)
-            forgetReview = { [weak comments] in comments?.forget(requestID) }
+            forgetReview = { comments?.forget(requestID) }
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
         } catch {
@@ -205,16 +209,14 @@ struct WorkSessionComposerView: View {
                             resolved: resolved,
                             showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
                         )
-                        let comments = window.store.projection.workID(for: selection).map { window.deck.reviewQueues[$0] }
-                        if let comments, let sentence = QueuedNotesLine.sentence(count: comments.items.count, destination: nil) {
+                        if let comments = window.reviewComments(for: selection),
+                           let sentence = QueuedNotesLine.sentence(count: comments.items.count, destination: nil) {
                             MetaText(sentence).monospacedDigit()
                         }
                         WorkSteerInputRow(
                             window: window,
-                            selection: selection,
                             composer: composer,
                             target: target,
-                            comments: comments,
                             canSend: resolved.canSend,
                             focusRequest: focusRequest
                         )
@@ -354,10 +356,8 @@ private struct WorkSteerHeaderRow: View {
 
 private struct WorkSteerInputRow: View {
     let window: WorkWindow
-    let selection: ViewAddress.Place
     let composer: WorkComposer
     let target: WorkSteerTarget
-    let comments: ReviewComments?
     let canSend: Bool
     let focusRequest: Int
 
@@ -378,23 +378,23 @@ private struct WorkSteerInputRow: View {
             .keyboardShortcut(.return, modifiers: .command)
             .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
             .accessibilityLabel(queued ? "Queue" : "Steer")
-            .disabled(!canSend || !composer.canSubmit(including: comments))
+            .disabled(!canSend || !composer.canSubmit(in: window))
         }
         .onChange(of: window.navigationGeneration, initial: true) { _, _ in
-            if window.canvas.selection == selection, window.visitFocus == .composer {
+            if window.canvas.selection == composer.selection, window.visitFocus == .composer {
                 composerFocused = true
             }
         }
         .onChange(of: focusRequest) { _, _ in composerFocused = true }
         .onChange(of: composerFocused) { _, focused in
-            if focused { window.noteFocus(.composer, on: selection) }
+            if focused { window.noteFocus(.composer, on: composer.selection) }
         }
     }
 
     private func submit() {
         guard canSend, window.store.canSteer(target.destination, on: target.machine) else { return }
         Task {
-            await composer.submit(to: window, target: target, delivery: queued ? .afterTurn : .immediate, including: comments)
+            await composer.submit(to: window, target: target, delivery: queued ? .afterTurn : .immediate)
         }
     }
 }

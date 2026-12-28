@@ -395,7 +395,7 @@ struct WorkDesktopNavigationTests {
                      "recoveries":[],"size_bytes":0}
                     """)
             })
-            let window = store.window(for: WorkWindowID(), deck: WorkSessionDeckStore(query: query))
+            let window = store.fixtureWindow(for: WorkWindowID(), query: query)
             @MainActor func click(_ target: String) {
                 let link = TerminalHyperlink(target: target, transcript: transcriptWithDirectories("rust", "swift"),
                                              reportedDirectory: remote.value.path)

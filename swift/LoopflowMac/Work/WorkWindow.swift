@@ -337,9 +337,13 @@ final class WorkWindow {
         state.visits = log
     }
 
+    func reviewComments(for selection: ViewAddress.Place) -> ReviewComments? {
+        store.projection.workID(for: selection).map { deck.transcripts.reviewQueues[$0] }
+    }
+
     func composer(for selection: ViewAddress.Place) -> WorkComposer {
         if let composer = composers[selection] { return composer }
-        let composer = WorkComposer()
+        let composer = WorkComposer(selection: selection)
         composers[selection] = composer
         return composer
     }

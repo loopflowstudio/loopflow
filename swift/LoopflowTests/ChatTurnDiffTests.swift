@@ -77,9 +77,9 @@ struct ChatTurnDiffTests {
         comments.pin(in: file)
         #expect(comments.items.first?.anchor == [#"let scope = "new scope""#, "scope.isEmpty"])
 
-        let chat = SessionChatModel()
+        let chat = SessionChatModel(review: comments)
         chat.apply(.available(ChatTranscript(source: .read)))
-        await chat.submit(including: comments) { body, _, _ in
+        await chat.submit { body, _, _ in
             #expect(body.contains("`main.swift:L7-8` (after, head) Use one scope"))
             #expect(comments.sent.isEmpty)
             throw URLError(.networkConnectionLost)

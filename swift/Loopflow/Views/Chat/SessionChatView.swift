@@ -32,7 +32,6 @@ public struct SessionChatActions {
     let retry: () -> Void
     let openTerminal: (() -> Void)?
     let openLink: @MainActor (TerminalHyperlink) -> Void
-    let reviewComments: ReviewComments?
     let readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     let openChanges: ((String, String) -> Void)?
     let openPage: ((String) -> Void)?
@@ -59,7 +58,6 @@ public struct SessionChatActions {
         openTask: ((String) -> Void)? = nil,
         openPullRequest: @escaping (UInt64) -> Void,
         openLink: @escaping @MainActor (TerminalHyperlink) -> Void,
-        reviewComments: ReviewComments? = nil,
         readPage: ((String, UInt64) async throws -> TaskFileSnapshot)? = nil,
         openPage: ((String) -> Void)? = nil,
         openChanges: ((String, String) -> Void)? = nil,
@@ -83,7 +81,6 @@ public struct SessionChatActions {
         self.openTask = openTask
         self.openPullRequest = openPullRequest
         self.openLink = openLink
-        self.reviewComments = reviewComments
         self.readPage = readPage
         self.openChanges = openChanges
         self.openPage = openPage
@@ -389,7 +386,7 @@ public struct SessionChatView: View {
     }
 
     private var pageCard: ((String) -> ChatPageCard)? {
-        guard let comments = actions.reviewComments, let read = actions.readPage, let open = actions.openPage else { return nil }
+        guard let comments = model.review, let read = actions.readPage, let open = actions.openPage else { return nil }
         return { ChatPageCard(path: $0, comments: comments, read: read, open: open) }
     }
 
@@ -433,7 +430,7 @@ public struct SessionChatView: View {
                             pageCard?(path)
                         case .diff(let interval):
                             ChatTurnDiffCard(interval: interval, openChanges: actions.openChanges, read: actions.readPatch,
-                                             fork: actions.forkTurn, comments: actions.reviewComments,
+                                             fork: actions.forkTurn, comments: model.review,
                                              canNote: showsComposer && session?.isEndedHeadless != true,
                                              willToggleDisclosure: willToggleDisclosure)
                         }

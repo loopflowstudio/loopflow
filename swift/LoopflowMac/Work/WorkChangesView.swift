@@ -79,9 +79,9 @@ struct WorkChangesView: View {
     let files: WorkspaceAddress
     let work: WorkId
     let turn: ViewAddress.Turn?
-    let query: RegistryQuery
-    let comments: ReviewComments
     let focused: Bool
+    private var query: RegistryQuery { window.deck.query }
+    private var comments: ReviewComments { window.deck.transcripts.reviewQueues[work] }
     @State private var changes: Reading<TaskChangesSnapshot> = .loading
     @State private var patch: Reading<CompanionPatch> = .loading
     @State private var attempt = 0

@@ -106,7 +106,7 @@ struct WorkPaletteShellTests {
                 #expect(workspace == checkout.workspace && machine == checkout.machine && limit == 20)
                 if term == "stale" { await MainActor.run { palette.text = "Transport.swift" } }
                 return ReadOutput("""
-                    {"paths":["Sources/Transport.swift"],"scratch":[],"latest_scratch_page":null,"truncated":false}
+                    {"paths":["Sources/Transport.swift"],"truncated":false}
                     """)
             })
             palette.text = "stale"

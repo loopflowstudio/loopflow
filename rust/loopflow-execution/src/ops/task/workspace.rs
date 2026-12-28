@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::file_store;
-use crate::git::scratch::DIRECTORY;
+use crate::git::scratch::{self, DIRECTORY};
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -192,9 +192,7 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = paths
-        .iter()
-        .any(|path| crate::git::scratch::overlaps(Path::new(path)));
+    let scratch = paths.iter().any(|path| scratch::overlaps(Path::new(path)));
     if paths
         .iter()
         .any(|p| p == ".git" || p.starts_with(".git/") || p == ".lf/config.yaml")
@@ -221,12 +219,19 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
     }
 }
 
+fn is_scratch_page(path: &Path) -> bool {
+    scratch::is_compiled_page(path)
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
 fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
     let tour = Path::new(DIRECTORY).join("tour.yaml");
-    let (paths, _) = crate::git::scratch::paths(root)?;
+    let (paths, _) = scratch::paths(root)?;
     Ok(paths
         .into_iter()
-        .filter(|path| Path::new(path) == tour || super::find::is_scratch_page(Path::new(path)))
+        .filter(|path| Path::new(path) == tour || is_scratch_page(Path::new(path)))
         .filter_map(|path| {
             let metadata = std::fs::symlink_metadata(root.join(&path)).ok()?;
             if !metadata.is_file() {
@@ -250,8 +255,17 @@ fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::path::Path;
 
-    use super::{classify_changes, scan_scratch_files, ChangeKind};
+    use super::{classify_changes, is_scratch_page, scan_scratch_files, ChangeKind};
+
+    #[test]
+    fn scratch_pages_include_compiled_html_and_exclude_page_sources() {
+        assert!(is_scratch_page(Path::new("scratch/ship-review.html")));
+        assert!(is_scratch_page(Path::new("scratch/notes.md")));
+        assert!(!is_scratch_page(Path::new("scratch/ship-review.page.html")));
+        assert!(!is_scratch_page(Path::new("scratch/EXPLORE.PAGE.HTML")));
+    }
 
     #[test]
     fn ignored_scratch_files_refresh_scratch_state_without_bumping_tree_revision() {

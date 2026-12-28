@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::Command;
@@ -15,9 +14,6 @@ const MATCH_LIMIT: usize = 100;
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskFileInventory {
     pub paths: Vec<String>,
-    pub scratch: Vec<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub latest_scratch_page: Option<String>,
     pub truncated: bool,
 }
 
@@ -63,8 +59,6 @@ impl TaskFileInventory {
             };
             paths.insert(path.to_string());
         }
-        let mut scratch = Vec::new();
-        let mut latest = None;
         let mut files = Vec::new();
         for path in paths {
             let absolute = root.join(&path);
@@ -74,29 +68,13 @@ impl TaskFileInventory {
             if !target.starts_with(&root) {
                 continue;
             }
-            let Ok(metadata) = fs::metadata(target) else {
+            if !target.is_file() {
                 continue;
-            };
-            if !metadata.is_file() {
-                continue;
-            }
-            if Path::new(&path).starts_with(scratch::DIRECTORY) {
-                if scratch.len() < LOCAL_PATH_LIMIT {
-                    scratch.push(path.clone());
-                }
-                if is_scratch_page(Path::new(&path)) {
-                    let modified = metadata.modified()?;
-                    if latest.as_ref().is_none_or(|(time, _)| modified > *time) {
-                        latest = Some((modified, path.clone()));
-                    }
-                }
             }
             files.push(path);
         }
         Ok(Self {
             paths: files,
-            scratch,
-            latest_scratch_page: latest.map(|(_, path)| path),
             truncated,
         })
     }
@@ -145,18 +123,9 @@ impl TaskFileInventory {
         };
         Self {
             paths,
-            scratch: self.scratch.clone(),
-            latest_scratch_page: self.latest_scratch_page.clone(),
             truncated: self.truncated || omitted,
         }
     }
-}
-
-pub(super) fn is_scratch_page(path: &Path) -> bool {
-    scratch::is_compiled_page(path)
-        || path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
 }
 
 fn match_span(path: &str, query: &str) -> Option<usize> {
@@ -168,18 +137,4 @@ fn match_span(path: &str, query: &str) -> Option<usize> {
         first.get_or_insert(last);
     }
     Some(last - first.unwrap_or(0))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_scratch_page;
-    use std::path::Path;
-
-    #[test]
-    fn scratch_pages_include_compiled_html_and_exclude_page_sources() {
-        assert!(is_scratch_page(Path::new("scratch/ship-review.html")));
-        assert!(is_scratch_page(Path::new("scratch/notes.md")));
-        assert!(!is_scratch_page(Path::new("scratch/ship-review.page.html")));
-        assert!(!is_scratch_page(Path::new("scratch/EXPLORE.PAGE.HTML")));
-    }
 }

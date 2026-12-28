@@ -267,12 +267,13 @@ above the tabs, narrowing to `Overview · Review` (no **Shell**) on repositories
 reading modes. **Review** (`MobileReviewView`) hosts the shared `ReviewList`
 and `LandedDetail` with in-panel back navigation (`‹ All N` / `Back to landed
 Work`). Nested readers use `MobileSheetContainerView`. On link loss or a failed
-Work read, `TaskFeed.tree` returns the same `MobileWorkTree.cached` view as an
-offline launch. Rows, **Agents**, Run controls, **Review**, and **Reconnect**
-wait for a reading on the current link. The last Run identity keeps **Brief**
-and **Workflow** open. Other failed reads show dated cached content or a
-`StateView` with recovery actions. See
-[Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
+read, `TaskFeed.tree` returns the same `MobileWorkTree.cached` view as an
+offline launch, and `MobileReadyFeed.reports` derives `MachineReport.cached`
+from `PendingChanges` the same way. Rows, **Agents**, **Waiting**, checkpoint
+replies, Run controls, **Review**, and **Reconnect** wait for a reading on the
+current link. The last Run identity keeps **Brief** and **Workflow** open. Other
+failed reads show dated cached content or a `StateView` with recovery actions.
+See [Loopflow Mobile](surfaces.md#loopflow-mobile) for gestures and shortcuts.
 
 Desktop and Mobile share `WorkflowHistory` for paging and inspecting earlier
 Runs. Each app supplies the current Run and its own checkpoint navigation.

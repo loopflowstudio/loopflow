@@ -73,6 +73,18 @@ struct SessionLinksTests {
         #expect(sheet.pages == [.fileReference(path: "README.md", line: 8), .fileReference(path: "src/parser.rs", line: 12)])
     }
 
+    @MainActor @Test func terminalFilesCarryBothCheckoutPathsToTheSheet() {
+        let sheet = MobileSheetStack()
+        let links = MobileLinks(notices: NoticeCenter(), files: .workspace(checkout: "/repo", sheet: sheet),
+                                openWork: { _ in Issue.record("Unexpected navigation") },
+                                leave: { _ in Issue.record("Unexpected system open") })
+        let link = TerminalHyperlink(target: "Loopflow/Foo.swift:42")
+        links.open(link.printed(in: "/repo/swift"))
+        #expect(sheet.top == .fileReference(path: "swift/Loopflow/Foo.swift", fallback: "Loopflow/Foo.swift", line: 42))
+        links.open(link.printed(in: "/repo-other/swift"))
+        #expect(sheet.top == .fileReference(path: "Loopflow/Foo.swift", line: 42))
+    }
+
     @MainActor @Test func retainedPagesOnlyChangeFileHandling() throws {
         let notices = NoticeCenter()
         let sheet = MobileSheetStack()

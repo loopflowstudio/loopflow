@@ -37,6 +37,7 @@ actor HeldServer: ServerCarrier {
     }
 
     private(set) var fileReads: [String] = []
+    private(set) var fileProbes: [String] = []
     private(set) var turnDiffReads: [JSONValue] = []
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
@@ -469,6 +470,17 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
             fileReads.append(path)
+            if operation?["max_bytes"] as? Int == 0 {
+                fileProbes.append(path)
+                let missing = path == "swift/src/changed.swift"
+                answer(id, result: [
+                    "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
+                    "state": missing ? "missing" : "truncated", "size_bytes": missing ? 0 : 32,
+                    "content": NSNull(), "revision": NSNull(), "recoveries": [],
+                    "data": NSNull(), "read_only_reason": NSNull(),
+                ])
+                return
+            }
             let content = switch path {
             case Self.changedPath:
                 (["// Reconnect", "enum Step {", "    case start"] + Self.changedLines + ["}"]).joined(separator: "\n")

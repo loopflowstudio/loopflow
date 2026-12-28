@@ -207,14 +207,18 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         for dy in row > 0 ? [0, -row, row] : [0] {
             let probe = CGPoint(x: point.x, y: point.y + dy)
             guard terminal.bounds.contains(probe), let target = terminal.linkTarget(at: probe) else { continue }
-            onLink?(TerminalHyperlink(target: target))
+            onLink?(TerminalHyperlink(target: target).printed(in: terminal.reportedDirectory))
             return
         }
         if hardwareKeyboardConnected { terminal.becomeFirstResponder() }
     }
 
     private func render(_ bytes: Data, reset: Bool) {
-        if reset { terminal.feed(Data("\u{1b}c".utf8)) }
+        if reset {
+            terminal.reportedDirectory = nil
+            // RIS alone leaves earlier PWD actions queued for Ghostty's next tick.
+            terminal.feed(Data("\u{1b}c\u{1b}]7;\u{7}".utf8))
+        }
         terminal.feed(bytes)
     }
 

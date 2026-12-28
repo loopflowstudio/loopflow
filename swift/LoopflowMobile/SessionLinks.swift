@@ -32,11 +32,12 @@ public struct MobileLinks {
             case .unavailable(let reason):
                 notices.post(Notice(reason, key: "link"))
             case .workspace(let checkout, let sheet):
-                guard let path = checkoutRelativePath(file.path, in: checkout) else {
+                let paths = checkoutCandidates(file, in: checkout)
+                guard let path = paths.first else {
                     notices.post(Notice("This file reference is outside the Workspace.", key: "link"))
                     return
                 }
-                sheet.push(.fileReference(path: path, line: file.line))
+                sheet.push(.fileReference(path: path, fallback: paths.dropFirst().first, line: file.line))
             }
         case .work(let url):
             openWork(url)

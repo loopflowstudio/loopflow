@@ -1038,16 +1038,18 @@ Desktop’s bottom Notice bar.
 | A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another app scheme, such as `slack://channel` or `data:…` | Posts `App link blocked · <url>` without starting the app or loading it in the web view |
 
-Relative paths start at the checkout root in Chat and Brief, at the page’s
-directory in a Review page, and at the terminal’s working directory (reported
-via OSC 7, local or remote) in a Session **TUI** or **Shell** pane when that
-directory is inside the checkout, falling back to the checkout root if missing.
-For example, from `swift/`, `Loopflow/Foo.swift:42` in `rg` output opens
-`swift/Loopflow/Foo.swift` at line 42, while `rust/loopflow/src/main.rs` in
-`git diff --stat` still opens from the checkout root. Links to sibling pages
-open their source. Include a slash in plain terminal output (`./AGENTS.md:12`).
-OSC 8 and Markdown links also accept `AGENTS.md:12`. In Markdown, wrap paths
-with spaces in angle brackets, as in `[notes](<doc set/my file.md>)`. Loopflow
+Relative paths start at the checkout root in Chat and Brief and at the page’s
+directory in a Review page. A Session **TUI** or **Shell** pane uses the latest
+working directory reported via OSC 7, local or remote. If that directory is
+unknown or outside the checkout, or the file is missing there, Loopflow tries
+the checkout root. From `swift/`, clicking `Loopflow/Models/TerminalHyperlink.swift:4`
+opens `swift/Loopflow/Models/TerminalHyperlink.swift` at line 4. A path like
+`rust/loopflow/src/lib.rs` in `git diff --stat` still opens from the checkout root.
+
+Links to sibling pages open their source. Include a slash in plain terminal
+output (`./AGENTS.md:12`). OSC 8 and Markdown links also accept `AGENTS.md:12`.
+In Markdown, wrap paths with spaces in angle brackets, as in
+`[notes](<doc set/my file.md>)`. Loopflow
 uses the starting line and ignores the column, so `src/lib.rs:12:3` and
 `src/lib.rs#L12-L20` both open at line 12.
 
@@ -1593,16 +1595,18 @@ steering and switching Work preserve the terminal grid on your Machine.
   | File link in a retained Review page or landed PR summary | Posts `This Work landed. View files in the PR.` |
   | File outside the checkout, `..` or `~/…`, missing Workspace, web URL with `user@host`, malformed link, or another app scheme (`slack://…`, `data:…`) | A Notice explains why the link can’t open and offers no action. |
 
-  Relative paths start at the checkout root in Chat and Brief, at the page’s
-  directory in a Review page, and at the terminal’s working directory (reported
-  via OSC 7) in a raw Session or **Companion → Shell** when that directory is
-  inside the checkout, falling back to the checkout root if missing. For
-  example, tapping `Loopflow/Foo.swift:42` printed inside `swift/` opens
-  `swift/Loopflow/Foo.swift` at line 42, while `rust/loopflow/src/main.rs` from
-  `git diff --stat` still opens from the checkout root. Links to sibling pages
-  open their source in the file sheet. Include a slash in plain terminal output
-  (`./AGENTS.md:12`). Markdown and OSC 8 links also accept `AGENTS.md:12`. Both
-  `src/lib.rs:12:3` and `scripts/test.py#L12` jump to line 12.
+  Relative paths start at the checkout root in Chat and Brief and at the page’s
+  directory in a Review page. A raw Session or **Companion → Shell** uses the
+  latest working directory reported via OSC 7. If that directory is unknown or
+  outside the checkout, or the file is missing there, Loopflow tries the checkout
+  root. From `swift/`, tapping `Loopflow/Models/TerminalHyperlink.swift:4` opens
+  `swift/Loopflow/Models/TerminalHyperlink.swift` at line 4. A path like
+  `rust/loopflow/src/lib.rs` in `git diff --stat` still opens from the checkout root.
+
+  Links to sibling pages open their source in the file sheet. Include a slash
+  in plain terminal output (`./AGENTS.md:12`). Markdown and OSC 8 links also
+  accept `AGENTS.md:12`. Both `src/lib.rs:12:3` and `scripts/test.py#L12` jump
+  to line 12.
 
   In a raw Session or **Companion → Shell**, tapping a link sends nothing to
   the running program. Links work when a program captures clicks. They pause

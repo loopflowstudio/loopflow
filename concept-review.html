@@ -1153,136 +1153,209 @@ button.lf-mark-number {
 <main class="lf-page">
 <h1>Concept review: text input on Desktop</h1>
 
-<p>Area: who owns a text input in Loopflow Desktop, on one Mac, with the same controls reaching Mobile. Reviewed before any code exists, so this judges <code>.lf/scratch/plan.md</code> against the call sites on <code>main</code>. The plan has no <code>## Review targets</code> yet; nothing to mark met or unmet.</p>
+<p>Area: who owns a text input in Loopflow Desktop, on one Mac, with the same controls reaching Mobile. Built review of <code>7ea69e969d</code> (three commits over <code>main</code>, 89 lines added, 71 removed). The plan carries no <code>## Review targets</code>; the earlier plan review found nothing that needed one.</p>
 
-<p><strong>Verdict.</strong> The plan fixes the right concept. Three things changed in it during this review: one claim it could not keep (verbatim YAML), one private flag pair collapsed to a single role, and the outcome sentence narrowed to what the diff covers. Nothing blocks implementation.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says: one text input, one search field, one YAML editor, one button that opens search. The hand spelling of a search field no longer compiles anywhere in the Swift tree. Nothing found blocks the outcome or contradicts recorded direction; four items wait for ship-review.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code on main</th><th>After the plan</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
   <tbody>
     <tr>
       <td>A text input</td>
-      <td><code>InputField</code> everywhere except two raw <code>TextEditor</code>s in <code>LoopflowMac</code>. The guard scans four targets and skips <code>LoopflowMac</code>.</td>
-      <td>Matches. Guard covers <code>LoopflowMac</code> and the catalog.</td>
+      <td><code>InputField</code>. The only raw <code>TextField</code> and <code>TextEditor</code> calls left in <code>swift/</code> are the three inside <code>Controls.swift</code>. The guard scans <code>LoopflowMac</code> and the catalog too, and a planted raw editor fails it by file and line (<code>guard-break.log</code>).</td>
+      <td>Yes</td>
     </tr>
     <tr>
-      <td>A search field: type to filter a list, clear to get the list back</td>
-      <td>Three spellings. <code>InputField.search</code> (Mobile only). <code>InputField(…, leadingIcon: "magnifyingglass")</code> seven times, with no clear button, plus one hand-added clear in Settings. A <code>.bare</code> field in a hand-made frame ("Filter models").</td>
-      <td>Two spellings. The public <code>leadingIcon</code> goes, so the second one stops compiling. The third stays (f2).</td>
+      <td>A search field: type to filter, clear to get the list back</td>
+      <td><code>InputField.search</code>, eight callers (six in <code>LoopflowMac</code>, <code>PaletteShell</code>, Mobile). <code>magnifyingglass</code> appears twice in the whole tree, both inside <code>Controls.swift</code>. <code>leadingIcon</code>, <code>trailingHint</code> and <code>clearable</code> are gone with no reference left.</td>
+      <td>Yes, with one field outside it (f2)</td>
     </tr>
     <tr>
       <td>An editor for YAML</td>
-      <td>Stock white <code>TextEditor</code> with <code>.font(Typography.mono)</code>.</td>
-      <td><code>InputField.code</code>: the standard well, mono face. Not verbatim bytes (f1).</td>
+      <td><code>InputField.code</code>: the standard well, mono face, spelling correction off. A test hosts it and reads the <code>NSTextView</code> for both.</td>
+      <td>Yes for look; bytes still not verbatim (f1)</td>
     </tr>
     <tr>
       <td>A button that opens search</td>
-      <td><code>InputField.trigger</code>, with no catalog specimen; the catalog fakes one with <code>trailingHint</code>.</td>
-      <td>Matches. The catalog shows the real trigger and <code>trailingHint</code> is deleted.</td>
+      <td><code>InputField.trigger(title, shortcut:, action:)</code>. It draws its own magnifier, so it is a search trigger by construction.</td>
+      <td>Yes; the name is wider than the thing (note)</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a search field can be spelled by hand</h2>
+<h2>Biggest mismatch, now closed: a search field could be spelled by hand</h2>
 
-<p>Settings shows it best. The field is a search field in everything but name, so it grows its own clear button beside the well, with its own icon and label. The plan's answer is the right one: make the hand spelling impossible, not forbidden.</p>
+<p>Settings showed it best. The field was a search field in everything but name, so it grew a second control beside the well to clear it. Now the field owns its clear button and the caller keeps only what is its own: arrow keys and Escape.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>On <code>main</code>: a general field with a magnifier, and a second control to clear it.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/SettingsWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/SettingsWindow.swift</span><span class="lf-codeblock-range">:115-125</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            HStack(spacing: Spacing.xs) {</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                InputField(&quot;Search settings&quot;, text: $navigation.search, leadingIcon: &quot;magnifyingglass&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                    if let match = navigation.selection(in: matches) { open(match) }</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                .onKeyPress(.downArrow) { move(1, in: matches) }</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                .onKeyPress(.upArrow) { move(-1, in: matches) }</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                .onExitCommand { navigation.search = &quot;&quot; }</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                if !navigation.search.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                    RexIconButton(&quot;xmark&quot;, &quot;Clear search&quot;) { navigation.search = &quot;&quot; }</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            }</td></tr>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/SettingsWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/SettingsWindow.swift</span><span class="lf-codeblock-range">:115-125 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-single">115</td><td>            HStack(spacing: Spacing.xs) {</td></tr>
+<tr class="lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-single">116</td><td>                InputField(&quot;Search settings&quot;, text: $navigation.search, leadingIcon: &quot;magnifyingglass&quot;) {</td></tr>
+<tr class="lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-single">117</td><td>                    if let match = navigation.selection(in: matches) { open(match) }</td></tr>
+<tr class="lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-single">118</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-single">119</td><td>                .onKeyPress(.downArrow) { move(1, in: matches) }</td></tr>
+<tr class="lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-single">120</td><td>                .onKeyPress(.upArrow) { move(-1, in: matches) }</td></tr>
+<tr class="lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-single">121</td><td>                .onExitCommand { navigation.search = &quot;&quot; }</td></tr>
+<tr class="lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-single">122</td><td>                if !navigation.search.isEmpty {</td></tr>
+<tr class="lf-code-row" data-old-line="123"><td class="lf-ln lf-ln-single">123</td><td>                    RexIconButton(&quot;xmark&quot;, &quot;Clear search&quot;) { navigation.search = &quot;&quot; }</td></tr>
+<tr class="lf-code-row" data-old-line="124"><td class="lf-ln lf-ln-single">124</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="125"><td class="lf-ln lf-ln-single">125</td><td>            }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Proposed, not yet written:</p>
-    <pre><code>InputField.search("Search settings", text: $navigation.search, on: \.desk) {
-    if let match = navigation.selection(in: matches) { open(match) }
-}
-.onKeyPress(.downArrow) { move(1, in: matches) }
-.onKeyPress(.upArrow) { move(-1, in: matches) }
-.onExitCommand { navigation.search = "" }</code></pre>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/SettingsWindow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Views/SettingsWindow.swift</span><span class="lf-codeblock-range">:115-120</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            InputField.search(&quot;Search settings&quot;, text: $navigation.search, on: \.desk) {</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                if let match = navigation.selection(in: matches) { open(match) }</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>            .onKeyPress(.downArrow) { move(1, in: matches) }</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            .onKeyPress(.upArrow) { move(-1, in: matches) }</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>            .onExitCommand { navigation.search = &quot;&quot; }</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Inside <code>InputField</code> the same idea, one level down. On <code>main</code> the search role is a public icon parameter plus a private <code>clearable</code> flag. The plan replaced those with a private <code>isSearch</code> flag and a private stored font for <code>.code</code>: two independent fields for one choice, which permits a mono search field nobody wants. The plan now says one private role.</p>
+<p>One level down, the search role was a public icon parameter plus a private flag. It is one private role now. A mono search field, or a magnifier field with no clear button, cannot be written from outside <code>Controls.swift</code>.</p>
 
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:254-263</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>    let placeholder: String</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>    @Binding var text: String</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>    let lines: Lines</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>    let style: Style</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>    let ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>    let leadingIcon: String?</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>    let trailingHint: String?</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>    let onSubmit: (() -&gt; Void)?</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>    let focus: FocusState&lt;Bool&gt;.Binding?</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>    private var clearable = false</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -251,16 +251,16 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="251" data-line="251"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign"> </td><td>        case bare</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="252" data-line="252"><td class="lf-ln lf-ln-old">252</td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="253" data-line="253"><td class="lf-ln lf-ln-old">253</td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign">+</td><td>    private enum Role { case plain, search, code }</td></tr>
+<tr class="lf-add lf-code-row" data-line="255"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="254" data-line="256"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td>    let placeholder: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="255" data-line="257"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign"> </td><td>    @Binding var text: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="256" data-line="258"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign"> </td><td>    let lines: Lines</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="257" data-line="259"><td class="lf-ln lf-ln-old">257</td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign"> </td><td>    let style: Style</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="258" data-line="260"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign"> </td><td>    let ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="259"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let leadingIcon: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="260"><td class="lf-ln lf-ln-old">260</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let trailingHint: String?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="261"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>    let onSubmit: (() -&gt; Void)?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="262"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign"> </td><td>    let focus: FocusState&lt;Bool&gt;.Binding?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="263"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private var clearable = false</td></tr>
+<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>    private var role: Role = .plain</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="264"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="265"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign"> </td><td>    @FocusState private var isFocused: Bool</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="266"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -268,15 +268,12 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="268" data-line="268"><td class="lf-ln lf-ln-old">268</td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign"> </td><td>    /// For an editor, the placeholder serves as its accessibility label.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="269" data-line="269"><td class="lf-ln lf-ln-old">269</td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign"> </td><td>    public init(_ placeholder: String, text: Binding&lt;String&gt;, lines: Lines = .one, style: Style = .well,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="270" data-line="270"><td class="lf-ln lf-ln-old">270</td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign"> </td><td>                on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="271"><td class="lf-ln lf-ln-old">271</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                leadingIcon: String? = nil, trailingHint: String? = nil,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="272" data-line="271"><td class="lf-ln lf-ln-old">272</td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign"> </td><td>                focus: FocusState&lt;Bool&gt;.Binding? = nil, onSubmit: (() -&gt; Void)? = nil) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="273" data-line="272"><td class="lf-ln lf-ln-old">273</td><td class="lf-ln lf-ln-new">272</td><td class="lf-sign"> </td><td>        self.placeholder = placeholder</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="274" data-line="273"><td class="lf-ln lf-ln-old">274</td><td class="lf-ln lf-ln-new">273</td><td class="lf-sign"> </td><td>        self._text = text</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="275" data-line="274"><td class="lf-ln lf-ln-old">275</td><td class="lf-ln lf-ln-new">274</td><td class="lf-sign"> </td><td>        self.lines = lines</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="276" data-line="275"><td class="lf-ln lf-ln-old">276</td><td class="lf-ln lf-ln-new">275</td><td class="lf-sign"> </td><td>        self.style = style</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="277" data-line="276"><td class="lf-ln lf-ln-old">277</td><td class="lf-ln lf-ln-new">276</td><td class="lf-sign"> </td><td>        self.ground = ground</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="278"><td class="lf-ln lf-ln-old">278</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.leadingIcon = leadingIcon</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="279"><td class="lf-ln lf-ln-old">279</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.trailingHint = trailingHint</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="280" data-line="277"><td class="lf-ln lf-ln-old">280</td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign"> </td><td>        self.focus = focus</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="278"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign"> </td><td>        self.onSubmit = onSubmit</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="282" data-line="279"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -292,18 +289,17 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="292" data-line="289"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign"> </td><td>        case .well:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="293" data-line="290"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td>            let focus = focus ?? $isFocused</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="291"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.xs) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="295"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let leadingIcon {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="296"><td class="lf-ln lf-ln-old">296</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Image(systemName: leadingIcon)</td></tr>
+<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>                if role == .search {</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>                    Image(systemName: &quot;magnifyingglass&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="297" data-line="294"><td class="lf-ln lf-ln-old">297</td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign"> </td><td>                        .font(Typography.meta)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="298" data-line="295"><td class="lf-ln lf-ln-old">298</td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign"> </td><td>                        .foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="299" data-line="296"><td class="lf-ln lf-ln-old">299</td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign"> </td><td>                        .accessibilityHidden(true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="300" data-line="297"><td class="lf-ln lf-ln-old">300</td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="301" data-line="298"><td class="lf-ln lf-ln-old">301</td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign"> </td><td>                input</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="302"><td class="lf-ln lf-ln-old">302</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .font(Typography.text)</td></tr>
+<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>                    .font(role == .code ? Typography.mono : Typography.text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="303" data-line="300"><td class="lf-ln lf-ln-old">303</td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign"> </td><td>                    .foregroundStyle(palette.text)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="304" data-line="301"><td class="lf-ln lf-ln-old">304</td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign"> </td><td>                    .focused(focus)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="305"><td class="lf-ln lf-ln-old">305</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let trailingHint, text.isEmpty { Keycap(trailingHint) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="306"><td class="lf-ln lf-ln-old">306</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if clearable &amp;&amp; !text.isEmpty {</td></tr>
+<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>                if role == .search &amp;&amp; !text.isEmpty {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="307" data-line="303"><td class="lf-ln lf-ln-old">307</td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign"> </td><td>                    RexIconButton(&quot;xmark.circle.fill&quot;, &quot;Clear&quot;) { text = &quot;&quot; }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="308" data-line="304"><td class="lf-ln lf-ln-old">308</td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="309" data-line="305"><td class="lf-ln lf-ln-old">309</td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -337,9 +333,10 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="337" data-line="333"><td class="lf-ln lf-ln-old">337</td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="338" data-line="334"><td class="lf-ln lf-ln-old">338</td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="339" data-line="335"><td class="lf-ln lf-ln-old">339</td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign"> </td><td>    public static func search(_ prompt: String, text: Binding&lt;String&gt;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="340"><td class="lf-ln lf-ln-old">340</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                              on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="341"><td class="lf-ln lf-ln-old">341</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var field = InputField(prompt, text: text, on: ground, leadingIcon: &quot;magnifyingglass&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="342"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        field.clearable = true</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>                              on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage,</td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>                              focus: FocusState&lt;Bool&gt;.Binding? = nil, onSubmit: (() -&gt; Void)? = nil) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>        var field = InputField(prompt, text: text, on: ground, focus: focus, onSubmit: onSubmit)</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>        field.role = .search</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="343" data-line="340"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign"> </td><td>        #if os(iOS)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="344" data-line="341"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign"> </td><td>        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="342"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign"> </td><td>        #else</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -347,15 +344,24 @@ public struct InputField: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="347" data-line="344"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign"> </td><td>        #endif</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="345"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="349" data-line="346"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public static func trigger(_ title: String, leadingIcon: String, shortcut: String,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                               action: @escaping () -&gt; Void) -&gt; some View {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        InputTrigger(title: title, leadingIcon: leadingIcon, shortcut: shortcut, action: action)</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>    /// A monospaced editor with spelling correction off for structured text such as YAML.</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>    public static func code(_ label: String, text: Binding&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>                            on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>        var field = InputField(label, text: text, lines: .editor, on: ground)</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>        field.role = .code</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>        return field.autocorrectionDisabled()</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>            #if os(iOS)</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>            .textInputAutocapitalization(.never)</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>            #endif</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>    public static func trigger(_ title: String, shortcut: String, action: @escaping () -&gt; Void) -&gt; some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>        InputTrigger(title: title, shortcut: shortcut, action: action)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="360"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="354" data-line="361"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="355" data-line="362"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="356" data-line="363"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign"> </td><td>private struct InputTrigger: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="357" data-line="364"><td class="lf-ln lf-ln-old">357</td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign"> </td><td>    let title: String</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-old">358</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let leadingIcon: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="359" data-line="365"><td class="lf-ln lf-ln-old">359</td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign"> </td><td>    let shortcut: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="360" data-line="366"><td class="lf-ln lf-ln-old">360</td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign"> </td><td>    let action: () -&gt; Void</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="361" data-line="367"><td class="lf-ln lf-ln-old">361</td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign"> </td><td>    @Environment(\.palette) private var palette</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -364,7 +370,7 @@ private struct InputTrigger: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="364" data-line="370"><td class="lf-ln lf-ln-old">364</td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign"> </td><td>    var body: some View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="365" data-line="371"><td class="lf-ln lf-ln-old">365</td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign"> </td><td>        Button(action: action) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="366" data-line="372"><td class="lf-ln lf-ln-old">366</td><td class="lf-ln lf-ln-new">372</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.xs) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="367"><td class="lf-ln lf-ln-old">367</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Image(systemName: leadingIcon).accessibilityHidden(true)</td></tr>
+<tr class="lf-add lf-code-row" data-line="373"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign">+</td><td>                Image(systemName: &quot;magnifyingglass&quot;).accessibilityHidden(true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="368" data-line="374"><td class="lf-ln lf-ln-old">368</td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign"> </td><td>                Text(verbatim: title)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="369" data-line="375"><td class="lf-ln lf-ln-old">369</td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign"> </td><td>                Spacer(minLength: 0)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="370" data-line="376"><td class="lf-ln lf-ln-old">370</td><td class="lf-ln lf-ln-new">376</td><td class="lf-sign"> </td><td>                Keycap(shortcut)</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowDesign/Controls/Controls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowDesign/Controls/Controls.swift</span><span class="lf-codeblock-range">:339-347</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>    public static func search(_ prompt: String, text: Binding&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>                              on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage) -&gt; some View {</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>        var field = InputField(prompt, text: text, on: ground, leadingIcon: &quot;magnifyingglass&quot;)</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        field.clearable = true</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>        return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>        #else</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>        return field</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        #endif</td></tr>
-</tbody></table></div></div>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p>Proposed, not yet written:</p>
-    <pre><code>private enum Role { case plain, search, code }
-private var role = Role.plain
 
-// .search: magnifier + clear button
-// .code:   Typography.mono
-public static func search(_ prompt: String, text: Binding&lt;String&gt;,
-                          on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage,
-                          focus: FocusState&lt;Bool&gt;.Binding? = nil,
-                          onSubmit: (() -&gt; Void)? = nil) -&gt; some View
-public static func code(_ label: String, text: Binding&lt;String&gt;,
-                        on ground: KeyPath&lt;PaletteDefinition, ThemeRGB&gt; = \.stage) -&gt; some View</code></pre>
-  
-  </div>
-</div>
+<h2>What a person sees</h2>
 
+<p>Compact, Loopflow Dark. The trigger with its keycap, the search field at the outliner's minimum of 124 pt with text and clear button, and the YAML well:</p>
+<img width="1440" height="2480" data-lf-src="screenshots/catalog/controls-loopflow-dark-compact.png"  alt="Catalog Controls page in Loopflow Dark, Compact: InputField.trigger with a ⌘K keycap, a 124 pt search field reading Release with a clear button, and a mono YAML well.">
 
-<h2>Checked against main</h2>
+<p>The palette holding “resume”, Loopflow Light. The clear button sits at the far edge and does not crowd the query or the rows; assumption 1 in <code>questions.md</code> holds.</p>
+<img width="1960" height="1280" data-lf-src="screenshots/catalog/companion-loopflow-light-compact.png"  alt="Catalog Companion page in Loopflow Light: the command palette with resume typed and a clear button at the trailing edge of the field.">
+
+<h2>Checked at HEAD</h2>
 
 <ul>
-  <li><strong>Call sites.</strong> Seven magnifier fields (six in <code>LoopflowMac</code>, one in <code>PaletteShell</code>) and two raw <code>TextEditor</code>s, as the plan lists. No <code>.searchable</code>, <code>SecureField</code> or <code>.textSelectionTint</code> in <code>LoopflowMac</code> or the catalog, so the widened guard still expects exactly one outside caller.</li>
-  <li><strong>Guard regex.</strong> <code>\bTextField</code> does not match <code>NSTextField</code>; the AppKit exclusions hold without an allowlist.</li>
-  <li><strong>Grounds.</strong> Settings paints <code>palette.desk</code> behind the sidebar and a <code>Pane</code> behind the detail; Memory paints <code>palette.background</code>. The plan's <code>on:</code> values match.</li>
-  <li><strong>Tests.</strong> Nothing looks up "Clear search". <code>SettingsWorkflowTests</code> finds the sidebar field by <code>ViewType.TextField</code> and submits it; the outliner tests find the filter by identifier or placeholder. All survive.</li>
-  <li><strong>Ratchet.</strong> Baseline is <code>shapeConstructor: 15</code>, <code>paletteReference: 107</code> for <code>LoopflowMac</code>, as the plan assumes.</li>
+  <li><strong>Search behavior is tested where it breaks.</strong> <code>SettingsWorkflowTests</code> expects exactly one <code>RexIconButton</code> in the filtered sidebar, taps it, and expects the pane list back; it also fires Escape and submit. <code>WorkOutlinerRegressionTests</code> presses the control named “Clear” and expects the full tree.</li>
+  <li><strong>Grounds.</strong> Settings passes <code>\.desk</code>, Memory <code>\.background</code>, the catalog <code>\.desk</code>; each matches what is painted behind it.</li>
+  <li><strong>Ratchet.</strong> <code>LoopflowMac</code> drops to <code>shapeConstructor 14</code>, <code>paletteReference 105</code>, matching the deleted <code>fieldBackground</code>.</li>
+  <li><strong>Docs.</strong> <code>DESIGN.md</code> says macOS can still substitute smart quotes and dashes in <code>InputField.code</code>. It claims no more than the code does.</li>
+  <li><strong>Branch.</strong> Clean tree, zero commits behind <code>origin/main</code>.</li>
 </ul>
 
 <h2>Findings</h2>
@@ -1293,18 +1366,14 @@ public static func code(_ label: String, text: Binding&lt;String&gt;,
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome</em>, about 30 lines and one test. Same on <code>main</code>, so not a regression.</p>
-  <p>The plan left this as a question for a person to answer by typing into a Dev build. A headless probe answered it: a SwiftUI <code>TextEditor</code> hosted in an <code>NSHostingView</code> on this Mac reports</p>
-  <pre><code>raw       quote: true  dash: true  spell: true
-disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</code></pre>
-  <p>So someone who types <code>key: "a" -- b</code> into a YAML setting saves <code>key: “a” — b</code>. That still parses, as a string containing the curly quotes; the Apply preview is the only tell. Chat's composer already turns these off on its own <code>NSTextView</code>:</p>
+  <p><em>Separate outcome</em>, about 30 lines and one test. Same on <code>main</code>; not a regression. Unchanged from the plan review.</p>
+  <p>Someone who types <code>key: "a" -- b</code> into a YAML setting saves <code>key: “a” — b</code>. It still parses, as a string holding the curly quotes; the Apply preview is the only tell. The fix now has one home: <code>InputField.code</code> reaches its <code>NSTextView</code> and turns substitution off, the way Chat's composer does. The new <code>codeEditorUsesMonoWithoutSpellingCorrection</code> test already finds that <code>NSTextView</code>, so the check is three more expectations.</p>
   <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatComposerInputMac.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatComposerInputMac.swift</span><span class="lf-codeblock-range">:275-278</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="275"><td class="lf-ln lf-ln-single">275</td><td>        editor.isAutomaticQuoteSubstitutionEnabled = false</td></tr>
 <tr class="lf-code-row" data-line="276"><td class="lf-ln lf-ln-single">276</td><td>        editor.isAutomaticDashSubstitutionEnabled = false</td></tr>
 <tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>        editor.isAutomaticTextReplacementEnabled = false</td></tr>
 <tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>        editor.isAutomaticSpellingCorrectionEnabled = false</td></tr>
 </tbody></table></div></div>
-  <p>Applied to the plan: <code>InputField.code</code> is described as mono with spelling correction off and no longer says "literal"; the type-and-check step is gone. The fix belongs in <code>.code</code> once it owns the editor, and is checkable the way <code>ThemeTests.swiftUITextFieldSelectionUsesTheTheme</code> hosts a field. Earlier direction kept <code>NSTextView</code> out of this change; followed.</p>
   <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Keep typed quotes and dashes verbatim in the YAML setting editor","request":null,"flow":null,"session_id":null,"run":false}'>File Task now</button>
 </div>
   <div data-choice="f1" data-label="The YAML setting editor rewrites quotes and dashes">
@@ -1321,7 +1390,7 @@ disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</c
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Separate outcome</em>, about 10 lines, needs Desktop and Mobile captures because the view is shared.</p>
+  <p><em>Separate outcome</em>, about 10 lines, needs Desktop and Mobile captures because the view is shared. Unchanged.</p>
   <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/HarnessModelSwitcherView.swift</span><span class="lf-codeblock-range">:212-216</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            if hasFilter {</td></tr>
 <tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>                InputField(&quot;Filter models&quot;, text: $filter, style: .bare, onSubmit: selectHighlighted)</td></tr>
@@ -1329,7 +1398,8 @@ disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</c
 <tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>                    .background(palette.stage, in: RoundedRectangle(cornerRadius: CornerRadius.control))</td></tr>
 <tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>                    .focused($focus, equals: .filter)</td></tr>
 </tbody></table></div></div>
-  <p>A <code>.bare</code> field in its own padded <code>palette.stage</code> rounded rect: a well by hand, no magnifier, no clear. The guard cannot see it, since it is an <code>InputField</code>. The plan's outcome said "every Desktop search field"; it now says every magnifier field in <code>LoopflowMac</code> and <code>PaletteShell</code>. The two <code>.bare</code> find fields in <code>ChatReadingControls</code> sit inside a real bar with their own steppers and are fine.</p>
+  <p>A <code>.bare</code> field in its own padded rounded rect: a well by hand, no magnifier, no clear. The guard cannot see it because it is an <code>InputField</code>. It is the last one; the two <code>.bare</code> find fields in <code>ChatReadingControls</code> sit inside a real bar with their own steppers.</p>
+  <button data-lf='{"kind":"work.create","follows":null,"creation_id":"__LF_CREATION_ID__","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","title":"Use InputField.search for the Filter models field","request":null,"flow":null,"session_id":null,"run":false}'>File Task now</button>
 </div>
   <div data-choice="f2" data-label="“Filter models” is a search field framed by hand">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1341,29 +1411,14 @@ disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</c
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One private role, not a flag and a font</span>
+    <span class="lf-decision-title">Memory note and the real YAML setting were never seen in the app</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work</em>, already applied to the plan's noun inventory. Reversible and private to <code>Controls.swift</code>.</p>
+  <p><em>This work</em>, a look, no code. For ship-review, below the bar for another pass.</p>
+  <p>No screenshot scene opens Memory → Add note or expands a YAML setting, and no test mounts <code>WorkMemoryView</code>. Both are the same well the catalog captures above, so the shape is known; what is unseen is each one in its place: the note editor at <code>.frame(height: 100)</code>, which now includes the well's padding and is 8 pt shorter inside, and the YAML well inside a <code>DisclosureGroup</code> at <code>minHeight: 65</code>. One click each in the Dev build settles it.</p>
 </div>
-  <div data-choice="f3" data-label="One private role, not a flag and a font">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">No palette-only search variant as a fallback</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work</em>, applied to <code>questions.md</code>. The plan's fallback, if the clear button looks like clutter in <code>⌘K</code>, was a private palette-only field. That is the second search shape this change deletes. If the capture reads badly, the question is one rule for every Desktop <code>InputField.search</code>, raised at ship-review.</p>
-</div>
-  <div data-choice="f4" data-label="No palette-only search variant as a fallback">
+  <div data-choice="f3" data-label="Memory note and the real YAML setting were never seen in the app">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1374,15 +1429,16 @@ disabled  quote: true  dash: true  spell: false   (.autocorrectionDisabled())</c
 <h2>Notes</h2>
 
 <ul>
-  <li><strong>Escape means three things in a search field.</strong> Settings clears; sheets and the palette dismiss; the outliner filter, Files and Memory do nothing. Left alone: no one has tripped on it, and the clear button now gives every field the same way back.</li>
-  <li><strong>The Memory note editor gets 8 pt shorter.</strong> <code>.frame(height: 100)</code> used to sit inside the hand-made padding and now includes the well's. Look at it in the capture; not worth a number in the plan.</li>
+  <li><strong><code>on:</code> does nothing on macOS.</strong> Only <code>TextSelectionTint</code> reads the ground, and it is iOS only; Desktop selection comes from <code>TextSelectionPainter</code>, which asks the theme, not the field. So the eight Desktop callers state a ground nobody checks. Older than this Task, harmless today, and useful the day a shared view reaches Mobile. Speculative; no action.</li>
+  <li><strong><code>InputField.trigger</code> is a search trigger.</strong> After compression it draws a magnifier whatever it is asked to open. Both callers open search, so the name is only wide, not wrong. Rename it when a second kind of trigger is wanted and not before.</li>
+  <li><strong>Escape means three things in a search field.</strong> Settings clears; sheets and the palette dismiss; the outliner filter, Files and Memory do nothing. The clear button now gives every field the same way back. Left alone.</li>
 </ul>
 
 <h2>Open questions</h2>
 
-<p>None that cannot be undone. Everything here is private Swift or a control's look, and ships in one PR.</p>
+<p>None that cannot be undone. Everything here is private Swift or a control's look, in one PR. The full Swift suite is left to gate.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search","work":{"kind":"task","issue":"4fd6d7"},"steer":{"kind":"work","work_id":"4fd6d744-19c8-83cf-a518-221c6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Keep typed quotes and dashes verbatim in the YAML setting editor"}],"images":[],"base":"693a89f09e04cf21905129ccb8747ce72548f473","head":"693a89f09e","path":".lf/scratch/concept-review.html","build_id":"c7e8ad817a72b0bb","controls":[{"kind":"choice","id":"f1","label":"The YAML setting editor rewrites quotes and dashes","reference":"`.lf/scratch/concept-review.html` § The YAML setting editor rewrites quotes and dashes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"“Filter models” is a search field framed by hand","reference":"`.lf/scratch/concept-review.html` § “Filter models” is a search field framed by hand: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"One private role, not a flag and a font","reference":"`.lf/scratch/concept-review.html` § One private role, not a flag and a font: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"No palette-only search variant as a fallback","reference":"`.lf/scratch/concept-review.html` § No palette-only search variant as a fallback: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":51,"min_revision":51}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/4fd6d7-adopt-inputfield-search","work":{"kind":"task","issue":"4fd6d7"},"steer":{"kind":"work","work_id":"4fd6d744-19c8-83cf-a518-221c6c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Keep typed quotes and dashes verbatim in the YAML setting editor"},{"creation_id":"__LF_CREATION_ID__","flow":null,"follows":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Use InputField.search for the Filter models field"}],"images":[{"src":"screenshots/catalog/companion-loopflow-light-compact.png","path":".lf/scratch/screenshots/catalog/companion-loopflow-light-compact.png","sha256":"4b2890b3f915567dfa00114df856fed06d99f9a277c5dabd6ed7bef9d54dc74e","width":1960,"height":1280,"mime":"image/png"},{"src":"screenshots/catalog/controls-loopflow-dark-compact.png","path":".lf/scratch/screenshots/catalog/controls-loopflow-dark-compact.png","sha256":"3dea1bc3feb6b2dd97ce2ed09a4cb991d19920c28edd1c77c99ceaa74b7e1932","width":1440,"height":2480,"mime":"image/png"}],"base":"693a89f09e04cf21905129ccb8747ce72548f473","head":"7ea69e969d","path":".lf/scratch/concept-review.html","build_id":"fb662427e64445fe","controls":[{"kind":"choice","id":"f1","label":"The YAML setting editor rewrites quotes and dashes","reference":"`.lf/scratch/concept-review.html` § The YAML setting editor rewrites quotes and dashes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"“Filter models” is a search field framed by hand","reference":"`.lf/scratch/concept-review.html` § “Filter models” is a search field framed by hand: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Memory note and the real YAML setting were never seen in the app","reference":"`.lf/scratch/concept-review.html` § Memory note and the real YAML setting were never seen in the app: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":51,"min_revision":51}}</script>
 <script>
 (function () {
   "use strict";

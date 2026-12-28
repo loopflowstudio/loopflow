@@ -126,11 +126,16 @@ Explicit exclusions (untouched):
 
 2. Compression removed the redundant trigger icon argument from the sidebar and catalog. The Settings sidebar test now shares the lookup across navigation changes. Focused Settings, palette focus and input discipline tests passed.
 
+3. Built concept review at `7ea69e969d`: advance. Domain and code agree (one input, one search field, one YAML editor, one search trigger); no raw `TextField`/`TextEditor`, `magnifyingglass`, `leadingIcon`, `trailingHint` or `clearable` outside `Controls.swift`. No review targets raised. Page: `.lf/scratch/concept-review.html`.
+
 ## Deferred findings
 
 For `ship-review`; none blocks this change.
 
 - **YAML setting editor rewrites quotes and dashes (separate outcome, ~30 lines + one test).** Evidence under Boundaries. `key: “a”` still parses, as a string that contains the curly quotes, so the wrong value saves without an error; the Apply preview is the only tell. Fix belongs in `InputField.code` now that it owns the editor: reach the `NSTextView` behind the `TextEditor` on macOS and turn off quote, dash and text-replacement substitution. Checkable headlessly the way `ThemeTests.swiftUITextFieldSelectionUsesTheTheme` hosts a field: host `InputField.code`, find the `NSTextView`, expect all three flags `false`.
 - **"Filter models" is a hand-framed search field (separate outcome, ~10 lines, needs Desktop and Mobile captures).** `Loopflow/Views/Chat/HarnessModelSwitcherView.swift:213` wraps a `.bare` `InputField` in its own padded `palette.stage` rounded rect: a well by hand, no magnifier, no clear. The guard cannot see it because it is an `InputField`. `ChatReadingControls`' two `.bare` find fields sit inside a real bar with its own controls and are fine as they are.
+- **Memory note and the real YAML setting unseen in the app (this work, a look, no code).** No screenshot scene opens Memory → Add note or expands a YAML setting, and no test mounts `WorkMemoryView`. The catalog captures the same well, so the shape is known. Unseen: the note editor at `.frame(height: 100)` (now 8 pt shorter inside, since the frame includes the well's padding) and the YAML well inside its `DisclosureGroup` at `minHeight: 65`. One click each in the Dev build.
+- **`on:` is inert on macOS (note).** Only `TextSelectionTint` reads the ground and it is iOS only; `TextSelectionPainter` asks the theme. Desktop callers state a ground nothing checks. Predates this Task; no action.
+- **`InputField.trigger` is a search trigger by construction (note).** It draws its own magnifier. Both callers open search. Rename when a second kind of trigger is wanted.
 - **Escape means three things in a search field (note).** Settings clears, sheets and the palette dismiss, the outliner filter, Files and Memory do nothing. Left as is: no report of anyone tripping on it.
 - **Palette clear button (challenge to assumption 1's old fallback).** If the `companion` capture makes the clear button read as clutter in `⌘K`, do not add a palette-only variant; that would be the second search shape this change deletes. Raise it here as one rule for every `InputField.search` on Desktop instead.

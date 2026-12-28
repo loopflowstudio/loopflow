@@ -1,15 +1,23 @@
-at: d5210b7965e70cac72cf1ca124a873232fcd7af7
+at: 910ee3ad32e539143ff378c3da9c3483e244d485
 first:
-  - path: rust/loopflow-storage/src/sqlite/work_detail.rs
-    why: work_kind_sql, the single kind rule
+  - path: release/unreleased/work-kind-wire.md
+    why: protocol rev 50 upgrade and behavior summary
+  - path: docs/server.md
+    why: wire contract and WorkKind table
   - path: rust/loopflow-model/src/contract/work.rs
-    why: WorkKind wire type
+    why: Rust WorkKind enum and required Work.kind field
+  - path: rust/loopflow-storage/src/sqlite/work_detail.rs
+    why: work_kind_sql single SQL CASE and projection
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: shared task_parent_sql helper and edge-case test
+  - path: swift/Loopflow/Models/Contract/WorkContract.swift
+    why: Swift WorkKind mirror and strict decoding
   - path: swift/Loopflow/Models/WorkScopes.swift
-    why: Swift scope use of kind
+    why: personalRoot detection and Work.isOpen via kind
   - path: swift/LoopflowMac/Services/SettingsProjects.swift
-    why: Waves picker now via WorkScopes
+    why: Waves picker via WorkScopes and Work.kind
 hide:
-  - path: tests/fixtures/dto/
-    why: fixture updates for rev 50
-  - path: rust/loopflow/tests/fixtures/dto/server/
-    why: fixture updates for rev 50
+  - path: tests/fixtures/dto/server_schema.json
+    why: regenerated rev 50 JSON schema
+  - path: rust/loopflow-execution/tests/fixtures/dto/server/
+    why: rev 50 server handshake and work fixture updates

@@ -352,7 +352,7 @@ final class WorkWindow {
 
     func openLink(_ link: TerminalHyperlink, files: LinkFiles) {
         switch (link, files) {
-        case (.defaultApp(let url), _):
+        case (.web(let url), _), (.mail(let url), _):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
         case (.externalScheme(let url), _):
             notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))

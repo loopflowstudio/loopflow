@@ -80,6 +80,8 @@ struct SessionLinksTests {
         for (target, reason) in [
             ("slack://channel", "App link blocked · slack://channel"),
             ("https://user@example.com", "Invalid web link."),
+            ("mailto:?subject=Review", "Invalid mail link."),
+            ("mailto://example.com/team", "Invalid mail link."),
             ("file:///Applications/Calculator.app", "This file reference is outside the Workspace."),
         ] {
             links.open(.init(target: target))

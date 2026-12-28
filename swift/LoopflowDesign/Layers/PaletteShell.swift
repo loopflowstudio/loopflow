@@ -43,8 +43,7 @@ public struct PaletteShell: View {
             Rectangle().fill(.black.opacity(0.12)).onTapGesture(perform: cancel)
             VStack(spacing: Spacing.sm) {
                 if let search {
-                    InputField(placeholder, text: search,
-                               leadingIcon: "magnifyingglass", focus: $focused)
+                    InputField.search(placeholder, text: search, focus: $focused)
                         .onAppear { focused = true }
                 }
                 if !rows.isEmpty {

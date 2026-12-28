@@ -126,7 +126,7 @@ struct WorkMemoryView: View {
             if let value = reading.value {
                 deliveryStatus(value)
                 if let editing = Binding($draft) { editor(editing, reading: value) }
-                InputField("Search notes", text: $filter, leadingIcon: "magnifyingglass")
+                InputField.search("Search notes", text: $filter, on: \.background)
                     .accessibilityIdentifier("work-memory-search")
                 ScrollView {
                     notes(value)
@@ -200,13 +200,8 @@ struct WorkMemoryView: View {
 
     private func editor(_ editing: Binding<Draft>, reading: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            TextEditor(text: editing.body)
-                .font(Typography.text)
-                .scrollContentBackground(.hidden)
+            InputField("Note", text: editing.body, lines: .editor, on: \.background)
                 .frame(height: 100)
-                .padding(Spacing.xs)
-                .background(fieldBackground)
-                .accessibilityLabel("Note")
             Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)
                 .font(Typography.meta)
@@ -218,11 +213,6 @@ struct WorkMemoryView: View {
                     .disabled(!canWrite || editing.wrappedValue.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-    }
-
-    private var fieldBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
-        return shape.fill(palette.surface).overlay(shape.strokeBorder(palette.borderStrong))
     }
 
     @ViewBuilder private func notes(_ value: WorkMemoryReading) -> some View {

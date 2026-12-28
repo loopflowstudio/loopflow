@@ -251,16 +251,16 @@ public struct InputField: View {
         case bare
     }
 
+    private enum Role { case plain, search, code }
+
     let placeholder: String
     @Binding var text: String
     let lines: Lines
     let style: Style
     let ground: KeyPath<PaletteDefinition, ThemeRGB>
-    let leadingIcon: String?
-    let trailingHint: String?
     let onSubmit: (() -> Void)?
     let focus: FocusState<Bool>.Binding?
-    private var clearable = false
+    private var role: Role = .plain
     @Environment(\.palette) private var palette
     @FocusState private var isFocused: Bool
 
@@ -268,15 +268,12 @@ public struct InputField: View {
     /// For an editor, the placeholder serves as its accessibility label.
     public init(_ placeholder: String, text: Binding<String>, lines: Lines = .one, style: Style = .well,
                 on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage,
-                leadingIcon: String? = nil, trailingHint: String? = nil,
                 focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         self._text = text
         self.lines = lines
         self.style = style
         self.ground = ground
-        self.leadingIcon = leadingIcon
-        self.trailingHint = trailingHint
         self.focus = focus
         self.onSubmit = onSubmit
     }
@@ -292,18 +289,17 @@ public struct InputField: View {
         case .well:
             let focus = focus ?? $isFocused
             HStack(spacing: Spacing.xs) {
-                if let leadingIcon {
-                    Image(systemName: leadingIcon)
+                if role == .search {
+                    Image(systemName: "magnifyingglass")
                         .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityHidden(true)
                 }
                 input
-                    .font(Typography.text)
+                    .font(role == .code ? Typography.mono : Typography.text)
                     .foregroundStyle(palette.text)
                     .focused(focus)
-                if let trailingHint, text.isEmpty { Keycap(trailingHint) }
-                if clearable && !text.isEmpty {
+                if role == .search && !text.isEmpty {
                     RexIconButton("xmark.circle.fill", "Clear") { text = "" }
                 }
             }
@@ -337,9 +333,10 @@ public struct InputField: View {
     }
 
     public static func search(_ prompt: String, text: Binding<String>,
-                              on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage) -> some View {
-        var field = InputField(prompt, text: text, on: ground, leadingIcon: "magnifyingglass")
-        field.clearable = true
+                              on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage,
+                              focus: FocusState<Bool>.Binding? = nil, onSubmit: (() -> Void)? = nil) -> some View {
+        var field = InputField(prompt, text: text, on: ground, focus: focus, onSubmit: onSubmit)
+        field.role = .search
         #if os(iOS)
         return field.textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
         #else
@@ -347,15 +344,24 @@ public struct InputField: View {
         #endif
     }
 
-    public static func trigger(_ title: String, leadingIcon: String, shortcut: String,
-                               action: @escaping () -> Void) -> some View {
-        InputTrigger(title: title, leadingIcon: leadingIcon, shortcut: shortcut, action: action)
+    /// A monospaced editor with spelling correction off for structured text such as YAML.
+    public static func code(_ label: String, text: Binding<String>,
+                            on ground: KeyPath<PaletteDefinition, ThemeRGB> = \.stage) -> some View {
+        var field = InputField(label, text: text, lines: .editor, on: ground)
+        field.role = .code
+        return field.autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+    }
+
+    public static func trigger(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
+        InputTrigger(title: title, shortcut: shortcut, action: action)
     }
 }
 
 private struct InputTrigger: View {
     let title: String
-    let leadingIcon: String
     let shortcut: String
     let action: () -> Void
     @Environment(\.palette) private var palette
@@ -364,7 +370,7 @@ private struct InputTrigger: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
-                Image(systemName: leadingIcon).accessibilityHidden(true)
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
                 Text(verbatim: title)
                 Spacer(minLength: 0)
                 Keycap(shortcut)

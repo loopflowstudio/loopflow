@@ -25,16 +25,14 @@ struct MobileNewTaskView: View {
                         Text("Type or use your keyboard’s microphone to dictate. You can edit before starting.")
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
-                        TextEditor(text: Binding(get: { model.instructions }, set: { model.editText($0) }))
-                            .textSelectionTint()
+                        InputField("Work instructions",
+                                   text: Binding(get: { model.instructions }, set: { model.editText($0) }),
+                                   lines: .editor, style: .bare, on: \.surface, focus: $editing)
                             .font(Typography.lede)
-                            .scrollContentBackground(.hidden)
                             .frame(minHeight: 170)
                             .padding(Spacing.sm)
                             .modifier(BorderedSurface())
-                            .focused($editing)
                             .disabled(model.starting || model.storageUnavailable)
-                            .accessibilityLabel("Work instructions")
                         if model.instructionsTooLong {
                             Text("Shorten these instructions before starting.")
                                 .font(Typography.meta).foregroundStyle(theme.palette.warning)

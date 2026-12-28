@@ -135,16 +135,7 @@ struct TerminalView: View {
                     .frame(width: HitTarget.touch, height: HitTarget.touch)
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
-            TextField("Reply", text: draft, axis: .vertical)
-                .textSelectionTint()
-                .lineLimit(1...6)
-                .font(Typography.text)
-                .focused($replying)
-                .padding(.horizontal, Spacing.md)
-                .padding(.vertical, Spacing.sm)
-                .frame(minHeight: HitTarget.touch)
-                .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
-                .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
+            InputField("Reply", text: draft, lines: .growing(1...6), on: \.background, focus: $replying)
             Button {
                 guard link.address == address else { return }
                 if !actions.reply(draft.wrappedValue) { replying = true }

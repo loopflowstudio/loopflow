@@ -128,6 +128,7 @@ struct ThemeTests {
 
     @Test func mobileSelectionRecreatesReachableFillsAndClipsAtBlack() throws {
         let terracotta = try #require(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let terracottaLight = try #require(ThemeDefinition.builtins.first { $0.name == "Terracotta Light" })
         let personal = try imported("""
             background = #ffffff
             foreground = #171615
@@ -138,12 +139,17 @@ struct ThemeTests {
         #expect(personal.readabilityErrors.isEmpty)
         for theme in [ThemeDefinition.light, .dark, terracotta, personal] {
             let colors = theme.palette.definition
-            for ground in [colors.surface, colors.stage] {
+            let grounds = [colors.background, colors.surface]
+            for ground in grounds + grounds.map(colors.well(on:)) {
                 let tint = colors.textSelectionTint(on: ground)
                 #expect(ground.mixed(with: tint, amount: theme.isDark ? 0.35 : 0.20) == colors.textSelectionFill,
                         "\(theme.name) on \(ground.css)")
             }
         }
+        // Terracotta Light needs negative green and blue even over a well.
+        let warm = terracottaLight.palette.definition
+        #expect(warm.textSelectionTint(on: warm.well(on: warm.stage)) == ThemeRGB(0x1D0000))
+        #expect(warm.textSelectionTint(on: warm.well(on: warm.background)) == ThemeRGB(0x150000))
         let contrast = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast Light" }).palette.definition
         #expect(contrast.textSelectionTint(on: contrast.surface) == ThemeRGB(0))
     }

@@ -99,6 +99,14 @@ struct OutlinerTablePalette {
     }
 }
 
+extension NSTextView {
+    func applyInputPalette(_ palette: LoopflowPalette) {
+        textColor = NSColor(palette.text)
+        insertionPointColor = NSColor(palette.keyboardFocus)
+        backgroundColor = NSColor(palette.surface)
+    }
+}
+
 /// SwiftUI resets field editor colors on focus. Apply the current theme when
 /// AppKit reports the selection, before it draws the highlight.
 @MainActor

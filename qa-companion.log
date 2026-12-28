@@ -1,0 +1,70 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-storage)
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-model)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-harness)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/rust/loopflow-terminal)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 41.00s
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.82s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 06:11:29.124.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 06:11:29.125.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 06:11:29.125.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 06:11:29.125.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkCompanionTests started.
+◇ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() started.
+✔ Test restoredChangesReturnWhenTheWorkspaceBindingArrives() passed after 0.025 seconds.
+◇ Test changesChoosesMachinesAndRefusesSiblingRepositories() started.
+✔ Test changesChoosesMachinesAndRefusesSiblingRepositories() passed after 0.001 seconds.
+◇ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() started.
+✔ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() passed after 0.349 seconds.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 0.001 seconds.
+◇ Test latePageCannotOverwriteANewerTree() started.
+✔ Test latePageCannotOverwriteANewerTree() passed after 0.001 seconds.
+◇ Test modeShortcutsAndPinnedTurnsStayInOneVisit() started.
+✔ Test modeShortcutsAndPinnedTurnsStayInOneVisit() passed after 0.031 seconds.
+◇ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() started.
+✔ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() passed after 0.058 seconds.
+◇ Test folderRetriesTheFailedPageAndRetainsVisibleRows() started.
+✔ Test folderRetriesTheFailedPageAndRetainsVisibleRows() passed after 0.306 seconds.
+◇ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() started.
+✔ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() passed after 0.602 seconds.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 0.630 seconds.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+✔ Test pageRefreshKeepsRenderedHTML() passed after 0.291 seconds.
+◇ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() started.
+✔ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() passed after 0.464 seconds.
+◇ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() started.
+✔ Test changesKeepsWholeLinesAndHighlightsWordsPastTheChatLimit() passed after 0.056 seconds.
+◇ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() started.
+✔ Test notedRangeSkipsRemovalsAndKeepsChangedWordsWhenPinned() passed after 0.025 seconds.
+◇ Test sentNotesFollowTheirLinesInChangesUntilDismissed() started.
+✔ Test sentNotesFollowTheirLinesInChangesUntilDismissed() passed after 0.002 seconds.
+◇ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() started.
+✔ Test repeatedLineStaysPinnedOnlyWhileItsPositionIsUnambiguous() passed after 0.001 seconds.
+◇ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() started.
+✔ Test windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer() passed after 0.048 seconds.
+◇ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() started.
+✔ Test reviewQueuesAreIsolatedByStoreDirectoryAndWork() passed after 0.023 seconds.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 0.001 seconds.
+◇ Test compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() started.
+✔ Test compiledPageLinksStayRelativeAndRemoteHTMLNeverGetsALocalBase() passed after 0.001 seconds.
+✔ Suite WorkCompanionTests passed after 2.919 seconds.
+✔ Test run with 20 tests in 1 suite passed after 2.919 seconds.

@@ -1,0 +1,142 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.22s
+[0/1] Planning build
+Building for debugging...
+[0/6] Write swift-version--58304C5D6DBC2206.txt
+[2/7] Emitting module LoopflowMac
+[2/6] Linking LoopflowMac
+[3/6] Applying LoopflowMac
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1200:24: warning: no calls to throwing functions occur within 'try' expression
+1198 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1199 |             }
+1200 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1201 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1202 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:144:13: warning: no calls to throwing functions occur within 'try' expression
+142 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+143 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+144 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+145 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+146 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:149:13: warning: no calls to throwing functions occur within 'try' expression
+147 |         }
+148 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+149 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+150 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+151 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:233:13: warning: no calls to throwing functions occur within 'try' expression
+231 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+232 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+233 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+234 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+235 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8225d-move-reviewqueues-to/swift/LoopflowTests/TerminalFeedbackTests.swift:238:13: warning: no calls to throwing functions occur within 'try' expression
+236 |         }
+237 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+238 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+239 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+240 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[5/6] Linking LoopflowSwiftPackageTests
+Build complete! (10.43s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-28 06:11:49.263.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 06:11:49.264.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 06:11:49.264.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 06:11:49.264.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkReviewTests started.
+◇ Test reviewRestoresLegacyPreferencesAndPreciseSelections() started.
+✔ Test reviewRestoresLegacyPreferencesAndPreciseSelections() passed after 0.001 seconds.
+◇ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() started.
+✔ Test waveMergesByWorkWithoutReorderingAndKeepsPagesOnTheirMachine() passed after 0.040 seconds.
+◇ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() started.
+✔ Test failedMachineLeavesSyncedLandingsVisibleAndDoesNotMeanEmpty() passed after 0.028 seconds.
+◇ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() started.
+✔ Test wideReviewReadsTheSelectedMachineAndWorkspaceWhenPathsCollide() passed after 0.224 seconds.
+◇ Test countsOnlyNotesForThisPage() started.
+✔ Test countsOnlyNotesForThisPage() passed after 0.001 seconds.
+◇ Test queuedNotesNameTheDestinationWhenKnown() started.
+✔ Test queuedNotesNameTheDestinationWhenKnown() passed after 0.001 seconds.
+◇ Test terminalInsertsOnlyIntoAReadyPrompt() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test terminalInsertsOnlyIntoAReadyPrompt() passed after 1.158 seconds.
+◇ Test terminalCountsBothPageAndChangesNotes() started.
+✔ Test terminalCountsBothPageAndChangesNotes() passed after 0.016 seconds.
+◇ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() started.
+✔ Test terminalLineFlattensTheEntireDraftAndLeavesRoomToType() passed after 0.001 seconds.
+◇ Test onlyAcceptedInsertionsConsumeNotesAndMarks() started.
+✔ Test onlyAcceptedInsertionsConsumeNotesAndMarks() passed after 0.001 seconds.
+◇ Test reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → true to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+◇ Test case passing 1 argument fromWave → false to reviewTracksThePageQueueWithoutReloading(fromWave:) started.
+✔ Test reviewTracksThePageQueueWithoutReloading(fromWave:) with 2 test cases passed after 0.599 seconds.
+◇ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "", value → "Waiting" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → true, machine → "Studio Mac", value → "Waiting · Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "Studio Mac", value → "Studio Mac" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+◇ Test case passing 3 arguments waiting → false, machine → "", value → "" to pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) started.
+✔ Test pageAnnouncesStatusAndMetadataOnce(waiting:machine:value:) with 4 test cases passed after 0.036 seconds.
+◇ Test twoReviewPagesShareMarksAndAnswersUntilSend() started.
+✔ Test twoReviewPagesShareMarksAndAnswersUntilSend() passed after 0.787 seconds.
+◇ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() started.
+✔ Test localReviewPageNavigatesToAnchorsAndHandsOffWebLinks() passed after 0.457 seconds.
+◇ Test pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → true to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+◇ Test case passing 1 argument local → false to pageArrivesAtFragmentAndChangesItInPlace(local:) started.
+✔ Test pageArrivesAtFragmentAndChangesItInPlace(local:) with 2 test cases passed after 0.825 seconds.
+◇ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument duringDebounce → true to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+◇ Test case passing 1 argument duringDebounce → false to rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) started.
+✔ Test rewrittenPageRestoresTheLivePanelAndScroll(duringDebounce:) with 2 test cases passed after 2.977 seconds.
+◇ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() started.
+✔ Test repositoryReviewKeepsSiblingPagesAndOpensFilesInTheOwningWork() passed after 0.831 seconds.
+◇ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() started.
+✔ Test onlyRewritingTheOpenPageReloadsItAtTheLastPanel() passed after 1.551 seconds.
+◇ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() started.
+✔ Test narrowReviewOpensLandedWorkAndReturnsToTheWaveList() passed after 0.161 seconds.
+◇ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() started.
+✔ Test confirmedMergesRespectTimeIdTiesAndTheLoadedTail() passed after 0.001 seconds.
+◇ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() started.
+✔ Test aCompletedCursorCanReturnAsTheLastLandingOnAnEarlierPage() passed after 0.001 seconds.
+◇ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() started.
+✔ Test inlineCompletionKeepsSelectionAndUndoRestoresTheOpenGroup() passed after 0.580 seconds.
+◇ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() started.
+✔ Test reopenedWorkReturnsToOpenMergedAcrossReloadsAndOutsideReopens() passed after 0.518 seconds.
+◇ Test confirmedChangesStandUntilTheWorkListCatchesUp() started.
+✔ Test confirmedChangesStandUntilTheWorkListCatchesUp() passed after 1.145 seconds.
+◇ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() started.
+✔ Test completingTheCursorKeepsDetailAndDoesNotSkipNewerLandings() passed after 0.354 seconds.
+◇ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() started.
+✔ Test openOnlyPageStillOffersEarlierAndDisablesCompletionOffline() passed after 0.271 seconds.
+◇ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() started.
+✔ Test followUpKeepsTheNoteAndFallsBackToTheRepositoryWithoutStartingARun() passed after 0.001 seconds.
+◇ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://github.com/team/repo/pull/42", valid → true to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "https://user@github.com/team/repo/pull/42", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "mailto:team@example.com", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+◇ Test case passing 2 arguments pr → "file:///tmp/test", valid → false to landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) started.
+✔ Test landedLinksKeepTheHeaderSeparateFromTheSummary(pr:valid:) with 4 test cases passed after 0.098 seconds.
+◇ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() started.
+✔ Test olderLandingReadsRemoteProofAndCreatesOnlyAfterConfirmation() passed after 0.585 seconds.
+◇ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() started.
+✔ Test retainedPageReturnsToLandingAndRetrySuppliesRevertCommit() passed after 0.723 seconds.
+✔ Suite WorkReviewTests passed after 13.985 seconds.
+✔ Test run with 30 tests in 1 suite passed after 13.986 seconds.

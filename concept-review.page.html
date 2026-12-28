@@ -1,207 +1,167 @@
 <h1>Concept review: one Review queue per Work</h1>
 
-<p>Area: who owns pending and sent Review notes, for one Mac running Loopflow Desktop with two windows
-open on the same Task and one iPhone paired to it. This is a plan review: <code>HEAD</code> is still the
-base commit and no code for Task <code>b8225d</code> exists. The plan had no <code>## Review targets</code>;
-this pass adds them.</p>
+<p>Area: who owns pending and sent Review notes, for one Mac running Loopflow Desktop with two windows open on
+the same Task and one iPhone paired to it. This is the built review of Task <code>b8225d</code> at
+<code>ab13130f7c</code>, three commits over base <code>2c9ab2734d</code>.</p>
 
-<p><strong>Verdict.</strong> The plan's model is right and can be built as written, with two cuts applied to
-<code>.lf/scratch/plan.md</code>: test isolation by deleting a default instead of adding a parameter, and the
-WebView self-echo guard moved out of this Work. Nothing here is irreversible: the queues are in-memory Swift
-state with no schema, wire or disk format.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says: a Work has one queue, and the
+thing that builds a Session's Chat hands it that queue once. All seven review targets hold. Nothing here is
+irreversible: the queues are in-memory Swift state with no schema, wire or disk format.</p>
 
 <section data-region="concepts">
 <h2>Domain against code</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>After the plan</th><th>Match</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match</th></tr></thead>
 <tbody>
 <tr>
   <td>A Work has one queue of Review notes, read by Review, Changes, Chat, Steer and TUI Insert</td>
-  <td><code>ReviewQueues</code> per window on Desktop, per pairing on Mobile</td>
-  <td>One <code>ReviewQueues</code> per Desktop process, per Mobile pairing</td>
+  <td>One <code>ReviewQueues</code> on <code>SessionTranscriptRegistry</code> (Desktop process) and on
+  <code>SessionChats</code> (Mobile pairing). No other production constructor.</td>
   <td>Aligned</td>
 </tr>
 <tr>
   <td>A Session belongs to at most one Work, so its Chat sends that Work's notes</td>
-  <td>Every view passes a queue into <code>submit(including:)</code>; each <code>Submission</code> keeps a weak pointer back</td>
-  <td><code>SessionChatModel.review</code>, bound once from <code>SessionTranscriptKey.task</code></td>
-  <td>Aligned. The key already carries the Work, and binding a Session to a Work already opens a new store and draft file.</td>
+  <td><code>SessionChatModel.review</code>, a <code>let</code> bound from <code>SessionTranscriptKey.task</code>
+  when the registry opens the store</td>
+  <td>Aligned. Views no longer pass a queue to a send.</td>
 </tr>
 <tr>
   <td>The Chat and its queue live and die together</td>
-  <td>Chat model: process. Queue: window. Two lifetimes, patched by <code>weak var review</code> and identity <code>==</code></td>
-  <td>One owner holds both (<code>SessionTranscriptRegistry</code>, <code>SessionChats</code>)</td>
-  <td>Aligned, and the old mismatch can no longer be written</td>
+  <td>One owner holds both. <code>weak var review</code> and identity <code>==</code> are deleted.</td>
+  <td>Aligned. The old two-lifetimes shape can no longer be written.</td>
+</tr>
+<tr>
+  <td>Steer and TUI Insert act on the Work the pane is showing</td>
+  <td><code>WorkWindow.reviewComments(for:)</code> resolves the selection each time it is asked</td>
+  <td>Aligned. A Session bound to a Work after its composer was created picks up the queue.</td>
 </tr>
 <tr>
   <td>The queue is a fact about Work</td>
-  <td>Lives on the window's deck store</td>
   <td>Lives on a type named for Session transcripts</td>
-  <td>Name mismatch, accepted (finding 3)</td>
+  <td>Name mismatch, accepted (finding 1)</td>
 </tr>
 </tbody>
 </table>
 
-<p>One real example, followed end to end on today's code. Window A pins a line note on Task T. It lands in
-A's <code>WorkSessionDeckStore.reviewQueues[T]</code>. Window B shows the same Session through the same
-<code>SessionChatModel</code>, because the registry is process-wide, but B's Changes reads B's own empty queue.
-Sending from B's Chat drains B's queue, so A's note stays pinned and unsent. This is the code that makes it so:</p>
+<p>One example followed end to end at HEAD. Window A pins a line note on Task T. It lands in the registry's
+queue for T. Window B's Changes, Steer count line and Chat annex read that same object, and B's Chat model was
+handed it when the registry opened the Session. Sending from B's Chat drains it; when the Machine confirms,
+the tint shows in both windows. Closing B drops B's deck and nothing else.</p>
 
-<lf-file path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="13-28"></lf-file>
-<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="57-58"></lf-file>
-
-<p>I checked the plan's claim that a Chat pane's queue is the same whether found from the selection or from the
-Session. Both go through one dictionary, <code>sessionWork</code>, and a Work selection lists only Sessions
-reported under that Work, so they agree.</p>
-
-<lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="562-569"></lf-file>
-<lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="1014-1016"></lf-file>
+<lf-diff path="swift/LoopflowMac/SessionTranscriptStore.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkWindow.swift"></lf-diff>
 </section>
 
 <section data-region="mismatch">
-<h2>Biggest mismatch: test isolation by a new parameter</h2>
+<h2>Biggest mismatch, now closed: a send had to be told which queue</h2>
 
-<p>Moving the queues onto the registry exposes a trap that is already in the code. A deck built without a
-registry silently joins the app-wide one. Four test files do this while their <code>WorkStore</code> uses a
-private directory. Once queues live on the registry, those parallel tests would share Review notes.</p>
-
-<p>The plan fixed this by adding <code>query:</code> to <code>WorkStore.window(for:query:deck:)</code>. Production
-never passes it: the only production caller builds the deck on line 86 with the default query. That is a
-test-only production parameter, which the style guide rules out, and it leaves the trap in place for the next
-test.</p>
+<p>On the base commit the Chat model was shared by every window and the queue was not, so each view carried
+its window's queue into <code>submit(including:)</code> and every submission kept a weak pointer back to the
+queue it drained. At HEAD the model owns one queue for life.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Plan as written.</strong> Keep the default, add a parameter so tests can avoid it.</p>
-<pre>// proposed by the plan, not in the repo
-func window(for id: WorkWindowID? = nil,
-            query: RegistryQuery = RegistryQueryLocal.shared,
-            deck: WorkSessionDeckStore? = nil) -> WorkWindow
-
-init(query: RegistryQuery = RegistryQueryLocal.shared,
-     transcripts: SessionTranscriptRegistry = .shared)</pre>
+    <p><strong>Base.</strong> The caller picks the queue; the submission remembers it.</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" rev="base" lines="741-746"></lf-file>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" rev="base" lines="57-58"></lf-file>
   </div>
   <div slot="after">
-    <p><strong>Recommended, now in the plan.</strong> Delete the default. A deck cannot be built without saying
-    which registry it uses.</p>
-<pre>// proposed, not in the repo
-// WorkStore.swift: `private let transcripts` becomes `let transcripts`
-// window(for:deck:) is unchanged
-
-init(query: RegistryQuery = RegistryQueryLocal.shared,
-     transcripts: SessionTranscriptRegistry)
-
-// tests
-store.window(for: WorkWindowID(),
-             deck: WorkSessionDeckStore(query: query, transcripts: store.transcripts))</pre>
+    <p><strong>HEAD.</strong> The model reads its own queue.</p>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="178-180"></lf-file>
+    <lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="741-744"></lf-file>
   </div>
 </lf-component>
 
-<p>What a person sees is the same either way. The difference is in the code: about nine test call sites name
-their registry, <code>WorkStore.window</code> keeps its signature, and the two-window test builds two decks on
-<code>store.transcripts</code>.</p>
+<p>The second cut from the plan review also landed: a deck cannot be built without naming its registry, so a
+test with a private store directory cannot join the app-wide queues by omission.</p>
 
-<lf-file path="swift/LoopflowMac/Work/WorkStore.swift" lines="76-90"></lf-file>
+<lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"></lf-diff>
 </section>
 
 <section data-region="targets">
 <h2>Review targets</h2>
 
-<p>None existed, so there is nothing to mark met or unmet. These are now in <code>plan.md</code> for the built
-review:</p>
+<table>
+<thead><tr><th>#</th><th>Target</th><th>Verdict</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Two windows on one Work share pin, Steer count, Chat annex; send clears and tints both; closing B keeps A's tint</td><td>Met</td>
+<td><code>windowsSharePinnedNotesAndConfirmedTintsAcrossChatAndSteer</code> in <code>WorkCompanionTests</code>, passed in <code>.lf/scratch/qa-companion.log</code> after the HEAD commit</td></tr>
+<tr><td>2</td><td>No default registry on the deck; no <code>query:</code> on <code>WorkStore.window</code></td><td>Met</td>
+<td><code>WorkSessionDeckView.swift:24</code>; no test or production call passes <code>.shared</code></td></tr>
+<tr><td>3</td><td><code>including:</code>, <code>weak var review</code>, <code>ReviewComments: Equatable</code>, <code>SessionChatActions.reviewComments</code> gone</td><td>Met</td>
+<td>No match in <code>swift/Loopflow*</code></td></tr>
+<tr><td>4</td><td><code>ReviewQueues()</code> built only by the two owners and a standalone <code>ReviewList</code> test</td><td>Met</td>
+<td><code>SessionTranscriptStore.swift:40</code>, <code>SessionTranscriptStream.swift:344</code> and <code>:433</code> (reset), <code>WorkReviewTests.swift:401</code></td></tr>
+<tr><td>5</td><td>Two WebViews on one page converge with no bridge change</td><td>Met</td>
+<td><code>twoReviewPagesShareMarksAndAnswersUntilSend</code> passed; <code>TaskHTMLView.swift</code> and <code>MobileReviewPage.swift</code> are not in the diff</td></tr>
+<tr><td>6</td><td>Mobile: <code>TaskFeed</code> stores no queue; <code>invalidate()</code> empties them</td><td>Met</td>
+<td><code>TaskFeed.reviewQueues</code> is a computed forward; <code>SessionTranscriptStreamTests</code> asserts the queue is empty after invalidation</td></tr>
+<tr><td>7</td><td>An unbound Session's model has <code>review == nil</code></td><td>Met</td>
+<td><code>reviewQueuesAreIsolatedByStoreDirectoryAndWork</code>; the annex and page cards read only <code>model.review</code></td></tr>
+</tbody>
+</table>
 
-<ol>
-<li>Two windows on one Work: a note pinned in A shows in B's Changes tint, Steer count line and Chat annex.
-Sending from B clears both and tints both after the Machine confirms. Closing B leaves A's tint.</li>
-<li><code>WorkSessionDeckStore.init</code> has no default registry, and <code>WorkStore.window</code> has no
-<code>query:</code> parameter.</li>
-<li>No caller hands a queue to a send: <code>including:</code> on <code>SessionChatModel</code>,
-<code>weak var review</code>, <code>ReviewComments: Equatable</code> and
-<code>SessionChatActions.reviewComments</code> are gone.</li>
-<li><code>ReviewQueues()</code> is constructed only in <code>SessionTranscriptRegistry</code>,
-<code>SessionChats</code> and standalone <code>ReviewList</code> tests.</li>
-<li>Two WebViews on one compiled page converge with no change to the bridge: a mark in A shows in B, and a
-send clears both.</li>
-<li>Mobile: <code>TaskFeed</code> stores no queue of its own, and <code>SessionChats.invalidate()</code> empties
-them.</li>
-<li>An unbound Session's model has <code>review == nil</code> and shows no annex.</li>
-</ol>
+<p>Checks not run here: the manual two-window demo in a Dev build needs a display, and the full Swift suites
+belong to gate and CI. The macOS and iOS builds and the focused suites passed in the compress and qa logs.</p>
 </section>
 
 <section data-region="findings">
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Delete the deck's default registry instead of adding query: to WorkStore.window" recommendation="Fix here">
-  <p><em>This work.</em> Applied to <code>plan.md</code> (source of truth, pass 1, questions.md item 7).
-  Reversible. Cost: one keyword and one default removed, about nine test call sites updated.</p>
+<p>None blocks. All are in <code>## Deferred findings</code> for ship-review.</p>
+
+<lf-component name="decision" id="f1" title="1. A type named for Session transcripts owns Work Review queues" recommendation="Drop">
+  <p><em>Note, challenged constraint.</em> Changes and Review now read
+  <code>window.deck.transcripts.reviewQueues[work]</code>, which reads oddly. <code>WorkStore.reviewQueues</code>
+  was tested at plan time and rejected: the registry builds each Chat model, so the queue would be passed into
+  <code>open(_:query:)</code> at three call sites and bound by the first opener. A rename is a separate,
+  mechanical outcome of about 40 references, worth doing only if a third non-transcript thing lands there.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Move the WebView self-echo guard out of this Work" recommendation="File Task">
-  <p><em>Separate outcome.</em> The plan's pass 2 added a <code>lastState</code> field on both platforms so a
-  page does not re-apply its own <code>sync</code>. The race it fixes, a fast typist's textarea being set back
-  by one keystroke, exists on <code>main</code> with a single window and does not come from sharing queues.
-  Nobody has seen it happen; it was found by reading <code>runtime.js</code>. Peer pages already converge
-  through the existing <code>.onChange</code>, because <code>applyState</code> never calls
-  <code>saveState()</code>.</p>
-  <p>This Work keeps the two-WebView convergence test, which proves the outcome. If that test fails without the
-  guard, the guard comes back into scope. As its own Task: about 40 lines across
-  <code>TaskHTMLView.swift</code> and <code>MobileReviewPage.swift</code>, plus a typing test.</p>
-  <lf-file path="swift/LoopflowMac/Views/TaskHTMLView.swift" lines="140-147"></lf-file>
+<lf-component name="decision" id="f2" title="2. Two lookups reach the queue: by Work and by selection" recommendation="Drop">
+  <p><em>Note.</em> Steer and TUI Insert ask <code>window.reviewComments(for: selection)</code>. Review and
+  Changes index <code>reviewQueues[work]</code> directly, because Review shows descendant Works' pages and needs
+  the page owner's queue, not the selection's. Both end at one dictionary. Tested folding them: Review would
+  need a selection it does not have.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. A type named for Session transcripts will own Work Review queues" recommendation="Drop">
-  <p><em>Note, challenged constraint.</em> The brief says "beside" the registry; the plan puts the queues on it.
-  I tried the alternative, <code>WorkStore.reviewQueues</code> on Desktop and leaving
-  <code>TaskFeed.reviewQueues</code> on Mobile. It reads better in Changes and Review, but the registry builds
-  each <code>SessionChatModel</code>, so the queue would have to be passed into <code>open(_:query:)</code> at
-  three call sites, and the model would bind to whichever caller opened it first. That is the two-lifetimes
-  shape this Task exists to remove. One owner for both wins.</p>
-  <p>The registry already holds drafts, Chat or TUI mode and tail caches, so its name was already narrower than
-  its job. Renaming it is a separate, mechanical outcome, about 40 references, worth doing only if a third
-  non-transcript thing lands there.</p>
+<lf-component name="decision" id="f3" title="3. The two-window test compares one object with itself" recommendation="Drop">
+  <p><em>Note.</em> In the acceptance test <code>a</code> and <code>b</code> are the same queue, so
+  <code>patch.selected(by: b)</code> after a pin through <code>a</code> proves the lookup, not rendering. The
+  parts that would fail if sharing broke are real: window B's Steer view finds the count line, the shared Chat
+  shows the annex, and the Steer closure sees the queue empty at send. Window B's rendered Changes tint is
+  covered by screenshots of one window only. Cost to add a rendered check: one inspected
+  <code>WorkChangesView</code> in that test.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. The half-typed note and line selection mirror across windows" recommendation="Drop">
-  <p><em>Note.</em> <code>selection</code> and <code>draft</code> sit on <code>ReviewComments</code>, so typing a
-  note in window A shows the same text in B's note field, and clicking another line in B clears A's unpinned
-  text. That is consistent with one queue per Work and with how a Chat draft behaves. Splitting them per
-  window would add a second type for a case nobody has hit.</p>
-  <lf-file path="swift/Loopflow/Models/ReviewComments.swift" lines="186-187"></lf-file>
+<lf-component name="decision" id="f4" title="4. WebView self-echo guard" recommendation="File Task">
+  <p><em>Separate outcome</em>, about 40 lines and a typing test on both platforms. A page re-applies its own
+  <code>sync</code>, which can set a question textarea back one keystroke. Present on <code>main</code> with one
+  window; found by reading <code>runtime.js</code>, not observed. The convergence test passed without it.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Two windows showing different builds of one page for under a second" recommendation="Drop">
-  <p><em>Note, speculative.</em> A rewritten page reaches each window after an 800 ms debounce. If B loads the
-  new build first, <code>pageReady</code> drops the old build's marks, and A can write them back until it
-  reloads. Both windows read the same file, so they settle on the new build. No real case found.</p>
+<lf-component name="decision" id="f5" title="5. Half-typed note and line selection mirror across windows" recommendation="Drop">
+  <p><em>Note.</em> Typing a note in A shows in B, and clicking another line in B clears A's unpinned text.
+  <code>docs/surfaces.md</code> now says so. Consistent with one queue per Work.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="6. Desktop queues are never evicted" recommendation="Drop">
-  <p><em>Note.</em> A completed Work's sent tints stay in memory until Desktop quits. Pending marked-image PNGs
-  are the only heavy contents and they clear on send. This matches the documented rule that relaunching
-  Desktop clears all tints.</p>
+<lf-component name="decision" id="f6" title="6. No eviction; mixed page builds for under a second" recommendation="Drop">
+  <p><em>Notes, speculative.</em> A completed Work's sent tints stay in memory until Desktop quits. Two windows
+  can show different builds of one page during the 800 ms rewrite debounce and settle on the new one. No real
+  case found for either.</p>
 </lf-component>
 </section>
 
 <section data-region="nouns">
-<h2>Noun inventory verdicts</h2>
-
-<p>The plan's table stands, with these changes:</p>
-
-<table>
-<thead><tr><th>Noun</th><th>Verdict</th><th>Why</th></tr></thead>
-<tbody>
-<tr><td><code>query:</code> on <code>WorkStore.window</code></td><td>Never added</td><td>Finding 1</td></tr>
-<tr><td><code>WorkSessionDeckStore.init(transcripts: = .shared)</code> default</td><td>Deleted</td><td>Finding 1</td></tr>
-<tr><td><code>LoopflowScriptMessageHandler.lastState</code>, <code>MobileReviewPage.Coordinator</code> echo guard</td><td>Not in this Work</td><td>Finding 2</td></tr>
-<tr><td><code>ReviewQueues</code></td><td>Survives</td><td>Tested collapsing it into a dictionary on the registry. It is that dictionary, plus create-on-read, shared by Desktop, Mobile and <code>ReviewList</code>. Two owners use it, so the type earns its name.</td></tr>
-<tr><td><code>TaskFeed.reviewQueues</code></td><td>Survives as a forward</td><td>Mobile Review and Changes views hold a feed, not the Chat owner. Stored state is gone.</td></tr>
-</tbody>
-</table>
+<h2>Noun inventory</h2>
+<p>Every row of the plan's table matches HEAD: the ten deleted nouns have no references, the one moved noun
+has two owners, and <code>query:</code> on <code>WorkStore.window</code> was never added. One survivor is worth
+its reason: <code>TaskFeed.reviewQueues</code> stays as a computed forward because Mobile Review and Changes
+hold a feed, not the Chat owner.</p>
 </section>
 
 <section data-region="open">
 <h2>Open questions</h2>
-<p>None that block. Every choice above is reversible in a later PR. Finding 2 is the only one that changes what
-this PR contains, and the recommendation is already applied to the plan.</p>
+<p>None.</p>
 </section>

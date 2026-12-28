@@ -1,0 +1,21 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/202c0a-polish-lf-page/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.54s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f29d36d5de0aa52a)
+
+running 10 tests
+test lf::commands::page::map::tests::crossing_error_names_both_source_lines_and_the_tier_to_reorder ... ok
+test lf::commands::page::map::tests::reverses_wire_arrow_placement_without_reversing_ports_and_escapes_attributes ... ok
+test lf::commands::page::map::tests::backtracks_to_route_a_flexible_gutter_edge_on_the_other_side ... ok
+test lf::commands::page::map::tests::routes_overlapping_elbows_and_nested_gutters ... ok
+test lf::commands::page::map::tests::diff_marks_reach_nodes_and_wires_and_unknown_values_name_the_line ... ok
+test lf::commands::page::map::tests::validates_focus_bindings_without_reading_html_examples_or_attribute_values ... ok
+test lf::commands::page::map::tests::rejects_edges_that_cannot_be_routed ... ok
+test lf::commands::page::map::tests::duplicate_panels_only_suggest_distinct_groups_for_maps_sharing_that_group ... ok
+test lf::commands::page::map::tests::validates_map_structure_and_binds_nodes_at_their_source_lines ... ok
+test lf::commands::page::map::tests::renders_loopflow_and_manabot_with_crossing_free_wires_in_each_arrangement ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 0.01s
+

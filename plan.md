@@ -17,7 +17,7 @@ Two rough edges in `lf page` review pages are fixed, and one already-landed item
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow --lib commands::page::map::tests < /dev/null && \
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test page_tests page_runtime_preserves_active_panels_on_anchor_hashchange < /dev/null
+  cargo test -p loopflow --test integration page_tests::page_runtime_preserves_active_panels_on_anchor_hashchange < /dev/null
 ```
 
 Both suites pass with:
@@ -66,15 +66,7 @@ No storage tables, migrations, CLI flags, or wire DTOs are added or changed.
 
 ## Passes
 
-This is a small, localized change across two independent surfaces (`runtime.js` + `map.rs`/`panels.rs`) — **1 pass**:
-
-1. **Pass 1 (end-to-end runtime + compiler + tests):**
-   - `rust/loopflow-definitions/src/builtins/page/runtime.js`: add `const isVisible = (key) => panelKeysFor(panels.get(key)).every(isActive);` in `wirePanels` and filter `hash` in `select(keys)` with `isVisible(key)`.
-   - `rust/loopflow/tests/fixtures/page_panels.mjs`: model `window.location.href` in `replaceState` so clearing to `""` is exercised; add assertions for pruning hidden nested panel keys (single- and multi-level nesting, clearing to `""`, re-emitting on return to parent, and preserving state on subsequent plain `#id` `hashchange`).
-   - `rust/loopflow/src/lf/commands/page/map.rs` & `rust/loopflow/src/lf/commands/page/panels.rs`: store `line` on `Map`, record `bindings.map_group(&self.group, self.line)` in `Map::bind`, and append the `group="..."` hint to the duplicate diagnostic in `Bindings::check` when `>= 2` `<lf-map>` blocks share the duplicate key's group.
-   - `rust/loopflow/src/lf/commands/page/map/tests.rs`: add unit tests covering duplicate `data-panel` across two default `<lf-map>` blocks, duplicate `data-panel` across two repeated explicit `group="..."` maps, missing `data-panel` on a multi-map page staying unchanged, single-map duplicate staying unchanged, and two `<lf-map>` blocks sharing one `group` over one shared pane still succeeding.
-   - `docs/orchestration.md` (focus-panel bullet near "Non-default selections sync to the URL hash") and `docs/surfaces.md` (same sentence): updated in `write-docs` to document that the hash carries non-default selections currently shown (pruning hidden nested panels until their parent is shown again and clearing the hash when visible groups are at defaults) and that plain `#id` anchor jumps preserve active panels.
-   - Verify with the acceptance check commands plus `cargo fmt --check`.
+Pass 1 built in b8fe79049 (shared map diagnostics) and ebf11daef (visible panel hashes). Cargo rejected the standalone page_tests target because tests/integration.rs includes that module. The demo above uses its registered target. Map::bind takes tag.site.line directly.
 
 ## Updated docs
 

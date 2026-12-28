@@ -84,7 +84,7 @@ public struct ThemeFile: Sendable {
         guard data.count <= maximumBytes else { throw ThemeError("Theme exceeds 256 KiB.") }
         guard let source = String(data: data, encoding: .utf8) else { throw ThemeError("Theme must be UTF-8 text.") }
         var colors: [String: ThemeRGB] = [:]
-        var roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
+        var roles = GhosttyThemeMapping.RoleOverrides()
         var indexed: [Int: ThemeRGB] = [:]
         var appearance: Bool?
         var opacity: Double?
@@ -172,19 +172,8 @@ public struct ThemeFile: Sendable {
         var ansi = (0..<16).map { indexed[$0] ?? preset[$0] }
         ansi += TerminalPalette.xtermExtended
         for (index, value) in indexed where index >= 16 { ansi[index] = value }
-        var palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi, dark: dark)
-        let derivedStage = palette.stage
-        for (path, value) in roles { palette[keyPath: path] = value }
-        if roles[\.desk] == nil, palette.stage != derivedStage { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
-        if roles[\.linkInk] == nil { palette.linkInk = palette.text }
-        if roles[\.selectionFill.rgb] == nil { palette.selectionFill.rgb = palette.text }
-        let inks = [palette.text, palette.textSecondary]
-        if roles[\.diffAdded] == nil {
-            palette.diffAdded = GhosttyThemeMapping.diffFill(seed: ansi[2], stage: palette.stage, inks: inks)
-        }
-        if roles[\.diffRemoved] == nil {
-            palette.diffRemoved = GhosttyThemeMapping.diffFill(seed: ansi[1], stage: palette.stage, inks: inks)
-        }
+        var palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi,
+                                                 dark: dark, roles: roles)
         if let opacity { palette.selectionFill.opacity = opacity }
 
         let cursor = colors["cursor-color"] ?? palette.accentInk

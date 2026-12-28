@@ -186,14 +186,19 @@ actor HeldServer: ServerCarrier {
     }
 
     func showQuestion(on number: Int, generation: Int = 2, pagePath: String? = nil) {
+        let index = number - 1
         var question = Self.checkpoint
         question["work_id"] = Self.task(number)
         question["generation"] = generation
         if let pagePath { question["page_path"] = pagePath }
         if generation == 3 { question["question"] = "Publish the revised changes?" }
-        executions[number - 1]["status"] = "waiting"
-        executions[number - 1]["status_word"] = "Waiting"
-        executions[number - 1]["checkpoints"] = [question]
+        if var workspaces = executions[index]["workspaces"] as? [[String: Any]], workspaces.count == 1 {
+            workspaces[0]["primary_run_id"] = Self.run
+            executions[index]["workspaces"] = workspaces
+        }
+        executions[index]["status"] = "waiting"
+        executions[index]["status_word"] = "Waiting"
+        executions[index]["checkpoints"] = [question]
         publishWaiting()
     }
 

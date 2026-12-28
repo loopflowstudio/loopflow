@@ -1,4 +1,5 @@
 //! Commands that operate on Work planning independently of checkout and Graph state.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -196,6 +197,13 @@ fn print_landings(rows: &[LandedRow], follow_ups: &[FollowUp]) {
     }
 }
 
+pub(super) fn execution_line(state: &WorkExecution) -> Cow<'_, str> {
+    match &state.agent {
+        Some(agent) => Cow::Owned(format!("{} · {}", state.sentence, agent.label)),
+        None => Cow::Borrowed(&state.sentence),
+    }
+}
+
 pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
     if subscribe {
         return subscribe_detail(
@@ -229,7 +237,7 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         .map(|auto| super::task_row::auto_phrase(&auto))
         .unwrap_or_default();
     if let Some(state) = detail.execution {
-        println!("{}{auto}", state.sentence);
+        println!("{}{auto}", execution_line(&state));
         if let Some(run) = state.primary_run {
             println!("  Run {}", run.id);
         }

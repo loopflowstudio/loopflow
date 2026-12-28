@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "019486B3-3FE9-4484-9CBE-ED7D22FE57A4",
+        "deviceName" : "Loopflow iOS tests",
+        "exportedFileName" : "3CBAD9D9-7DFE-4299-8C4D-B253045D82E1.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "mobile-review-sibling_0_EF5FA133-FB50-4E15-8DDB-6B7553146D6A.png",
+        "timestamp" : 1798434258.106
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testRepositoryReviewFollowsUnlistedSiblingAndKeepsItsOwner"
+  }
+]

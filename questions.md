@@ -16,8 +16,9 @@ Assumptions taken headless; each is reversible.
 3. **Live fragment changes add no Back stop on Mac** and replace the top sheet
    page in place on iPhone (matching #2324's "Desktop adds no Back stop").
 4. **A link to the page already on top of the iPhone sheet updates its fragment
-   in place instead of pushing a second copy.** Simpler option taken; change
-   `showReviewPage` if stacking duplicate paths was intended.
+   in place instead of pushing a second copy.** The sheet and its stack both
+   use the path as the identity for a Review page. Other sheet types still
+   match the complete value.
 5. **iPhone scroll position across a rewrite stays a follow-up**, as `.id(html)`
    recreates the `WKWebView` on changed HTML.
 6. **Resolved during kickoff:** `WebPage.url` on macOS 26 was probed directly
@@ -27,8 +28,6 @@ Assumptions taken headless; each is reversible.
 7. Placement: the Task sits under LOO-1270 in the `flow` Wave. Left as is.
 8. **Concept review (plan pass):** a page's report that its fragment moved is
    recorded with `WorkWindow.noteTarget` on Mac and
-   `MobileSheetStack.noteReviewFragment` on iPhone, not through `navigate` or a
-   `push:` flag. Reversible; revert to `select(.page(...))` if moving focus to
-   the Companion on a panel click was wanted.
+   `MobileSheetStack.replace` on iPhone so panel changes leave focus alone.
 9. Both Review hosts already pass a subscription-capable RegistryQuery to PageReader. Watch the open file there to share cancellation and stamp comparison, using a fixture query instead of adding a second watch hook to WorkFixtureTransport. Retained pages use the load-only initializer.
 10. Share the same-document anchor check with TerminalHyperlink. An empty string means an empty anchor, and the exact document URL clears the fragment too. Pass the current report closure to observe to avoid a stale SwiftUI capture.

@@ -1,0 +1,13 @@
+at: 419f63544a5ddd9f5d4175cc73e9e891d3fe8ddf
+first:
+  - path: swift/LoopflowDesign/Tokens/Ground.swift
+    why: the published ground and .codeWell modifier
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: palette tokens feeding ground
+  - path: swift/LoopflowDesign/Controls/Controls.swift
+    why: input controls consume the ground
+  - path: swift/LoopflowiOSTests/MachineThemeTests.swift
+    why: selection tint tests on Simulator
+hide:
+  - path: swift/LoopflowTests/Fixtures/design_ratchet_baseline.json
+    why: ratchet counts only

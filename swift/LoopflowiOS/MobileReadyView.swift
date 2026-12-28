@@ -122,10 +122,15 @@ struct MobileReadyView: View {
             .listRowBackground(palette.stage)
             CheckpointReceipts(feed: feed, visible: visible && !previewingSession, work: entry.id, machine: entry.machine)
                 .listRowBackground(palette.stage)
-            ForEach(checkpoints) { target in
-                ReadyCheckpointView(target: target, ready: ready)
-                    .listRowBackground(palette.stage)
+            Group {
+                ForEach(checkpoints) { target in
+                    ReadyCheckpointView(target: target, ready: ready)
+                }
+                if let callout = feed.checkoutCallout(for: entry.id) {
+                    callout
+                }
             }
+            .listRowBackground(palette.stage)
             ForEach(landing, id: \.id) { landing in
                 Text(landing.sentence).listRowBackground(palette.stage)
             }

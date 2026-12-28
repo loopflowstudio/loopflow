@@ -23,6 +23,16 @@ final class TaskFeed {
     let sessionChats: SessionChats
     let ready: MobileReadyFeed
     var refusals: LaunchRefusals { ready.refusals }
+    private var readingLink: Int?
+
+    var checkoutMachines: [String: MachineReport] {
+        guard let tree else { return [:] }
+        if !failed, pendingChanges.link == .connected, readingLink == pendingChanges.linkGeneration {
+            return tree.machines
+        }
+        return tree.machines.mapValues { $0.cached }
+    }
+
     @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
         Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
     }
@@ -181,6 +191,7 @@ final class TaskFeed {
                         continue
                     }
                     guard self.tasks.yields(to: update) else { continue }
+                    self.readingLink = self.pendingChanges.linkGeneration
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
                         self.submissions.observed(tree.rows)
@@ -227,6 +238,7 @@ final class TaskFeed {
         reader = nil
         observation?.close()
         observation = nil
+        readingLink = nil
         pendingChanges.ended("tasks")
     }
 

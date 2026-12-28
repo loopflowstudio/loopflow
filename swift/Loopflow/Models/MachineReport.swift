@@ -55,6 +55,13 @@ public struct MachineReport: Codable, Equatable, Sendable {
         self.state = state
     }
 
+    public var cached: Self {
+        guard stateReach.isLive else { return self }
+        var report = self
+        report.stateReach = .cached(at: state?.observedAt)
+        return report
+    }
+
     public func registration(_ repository: WorkId) -> RepositoryRegistration? {
         state?.repositories.first { $0.repositoryId == repository }
     }

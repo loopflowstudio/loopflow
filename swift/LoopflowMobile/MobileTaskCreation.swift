@@ -177,7 +177,7 @@ public final class MobileTaskCreation: Identifiable {
         error = nil
         defer { activity = nil }
         do {
-            try await submissions.client.reconnect(repository, at: path)
+            try await submissions.client.reconnect(repository, at: path, on: nil)
             await reloadContext()
         } catch { self.error = error.localizedDescription }
     }

@@ -44,6 +44,8 @@ public final class PendingChanges {
 
     public private(set) var changes: [Change] = []
     public private(set) var link = Link.connected
+    /// A reopened connection can accept writes before its subscriptions catch up.
+    public private(set) var linkGeneration = 0
     /// Whether change controls are enabled: not while the Machine is away.
     public var acceptsChanges: Bool { !invalidated && link != .away }
 
@@ -223,6 +225,7 @@ public final class PendingChanges {
         if link == .away {
             for center in centers.compactMap(\.center) { center.clear(key: Self.awayNotice) }
         }
+        linkGeneration += 1
         link = .connected
     }
 

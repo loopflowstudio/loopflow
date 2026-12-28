@@ -42,15 +42,8 @@ struct RepositoryCheckout: View {
                 .onAppear { editing = true }
                 .disabled(disabled)
             } else if missing && report.value.foundAt.count > 1 {
-                ForEach(report.value.foundAt, id: \.self) { foundPath in
-                    HStack(spacing: Spacing.xs) {
-                        Text(verbatim: foundPath).font(Typography.mono).textSelection(.enabled)
-                        Spacer(minLength: 0)
-                        Button("Reconnect") { relocate(foundPath) }
-                            .accessibilityLabel(Text(verbatim: "Reconnect \(foundPath)"))
-                            .disabled(disabled)
-                    }
-                }
+                ReconnectChoices(report.value.foundAt, reconnect: relocate)
+                    .disabled(disabled)
             }
             if let failure {
                 InlineCallout("Couldn’t update checkout", machine: failure) {

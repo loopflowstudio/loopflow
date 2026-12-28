@@ -172,10 +172,8 @@ public struct MobileWorkTree: Equatable, Sendable {
         var unread: [String: String] = [:]
         var reports: [String: MachineReport] = [:]
         for machine in fleet.machines {
-            var report = MachineReport(machine, holding: nil)
-            if restored, report.stateReach.isLive, let state = report.state {
-                report.stateReach = .cached(at: state.observedAt)
-            }
+            let reading = MachineReport(machine, holding: nil)
+            let report = restored ? reading.cached : reading
             reports[machine.machine] = report
             if case .unreachable(_, let reason) = report.stateReach {
                 unread[machine.machine] = reason

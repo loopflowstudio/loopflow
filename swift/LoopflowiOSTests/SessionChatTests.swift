@@ -1306,6 +1306,34 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testMissingCheckoutKeepsTheQuestionAndOneCalloutInWaitingAndChat() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let work = WorkId(fixture.task.id)
+        let watch = Task { await feed.ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        try await Self.until { feed.ready.readyTarget(for: work) != nil }
+        let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
+        let waiting = try fixture.root.inspect().find(MobileReadyView.self).actualView()
+        let entry = MobileReadyView.Entry(machine: target.machine, title: fixture.task.title,
+            work: try XCTUnwrap(feed.ready.reports[target.machine]?.state?.works.first))
+        await fixture.server.showArchive(foundAt: ["/src/moved"], source: .live)
+        await feed.refresh()
+        await fixture.server.refuseNextLaunch(on: target.machine)
+        try waiting.detail(entry).inspect().find(button: "Publish for review").tap()
+        try await Self.until { feed.checkoutCallout(for: work) != nil }
+        XCTAssertNil(feed.ready.receipt(for: target))
+        XCTAssertFalse(try waiting.detail(entry).inspect().find(button: "Publish for review").isDisabled())
+        XCTAssertFalse(try waiting.detail(entry).inspect().find(button: "Reconnect").isDisabled())
+        let workspace = try fixture.openWorkspace()
+        XCTAssertEqual(try workspace.inspect().findAll(MissingCheckoutCallout.self).count, 1)
+        try workspace.inspect().find(button: "Dismiss").tap()
+        XCTAssertThrowsError(try waiting.detail(entry).inspect().find(button: "Reconnect"))
+        let answers = await fixture.server.checkpointWrites
+        XCTAssertEqual(answers, 1)
+    }
+
     func testWaitingRestoresTheAnswerAfterItsLastRowLeaves() async throws {
         let fixture = try await Fixture(waiting: true)
         defer { fixture.forget() }

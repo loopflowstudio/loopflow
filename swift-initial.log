@@ -1,0 +1,180 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[3/7] Write swift-version--58304C5D6DBC2206.txt
+[5/9] Emitting module Loopflow
+[6/9] Compiling Loopflow PendingChanges.swift
+[7/11] Compiling Loopflow Notice.swift
+[8/11] Compiling Loopflow SessionChatView.swift
+[9/23] Compiling LoopflowMobile TaskCheckout.swift
+[10/23] Compiling LoopflowMobile RemoteMobileClient.swift
+[11/23] Compiling LoopflowMobile MobileReadyFeed.swift
+[12/23] Compiling LoopflowMobile SessionTranscriptStream.swift
+[13/23] Compiling LoopflowMobile MobileConnectionLine.swift
+[14/23] Compiling LoopflowMobile MobileTaskList.swift
+[15/23] Emitting module LoopflowMobile
+[16/23] Compiling LoopflowMobile MobileSubmissions.swift
+[17/23] Compiling LoopflowMac WorkMemoryView.swift
+[18/24] Compiling LoopflowMobile MobileTaskCreation.swift
+[19/24] Emitting module LoopflowMac
+[19/24] Write Objects.LinkFileList
+[20/24] Linking LoopflowMac
+[21/24] Applying LoopflowMac
+[23/31] Compiling LoopflowTests MobileControlConnectionTests.swift
+[24/31] Compiling LoopflowTests MobileConnectionLineTests.swift
+[25/31] Compiling LoopflowTests MobileReadyTests.swift
+[26/31] Compiling LoopflowTests MobileReadyLiveTests.swift
+[27/31] Compiling LoopflowTests PendingChangesTests.swift
+[28/31] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[29/31] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:1201:24: warning: no calls to throwing functions occur within 'try' expression
+1199 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+1200 |             }
+1201 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+1202 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+1203 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowTests/TerminalFeedbackTests.swift:146:13: warning: no calls to throwing functions occur within 'try' expression
+144 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+145 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+146 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+147 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+148 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowTests/TerminalFeedbackTests.swift:151:13: warning: no calls to throwing functions occur within 'try' expression
+149 |         }
+150 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+151 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+152 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+153 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowTests/TerminalFeedbackTests.swift:239:13: warning: no calls to throwing functions occur within 'try' expression
+237 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+238 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+239 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+240 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+241 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowTests/TerminalFeedbackTests.swift:244:13: warning: no calls to throwing functions occur within 'try' expression
+242 |         }
+243 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+244 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+245 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+246 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[29/31] Write Objects.LinkFileList
+[30/31] Linking LoopflowSwiftPackageTests
+Build complete! (49.26s)
+Test Suite 'Selected tests' started at 2026-12-28 11:51:36.968.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-28 11:51:36.970.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-28 11:51:36.970.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-28 11:51:36.970.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileReadyTests started.
+◇ Suite PendingChangesTests started.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+◇ Test aFailedLocalSaveNeverDispatchesTheChoice() started.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+◇ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+◇ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() started.
+◇ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() started.
+◇ Test lateWaitingCannotEraseAnAcceptedAnswer() started.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+◇ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() started.
+◇ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() started.
+◇ Test aReadingNeverGivesWayToOneReadEarlier() started.
+◇ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test aURLRefusalDoesNotResend(_:) started.
+◇ Test unknownLaunchOutcomeStillPostsANotice() started.
+◇ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() started.
+◇ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() started.
+◇ Test revisionsCoverOnlyWhenEveryDomainIsReached() started.
+◇ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() started.
+◇ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() started.
+◇ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() started.
+◇ Test aConditionStandsUnderEventsUntilItEnds() started.
+◇ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() started.
+◇ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() started.
+◇ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() started.
+◇ Test aChangeWaitsForEveryLiveReadingOfItsMachine() started.
+◇ Test unassignClearsLocalControlsUntilRefreshed() started.
+◇ Test unknownCompleteChecksWorkWithoutSendingUndo() started.
+◇ Test recoveryRunsOncePerReturnUntilForget() started.
+◇ Test completionUsesWorkIdentityForOrderingAndPreviews() started.
+◇ Test case passing 1 argument reply → .accepted to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument auto → true to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument auto → false to refusedLaunchRollsBackInlineEvenWithARevision(auto:) started.
+◇ Test case passing 1 argument reply → .refusedAfterPlanningAdvanced to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument code → nil to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument reply → .refused to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test forgetDuringBackoffStopsRetryAndUndo() started.
+◇ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -999) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1013) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1004) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1001) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1000) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument advanced → false to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument advanced → true to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1006) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1003) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument refused → false to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument refused → true to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1202) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1009) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1005) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+✔ Test aFailedLocalSaveNeverDispatchesTheChoice() passed after 0.040 seconds.
+✔ Test checkoutRefusalSurvivesReceiptDismissalUntilAnExplicitRetry() passed after 0.136 seconds.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 0.411 seconds.
+✔ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() passed after 0.411 seconds.
+✔ Test linkReturnRetriesFailedReadbackWithoutAWaitingReport() passed after 0.411 seconds.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 0.411 seconds.
+✔ Test reconnectWaitsForAReadingEvenWhenTheQuestionHasNotChanged() passed after 0.411 seconds.
+✔ Test workTreeOmitsSetAsideSubtreesUntilStandingIsUnknown() passed after 0.411 seconds.
+✔ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() passed after 0.411 seconds.
+✔ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() passed after 0.411 seconds.
+✔ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() passed after 0.411 seconds.
+✔ Test aConditionStandsUnderEventsUntilItEnds() passed after 0.414 seconds.
+✔ Test unknownCompleteChecksWorkWithoutSendingUndo() passed after 0.415 seconds.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 0.426 seconds.
+✔ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() passed after 0.426 seconds.
+✔ Test revisionsCoverOnlyWhenEveryDomainIsReached() passed after 0.426 seconds.
+✔ Test aReadingNeverGivesWayToOneReadEarlier() passed after 0.426 seconds.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.426 seconds.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.433 seconds.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.437 seconds.
+✔ Test lateWaitingCannotEraseAnAcceptedAnswer() passed after 0.494 seconds.
+✔ Test cancellingRefreshWhileAwayKeepsTheNextWorkReading() passed after 0.496 seconds.
+✔ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) with 3 test cases passed after 0.525 seconds.
+✔ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() passed after 0.776 seconds.
+✔ Test aChangeWaitsForEveryLiveReadingOfItsMachine() passed after 0.776 seconds.
+✔ Test unassignClearsLocalControlsUntilRefreshed() passed after 0.776 seconds.
+✔ Test unknownLaunchOutcomeStillPostsANotice() passed after 0.776 seconds.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 0.776 seconds.
+✔ Test aURLRefusalDoesNotResend(_:) with 4 test cases passed after 0.777 seconds.
+✔ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) with 2 test cases passed after 0.777 seconds.
+✔ Test completionUsesWorkIdentityForOrderingAndPreviews() passed after 0.825 seconds.
+✔ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) with 7 test cases passed after 1.266 seconds.
+✔ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() passed after 1.266 seconds.
+✔ Test refusedLaunchRollsBackInlineEvenWithARevision(auto:) with 2 test cases passed after 1.292 seconds.
+✔ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) with 2 test cases passed after 1.292 seconds.
+✔ Test recoveryRunsOncePerReturnUntilForget() passed after 10.478 seconds.
+✔ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() passed after 39.770 seconds.
+✔ Suite MobileReadyTests passed after 39.770 seconds.

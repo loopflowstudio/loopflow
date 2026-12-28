@@ -117,20 +117,7 @@ public func whenLinkReturns(_ recover: @escaping @MainActor () -> Void) {
 
 ## Passes
 
-Land together in one PR:
-
-1. **Model-layer callback & listeners (`PendingChanges`, `MobileReadyFeed`, `MobileSubmissions`) + unit tests**
-   - Add `PendingChanges.whenLinkReturns(_:)`, call in `linkReturned()`, clear in `invalidate()`.
-   - `PendingChangesTests`: fires once per return from `.blip` and `.away` (in registration order, seeing `link == .connected`), not on repeated `linkReturned()`, not after `invalidate()`.
-   - Register `MobileReadyFeed` on `changes.whenLinkReturns`.
-   - `MobileReadyTests`: an unconfirmed reply whose initial read failed is read back after back-to-back `changes.linkLost(); changes.linkReturned()` in one turn — no `apply`, no `checkPending()`, no view.
-   - Add `changes: PendingChanges` to `MobileSubmissions.init` and register `reconcile()`.
-   - Update `MobileTaskCreationTests.submissions(_:)` helper and add a test: a request left `.waiting` after a lost send resolves from its receipt after back-to-back `changes.linkLost(); changes.linkReturned()` without calling `reconcile()`.
-2. **`TaskFeed` wiring, `MobileDeckView` cleanup & iOS integration tests**
-   - Wire `changes: pendingChanges` into `lazy var submissions`; add `ready.checkPending()` in `TaskFeed.start()`.
-   - Remove both view hooks from `MobileDeckView.swift`.
-   - `TaskFeedTests`: a restored unconfirmed reply on disk is read back by `feed.start()` with no `MobileDeckView` mounted.
-   - Run full focused verification suite (`PendingChangesTests`, `MobileReadyTests`, `MobileReadyLiveTests`, `MobileTaskCreationTests`, `TaskFeedTests`, plus `SessionChatTests/testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn`).
+Built both passes in `f257dda5d8`. The no-view checkpoint test failed before the change. All 14 MobileReady tests (including live), 24 PendingChanges tests and five focused Simulator tests passed across runs. The initial run stalled in forgetDuringBackoffStopsRetryAndUndo, so that test now waits for the blip and fails sends immediately. Inspected `.lf/scratch/screenshots/waiting-winner.png`. Wider iOS suites remain with CI.
 
 ## Visual Intent
 

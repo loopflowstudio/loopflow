@@ -1,0 +1,327 @@
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowMobile.xcodeproj
+Monitoring boot status for Loopflow iOS tests (B6DDF8EE-879A-4208-AAD8-EDB631F72503).
+Booting device...
+[2026-12-28 19:50:25 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2026-12-28 19:50:31 +0000] Status=1, isTerminal=NO, Elapsed=00:05.
+	Waiting on BackBoard
+
+[2026-12-28 19:50:32 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+	Waiting on Data Migration
+		Reason:(null)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-28 19:50:32 +0000] Status=2, isTerminal=NO, Elapsed=00:07.
+	Waiting on Data Migration
+		Reason:Gathering plugins
+		Migration Elapsed:00:00 seconds
+
+[2026-12-28 19:50:34 +0000] Status=2, isTerminal=NO, Elapsed=00:08.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:01 seconds
+
+[2026-12-28 19:50:35 +0000] Status=2, isTerminal=NO, Elapsed=00:09.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:02 seconds
+
+[2026-12-28 19:50:35 +0000] Status=2, isTerminal=NO, Elapsed=00:10.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:03 seconds
+
+[2026-12-28 19:50:36 +0000] Status=2, isTerminal=NO, Elapsed=00:11.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:04 seconds
+
+[2026-12-28 19:50:38 +0000] Status=2, isTerminal=NO, Elapsed=00:12.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:05 seconds
+
+[2026-12-28 19:50:38 +0000] Status=2, isTerminal=NO, Elapsed=00:13.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:06 seconds
+
+[2026-12-28 19:50:39 +0000] Status=2, isTerminal=NO, Elapsed=00:14.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:07 seconds
+
+[2026-12-28 19:50:40 +0000] Status=2, isTerminal=NO, Elapsed=00:15.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:08 seconds
+
+[2026-12-28 19:50:42 +0000] Status=2, isTerminal=NO, Elapsed=00:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:09 seconds
+
+[2026-12-28 19:50:42 +0000] Status=2, isTerminal=NO, Elapsed=00:16.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:10 seconds
+
+[2026-12-28 19:50:43 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:11 seconds
+
+[2026-12-28 19:50:44 +0000] Status=2, isTerminal=NO, Elapsed=00:18.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:12 seconds
+
+[2026-12-28 19:50:45 +0000] Status=2, isTerminal=NO, Elapsed=00:19.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:13 seconds
+
+[2026-12-28 19:50:46 +0000] Status=2, isTerminal=NO, Elapsed=00:20.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:14 seconds
+
+[2026-12-28 19:50:47 +0000] Status=2, isTerminal=NO, Elapsed=00:21.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:15 seconds
+
+[2026-12-28 19:50:48 +0000] Status=2, isTerminal=NO, Elapsed=00:22.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:16 seconds
+
+[2026-12-28 19:50:49 +0000] Status=2, isTerminal=NO, Elapsed=00:23.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:17 seconds
+
+[2026-12-28 19:50:50 +0000] Status=2, isTerminal=NO, Elapsed=00:24.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:18 seconds
+
+[2026-12-28 19:50:51 +0000] Status=2, isTerminal=NO, Elapsed=00:25.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:19 seconds
+
+[2026-12-28 19:50:52 +0000] Status=2, isTerminal=NO, Elapsed=00:26.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:20 seconds
+
+[2026-12-28 19:50:53 +0000] Status=2, isTerminal=NO, Elapsed=00:27.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:21 seconds
+
+[2026-12-28 19:50:54 +0000] Status=2, isTerminal=NO, Elapsed=00:28.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.-0LaunchServicesMigrator (00LaunchServicesMigrator.migrator, user-agnostic)
+		Migration Elapsed:00:22 seconds
+
+[2026-12-28 19:50:56 +0000] Status=2, isTerminal=NO, Elapsed=00:30.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:23 seconds
+
+[2026-12-28 19:50:57 +0000] Status=2, isTerminal=NO, Elapsed=00:31.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:24 seconds
+
+[2026-12-28 19:50:57 +0000] Status=2, isTerminal=NO, Elapsed=00:32.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.managedconfiguration.migrator (MCProfile.migrator, user-agnostic)
+		Migration Elapsed:00:25 seconds
+
+[2026-12-28 19:50:59 +0000] Status=2, isTerminal=NO, Elapsed=00:33.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.MobileSafari.migrator (MobileSafari.migrator)
+		Migration Elapsed:00:26 seconds
+
+[2026-12-28 19:50:59 +0000] Status=2, isTerminal=NO, Elapsed=00:34.
+	Waiting on Data Migration
+		Reason:Running plugin com.apple.PreferencesMigrator (PreferencesMigrator.migrator)
+		Migration Elapsed:00:27 seconds
+
+[2026-12-28 19:51:00 +0000] Status=4, isTerminal=NO, Elapsed=00:35.
+	Waiting on System App
+
+[2026-12-28 19:51:01 +0000] Status=4, isTerminal=NO, Elapsed=00:36.
+	Waiting on System App
+
+[2026-12-28 19:51:02 +0000] Status=4, isTerminal=NO, Elapsed=00:37.
+	Waiting on System App
+
+[2026-12-28 19:51:03 +0000] Status=4, isTerminal=NO, Elapsed=00:38.
+	Waiting on System App
+
+[2026-12-28 19:51:04 +0000] Status=4, isTerminal=NO, Elapsed=00:38.
+	Waiting on System App
+
+[2026-12-28 19:51:05 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:39.
+	Finished
+
+Test Simulator: B6DDF8EE-879A-4208-AAD8-EDB631F72503
+Writing result bundle at path:
+	/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-kmybj5x2/screens.xcresult
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:299:56: warning: no 'async' operations occur within 'await' expression
+                    do { try await deliver() } catch { await self.settle(id, throwing: error) }
+                                                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:386:71: warning: no 'async' operations occur within 'await' expression
+                while let message = try await carrier.receive() { try await self.dispatch(message) }
+                                                                      ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:389:13: warning: no 'async' operations occur within 'await' expression
+            await self.fail(ended, resumable: true)
+            ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerLink.swift:418:25: warning: no 'async' operations occur within 'await' expression
+                    try await completeBulk(id, payload: payload)
+                        ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/Loopflow/Services/ServerProtocol.swift:373:14: warning: case is already handled by previous patterns; consider removing it
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SessionChatTests.swift:684:24: warning: call to main actor-isolated instance method 'firstView(_:matching:)' in a synchronous nonisolated context
+                window.firstView(UINavigationBar.self) {
+                       ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SimulatorCapture.swift:7:10: note: calls to instance method 'firstView(_:matching:)' from outside of its actor context are implicitly asynchronous
+    func firstView<T: UIView>(_ type: T.Type, matching: (T) -> Bool = { _ in true }) -> T? {
+         ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SessionChatTests.swift:685:33: warning: main actor-isolated property 'title' can not be referenced from a nonisolated context
+                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
+                                ^
+/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk/System/Library/Frameworks/UIKit.framework/Headers/UINavigationItem.h:97:60: note: property declared here
+@property (nonatomic, readwrite, copy, nullable) NSString *title;
+                                                           ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SessionChatTests.swift:685:24: warning: main actor-isolated property 'topItem' can not be referenced from a nonisolated context
+                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
+                       ^
+/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk/System/Library/Frameworks/UIKit.framework/Headers/UINavigationBar.h:56:66: note: property declared here
+@property(nullable, nonatomic,readonly,strong) UINavigationItem *topItem;
+                                                                 ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SessionChatTests.swift:685:93: warning: main actor-isolated property 'transitionCoordinator' can not be referenced from a nonisolated autoclosure
+                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
+                                                                                            ^
+/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIViewControllerTransitionCoordinator.h:131:85: note: property declared here
+@property(nonatomic, readonly, nullable) id <UIViewControllerTransitionCoordinator> transitionCoordinator API_AVAILABLE(ios(7.0));
+                                                                                    ^
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/swift/LoopflowiOSTests/SessionChatTests.swift:685:55: warning: main actor-isolated property 'delegate' can not be referenced from a nonisolated autoclosure
+                    $0.topItem?.title == title && ($0.delegate as? UINavigationController)?.transitionCoordinator == nil
+                                                      ^
+/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.2.sdk/System/Library/Frameworks/UIKit.framework/Headers/UINavigationBar.h:35:64: note: property declared here
+@property(nullable,nonatomic,weak) id<UINavigationBarDelegate> delegate;
+                                                               ^
+note: Using codesigning identity override: -
+note: Run script build phase 'Stamp app build identity' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'LoopflowiOS' from project 'LoopflowMobile')
+2026-12-28 11:53:51.033 xcodebuild[91385:31414845] [MT] IDETestOperationsObserverDebug: 52.622 elapsed -- Testing started completed.
+2026-12-28 11:53:51.033 xcodebuild[91385:31414845] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-28 11:53:51.033 xcodebuild[91385:31414845] [MT] IDETestOperationsObserverDebug: 52.622 sec, +52.622 sec -- end
+Testing started
+Skipped export for MobileTaskCreationTests/testLinkReturnFindsTheReceiptWithoutResendingNewWork(): no matching attachments
+
+Skipped export for MobileTaskCreationTests/testLostReplySurvivesRestartAndAnotherPairingUntilLiveReading(): no matching attachments
+
+Exported 1 attachment for: SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves():
+File: BAFB29A5-F94A-4610-A14C-1B2CF75ACA48.png, suggested name: "waiting-winner_0_F0C35474-8E2D-483A-934D-80EA0651F19C.png"
+
+Skipped export for SessionChatTests/testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn(): no matching attachments
+
+Skipped export for TaskFeedTests/testStoppedFeedRestoresProtectedCheckpointUntilForget(): no matching attachments
+
+Generated manifest file with attachment details: /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/loopflow-ios-screens-kmybj5x2/export/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b8f8cf-move-link-return/.lf/scratch/screenshots/waiting-winner.png

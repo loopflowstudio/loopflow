@@ -42,3 +42,9 @@ Implementation — use the actual WorkDetailView pane at 520 pt and 1,000 pt
 Session layout. The screenshot command has no surface option, so limit its
 test arguments locally to the three new scenes for inspection and restore the
 full catalog before commit.
+
+Compress — treat “Pages open offline” as the local file behavior documented
+under Review pages. Desktop can keep a loaded page open, but a first remote
+read needs the Machine. The reconnect section now covers both cases.
+The 18 page captures in .lf/scratch/screenshots/compress/ match the earlier
+review/ PNGs byte for byte after moving GeometryReader around the whole pane.

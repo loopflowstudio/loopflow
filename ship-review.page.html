@@ -1,0 +1,156 @@
+<h1>Ship review: Expose <code>Work.kind</code> on the wire</h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2336">#2336</a> · Task <code>c8fc5e</code> · Head <code>910ee3ad3</code></p>
+
+<section data-region="changes">
+<h2>What changes for the person</h2>
+<ul>
+  <li><strong>Structured Work kind on the wire (protocol revision 50):</strong> every <code>Work</code> returned by <code>work.ls</code>, <code>work.show</code>, <code>lf work ls --all --json</code>, and <code>lf work show --json</code> carries a required, non-nullable <code>kind</code> (<code>personal_root</code>, <code>repository</code>, <code>area</code>, or <code>task</code>). Desktop, Mobile, the CLI, and Machine servers upgrade together (exact match <code>x-revision: 50</code>, <code>x-min-revision: 50</code>); no SQLite migration is needed.</li>
+  <li><strong>Desktop Settings Waves picker:</strong> <strong>Settings → Project &amp; Wave Config → Applies to → Waves</strong> now lists childless local Areas (such as <code>.lf/wave/release/config.yaml</code>) alongside tracker Projects and open parent Work with open children, while keeping childless Tasks excluded. Desktop window scoping and Mobile drill-down stay open-children-driven.</li>
+  <li><strong>Named tracker issues:</strong> a Work item with both a <code>short_name</code> and a Linear issue or Asana task link now classifies as <code>task</code> across <code>Work.kind</code>, ordering, tracker parentage, and usage ranking, matching the updated glossary.</li>
+</ul>
+
+<p>Try it against the local store:</p>
+<pre><code>lf work show c8fc5e --json | jq '{work: {id: .work.id, kind: .work.kind, short_name: .work.short_name, title: .work.title}, lineage: [.lineage[] | {id, kind, short_name, title}]}'</code></pre>
+<pre><code data-no-check>{
+  "work": {
+    "id": "c8fc5e5e-6e47-8bb3-8c24-5a186c667700",
+    "kind": "task",
+    "short_name": null,
+    "title": "Expose Work kind predicate on the wire for Wave/Scope checks across Rust and Swift"
+  },
+  "lineage": [
+    {"id": "6a270ff8-8482-5c54-9ba6-23d2786d9769", "kind": "personal_root", "short_name": null, "title": "My Work"},
+    {"id": "repo_30115cfb3a8ecb51494082029703a1fa", "kind": "repository", "short_name": null, "title": "loopflow"},
+    {"id": "cb366067-4821-4071-9393-82ff4b6d61d2", "kind": "area", "short_name": "flow", "title": "flow"},
+    {"id": "task_a80074415fa642f6b74ebbda211093b6", "kind": "task", "short_name": null, "title": "Next minor version: Notion-meets-Rex Work, Workspace, Flow, and Run rewrite"},
+    {"id": "c8fc5e5e-6e47-8bb3-8c24-5a186c667700", "kind": "task", "short_name": null, "title": "Expose Work kind predicate on the wire for Wave/Scope checks across Rust and Swift"}
+  ]
+}</code></pre>
+</section>
+
+<section data-region="architecture">
+<h2>How it works</h2>
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="sql" title="work_kind_sql" kicker="SQLite" delta="1 CASE" diff="added">Single SQL predicate on tasks columns.</lf-node>
+      <lf-node key="storage" title="Storage callers" kicker="SQLite" delta="4 sites" diff="changed">Order, tracker parent, usage ranking.</lf-node>
+      <lf-node key="wire" title="Work.kind" kicker="Rev 50" delta="Rust + Swift" diff="changed">Strict enum on every Work object.</lf-node>
+      <lf-node key="swift" title="Scopes &amp; Settings" kicker="Swift" delta="2 consumers" diff="changed">Personal root and Waves picker.</lf-node>
+      <lf-tier label="Rule">sql</lf-tier>
+      <lf-tier label="Storage &amp; Wire">storage wire</lf-tier>
+      <lf-tier label="Clients">swift</lf-tier>
+      <lf-edge from="sql" to="storage" diff="changed"></lf-edge>
+      <lf-edge from="sql" to="wire" diff="added"></lf-edge>
+      <lf-edge from="wire" to="swift" diff="changed"></lf-edge>
+    </lf-map>
+  </div>
+  <div>
+    <section data-panel="node:sql">
+      <h3>Single classification rule (<code>work_kind_sql</code>)</h3>
+      <p>Every <code>tasks</code> row is classified strictly from its own columns (<code>id</code>, <code>sync_channel</code>, <code>short_name</code>, <code>external_issue_id</code>) with no extra joins and no new DB column.</p>
+      <table>
+        <thead><tr><th><code>Work.kind</code></th><th>SQL arm</th><th>Covers</th></tr></thead>
+        <tbody>
+          <tr><td><code>personal_root</code></td><td><code>id = PERSONAL_ROOT_ID</code></td><td><code>My Work</code> (checked first because <code>sync_channel</code> is NULL there).</td></tr>
+          <tr><td><code>repository</code></td><td><code>id IS sync_channel</code></td><td>Repository roots; storage derives <code>repository: Some(..)</code> from this arm.</td></tr>
+          <tr><td><code>area</code></td><td><code>short_name IS NOT NULL AND external_issue_id IS NULL</code></td><td>Org Areas under <code>My Work</code> and repository Areas/Waves (local or Project-linked).</td></tr>
+          <tr><td><code>task</code></td><td><code>ELSE</code></td><td>Unnamed Tasks, Linear issues, Asana tasks, and dual-linked issue+project items.</td></tr>
+        </tbody>
+      </table>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/work_detail.rs" lines="135-190">
+        <lf-note line="140">Arm 1 runs before arm 2 so My Work (where sync_channel is NULL) never falls into ELSE as an unnamed Task.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:storage">
+      <h3>Storage callers routed through <code>work_kind_sql</code></h3>
+      <p>Inline copies of the Task predicate in <code>planning_order.rs</code>, <code>planning_write.rs</code>, <code>work_records.rs</code>, and <code>usage_rollups.rs</code> now compare <code>work_kind_sql(..)='task'</code>. Tracker parentage shares one helper (<code>task_parent_sql</code>) between planning reads and creation intents.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="28-40">
+        <lf-note line="32">Shared by planning_write::read, work_records::queue_work_changes, and work_records::queue_creation.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/planning_order.rs" lines="88-105"></lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/usage_rollups.rs" lines="882-894"></lf-diff>
+    </section>
+
+    <section data-panel="node:wire">
+      <h3>Wire contract (protocol revision 50)</h3>
+      <p><code>WorkKind</code> is required and non-nullable on both sides with zero defaults. Missing or unknown values fail decoding in both Rust and Swift. <code>Work::is_repository()</code> and Swift <code>Work.isRepository</code> both read <code>kind</code>.</p>
+      <lf-diff path="rust/loopflow-model/src/contract/work.rs" lines="14-56">
+        <lf-note line="19">#[non_exhaustive] lets future kinds be added without breaking external Rust matches.</lf-note>
+      </lf-diff>
+      <lf-diff path="swift/Loopflow/Models/Contract/WorkContract.swift" lines="21-72"></lf-diff>
+    </section>
+
+    <section data-panel="node:swift">
+      <h3>Swift consumers (<code>WorkScopes</code> and <code>SettingsProjects</code>)</h3>
+      <p><code>WorkScopes.init</code> identifies <code>My Work</code> via <code>kind == .personalRoot</code> instead of guessing from tree shape, so an empty <code>My Work</code> never leaks into <code>topLevel</code>. <code>Work.isOpen</code> reads <code>kind != .personalRoot</code> directly. <code>SettingsProjects.waves(under:in:)</code> reuses <code>WorkScopes</code> (dropping its duplicate tree map and <code>tracker?.kind == "project"</code> check).</p>
+      <lf-diff path="swift/Loopflow/Models/WorkScopes.swift" lines="1-12"></lf-diff>
+      <lf-diff path="swift/LoopflowMac/Services/SettingsProjects.swift" lines="22-53">
+        <lf-note line="30">Open Areas (including childless local Waves) enter via kind == .area; parent Tasks with open children enter via scopes.canScope(id).</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+</section>
+
+<section data-region="tradeoffs">
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong><code>WorkScopes.canScope</code> stayed open-children-driven:</strong> rather than reverting PR #2289 (<code>01e266</code>), PR #2295, and PR #2311 (<code>docs/view-ontology.md</code>) to scope by <code>Work.kind == .area</code>, Desktop window scoping and Mobile drill-down keep showing repositories and open Work with open children. Settings takes the union (<code>kind == .area</code> or <code>canScope</code>).</li>
+  <li><strong><code>"area"</code> over <code>"wave"</code>, computed on read:</strong> <code>"area"</code> accurately covers both Org Areas under <code>My Work</code> and repository Waves. Computing <code>kind</code> in SQL avoids a schema migration and cannot drift from <code>short_name</code> / <code>external_issue_id</code>.</li>
+  <li><strong>Intentional behavior change in tracker Task parentage:</strong> <code>task_parent_sql</code> returns a parent only when that parent row exists and has <code>kind = 'task'</code>, returning <code>NULL</code> for <code>My Work</code> and dangling parent IDs (pinned by the new test in <code>planning_write.rs</code>).</li>
+  <li><strong>Verification scope:</strong> no <code>swift/</code> UI views changed (no screenshot diff applies). Rust model, storage, and server schema tests passed locally; SwiftPM tests could not run locally (local Swift 6.1.2 vs 6.2 manifest) and are owned by CI (<code>macos / swift-test</code>).</li>
+  <li><strong>Security &amp; review:</strong> no auth, credential forwarding, telemetry, or outbound data paths changed (<code>lf security-review</code> is not needed). Run <code>lf tech-review</code> only if unifying <code>Work.repository</code> with <code>WorkKind</code> or consolidating the remaining inline Rust classifiers becomes a broader contract pass.</li>
+</ul>
+</section>
+
+<section data-region="fixed">
+<h2>Fixed here</h2>
+<ul>
+  <li>Added <code>planning_write::tests::task_parent_sql_returns_only_task_parents</code> in <code>rust/loopflow-storage/src/sqlite/planning_write.rs</code> pinning <code>None</code> for <code>My Work</code>, repositories, Areas, and dangling parent IDs, and <code>Some(task_id)</code> for Task parents (<code>910ee3ad3</code>).</li>
+  <li>Updated <code>.lf/scratch/tour.yaml</code> to head <code>910ee3ad3</code>, fixed its misspelled hide path to <code>rust/loopflow-execution/tests/fixtures/dto/server/</code>, and cleared the already-removed <code>SettingsProjects.waves</code> guard note from <code>.lf/scratch/plan.md</code>.</li>
+</ul>
+</section>
+
+<section data-region="findings">
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Consolidate remaining inline Rust Work classifiers" recommendation="File Task">
+  <p>Four older Rust sites still spell out Work classification inline instead of reading <code>work_kind_sql</code> / <code>Work.kind</code>: <code>work_tree.rs:named_address</code> and <code>work_records.rs:queue_creation</code> (both still read leaving <code>repository_id</code>), <code>work_records.rs:1456</code> (<code>owner_kind</code>), and <code>execution/config.rs:945</code>. Separately, <code>nearest_area</code>, <code>scope_defaults.rs</code>, and <code>children.rs:TASK_VISIBLE</code> still treat any named Work as an area (zero live rows have both <code>short_name</code> and <code>external_issue_id</code> today). Bundling these into one follow-up cleans up the remaining inline copies alongside LOO-1279's <code>repository_id</code> retirement.</p>
+  <button data-lf='{"kind":"work.create","title":"Route remaining inline Rust Work classifiers through work_kind_sql"}'>File bundled follow-up Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Keep Work.kind and Work.repository separate vs. unify on the wire" recommendation="Drop">
+  <p><code>kind == "repository"</code> and <code>repository != null</code> represent the same fact in two fields. Storage derives <code>repository</code> directly from <code>kind</code>, so the server cannot emit a contradiction, and keeping <code>repository</code> preserves the uniform optional-modality shape (<code>repository</code>, <code>tracker</code>, <code>doc</code>, <code>chat</code>). Folding them would touch ~32 non-test call sites and require another wire revision.</p>
+  <button data-lf='{"kind":"work.create","title":"Unify Work.kind and Work.repository into one wire representation"}'>File follow-up Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Settings &quot;Waves&quot; section lists mostly parent Tasks" recommendation="Drop">
+  <p>On the live store, 59 open unnamed parent Tasks with open children appear alongside 33 named Areas under Settings → Project &amp; Wave Config → Applies to → <strong>Waves</strong>, named by slash-joined titles. This is existing behavior matching the settled open-children scope rule; changing the heading or filtering parent Tasks is a Desktop Settings design call (on the <code>desktop</code> flow with screenshots), not a <code>Work.kind</code> bug.</p>
+  <button data-lf='{"kind":"work.create","title":"Clarify Settings Waves heading and parent-Task rows in Project &amp; Wave Config"}'>File Desktop design Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Wire field has two Swift readers:</strong> <code>personalRoot</code> detection and the Settings <code>.area</code> test. Keeping <code>Work.kind</code> on the wire fulfills the Task contract and keeps shared classification predicates out of clients.</li>
+  <li><strong>Redundant <code>ended == nil</code> root guard in <code>SettingsProjects.waves</code>:</strong> already removed in <code>d5210b796</code>; <code>SettingsProjects.load</code> filters open repositories and the <code>subtree(of:)</code> guard still blocks parent cycles.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. Remaining inline Rust classifiers">
+  <p><strong>1.</strong> Should we bundle the remaining inline Rust classifiers (<code>named_address</code>, <code>queue_creation</code>, <code>owner_kind</code>, <code>execution/config.rs</code>, and the named-issue area split) into one follow-up Task now, or leave them until LOO-1279 retires <code>repository_id</code>?</p>
+  <button data-value="1a">1a — File one bundled Task now</button>
+  <button data-value="1b">1b — Defer to LOO-1279</button>
+</div>
+<div data-choice="q2" data-label="2. Work.kind + Work.repository wire shape">
+  <p><strong>2.</strong> Keep <code>Work.repository</code> as an optional modality derived from <code>Work.kind</code>, or file a follow-up to fold them into one field?</p>
+  <button data-value="2a">2a — Drop (keep separate modalities)</button>
+  <button data-value="2b">2b — File follow-up Task to unify</button>
+</div>
+<div data-choice="q3" data-label="3. Settings Waves heading">
+  <p><strong>3.</strong> Keep parent Tasks under the "Waves" heading in Settings as today, or open a Desktop UI follow-up to rename or separate them?</p>
+  <button data-value="3a">3a — Drop (keep current Settings UI)</button>
+  <button data-value="3b">3b — File Desktop design Task</button>
+</div>
+</section>

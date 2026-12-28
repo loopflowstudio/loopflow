@@ -1,0 +1,15 @@
+at: ab13130f7c645914b6b307796502034d4a1dd8ba
+first:
+  - path: docs/surfaces.md
+    why: the behavior, stated for readers
+  - path: swift/LoopflowMac/SessionTranscriptStore.swift
+    why: registry now owns the queues
+  - path: swift/LoopflowMobile/SessionTranscriptStream.swift
+    why: Mobile equivalent on SessionChats
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: chat binds to the Work's queue
+  - path: swift/LoopflowTests/WorkReviewTests.swift
+    why: cross-window sharing tests
+hide:
+  - path: swift/LoopflowTests/
+    why: fixture plumbing for the required registry
